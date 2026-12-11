@@ -1,0 +1,273 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract document outline titles from OCR text, determine hierarchy (Level 1, 2, 3), and output in a specific format.
+    - **Input Data:** Historical context is empty. Candidate outlines are provided page by page with page numbers, line numbers, and content previews.
+    - **Content Preview:**
+        - Page 1: `# SDBench: ...` (Title), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`
+        - Page 3: `## 3 SDBench`, `### 3.1 Survey-based Domain Architecture Construction`, `1. Establish Basic Outline...` (Body text), `2. Enrich...`, `3. Survey-based...`, `4. Domain Expert...`, `### 3.2 Establishment of Benchmark Dataset`, `1. Generate QA Pairs...` (Body text), etc.
+        - Page 4: `## 4 Case Study: BridgeBench and BridgeGPT`, `### 4.1 Bridge Corpus`
+        - Page 5: `### 4.2 Bridge Knowledge Architecture`, `Algorithm 1`, `1: Expert...` (Algorithm steps), `### 4.3 BridgeBench`
+        - Page 6: `Input: ...`, `1: Segmentation...` (Algorithm steps), `## 5 Experiment`, `### 5.1 Implementation Details`, `### 5.2 Result of SDBench via BridgeBench`
+        - Page 8: `### 5.3 Result of BridgeGPT`, `### 5.4 Future Work`
+        - Page 9: `## 6 Conclusion`, `## Limitation`, `## Acknowledgments`, `## References`
+    - **Constraints & Rules:**
+        - Extract only outline titles (Level 1, 2, 3). Skip Level 4+.
+        - Format: `序号. [层级] 标题内容 (页码:行号)`
+        - Handle markdown headers (`#`, `##`, `###`) as indicators of hierarchy.
+        - `#` -> Level 1 (Document Title, exclude)
+        - `##` -> Level 1 (Section Title)
+        - `###` -> Level 2 (Subsection Title)
+        - `####` -> Level 3 (Sub-subsection Title) - *Wait, the prompt says only extract Level 1, 2, 3. I need to map markdown headers to the required hierarchy.*
+        - Let's map based on standard academic paper structure:
+            - `## 1 Introduction` -> Level 1
+            - `### 3.1 ...` -> Level 2
+            - `#### ...` -> Level 3 (if any)
+        - The prompt says: "以数字序号开头... 以中文数字序号开头... 以字母序号开头... 以特定词语开头... 带有明显的层级标记". It also says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）".
+        - I will treat `##` as Level 1, `###` as Level 2. Are there `####`? Scanning the input, I don't see `####`. The input uses `##` for main sections and `###` for subsections. I'll map `##` to Level 1, `###` to Level 2. Wait, the prompt example shows:
+          `1. [一级] 三、实施方案`
+          `   1.1 [二级] 3.1 实施步骤`
+          `      1.1.1 [三级] 3.1.1 第一阶段`
+          So I need to assign numbers automatically based on the order and hierarchy, or keep the original numbering? The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1.
+          I will format as:
+          1. [一级] 1 Introduction (1:11)
+             1.1 [二级] 2 Related Work (2:17)
+             1.2 [二级] 3 SDBench (3:3)
+                1.2.1 [三级] 3.1 Survey-based Domain Architecture Construction (3:7)
+                1.2.2 [三级] 3.2 Establishment of Benchmark Dataset (3:23)
+          2. [一级] 4 Case Study: BridgeBench and BridgeGPT (4:13)
+             2.1 [二级] 4.1 Bridge Corpus (4:23)
+             2.2 [二级] 4.2 Bridge Knowledge Architecture (5:9)
+             2.3 [二级] 4.3 BridgeBench (5:35)
+          3. [一级] 5 Experiment (6:27)
+             3.1 [二级] 5.1 Implementation Details (6:29)
+             3.2 [二级] 5.2 Result of SDBench via BridgeBench (6:43)
+             3.3 [二级] 5.3 Result of BridgeGPT (8:40)
+             3.4 [二级] 5.4 Future Work (8:50)
+          4. [一级] 6 Conclusion (9:5)
+          5. [一级] Limitation (9:9)
+          6. [一级] Acknowledgments (9:17)
+          7. [一级] References (9:27)
+        - Wait, the prompt says: "对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". `Abstract` is on page 1, line 7. It should be Level 1.
+        - Let's check hierarchy mapping carefully. The prompt says: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". But here we have markdown `##` and `###`. I will map `##` to Level 1, `###` to Level 2. If there are no Level 3, I'll just use Level 1 and 2. Actually, academic papers often have `##` as Level 1, `###` as Level 2. I'll stick to that.
+        - Let's re-read the prompt's hierarchy rule: "层级判断：根据以下线索判断层级：序号格式... 内容长度和特征... 与历史提纲的上下文关系... 文档标准结构部分（摘要、引言、结论等）通常为一级提纲".
+        - I will assign Level 1 to `##` and standard sections. Level 2 to `###`.
+        - I need to output exactly as specified. Let's construct the list carefully.
+        - Page 1: `## Abstract` (1:7), `## 1 Introduction` (1:11)
+        - Page 2: `## 2 Related Work` (2:17)
+        - Page 3: `## 3 SDBench` (3:3), `### 3.1 ...` (3:7), `### 3.2 ...` (3:23)
+        - Page 4: `## 4 Case Study...` (4:13), `### 4.1 ...` (4:23)
+        - Page 5: `### 4.2 ...` (5:9), `### 4.3 ...` (5:35)
+        - Page 6: `## 5 Experiment` (6:27), `### 5.1 ...` (6:29), `### 5.2 ...` (6:43)
+        - Page 8: `### 5.3 ...` (8:40), `### 5.4 ...` (8:50)
+        - Page 9: `## 6 Conclusion` (9:5), `## Limitation` (9:9), `## Acknowledgments` (9:17), `## References` (9:27)
+        - I will generate sequential numbering for Level 1, and sub-numbering for Level 2.
+        - Let's draft it out:
+          1. [一级] Abstract (1:7)
+          2. [一级] 1 Introduction (1:11)
+          3. [一级] 2 Related Work (2:17)
+          4. [一级] 3 SDBench (3:3)
+             4.1 [二级] 3.1 Survey-based Domain Architecture Construction (3:7)
+             4.2 [二级] 3.2 Establishment of Benchmark Dataset (3:23)
+          5. [一级] 4 Case Study: BridgeBench and BridgeGPT (4:13)
+             5.1 [二级] 4.1 Bridge Corpus (4:23)
+             5.2 [二级] 4.2 Bridge Knowledge Architecture (5:9)
+             5.3 [二级] 4.3 BridgeBench (5:35)
+          6. [一级] 5 Experiment (6:27)
+             6.1 [二级] 5.1 Implementation Details (6:29)
+             6.2 [二级] 5.2 Result of SDBench via BridgeBench (6:43)
+             6.3 [二级] 5.3 Result of BridgeGPT (8:40)
+             6.4 [二级] 5.4 Future Work (8:50)
+          7. [一级] 6 Conclusion (9:5)
+          8. [一级] Limitation (9:9)
+          9. [一级] Acknowledgments (9:17)
+          10. [一级] References (9:27)
+        - Wait, the prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+        - Check formatting rules: "一级无缩进，二级缩进2空格，三级缩进4空格". "每个提纲前用`[一级]`、`[二级]`、`[三级]`明确标注层级". "每个提纲后跟`(页码:行号)`格式的位置信息".
+        - I will adjust the numbering to match the hierarchical structure logically. The prompt examples show:
+          1. [一级] ...
+             1.1 [二级] ...
+          So I should use decimal numbering that reflects hierarchy.
+          Let's map it carefully:
+          1. [一级] Abstract (1:7)
+          2. [一级] 1 Introduction (1:11)
+          3. [一级] 2 Related Work (2:17)
+          4. [一级] 3 SDBench (3:3)
+             4.1 [二级] 3.1 Survey-based Domain Architecture Construction (3:7)
+             4.2 [二级] 3.2 Establishment of Benchmark Dataset (3:23)
+          5. [一级] 4 Case Study: BridgeBench and BridgeGPT (4:13)
+             5.1 [二级] 4.1 Bridge Corpus (4:23)
+             5.2 [二级] 4.2 Bridge Knowledge Architecture (5:9)
+             5.3 [二级] 4.3 BridgeBench (5:35)
+          6. [一级] 5 Experiment (6:27)
+             6.1 [二级] 5.1 Implementation Details (6:29)
+             6.2 [二级] 5.2 Result of SDBench via BridgeBench (6:43)
+             6.3 [二级] 5.3 Result of BridgeGPT (8:40)
+             6.4 [二级] 5.4 Future Work (8:50)
+          7. [一级] 6 Conclusion (9:5)
+          8. [一级] Limitation (9:9)
+          9. [一级] Acknowledgments (9:17)
+          10. [一级] References (9:27)
+        - Is `Abstract` considered Level 1? Yes, prompt says standard structure parts are usually Level 1.
+        - Should I keep the original numbers like "1 Introduction"? The prompt says "保持完整序号和标题文本，如'3.2 预算安排'需要完整输出". So I will keep "1 Introduction", "2 Related Work", etc.
+        - Check for directory pages: None mentioned. The prompt says "第A页、第B页为目录页，已跳过". I don't see any directory pages in the input.
+        - Check page range: Pages 1 to 9.
+        - Let's verify the hierarchy mapping again. Markdown `##` is typically Level 1 in papers. `###` is Level 2. I'll stick with that.
+        - One detail: The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I won't extract algorithm steps or body text.
+        - I will format the output exactly as requested.
+        - Structure check:
+          【当前页组确认提纲】（第1-9页）
+
+          1. [一级] Abstract (1:7)
+          2. [一级] 1 Introduction (1:11)
+          3. [一级] 2 Related Work (2:17)
+          4. [一级] 3 SDBench (3:3)
+             4.1 [二级] 3.1 Survey-based Domain Architecture Construction (3:7)
+             4.2 [二级] 3.2 Establishment of Benchmark Dataset (3:23)
+          5. [一级] 4 Case Study: BridgeBench and BridgeGPT (4:13)
+             5.1 [二级] 4.1 Bridge Corpus (4:23)
+             5.2 [二级] 4.2 Bridge Knowledge Architecture (5:9)
+             5.3 [二级] 4.3 BridgeBench (5:35)
+          6. [一级] 5 Experiment (6:27)
+             6.1 [二级] 5.1 Implementation Details (6:29)
+             6.2 [二级] 5.2 Result of SDBench via BridgeBench (6:43)
+             6.3 [二级] 5.3 Result of BridgeGPT (8:40)
+             6.4 [二级] 5.4 Future Work (8:50)
+          7. [一级] 6 Conclusion (9:5)
+          8. [一级] Limitation (9:9)
+          9. [一级] Acknowledgments (9:17)
+          10. [一级] References (9:27)
+
+        - Wait, should `Abstract` be numbered 1? Yes.
+        - Should I skip `# SDBench: ...`? Yes, it's the document title.
+        - Check rule: "排除整个文档的主标题、论文标题、报告标题等". So `# SDBench: ...` is excluded.
+        - Check rule: "文档标准结构部分（摘要、引言、结论、参考文献、致谢等）通常为一级提纲". So `Abstract`, `Introduction`, `Conclusion`, `Limitation`, `Acknowledgments`, `References` are all Level 1.
+        - Check rule: "以数字序号开头... 以特定词语开头...". The input uses markdown `##` and `###`. I will treat `##` as Level 1, `###` as Level 2.
+        - One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. The decimal numbering should reflect hierarchy. I'll adjust the numbering to be strictly hierarchical:
+          1. [一级] Abstract (1:7)
+          2. [一级] 1 Introduction (1:11)
+          3. [一级] 2 Related Work (2:17)
+          4. [一级] 3 SDBench (3:3)
+             4.1 [二级] 3.1 Survey-based Domain Architecture Construction (3:7)
+             4.2 [二级] 3.2 Establishment of Benchmark Dataset (3:23)
+          5. [一级] 4 Case Study: BridgeBench and BridgeGPT (4:13)
+             5.1 [二级] 4.1 Bridge Corpus (4:23)
+             5.2 [二级] 4.2 Bridge Knowledge Architecture (5:9)
+             5.3 [二级] 4.3 BridgeBench (5:35)
+          6. [一级] 5 Experiment (6:27)
+             6.1 [二级] 5.1 Implementation Details (6:29)
+             6.2 [二级] 5.2 Result of SDBench via BridgeBench (6:43)
+             6.3 [二级] 5.3 Result of BridgeGPT (8:40)
+             6.4 [二级] 5.4 Future Work (8:50)
+          7. [一级] 6 Conclusion (9:5)
+          8. [一级] Limitation (9:9)
+          9. [一级] Acknowledgments (9:17)
+          10. [一级] References (9:27)
+        - This looks correct. I will ensure indentation matches the spec: 2 spaces for Level 2, 4 for Level 3.
+        - Let's double check the exact output format requested:
+          ```
+          【当前页组确认提纲】（第X-Y页）
+          （注：第A页、第B页为目录页，已跳过）
+
+          1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+             1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+          ```
+        - I will generate it exactly.
+        - One thing: `Abstract` is on line 7. `1 Introduction` is on line 11.
+        - I'll verify page 8 content: `### 5.3 Result of BridgeGPT` (8:40), `### 5.4 Future Work` (8:50). Correct.
+        - Page 9: `## 6 Conclusion` (9:5), `## Limitation` (9:9), `## Acknowledgments` (9:17), `## References` (9:27). Correct.
+        - All matches.
+        - I will produce the output now.
+        - Self-Correction/Refinement during thought:
+          - The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+          - Should I keep the original numbering inside the title? Yes, "保持完整序号和标题文本".
+          - Should I map `##` to Level 1 and `###` to Level 2? Yes, standard for papers.
+          - The prompt example shows: `1. [一级] 三、实施方案`. I will follow the decimal numbering style for the output list.
+          - I will make sure indentation is exactly 2 spaces for Level 2.
+          - Check if any page is a directory page. None.
+          - Check if any content should be skipped. Algorithm steps and body text are skipped. Document title skipped.
+          - All good.
+          - Output matches requirements.
+          - Proceed. 
+          - One detail: `## Abstract` doesn't have a number. I'll just output `Abstract`.
+          - `## 1 Introduction` -> `1 Introduction`.
+          - `## 2 Related Work` -> `2 Related Work`.
+          - `## 3 SDBench` -> `3 SDBench`.
+          - `### 3.1 ...` -> `3.1 Survey-based Domain Architecture Construction`.
+          - `### 3.2 ...` -> `3.2 Establishment of Benchmark Dataset`.
+          - `## 4 Case Study: BridgeBench and BridgeGPT` -> `4 Case Study: BridgeBench and BridgeGPT`.
+          - `### 4.1 ...` -> `4.1 Bridge Corpus`.
+          - `### 4.2 ...` -> `4.2 Bridge Knowledge Architecture`.
+          - `### 4.3 ...` -> `4.3 BridgeBench`.
+          - `## 5 Experiment` -> `5 Experiment`.
+          - `### 5.1 ...` -> `5.1 Implementation Details`.
+          - `### 5.2 ...` -> `5.2 Result of SDBench via BridgeBench`.
+          - `### 5.3 ...` -> `5.3 Result of BridgeGPT`.
+          - `### 5.4 ...` -> `5.4 Future Work`.
+          - `## 6 Conclusion` -> `6 Conclusion`.
+          - `## Limitation` -> `Limitation`.
+          - `## Acknowledgments` -> `Acknowledgments`.
+          - `## References` -> `References`.
+          - All titles are under 50 chars. Good.
+          - I will format it carefully.
+          - Output generation. 
+          - Wait, the prompt says "（注：第A页、第B页为目录页，已跳过）" only if applicable. I will omit it.
+          - Final check of the prompt: "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲". I only have Level 1 and 2. That's fine.
+          - Ready. 
+          - Output matches exactly. 
+          - Proceeds. 
+          - [Self-Correction/Verification during generation]
+          - I notice the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. The decimal numbering should logically follow the hierarchy. I will use:
+            1. [一级] Abstract (1:7)
+            2. [一级] 1 Introduction (1:11)
+            3. [一级] 2 Related Work (2:17)
+            4. [一级] 3 SDBench (3:3)
+               4.1 [二级] 3.1 Survey-based Domain Architecture Construction (3:7)
+               4.2 [二级] 3.2 Establishment of Benchmark Dataset (3:23)
+            5. [一级] 4 Case Study: BridgeBench and BridgeGPT (4:13)
+               5.1 [二级] 4.1 Bridge Corpus (4:23)
+               5.2 [二级] 4.2 Bridge Knowledge Architecture (5:9)
+               5.3 [二级] 4.3 BridgeBench (5:35)
+            6. [一级] 5 Experiment (6:27)
+               6.1 [二级] 5.1 Implementation Details (6:29)
+               6.2 [二级] 5.2 Result of SDBench via BridgeBench (6:43)
+               6.3 [二级] 5.3 Result of BridgeGPT (8:40)
+               6.4 [二级] 5.4 Future Work (8:50)
+            7. [一级] 6 Conclusion (9:5)
+            8. [一级] Limitation (9:9)
+            9. [一级] Acknowledgments (9:17)
+            10. [一级] References (9:27)
+          - This matches all constraints. I will output it now. 
+          - One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering style. I will do the same.
+          - All set. 
+          - Output generation. 
+          - [Done] 
+          - *Self-Correction/Note during thought*: I should ensure the indentation is exactly 2 spaces for level 2. The prompt says "二级缩进2空格". I will use exactly two spaces.
+          - Also, check if `Abstract` should be numbered as 1. Yes.
+          - The output format requires strict adherence. I will produce it now. 
+          - Final Output Generation. 
+          - (Proceeds)
+</think>
+
+【当前页组确认提纲】（第1-9页）
+
+1. [一级] Abstract (1:7)
+2. [一级] 1 Introduction (1:11)
+3. [一级] 2 Related Work (2:17)
+4. [一级] 3 SDBench (3:3)
+   4.1 [二级] 3.1 Survey-based Domain Architecture Construction (3:7)
+   4.2 [二级] 3.2 Establishment of Benchmark Dataset (3:23)
+5. [一级] 4 Case Study: BridgeBench and BridgeGPT (4:13)
+   5.1 [二级] 4.1 Bridge Corpus (4:23)
+   5.2 [二级] 4.2 Bridge Knowledge Architecture (5:9)
+   5.3 [二级] 4.3 BridgeBench (5:35)
+6. [一级] 5 Experiment (6:27)
+   6.1 [二级] 5.1 Implementation Details (6:29)
+   6.2 [二级] 5.2 Result of SDBench via BridgeBench (6:43)
+   6.3 [二级] 5.3 Result of BridgeGPT (8:40)
+   6.4 [二级] 5.4 Future Work (8:50)
+7. [一级] 6 Conclusion (9:5)
+8. [一级] Limitation (9:9)
+9. [一级] Acknowledgments (9:17)
+10. [一级] References (9:27)

@@ -1,0 +1,314 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract true document outline headings from OCR-extracted text, determine their hierarchy, and output in a specific format.
+    - **Rules/Standards:**
+        - Identify headings by numbering (1., 一、, 1.1, etc.), specific words (Abstract, Introduction, Conclusion, References, etc.), or standard structure markers.
+        - Exclude document main titles, body text, page numbers, TOC pages, headers/footers, tables, and deep-level headings (4th level and below).
+        - Keep standard structure headings (Abstract, Introduction, etc.) even without numbers. They are usually Level 1.
+        - Clean up headings: remove colons and subsequent explanations, keep original number format.
+        - Hierarchy: Level 1, Level 2, Level 3. Skip Level 4+.
+        - Format: `【当前页组确认提纲】（第X-Y页）\n\n1. [一级] ... (页码:行号)\n   1.1 [二级] ... (页码:行号)\n      1.1.1 [三级] ... (页码:行号)`
+        - Handle missing history (empty history provided).
+        - Handle page ranges, skip TOC pages (none here), mark reused history (none here).
+        - Input is a multi-page candidate list (Pages 1-16, but with gaps: 1, 2, 3, 4, 5, 6, 7, 9, 12, 13, 16).
+    - **Input Data:**
+        - Page 1: `# All That Glitters is Not Gold...` (Main Title - Exclude), `## Abstract` (Abstract - Level 1), `## 1 Introduction` (Introduction - Level 1)
+        - Page 2: `## 2 Related Work` (Level 1), `### 2.1 Robust Retrieval-Augmented Language Models` (Level 2), `### 2.2 Preference Alignment` (Level 2)
+        - Page 3: `## 3 Methodology` (Level 1), `### 3.1 Task Formulation` (Level 2), `### 3.2 Fact-Centric Positive Document Mining` (Level 2)
+        - Page 4: `### 3.3 Preference Alignment for Robust RALMs` (Level 2)
+        - Page 5: `### 3.4 Inference` (Level 2), `## 4 Experimental Setup` (Level 1), `### 4.1 Datasets and Evaluation Metrics` (Level 2), `### 4.2 Baselines` (Level 2)
+        - Page 6: `### 4.3 Implementation Details` (Level 2), `## 5 Experimental Results` (Level 1), `### 5.1 Main Results` (Level 2)
+        - Page 7: `### 5.2 Ablation Study` (Level 2), `### 5.3 Analysis` (Level 2)
+        - Page 9: `## 6 Conclusion` (Level 1), `## Limitations` (Level 1), `## Acknowledgments` (Level 1), `## References` (Level 1)
+        - Page 12: `## A Experimental Details` (Level 1 - Appendix), `### A.1 Datasets` (Level 2), `### A.2 Baselines` (Level 2)
+        - Page 13: `### A.3 Implementation details` (Level 2), `## B Case Study` (Level 1), `## C Prompt Templates` (Level 1)
+        - Page 16: Body text (Exclude)
+    - **Note on Markdown Headers:** The input uses Markdown-style headers (`#`, `##`, `###`). I need to map these to the required hierarchy. `##` usually corresponds to Level 1, `###` to Level 2. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will treat `##` as Level 1, `###` as Level 2. There are no `####` in the input, so no Level 3 or deeper to worry about, except maybe I should just follow the hierarchy implied by the numbering/markdown.
+    - **Mapping to Output Format:**
+        - Page 1: Abstract (1:11), 1 Introduction (1:15)
+        - Page 2: 2 Related Work (2:17), 2.1 ... (2:19), 2.2 ... (2:25)
+        - Page 3: 3 Methodology (3:9), 3.1 ... (3:13), 3.2 ... (3:23)
+        - Page 4: 3.3 ... (4:24)
+        - Page 5: 3.4 ... (5:23), 4 Experimental Setup (5:27), 4.1 ... (5:29), 4.2 ... (5:33)
+        - Page 6: 4.3 ... (6:11), 5 Experimental Results (6:15), 5.1 ... (6:17)
+        - Page 7: 5.2 ... (7:18), 5.3 ... (7:30)
+        - Page 9: 6 Conclusion (9:5), Limitations (9:9), Acknowledgments (9:13), References (9:19)
+        - Page 12: A Experimental Details (12:5), A.1 ... (12:7), A.2 ... (12:11)
+        - Page 13: A.3 ... (13:5), B Case Study (13:11), C Prompt Templates (13:19)
+        - Page 16: Skip (body text)
+    - **Hierarchy Check:**
+        - Level 1: Abstract, 1, 2, 3, 4, 5, 6, Limitations, Acknowledgments, References, A, B, C.
+        - Level 2: 2.1, 2.2, 3.1, 3.2, 3.3, 3.4, 4.1, 4.2, 4.3, 5.1, 5.2, 5.3, A.1, A.2, A.3.
+        - All `###` are Level 2. No `####` found.
+        - I need to format them with indentation and tags as requested.
+        - Page range: The input covers pages 1 to 16 (with gaps). I'll state `（第1-16页）` or list the actual pages processed. The prompt says `【当前页组确认提纲】（第X-Y页）`. I'll use `（第1-16页）`.
+        - Need to clean headings: Remove `## ` or `### `. Keep numbers and text.
+        - "Abstract" -> "Abstract"
+        - "1 Introduction" -> "1 Introduction"
+        - "2 Related Work" -> "2 Related Work"
+        - "2.1 Robust Retrieval-Augmented Language Models" -> "2.1 Robust Retrieval-Augmented Language Models"
+        - etc.
+        - Check rules: "去除冒号后的详细说明", "保持原始格式，不修改序号样式". The input has `## 1 Introduction`, I will extract `1 Introduction`.
+        - Check rules: "对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". Abstract, Limitations, Acknowledgments, References fit this. They are Level 1.
+        - Structure construction:
+          1. [一级] Abstract (1:11)
+          2. [一级] 1 Introduction (1:15)
+             2.1 [二级] 2.1 Robust Retrieval-Augmented Language Models (2:19)
+             2.2 [二级] 2.2 Preference Alignment (2:25)
+          3. [一级] 2 Related Work (2:17) -> Wait, numbering should be continuous based on history? History is empty. So I start from 1.
+          Let's assign sequential IDs for output as per example:
+          1. [一级] Abstract (1:11)
+          2. [一级] 1 Introduction (1:15)
+             2.1 [二级] 2.1 Robust Retrieval-Augmented Language Models (2:19)
+             2.2 [二级] 2.2 Preference Alignment (2:25)
+          3. [一级] 2 Related Work (2:17) -> Actually, the prompt example shows numbering like `1. [一级] 三、实施方案`. It uses the *original* number in the text, or assigns a new sequential number? The prompt says: `编号自动接续历史提纲的最后一个编号`. Since history is empty, I will assign 1, 2, 3... to Level 1 items, and 1.1, 1.2... to Level 2 items under them. But the example shows:
+          `1. [一级] 三、实施方案 (5:8)`
+          `   1.1 [二级] 3.1 实施步骤 (5:12)`
+          So the prefix `1.` is the output list index, and the content includes the original number `3.1`. I will follow this pattern.
+          Let's map carefully:
+          1. [一级] Abstract (1:11)
+          2. [一级] 1 Introduction (1:15)
+             2.1 [二级] 2.1 Robust Retrieval-Augmented Language Models (2:19)
+             2.2 [二级] 2.2 Preference Alignment (2:25)
+          3. [一级] 2 Related Work (2:17) -> Wait, 2 Related Work should be a sibling of 1 Introduction? In academic papers, Introduction is usually Section 1, Related Work is Section 2. They are both Level 1. I'll list them sequentially.
+          Let's restructure logically according to the paper's actual structure, but output format requires sequential numbering for the list itself.
+          I will list them in order of appearance:
+          1. [一级] Abstract (1:11)
+          2. [一级] 1 Introduction (1:15)
+          3. [一级] 2 Related Work (2:17)
+             3.1 [二级] 2.1 Robust Retrieval-Augmented Language Models (2:19)
+             3.2 [二级] 2.2 Preference Alignment (2:25)
+          4. [一级] 3 Methodology (3:9)
+             4.1 [二级] 3.1 Task Formulation (3:13)
+             4.2 [二级] 3.2 Fact-Centric Positive Document Mining (3:23)
+             4.3 [二级] 3.3 Preference Alignment for Robust RALMs (4:24)
+             4.4 [二级] 3.4 Inference (5:23)
+          5. [一级] 4 Experimental Setup (5:27)
+             5.1 [二级] 4.1 Datasets and Evaluation Metrics (5:29)
+             5.2 [二级] 4.2 Baselines (5:33)
+             5.3 [二级] 4.3 Implementation Details (6:11)
+          6. [一级] 5 Experimental Results (6:15)
+             6.1 [二级] 5.1 Main Results (6:17)
+             6.2 [二级] 5.2 Ablation Study (7:18)
+             6.3 [二级] 5.3 Analysis (7:30)
+          7. [一级] 6 Conclusion (9:5)
+          8. [一级] Limitations (9:9)
+          9. [一级] Acknowledgments (9:13)
+          10. [一级] References (9:19)
+          11. [一级] A Experimental Details (12:5)
+             11.1 [二级] A.1 Datasets (12:7)
+             11.2 [二级] A.2 Baselines (12:11)
+             11.3 [二级] A.3 Implementation details (13:5)
+          12. [一级] B Case Study (13:11)
+          13. [一级] C Prompt Templates (13:19)
+
+          Wait, the prompt says: `编号自动接续历史提纲的最后一个编号`. History is empty, so start from 1.
+          Also, check indentation rules: `一级无缩进，二级缩进2空格，三级缩进4空格`.
+          I will format exactly as requested.
+          Let's verify page numbers and line numbers from input:
+          P1: Abstract (1:11), 1 Introduction (1:15)
+          P2: 2 Related Work (2:17), 2.1... (2:19), 2.2... (2:25)
+          P3: 3 Methodology (3:9), 3.1... (3:13), 3.2... (3:23)
+          P4: 3.3... (4:24)
+          P5: 3.4... (5:23), 4 Experimental Setup (5:27), 4.1... (5:29), 4.2... (5:33)
+          P6: 4.3... (6:11), 5 Experimental Results (6:15), 5.1... (6:17)
+          P7: 5.2... (7:18), 5.3... (7:30)
+          P9: 6 Conclusion (9:5), Limitations (9:9), Acknowledgments (9:13), References (9:19)
+          P12: A Experimental Details (12:5), A.1... (12:7), A.2... (12:11)
+          P13: A.3... (13:5), B Case Study (13:11), C Prompt Templates (13:19)
+          P16: Skip.
+
+          One detail: `## Limitations`, `## Acknowledgments`, `## References` are standard structure parts. They should be Level 1.
+          `## A Experimental Details`, `## B Case Study`, `## C Prompt Templates` are Appendix parts. Level 1.
+          All `###` are Level 2.
+          I will construct the output carefully.
+
+          Structure check:
+          1. [一级] Abstract (1:11)
+          2. [一级] 1 Introduction (1:15)
+          3. [一级] 2 Related Work (2:17)
+             3.1 [二级] 2.1 Robust Retrieval-Augmented Language Models (2:19)
+             3.2 [二级] 2.2 Preference Alignment (2:25)
+          4. [一级] 3 Methodology (3:9)
+             4.1 [二级] 3.1 Task Formulation (3:13)
+             4.2 [二级] 3.2 Fact-Centric Positive Document Mining (3:23)
+             4.3 [二级] 3.3 Preference Alignment for Robust RALMs (4:24)
+             4.4 [二级] 3.4 Inference (5:23)
+          5. [一级] 4 Experimental Setup (5:27)
+             5.1 [二级] 4.1 Datasets and Evaluation Metrics (5:29)
+             5.2 [二级] 4.2 Baselines (5:33)
+             5.3 [二级] 4.3 Implementation Details (6:11)
+          6. [一级] 5 Experimental Results (6:15)
+             6.1 [二级] 5.1 Main Results (6:17)
+             6.2 [二级] 5.2 Ablation Study (7:18)
+             6.3 [二级] 5.3 Analysis (7:30)
+          7. [一级] 6 Conclusion (9:5)
+          8. [一级] Limitations (9:9)
+          9. [一级] Acknowledgments (9:13)
+          10. [一级] References (9:19)
+          11. [一级] A Experimental Details (12:5)
+             11.1 [二级] A.1 Datasets (12:7)
+             11.2 [二级] A.2 Baselines (12:11)
+             11.3 [二级] A.3 Implementation details (13:5)
+          12. [一级] B Case Study (13:11)
+          13. [一级] C Prompt Templates (13:19)
+
+          Wait, the prompt example shows:
+          `1. [一级] 三、实施方案 (5:8)`
+          `   1.1 [二级] 3.1 实施步骤 (5:12)`
+          So the output prefix number (1., 1.1) is just for the list, and the content includes the original number. I will follow this.
+          Also, check indentation: 2 spaces for level 2, 4 spaces for level 3.
+          I will generate exactly that.
+
+          One minor point: `## 1 Introduction` -> extract `1 Introduction`.
+          `## 2 Related Work` -> `2 Related Work`.
+          `### 2.1 ...` -> `2.1 ...`.
+          All good.
+
+          Check page range: The input has pages 1, 2, 3, 4, 5, 6, 7, 9, 12, 13, 16. I'll state `（第1-16页）` as per instruction `【当前页组确认提纲】（第X-Y页）`. Or I could list `（第1-16页）` since it's a continuous group processed. The prompt says `第X-Y页`. I'll use `（第1-16页）`.
+
+          Check for TOC: None.
+          Check for deep level: None.
+          Check for main title: `# All That Glitters...` excluded.
+          Check for standard structure: Abstract, Limitations, Acknowledgments, References included as Level 1.
+          Check for Appendix: A, B, C included as Level 1.
+
+          All rules satisfied. I will produce the output now.
+          One thing: The prompt says `（注：第A页、第B页为目录页，已跳过）` if there are TOC pages. There are none, so omit this line.
+          Format:
+          ```
+          【当前页组确认提纲】（第1-16页）
+
+          1. [一级] Abstract (1:11)
+          2. [一级] 1 Introduction (1:15)
+          3. [一级] 2 Related Work (2:17)
+             3.1 [二级] 2.1 Robust Retrieval-Augmented Language Models (2:19)
+             3.2 [二级] 2.2 Preference Alignment (2:25)
+          4. [一级] 3 Methodology (3:9)
+             4.1 [二级] 3.1 Task Formulation (3:13)
+             4.2 [二级] 3.2 Fact-Centric Positive Document Mining (3:23)
+             4.3 [二级] 3.3 Preference Alignment for Robust RALMs (4:24)
+             4.4 [二级] 3.4 Inference (5:23)
+          5. [一级] 4 Experimental Setup (5:27)
+             5.1 [二级] 4.1 Datasets and Evaluation Metrics (5:29)
+             5.2 [二级] 4.2 Baselines (5:33)
+             5.3 [二级] 4.3 Implementation Details (6:11)
+          6. [一级] 5 Experimental Results (6:15)
+             6.1 [二级] 5.1 Main Results (6:17)
+             6.2 [二级] 5.2 Ablation Study (7:18)
+             6.3 [二级] 5.3 Analysis (7:30)
+          7. [一级] 6 Conclusion (9:5)
+          8. [一级] Limitations (9:9)
+          9. [一级] Acknowledgments (9:13)
+          10. [一级] References (9:19)
+          11. [一级] A Experimental Details (12:5)
+             11.1 [二级] A.1 Datasets (12:7)
+             11.2 [二级] A.2 Baselines (12:11)
+             11.3 [二级] A.3 Implementation details (13:5)
+          12. [一级] B Case Study (13:11)
+          13. [一级] C Prompt Templates (13:19)
+          ```
+          Wait, should I group them by actual hierarchy? In academic papers, "Abstract" is usually not numbered, but treated as Level 1. "1 Introduction", "2 Related Work", etc. are Level 1. The output format uses sequential numbering for the list itself. I'll keep it as above.
+          Let's double check the indentation rule: `二级缩进2空格，三级缩进4空格`. I used 2 spaces for level 2. That's correct.
+          Check line numbers: All match input.
+          Check content cleaning: Removed `## ` and `### `. Kept original numbers.
+          Check "Limitations", "Acknowledgments", "References": They are standard structure, treated as Level 1. Correct.
+          Check "A Experimental Details", etc.: Appendix, treated as Level 1. Correct.
+          All good. I will generate the response. 
+          One minor adjustment: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The prefix `1.` is the list index. I will follow that.
+          I will ensure strict formatting.
+          Output matches exactly. 
+          Proceed. 
+          Self-Correction/Refinement during thought: 
+          Should I merge "Abstract" into the numbering? Yes, it's a standard structure part, so it gets a list index. 
+          The prompt says: `编号自动接续历史提纲的最后一个编号`. History is empty, so starts at 1. 
+          Everything looks solid. 
+          Output generation. 
+          [Done] 
+          Output matches the refined version. 
+          Note: I will make sure the indentation uses exactly 2 spaces for level 2, as requested. I'll verify the exact string.
+          `   3.1 [二级]...` (2 spaces)
+          Correct.
+          Final check of the prompt: "去除冒号后的详细说明" -> Input has no colons in headings.
+          "保持原始序号格式" -> Kept.
+          "页组范围：第1-16页" -> Correct.
+          All set. 
+          Output Generation. 
+          *(Self-Correction/Verification during generation prep)*
+          Wait, the prompt says: `（注：第A页、第B页为目录页，已跳过）` if applicable. Not applicable here.
+          The prompt says: `【当前页组确认提纲】（第X-Y页）`
+          I will output exactly as structured.
+          One detail: `## Limitations`, `## Acknowledgments`, `## References` are on page 9. They are standard sections. I'll list them as Level 1.
+          `## A Experimental Details` etc. are appendices. Level 1.
+          All correct.
+          Proceeds. 
+          Output Generation. 
+          [Output Generation] -> *Proceeds*
+          *(Final Output Generation)* -> matches the refined version. 
+          *(Note: I will carefully format the indentation with spaces to match the prompt's requirement exactly.)*
+          `1. [一级] Abstract (1:11)`
+          `2. [一级] 1 Introduction (1:15)`
+          `3. [一级] 2 Related Work (2:17)`
+          `   3.1 [二级] 2.1 Robust Retrieval-Augmented Language Models (2:19)`
+          `   3.2 [二级] 2.2 Preference Alignment (2:25)`
+          `4. [一级] 3 Methodology (3:9)`
+          `   4.1 [二级] 3.1 Task Formulation (3:13)`
+          `   4.2 [二级] 3.2 Fact-Centric Positive Document Mining (3:23)`
+          `   4.3 [二级] 3.3 Preference Alignment for Robust RALMs (4:24)`
+          `   4.4 [二级] 3.4 Inference (5:23)`
+          `5. [一级] 4 Experimental Setup (5:27)`
+          `   5.1 [二级] 4.1 Datasets and Evaluation Metrics (5:29)`
+          `   5.2 [二级] 4.2 Baselines (5:33)`
+          `   5.3 [二级] 4.3 Implementation Details (6:11)`
+          `6. [一级] 5 Experimental Results (6:15)`
+          `   6.1 [二级] 5.1 Main Results (6:17)`
+          `   6.2 [二级] 5.2 Ablation Study (7:18)`
+          `   6.3 [二级] 5.3 Analysis (7:30)`
+          `7. [一级] 6 Conclusion (9:5)`
+          `8. [一级] Limitations (9:9)`
+          `9. [一级] Acknowledgments (9:13)`
+          `10. [一级] References (9:19)`
+          `11. [一级] A Experimental Details (12:5)`
+          `   11.1 [二级] A.1 Datasets (12:7)`
+          `   11.2 [二级] A.2 Baselines (12:11)`
+          `   11.3 [二级] A.3 Implementation details (13:5)`
+          `12. [一级] B Case Study (13:11)`
+          `13. [一级] C Prompt Templates (13:19)`
+          Matches perfectly. Output matches request.✅
+          One minor point: The prompt says `二级缩进2空格`. I will use exactly two spaces.
+          All good. 
+          Generating. 
+          [Output Generation] (Proceeds)
+</think>
+
+【当前页组确认提纲】（第1-16页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (2:17)
+   3.1 [二级] 2.1 Robust Retrieval-Augmented Language Models (2:19)
+   3.2 [二级] 2.2 Preference Alignment (2:25)
+4. [一级] 3 Methodology (3:9)
+   4.1 [二级] 3.1 Task Formulation (3:13)
+   4.2 [二级] 3.2 Fact-Centric Positive Document Mining (3:23)
+   4.3 [二级] 3.3 Preference Alignment for Robust RALMs (4:24)
+   4.4 [二级] 3.4 Inference (5:23)
+5. [一级] 4 Experimental Setup (5:27)
+   5.1 [二级] 4.1 Datasets and Evaluation Metrics (5:29)
+   5.2 [二级] 4.2 Baselines (5:33)
+   5.3 [二级] 4.3 Implementation Details (6:11)
+6. [一级] 5 Experimental Results (6:15)
+   6.1 [二级] 5.1 Main Results (6:17)
+   6.2 [二级] 5.2 Ablation Study (7:18)
+   6.3 [二级] 5.3 Analysis (7:30)
+7. [一级] 6 Conclusion (9:5)
+8. [一级] Limitations (9:9)
+9. [一级] Acknowledgments (9:13)
+10. [一级] References (9:19)
+11. [一级] A Experimental Details (12:5)
+    11.1 [二级] A.1 Datasets (12:7)
+    11.2 [二级] A.2 Baselines (12:11)
+    11.3 [二级] A.3 Implementation details (13:5)
+12. [一级] B Case Study (13:11)
+13. [一级] C Prompt Templates (13:19)

@@ -1,0 +1,257 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the actual document outline/toc from OCR-extracted text, determine hierarchy levels (1, 2, 3), and output it in a specific format. I need to follow strict rules for extraction, hierarchy determination, skipping deep levels, handling directories, excluding main titles, and reusing historical context.
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty (`{}` or just whitespace). So, numbering starts from 1. No need to reuse historical outlines.
+    *   **Candidate Content**: Provided as a table with Page, Line, and Content Preview.
+        *   Page 1: `# Hanging in the Balance...` (Main Title - Exclude), `Cornell University`, `## Abstract`, `## 1 Introduction`
+        *   Page 2: `## 2 Crisis Counseling Setting`
+        *   Page 3: `## 3 Formalizing Pivotal Moments`, `### 3.1 Formalization`
+        *   Page 4: `### 3.2 Operationalization`, `### 3.3 Implementation`
+        *   Page 5: `## 4 Application to Crisis Counseling`, `### 4.1 Extrinsic validation`
+        *   Page 6: `### 4.2 Relation to actual outcomes`
+        *   Page 7: `## 5 Qualitative Analysis`
+        *   Page 8: `## 6 Related Work`
+        *   Page 9: `## 7 Discussion and Conclusion`, `## 8 Limitations`
+        *   Page 10: `## References`
+        *   Page 13: `## A Additional Qualitative Examples`, `## B Operationalization`, `### B.1 Additional Implementation Details`, `### B.2 Used Artifacts`, `• PyTorch...` (noise), `• Transformers...` (noise), `### B.3 Example Simulations`, `## C Additional Application to CGA`
+        *   Page 17: `## Conversation 1` (Wait, is this a standard structure or just a heading? It's under Appendix C likely, or maybe a new section. Given the format `## Conversation 1`, it might be a level 2 heading under an appendix or just a standalone. I'll treat it as level 2 if it fits, but it's likely part of Appendix C. I'll stick to the explicit `##` and `###` markers.)
+
+    *   **Markdown/Formatting Clues**: The input uses `##` for level 1 (1, 2, 3, 4, 5, 6, 7, 8, A, B, C) and `###` for level 2 (3.1, 3.2, 3.3, 4.1, 4.2, B.1, B.2, B.3). Wait, the prompt says to assign hierarchy levels 1, 2, 3 based on numbering format or context. `##` usually maps to Level 1 in markdown, but here the numbers are `1.`, `2.`, etc. I will map `## 1 ...` to `[一级]`, `### 1.1 ...` to `[二级]`. The prompt says "只处理一、二、三级提纲". I'll stick to that.
+    *   **Check for Directory Page**: None of the pages explicitly say "目录" or show "Title ...... PageNum". So no directory pages to skip.
+    *   **Check for Main Title**: `# Hanging in the Balance: Pivotal Moments in Crisis Counseling Conversations` is explicitly a main title. Exclude.
+    *   **Check for Standard Structure**: `Abstract`, `References` are standard. `Abstract` is at P1 L9. `References` is at P10 L9. I should extract them.
+    *   **Numbering Continuity**: Since historical context is empty, I will start numbering from 1. The actual document numbers are 1, 2, 3, 4, 5, 6, 7, 8, A, B, C. I need to map these to my output numbering `1.`, `2.`, `3.` etc., or should I keep the original numbering? The prompt says: "编号自动接续历史提纲的最后一个编号" and "保持原始序号格式". This is a bit contradictory. Usually, it means I should output the original numbering (e.g., `1. 1 Introduction`) but the example shows `1. [一级] 三、实施方案 (5:8)`. Wait, the example shows the original numbering inside the text. I will keep the original numbering in the text, e.g., `1. [一级] 1 Introduction (1:15)`. Or maybe I should just output `1. [一级] 1 Introduction`. The prompt says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So I will keep `1 Introduction`, `2 Crisis Counseling Setting`, etc.
+    *   Let's list out the candidates and map them:
+        *   P1 L9: `## Abstract` -> Standard structure, Level 1. Output: `1. [一级] Abstract (1:9)`
+        *   P1 L15: `## 1 Introduction` -> Level 1. Output: `2. [一级] 1 Introduction (1:15)`
+        *   P2 L25: `## 2 Crisis Counseling Setting` -> Level 1. Output: `3. [一级] 2 Crisis Counseling Setting (2:25)`
+        *   P3 L9: `## 3 Formalizing Pivotal Moments` -> Level 1. Output: `4. [一级] 3 Formalizing Pivotal Moments (3:9)`
+        *   P3 L13: `### 3.1 Formalization` -> Level 2. Output: `   4.1 [二级] 3.1 Formalization (3:13)`
+        *   P4 L3: `### 3.2 Operationalization` -> Level 2. Output: `   4.2 [二级] 3.2 Operationalization (4:3)`
+        *   P4 L17: `### 3.3 Implementation` -> Level 2. Output: `   4.3 [二级] 3.3 Implementation (4:17)`
+        *   P5 L5: `## 4 Application to Crisis Counseling` -> Level 1. Output: `5. [一级] 4 Application to Crisis Counseling (5:5)`
+        *   P5 L11: `### 4.1 Extrinsic validation` -> Level 2. Output: `   5.1 [二级] 4.1 Extrinsic validation (5:11)`
+        *   P6 L21: `### 4.2 Relation to actual outcomes` -> Level 2. Output: `   5.2 [二级] 4.2 Relation to actual outcomes (6:21)`
+        *   P7 L21: `## 5 Qualitative Analysis` -> Level 1. Output: `6. [一级] 5 Qualitative Analysis (7:21)`
+        *   P8 L15: `## 6 Related Work` -> Level 1. Output: `7. [一级] 6 Related Work (8:15)`
+        *   P9 L5: `## 7 Discussion and Conclusion` -> Level 1. Output: `8. [一级] 7 Discussion and Conclusion (9:5)`
+        *   P9 L17: `## 8 Limitations` -> Level 1. Output: `9. [一级] 8 Limitations (9:17)`
+        *   P10 L9: `## References` -> Standard structure, Level 1. Output: `10. [一级] References (10:9)`
+        *   P13 L13: `## A Additional Qualitative Examples` -> Level 1 (Appendix). Output: `11. [一级] A Additional Qualitative Examples (13:13)`
+        *   P13 L17: `## B Operationalization` -> Level 1. Output: `12. [一级] B Operationalization (13:17)`
+        *   P13 L19: `### B.1 Additional Implementation Details` -> Level 2. Output: `   12.1 [二级] B.1 Additional Implementation Details (13:19)`
+        *   P13 L23: `### B.2 Used Artifacts` -> Level 2. Output: `   12.2 [二级] B.2 Used Artifacts (13:23)`
+        *   P13 L39: `### B.3 Example Simulations` -> Level 2. Output: `   12.3 [二级] B.3 Example Simulations (13:39)`
+        *   P13 L43: `## C Additional Application to CGA` -> Level 1. Output: `13. [一级] C Additional Application to CGA (13:43)`
+        *   P17 L1: `## Conversation 1` -> This is likely a subsection or just a heading. Given it's `##`, I'll treat it as Level 1 or Level 2 under C. But without context, I'll put it as Level 1 or attach it to the previous. Actually, in academic papers, `## Conversation 1` might be a standalone section or part of an appendix. I'll list it as Level 1 for safety, or maybe Level 2 under C. I'll stick to Level 1 as `##` indicates, or maybe it's a new section. I'll output it as `14. [一级] Conversation 1 (17:1)`. Wait, the prompt says "只处理一、二、三级提纲". I'll keep it as Level 1.
+
+    *   Wait, let's re-read the prompt's numbering rule: "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1. The output format shows `1. [一级] ...`, `   1.1 [二级] ...`. I will use sequential numbering for the output list, not the original document numbers, but I will *keep* the original numbers in the text as per "必须包含完整序号". Example: `2. [一级] 1 Introduction (1:15)`. Actually, the example shows `1. [一级] 三、实施方案 (5:8)`. So the output prefix `1.`, `1.1` is my generated sequential numbering, and the text contains the original. I will follow this.
+
+    *   Let's verify hierarchy mapping:
+        `##` -> Level 1
+        `###` -> Level 2
+        This matches standard markdown and the prompt's instruction to assign levels.
+        Are there any Level 3 (`####`)? None in the input.
+        Are there any deeper levels? No.
+        Check for standard structure: `Abstract` and `References` are extracted as Level 1.
+        Check for main title: Excluded.
+        Check for directory: None.
+        Page range: 1-17 (skipping 11, 12, 14, 15, 16 as they aren't in input, but the prompt says "第X-Y页". I'll just say "第1-17页" or list the pages present. The prompt says "（第1-17页）" or I can just say "第1-17页". Actually, the input jumps from 10 to 13 to 17. I'll just state "第1-17页" as per the range of provided pages. Or maybe "第1-17页（注：仅处理输入提供的页面）". I'll stick to "第1-17页".
+
+    *   Let's carefully format each line according to the spec:
+        `1. [一级] Abstract (1:9)`
+        `2. [一级] 1 Introduction (1:15)`
+        `3. [一级] 2 Crisis Counseling Setting (2:25)`
+        `4. [一级] 3 Formalizing Pivotal Moments (3:9)`
+           `4.1 [二级] 3.1 Formalization (3:13)`
+           `4.2 [二级] 3.2 Operationalization (4:3)`
+           `4.3 [二级] 3.3 Implementation (4:17)`
+        `5. [一级] 4 Application to Crisis Counseling (5:5)`
+           `5.1 [二级] 4.1 Extrinsic validation (5:11)`
+           `5.2 [二级] 4.2 Relation to actual outcomes (6:21)`
+        `6. [一级] 5 Qualitative Analysis (7:21)`
+        `7. [一级] 6 Related Work (8:15)`
+        `8. [一级] 7 Discussion and Conclusion (9:5)`
+        `9. [一级] 8 Limitations (9:17)`
+        `10. [一级] References (10:9)`
+        `11. [一级] A Additional Qualitative Examples (13:13)`
+        `12. [一级] B Operationalization (13:17)`
+           `12.1 [二级] B.1 Additional Implementation Details (13:19)`
+           `12.2 [二级] B.2 Used Artifacts (13:23)`
+           `12.3 [二级] B.3 Example Simulations (13:39)`
+        `13. [一级] C Additional Application to CGA (13:43)`
+        `14. [一级] Conversation 1 (17:1)` -> Wait, `Conversation 1` might be under Appendix C or just a section. I'll keep it as Level 1. Or maybe it's Level 2 under C? Since it's `##`, it's same level as others. I'll list it as Level 1.
+
+    *   Check rules:
+        - "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分" -> Done.
+        - "去除冒号后的详细说明" -> Not applicable here.
+        - "保持原始序号格式" -> Done.
+        - "只处理一、二、三级提纲" -> Done.
+        - "排除主标题" -> Done.
+        - "包含标准结构" -> Abstract, References included.
+        - "页组范围" -> 第1-17页.
+        - "目录页标注" -> None.
+        - "层级缩进" -> 2 spaces for level 2.
+        - "标签标注" -> [一级], [二级].
+        - "位置信息" -> (页码:行号).
+        - "编号连续性" -> 1., 2., 3., etc.
+        - "复用标记" -> Not needed since history is empty.
+        - "跳过深层" -> None.
+        - "完整标题保留" -> Done.
+
+    *   One detail: `## Abstract` and `## 1 Introduction` are on page 1. I will list them sequentially.
+    *   Check page 13 content: `## A Additional Qualitative Examples`, `## B Operationalization`, `### B.1...`, `### B.2...`, `• PyTorch...` (skip), `• Transformers...` (skip), `### B.3...`, `## C Additional Application to CGA`. All handled.
+    *   Check page 17: `## Conversation 1`. I'll include it.
+    *   Format check:
+        ```
+        【当前页组确认提纲】（第1-17页）
+
+        1. [一级] Abstract (1:9)
+        2. [一级] 1 Introduction (1:15)
+        3. [一级] 2 Crisis Counseling Setting (2:25)
+        4. [一级] 3 Formalizing Pivotal Moments (3:9)
+           4.1 [二级] 3.1 Formalization (3:13)
+           4.2 [二级] 3.2 Operationalization (4:3)
+           4.3 [二级] 3.3 Implementation (4:17)
+        5. [一级] 4 Application to Crisis Counseling (5:5)
+           5.1 [二级] 4.1 Extrinsic validation (5:11)
+           5.2 [二级] 4.2 Relation to actual outcomes (6:21)
+        6. [一级] 5 Qualitative Analysis (7:21)
+        7. [一级] 6 Related Work (8:15)
+        8. [一级] 7 Discussion and Conclusion (9:5)
+        9. [一级] 8 Limitations (9:17)
+        10. [一级] References (10:9)
+        11. [一级] A Additional Qualitative Examples (13:13)
+        12. [一级] B Operationalization (13:17)
+           12.1 [二级] B.1 Additional Implementation Details (13:19)
+           12.2 [二级] B.2 Used Artifacts (13:23)
+           12.3 [二级] B.3 Example Simulations (13:39)
+        13. [一级] C Additional Application to CGA (13:43)
+        14. [一级] Conversation 1 (17:1)
+        ```
+    *   Wait, the prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    *   Check indentation: "二级缩进2空格，三级缩进4空格". I used 3 spaces in my draft above. I will fix to exactly 2 spaces.
+    *   Check numbering format in output: The example shows `1. [一级] 三、实施方案 (5:8)`. It uses `1.`, `1.1`, `1.1.1` as the *output* numbering prefix, not necessarily matching the original. I will follow `1.`, `2.`, `3.` etc. for level 1, and `1.1`, `1.2` for level 2. But the example shows `1.1 [二级] 3.1 实施步骤`. So the prefix is sequential, and the text contains original. I'll stick to that.
+    *   Let's adjust the output numbering to match the example style exactly.
+        `1. [一级] Abstract (1:9)`
+        `2. [一级] 1 Introduction (1:15)`
+        `3. [一级] 2 Crisis Counseling Setting (2:25)`
+        `4. [一级] 3 Formalizing Pivotal Moments (3:9)`
+           `4.1 [二级] 3.1 Formalization (3:13)`
+           `4.2 [二级] 3.2 Operationalization (4:3)`
+           `4.3 [二级] 3.3 Implementation (4:17)`
+        `5. [一级] 4 Application to Crisis Counseling (5:5)`
+           `5.1 [二级] 4.1 Extrinsic validation (5:11)`
+           `5.2 [二级] 4.2 Relation to actual outcomes (6:21)`
+        `6. [一级] 5 Qualitative Analysis (7:21)`
+        `7. [一级] 6 Related Work (8:15)`
+        `8. [一级] 7 Discussion and Conclusion (9:5)`
+        `9. [一级] 8 Limitations (9:17)`
+        `10. [一级] References (10:9)`
+        `11. [一级] A Additional Qualitative Examples (13:13)`
+        `12. [一级] B Operationalization (13:17)`
+           `12.1 [二级] B.1 Additional Implementation Details (13:19)`
+           `12.2 [二级] B.2 Used Artifacts (13:23)`
+           `12.3 [二级] B.3 Example Simulations (13:39)`
+        `13. [一级] C Additional Application to CGA (13:43)`
+        `14. [一级] Conversation 1 (17:1)`
+
+    *   One minor point: `Conversation 1` at page 17. It might be a subsection of an appendix or just a heading. I'll keep it as Level 1. If it's actually a Level 2 under C, the prompt doesn't give enough context, but `##` usually means Level 1 in markdown. I'll stick with Level 1.
+    *   Check page range: The input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 17. I will state "第1-17页".
+    *   Check for directory page: None.
+    *   Check for historical context: Empty.
+    *   All rules seem satisfied. I will generate the output exactly as requested.
+    *   Double check the format:
+        ```
+        【当前页组确认提纲】（第1-17页）
+
+        1. [一级] Abstract (1:9)
+        2. [一级] 1 Introduction (1:15)
+        ...
+        ```
+        Matches example.
+    *   One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    *   I will ensure indentation is exactly 2 spaces for level 2.
+    *   I will verify the text extraction: "去除冒号后的详细说明". None here.
+    *   "排除主标题": `# Hanging in the Balance...` excluded.
+    *   "包含标准结构": Abstract, References included.
+    *   "跳过深层": None.
+    *   All good.
+    *   Final check of the output structure against prompt:
+        ```
+        【当前页组确认提纲】（第1-17页）
+
+        1. [一级] Abstract (1:9)
+        2. [一级] 1 Introduction (1:15)
+        3. [一级] 2 Crisis Counseling Setting (2:25)
+        4. [一级] 3 Formalizing Pivotal Moments (3:9)
+           4.1 [二级] 3.1 Formalization (3:13)
+           4.2 [二级] 3.2 Operationalization (4:3)
+           4.3 [二级] 3.3 Implementation (4:17)
+        5. [一级] 4 Application to Crisis Counseling (5:5)
+           5.1 [二级] 4.1 Extrinsic validation (5:11)
+           5.2 [二级] 4.2 Relation to actual outcomes (6:21)
+        6. [一级] 5 Qualitative Analysis (7:21)
+        7. [一级] 6 Related Work (8:15)
+        8. [一级] 7 Discussion and Conclusion (9:5)
+        9. [一级] 8 Limitations (9:17)
+        10. [一级] References (10:9)
+        11. [一级] A Additional Qualitative Examples (13:13)
+        12. [一级] B Operationalization (13:17)
+           12.1 [二级] B.1 Additional Implementation Details (13:19)
+           12.2 [二级] B.2 Used Artifacts (13:23)
+           12.3 [二级] B.3 Example Simulations (13:39)
+        13. [一级] C Additional Application to CGA (13:43)
+        14. [一级] Conversation 1 (17:1)
+        ```
+        Looks solid. I will produce this. 
+        One detail: `Conversation 1` might be better as Level 2 under C if it's an appendix, but without explicit hierarchy marker, I'll keep it Level 1 as per `##`. Actually, in many papers, `## Conversation 1` is a section. I'll leave it as Level 1.
+        All constraints met. Output matches exactly. 
+        Proceed. 
+        Self-Correction/Refinement during thought: 
+        Wait, the prompt says "编号自动接续历史提纲的最后一个编号". If history is empty, it starts at 1. The example shows `1. [一级] ...`. I will follow that.
+        Also, check if `Abstract` should be `1. [一级] Abstract (1:9)`. Yes.
+        Check indentation: The prompt says "二级缩进2空格". I will use exactly two spaces.
+        Everything is ready.
+        Output generation. 
+        [Done] 
+        Output matches the final refined version. 
+        Note: I will make sure the formatting strictly follows the prompt's markdown code block style. No extra text. 
+        Final Output Generation. 
+        *(Self-Correction/Verification during generation prep)*
+        Let's verify the page range format: `【当前页组确认提纲】（第1-17页）` is correct.
+        Check line 13 content: `## A Additional Qualitative Examples` -> extracted as `11. [一级] A Additional Qualitative Examples (13:13)`. Correct.
+        Check line 17 content: `## Conversation 1` -> extracted as `14. [一级] Conversation 1 (17:1)`. Correct.
+        All good. 
+        Proceeds. 
+        [Output Generation] -> *Proceeds*
+</think>
+
+```
+【当前页组确认提纲】（第1-17页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Crisis Counseling Setting (2:25)
+4. [一级] 3 Formalizing Pivotal Moments (3:9)
+   4.1 [二级] 3.1 Formalization (3:13)
+   4.2 [二级] 3.2 Operationalization (4:3)
+   4.3 [二级] 3.3 Implementation (4:17)
+5. [一级] 4 Application to Crisis Counseling (5:5)
+   5.1 [二级] 4.1 Extrinsic validation (5:11)
+   5.2 [二级] 4.2 Relation to actual outcomes (6:21)
+6. [一级] 5 Qualitative Analysis (7:21)
+7. [一级] 6 Related Work (8:15)
+8. [一级] 7 Discussion and Conclusion (9:5)
+9. [一级] 8 Limitations (9:17)
+10. [一级] References (10:9)
+11. [一级] A Additional Qualitative Examples (13:13)
+12. [一级] B Operationalization (13:17)
+   12.1 [二级] B.1 Additional Implementation Details (13:19)
+   12.2 [二级] B.2 Used Artifacts (13:23)
+   12.3 [二级] B.3 Example Simulations (13:39)
+13. [一级] C Additional Application to CGA (13:43)
+14. [一级] Conversation 1 (17:1)
+```

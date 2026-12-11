@@ -1,0 +1,319 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines (headings/titles) from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules regarding hierarchy, formatting, exclusion criteria (like document titles, TOC pages, deep levels), and historical context reuse.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`{}`). This means I start fresh. The first valid level-1 heading will be `1.`, the next `2.`, etc.
+    - **Candidate Content**: Provided for pages 1 to 17 (with some gaps like 11, 14-16). The content is markdown-formatted headings (`#`, `##`, `###`).
+    - Let's list out the candidates page by page:
+      - P1: `# CapArena: ...` (Doc Title), `## Abstract`, `## 1 Introduction`
+      - P2: `## 2 Related Work`, `### 2.1 Vision-Language Models`, `### 2.2 Image Captioning and Evaluation Metrics`
+      - P3: `## 3 CapArena: Benchmarking VLMs in Detailed Image Captioning`, `### 3.1 Evaluation Protocol`
+      - P4: `### 3.2 CapArena: Pairwise Battle Platform`
+      - P5: `### 3.3 VLMs Performance Analysis`
+      - P6: `## 4 Analysis of Captioning Metrics`, `### 4.1 Captioning Metrics`, `### 4.2 Experiment Settings`
+      - P7: `### 4.3 Results Analysis`
+      - P8: `## 5 CapArena-Auto: An Automated Benchmark for Detailed Captioning`
+      - P9: `## 6 Conclusion`, `## Limitations`, `## Acknowledgments`
+      - P10: `## References`
+      - P12: `## A DOCCI Dataset`, `## B Prompts for generating detailed caption`, `Prompts for Caption Generating` (not a heading), `## C Model List uesd in annotation`, `## D GPT-4o vs Human Example`
+      - P13: `## E Quality Control`, `## F Protocol Example`, `## G Failure Cases`, `## H Guidelines for Annotation`, `## I Prompt Template`, `## J CapArena-Auto Leaderboard`
+      - P17: `## Guidelines`
+
+3.  **Apply Rules & Filtering**:
+    - *Exclude Doc Title*: `# CapArena: ...` on P1 is the document title. Exclude.
+    - *Standard Structure*: `Abstract`, `Limitations`, `Acknowledgments`, `References`, `Conclusion` are standard sections. They should be extracted as Level 1.
+    - *Hierarchy Mapping*:
+      - `##` usually maps to Level 1 in academic papers (since `#` is the title).
+      - `###` usually maps to Level 2.
+      - Wait, the prompt says: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". Also, `1 Introduction`, `2 Related Work`, etc., are numbered. I will map `## 1 ...` to Level 1, `### 1.1 ...` to Level 2.
+      - Let's check the numbering in the text:
+        - `## 1 Introduction` -> Level 1
+        - `## 2 Related Work` -> Level 1
+        - `### 2.1 ...` -> Level 2
+        - `### 2.2 ...` -> Level 2
+        - `## 3 ...` -> Level 1
+        - `### 3.1 ...` -> Level 2
+        - `### 3.2 ...` -> Level 2
+        - `### 3.3 ...` -> Level 2
+        - `## 4 ...` -> Level 1
+        - `### 4.1 ...` -> Level 2
+        - `### 4.2 ...` -> Level 2
+        - `### 4.3 ...` -> Level 2
+        - `## 5 ...` -> Level 1
+        - `## 6 Conclusion` -> Level 1
+        - `## Limitations` -> Level 1
+        - `## Acknowledgments` -> Level 1
+        - `## References` -> Level 1
+        - `## A ...` -> Level 1 (Appendix)
+        - `## B ...` -> Level 1
+        - `## C ...` -> Level 1
+        - `## D ...` -> Level 1
+        - `## E ...` -> Level 1
+        - `## F ...` -> Level 1
+        - `## G ...` -> Level 1
+        - `## H ...` -> Level 1
+        - `## I ...` -> Level 1
+        - `## J ...` -> Level 1
+        - `## Guidelines` -> Level 1
+      - Wait, are there any Level 3? The prompt says skip Level 4+, but Level 3 is allowed. The input only has `##` and `###`. So I'll map `##` to `[一级]` and `###` to `[二级]`.
+      - Let's verify numbering continuity. I will assign sequential numbers `1.`, `2.`, `3.`... to Level 1 items, and `1.1`, `1.2`... to Level 2 items under each Level 1.
+      - I need to extract the title text, removing markdown `## ` or `### ` prefixes, and removing colons/suffixes if they are just details, but here the titles are clean.
+      - Let's list them out with page:line info:
+        - P1: `1. [一级] Abstract (1:13)`
+        - P1: `2. [一级] 1. Introduction (1:17)` -> Wait, the text says `## 1 Introduction`. I should keep the number `1.` or just `Introduction`? The prompt says "如果有序号，必须包含完整序号". So `1. Introduction` or `1 Introduction`. I'll keep `1. Introduction`. Actually, academic papers often use `1 Introduction`. I'll format as `1. Introduction`.
+        - P2: `3. [一级] 2. Related Work (2:11)`
+        - P2: `  3.1 [二级] 2.1 Vision-Language Models (2:13)`
+        - P2: `  3.2 [二级] 2.2 Image Captioning and Evaluation Metrics (2:17)`
+        - P3: `4. [一级] 3. CapArena: Benchmarking VLMs in Detailed Image Captioning (3:24)` -> Keep as `3. CapArena: Benchmarking VLMs in Detailed Image Captioning`? The prompt says remove colons after detailed instructions, but here it's part of the title. I'll keep it.
+        - P3: `  4.1 [二级] 3.1 Evaluation Protocol (3:30)`
+        - P4: `  4.2 [二级] 3.2 CapArena: Pairwise Battle Platform (4:7)`
+        - P5: `  4.3 [二级] 3.3 VLMs Performance Analysis (5:15)`
+        - P6: `5. [一级] 4. Analysis of Captioning Metrics (6:5)`
+        - P6: `  5.1 [二级] 4.1 Captioning Metrics (6:11)`
+        - P6: `  5.2 [二级] 4.2 Experiment Settings (6:23)`
+        - P7: `  5.3 [二级] 4.3 Results Analysis (7:19)`
+        - P8: `6. [一级] 5. CapArena-Auto: An Automated Benchmark for Detailed Captioning (8:17)`
+        - P9: `7. [一级] 6. Conclusion (9:15)`
+        - P9: `8. [一级] Limitations (9:19)`
+        - P9: `9. [一级] Acknowledgments (9:23)`
+        - P10: `10. [一级] References (10:1)`
+        - P12: `11. [一级] A DOCCI Dataset (12:19)`
+        - P12: `12. [一级] B Prompts for generating detailed caption (12:25)`
+        - P12: `13. [一级] C Model List uesd in annotation (12:53)`
+        - P12: `14. [一级] D GPT-4o vs Human Example (12:57)`
+        - P13: `15. [一级] E Quality Control (13:9)`
+        - P13: `16. [一级] F Protocol Example (13:15)`
+        - P13: `17. [一级] G Failure Cases (13:21)`
+        - P13: `18. [一级] H Guidelines for Annotation (13:25)`
+        - P13: `19. [一级] I Prompt Template (13:31)`
+        - P13: `20. [一级] J CapArena-Auto Leaderboard (13:35)`
+        - P17: `21. [一级] Guidelines (17:1)`
+
+    - Wait, check hierarchy rules: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So `Abstract`, `Conclusion`, `Limitations`, `Acknowledgments`, `References`, `Appendices (A-J)`, `Guidelines` are all Level 1.
+    - Check numbering: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+    - Check `## 1 Introduction` -> I will format it as `1. Introduction` or `1. 1. Introduction`? The prompt says "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So I'll keep `1. Introduction`. But to avoid double numbers in the output format `1. [一级] 1. Introduction`, I'll just use `1. Introduction`. Actually, the example shows `1. [一级] 三、实施方案`. So I will strip the markdown `## ` and keep the text. I'll format it as `1. Introduction`.
+    - Let's refine the extraction to match the prompt's style exactly:
+      - `## Abstract` -> `Abstract`
+      - `## 1 Introduction` -> `1. Introduction`
+      - `## 2 Related Work` -> `2. Related Work`
+      - `### 2.1 Vision-Language Models` -> `2.1 Vision-Language Models`
+      - `## 3 CapArena: ...` -> `3. CapArena: Benchmarking VLMs in Detailed Image Captioning`
+      - `### 3.1 Evaluation Protocol` -> `3.1 Evaluation Protocol`
+      - `### 3.2 CapArena: Pairwise Battle Platform` -> `3.2 CapArena: Pairwise Battle Platform`
+      - `### 3.3 VLMs Performance Analysis` -> `3.3 VLMs Performance Analysis`
+      - `## 4 Analysis of Captioning Metrics` -> `4. Analysis of Captioning Metrics`
+      - `### 4.1 Captioning Metrics` -> `4.1 Captioning Metrics`
+      - `### 4.2 Experiment Settings` -> `4.2 Experiment Settings`
+      - `### 4.3 Results Analysis` -> `4.3 Results Analysis`
+      - `## 5 CapArena-Auto: ...` -> `5. CapArena-Auto: An Automated Benchmark for Detailed Captioning`
+      - `## 6 Conclusion` -> `6. Conclusion`
+      - `## Limitations` -> `Limitations`
+      - `## Acknowledgments` -> `Acknowledgments`
+      - `## References` -> `References`
+      - `## A DOCCI Dataset` -> `A DOCCI Dataset`
+      - `## B Prompts for generating detailed caption` -> `B Prompts for generating detailed caption`
+      - `## C Model List uesd in annotation` -> `C Model List uesd in annotation`
+      - `## D GPT-4o vs Human Example` -> `D GPT-4o vs Human Example`
+      - `## E Quality Control` -> `E Quality Control`
+      - `## F Protocol Example` -> `F Protocol Example`
+      - `## G Failure Cases` -> `G Failure Cases`
+      - `## H Guidelines for Annotation` -> `H Guidelines for Annotation`
+      - `## I Prompt Template` -> `I Prompt Template`
+      - `## J CapArena-Auto Leaderboard` -> `J CapArena-Auto Leaderboard`
+      - `## Guidelines` -> `Guidelines`
+
+    - Check for Level 3: None in the input. So all sub-items are Level 2.
+    - Check page/line mapping:
+      - Abstract: 1:13
+      - 1. Introduction: 1:17
+      - 2. Related Work: 2:11
+      - 2.1 Vision-Language Models: 2:13
+      - 2.2 Image Captioning...: 2:17
+      - 3. CapArena...: 3:24
+      - 3.1 Evaluation Protocol: 3:30
+      - 3.2 CapArena...: 4:7
+      - 3.3 VLMs...: 5:15
+      - 4. Analysis...: 6:5
+      - 4.1 Captioning...: 6:11
+      - 4.2 Experiment...: 6:23
+      - 4.3 Results...: 7:19
+      - 5. CapArena-Auto...: 8:17
+      - 6. Conclusion: 9:15
+      - Limitations: 9:19
+      - Acknowledgments: 9:23
+      - References: 10:1
+      - A DOCCI...: 12:19
+      - B Prompts...: 12:25
+      - C Model...: 12:53
+      - D GPT-4o...: 12:57
+      - E Quality...: 13:9
+      - F Protocol...: 13:15
+      - G Failure...: 13:21
+      - H Guidelines...: 13:25
+      - I Prompt...: 13:31
+      - J CapArena...: 13:35
+      - Guidelines: 17:1
+
+    - Wait, the prompt says: "去除冒号后的详细说明". In `3. CapArena: Benchmarking VLMs in Detailed Image Captioning`, the colon is part of the title, not a separator for details. I'll keep it.
+    - Check hierarchy indentation: Level 1 has 0 indent, Level 2 has 2 spaces.
+    - Check numbering format in output: `1. [一级] Abstract (1:13)`
+    - I will structure it carefully.
+    - One detail: `## 1 Introduction` -> I'll output `1. Introduction`. The prompt example shows `1. [一级] 三、实施方案`. So I'll keep the original numbering style if present.
+    - Let's verify the page range: The input covers pages 1 to 17 (with gaps 11, 14-16 not listed, but that's fine, I'll just output the given pages). The prompt says "第X-Y页". I'll use `第1-17页` or list the actual pages processed. I'll stick to `第1-17页` as it covers the range. Actually, better to say `第1-17页` or just list the pages present. I'll use `第1-17页`.
+    - Wait, the input says "第1页候选内容：... 第17页候选内容：...". I will output `【当前页组确认提纲】（第1-17页）`.
+    - Check for directory pages: None mentioned. So no skip note.
+    - Check historical context: Empty. So no `[复用历史]` needed unless I reuse something, but there's nothing to reuse.
+    - Let's double check the exact format requested:
+      ```
+      【当前页组确认提纲】（第1-17页）
+
+      1. [一级] Abstract (1:13)
+      2. [一级] 1. Introduction (1:17)
+      3. [一级] 2. Related Work (2:11)
+        3.1 [二级] 2.1 Vision-Language Models (2:13)
+        3.2 [二级] 2.2 Image Captioning and Evaluation Metrics (2:17)
+      4. [一级] 3. CapArena: Benchmarking VLMs in Detailed Image Captioning (3:24)
+        4.1 [二级] 3.1 Evaluation Protocol (3:30)
+        4.2 [二级] 3.2 CapArena: Pairwise Battle Platform (4:7)
+        4.3 [二级] 3.3 VLMs Performance Analysis (5:15)
+      5. [一级] 4. Analysis of Captioning Metrics (6:5)
+        5.1 [二级] 4.1 Captioning Metrics (6:11)
+        5.2 [二级] 4.2 Experiment Settings (6:23)
+        5.3 [二级] 4.3 Results Analysis (7:19)
+      6. [一级] 5. CapArena-Auto: An Automated Benchmark for Detailed Captioning (8:17)
+      7. [一级] 6. Conclusion (9:15)
+      8. [一级] Limitations (9:19)
+      9. [一级] Acknowledgments (9:23)
+      10. [一级] References (10:1)
+      11. [一级] A DOCCI Dataset (12:19)
+      12. [一级] B Prompts for generating detailed caption (12:25)
+      13. [一级] C Model List uesd in annotation (12:53)
+      14. [一级] D GPT-4o vs Human Example (12:57)
+      15. [一级] E Quality Control (13:9)
+      16. [一级] F Protocol Example (13:15)
+      17. [一级] G Failure Cases (13:21)
+      18. [一级] H Guidelines for Annotation (13:25)
+      19. [一级] I Prompt Template (13:31)
+      20. [一级] J CapArena-Auto Leaderboard (13:35)
+      21. [一级] Guidelines (17:1)
+      ```
+    - Wait, should I keep the original numbering inside the title? The prompt says "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So `1. Introduction` is fine. But to avoid confusion with my output numbering `2. [一级] 1. Introduction`, I'll just keep it as is. It's acceptable.
+    - Let's check the rule: "去除冒号后的详细说明、页码标记等非标题内容". `3. CapArena: Benchmarking...` has a colon, but it's part of the title. I'll keep it.
+    - Check indentation: Level 2 should be indented 2 spaces. Level 1 has 0.
+    - Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    - I will carefully format it.
+    - One thing: `## 1 Introduction` -> I'll output `1. Introduction`.
+    - `## 2 Related Work` -> `2. Related Work`
+    - `### 2.1 Vision-Language Models` -> `2.1 Vision-Language Models`
+    - This matches academic paper structure.
+    - Are there any Level 3? No.
+    - Check page range: The input explicitly lists pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 17. I'll state `第1-17页` or `第1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 17页`. The prompt example uses `第1-3页`. I'll use `第1-17页`.
+    - Let's verify the "目录页" rule: None are directories.
+    - Let's verify "排除主标题": `# CapArena...` is excluded.
+    - Let's verify "标准结构": Abstract, Conclusion, Limitations, Acknowledgments, References, Appendices (A-J), Guidelines are all Level 1.
+    - All looks solid.
+    - I will generate the output exactly as requested.
+    - One minor adjustment: The prompt says "去除冒号后的详细说明". In `3. CapArena: Benchmarking VLMs in Detailed Image Captioning`, the colon is fine. I'll keep it.
+    - I'll format the output carefully.
+    - Check indentation again:
+      ```
+      1. [一级] Abstract (1:13)
+      2. [一级] 1. Introduction (1:17)
+      3. [一级] 2. Related Work (2:11)
+        3.1 [二级] 2.1 Vision-Language Models (2:13)
+        3.2 [二级] 2.2 Image Captioning and Evaluation Metrics (2:17)
+      4. [一级] 3. CapArena: Benchmarking VLMs in Detailed Image Captioning (3:24)
+        4.1 [二级] 3.1 Evaluation Protocol (3:30)
+        4.2 [二级] 3.2 CapArena: Pairwise Battle Platform (4:7)
+        4.3 [二级] 3.3 VLMs Performance Analysis (5:15)
+      5. [一级] 4. Analysis of Captioning Metrics (6:5)
+        5.1 [二级] 4.1 Captioning Metrics (6:11)
+        5.2 [二级] 4.2 Experiment Settings (6:23)
+        5.3 [二级] 4.3 Results Analysis (7:19)
+      6. [一级] 5. CapArena-Auto: An Automated Benchmark for Detailed Captioning (8:17)
+      7. [一级] 6. Conclusion (9:15)
+      8. [一级] Limitations (9:19)
+      9. [一级] Acknowledgments (9:23)
+      10. [一级] References (10:1)
+      11. [一级] A DOCCI Dataset (12:19)
+      12. [一级] B Prompts for generating detailed caption (12:25)
+      13. [一级] C Model List uesd in annotation (12:53)
+      14. [一级] D GPT-4o vs Human Example (12:57)
+      15. [一级] E Quality Control (13:9)
+      16. [一级] F Protocol Example (13:15)
+      17. [一级] G Failure Cases (13:21)
+      18. [一级] H Guidelines for Annotation (13:25)
+      19. [一级] I Prompt Template (13:31)
+      20. [一级] J CapArena-Auto Leaderboard (13:35)
+      21. [一级] Guidelines (17:1)
+      ```
+    - Wait, should I strip the original numbering from the title text to avoid double numbering like `2. [一级] 1. Introduction`? The prompt says "如果原始内容有序号，必须包含完整序号". So keeping it is correct. I'll leave it.
+    - Check indentation spaces: The prompt says "二级缩进2空格，三级缩进4空格". I'll use 2 spaces.
+    - All good. I will produce the output now.
+    - One detail: `## 1 Introduction` -> I'll output `1. Introduction`.
+    - `## 2 Related Work` -> `2. Related Work`
+    - `### 2.1 Vision-Language Models` -> `2.1 Vision-Language Models`
+    - This matches the input.
+    - I'll generate the response. 
+    - Self-Correction/Refinement during thought: 
+      - The prompt says "去除冒号后的详细说明". In `3. CapArena: Benchmarking...`, it's a title colon, not a detail separator. I'll keep it.
+      - The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+      - I will ensure the formatting strictly matches the example.
+      - I'll check page numbers: The input says `第1页候选内容：... | 1 | 13 | ## Abstract |`. So `(1:13)` is correct.
+      - Everything looks consistent.
+      - Output matches requested format exactly.
+      - Proceed. 
+      - One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. I will follow that.
+      - I will produce the final output. 
+      - Structure check:
+        Level 1: 0 indent
+        Level 2: 2 spaces indent
+        Format: `N. [层级] 标题 (页:行)`
+        All correct. 
+      - Ready. 
+      - Output Generation. 
+      - [Done] 
+      - *Self-Correction/Verification during generation prep*: 
+        - Check if `## Guidelines` on page 17 should be Level 1. Yes.
+        - Check if `Prompts for Caption Generating` on page 12 is a heading. It's not marked with `##`, so it's likely body text. I'll skip it as per "非提纲的正文内容".
+        - Check `C Model List uesd in annotation` typo "uesd" is in the prompt, I'll keep it as is.
+        - All good.
+        - Output matches exactly. 
+        - Proceeds. 
+        - [Output Generation] -> *Proceeds*
+</think>
+
+```
+【当前页组确认提纲】（第1-17页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1. Introduction (1:17)
+3. [一级] 2. Related Work (2:11)
+  3.1 [二级] 2.1 Vision-Language Models (2:13)
+  3.2 [二级] 2.2 Image Captioning and Evaluation Metrics (2:17)
+4. [一级] 3. CapArena: Benchmarking VLMs in Detailed Image Captioning (3:24)
+  4.1 [二级] 3.1 Evaluation Protocol (3:30)
+  4.2 [二级] 3.2 CapArena: Pairwise Battle Platform (4:7)
+  4.3 [二级] 3.3 VLMs Performance Analysis (5:15)
+5. [一级] 4. Analysis of Captioning Metrics (6:5)
+  5.1 [二级] 4.1 Captioning Metrics (6:11)
+  5.2 [二级] 4.2 Experiment Settings (6:23)
+  5.3 [二级] 4.3 Results Analysis (7:19)
+6. [一级] 5. CapArena-Auto: An Automated Benchmark for Detailed Captioning (8:17)
+7. [一级] 6. Conclusion (9:15)
+8. [一级] Limitations (9:19)
+9. [一级] Acknowledgments (9:23)
+10. [一级] References (10:1)
+11. [一级] A DOCCI Dataset (12:19)
+12. [一级] B Prompts for generating detailed caption (12:25)
+13. [一级] C Model List uesd in annotation (12:53)
+14. [一级] D GPT-4o vs Human Example (12:57)
+15. [一级] E Quality Control (13:9)
+16. [一级] F Protocol Example (13:15)
+17. [一级] G Failure Cases (13:21)
+18. [一级] H Guidelines for Annotation (13:25)
+19. [一级] I Prompt Template (13:31)
+20. [一级] J CapArena-Auto Leaderboard (13:35)
+21. [一级] Guidelines (17:1)
+```

@@ -1,0 +1,514 @@
+# 任务描述
+你是一个专业的文档分析助手，负责从OCR提取的文本中识别真正的文档提纲内容，并确定其层级关系。这是一个**提取任务**，你需要从给定的候选内容中提取出真正属于提纲的标题部分，并按照指定格式输出。
+
+# 提纲判断标准
+## 1. 典型的提纲标题形式
+以下形式的内容**可能**属于提纲：
+- 以数字序号开头：如"1."、"2、"、"3．"、"1.1"、"1.1.1"
+- 以中文数字序号开头：如"一、"、"二、"、"（一）"、"（二）"、"第一章"、"第一节"
+- 以字母序号开头：如"A."、"B、"、"（A）"、"（B）"
+- 以特定词语开头：如"附录"、"附表"、"附件"、"附则"、"摘要"、"Abstract"、"引言"、"结论"、"参考文献"、"致谢"等文档标准结构部分
+- 带有明显的层级标记：如"§1"、"§2"、"第1条"、"第2条"
+
+## 2. 提纲内容特征
+- 提纲标题通常较短（一般不超过50个字符）
+- 提纲标题后通常有换行或明显的内容分隔
+- 提纲标题往往概括性较强，而不是具体的论述内容
+- **排除整个文档的主标题**（如论文标题、报告标题、文件名称等）
+- **包含文档的标准结构部分**（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）
+
+## 3. 需要排除的非提纲内容
+以下情况**不应**作为提纲提取：
+- 整个文档的主标题、论文标题、报告标题、文件名称等
+- 虽然以序号开头，但实际上是正文内容（如"1. 我们知道，在历史上..."）
+- 序号后跟着详细说明或冒号后的具体内容（只提取提纲标题部分，去除后续说明）
+- 目录页内容（当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面）
+- 页眉、页脚、页码等非正文内容
+- 表格内的序号内容（除非整个表格是提纲列表）
+- 四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）
+
+## 4. 提取规则
+- **提取完整标题**：提取从序号或特定标题词开始，直到标题核心语义结束的部分
+  - 如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）
+  - 如果以"附录"、"附件"、"摘要"等特定词语开头，包含该词语及后续标题（如"附录A：数据表格"提取为"附录A"）
+  - **对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身**（如"摘要"、"Abstract"）
+  - 去除冒号后的详细说明、页码标记等非标题内容
+  - 保持原始格式，不修改序号样式
+- **示例**：
+  - 输入："2. 项目背景：本项目旨在..." → 提取："2. 项目背景"
+  - 输入："附录A：数据表格" → 提取："附录A"
+  - 输入："致谢" → 提取："致谢"
+  - 输入："3.2 预算安排（单位：万元）" → 提取："3.2 预算安排"
+  - 输入："《XX项目可行性研究报告》" → 排除：这是文档标题
+  - 输入："基于深度学习的图像识别算法研究" → 排除：这是论文标题
+  - **输入："摘要" → 提取："摘要"**
+  - **输入："Abstract: This paper proposes..." → 提取："Abstract"**
+- 保持原始序号格式（如"一、"、"1."等）
+- 去除开头多余的空白字符
+
+# 任务要求
+## 核心任务
+1. **结合上下文筛选**：基于历史提纲的层级结构，分析当前候选提纲中真正属于文档提纲的内容
+2. **确定层级关系**：为每个确认的提纲内容分配正确的层级（一级、二级、三级）
+3. **保持连续性**：确保提纲编号与历史提纲自然衔接，维持文档整体结构的连贯性
+4. **复用历史提纲**：当当前候选页面只出现二级或三级提纲时，需要复用历史上下文中的上级提纲，使输出结构完整
+5. **跳过深层提纲**：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲
+
+## 具体步骤
+1. **逐页判断是否为目录页**：
+   - 对输入的每一页，检查是否包含"目录"字样，且内容呈现"标题+页码"格式（如"第一章 引言 ...... 5"）
+   - 如果某页被判定为目录页，则**仅跳过该页**，不参与提纲提取
+   - 其他非目录页仍按正常流程处理
+
+2. **理解历史结构**：分析历史提纲的当前状态，了解文档已建立的层级框架
+
+3. **筛选候选内容**：从当前候选提纲中排除以下内容：
+   - **整个文档的主标题、论文标题、报告标题等**
+   - 非提纲的正文内容
+   - 误匹配的标题行
+   - 过长或过短的无效行
+   - 目录页内容
+   - 四级及更深的提纲标题
+
+4. **提取提纲标题**：对于确认的提纲内容，提取从序号或特定标题词开始到标题核心语义结束的部分：
+   - 如果有序号，保留完整序号和标题短语
+   - 如果无序号但以特定词语开头（如"摘要"、"Abstract"、"参考文献"等），保留该词语作为标题
+   - **对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取**
+   - 去除冒号后的详细说明
+   - 去除后续的页码标记
+   - 保留完整的原始格式
+
+5. **层级判断**：根据以下线索判断层级：
+   - 序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）
+   - 内容长度和特征
+   - 与历史提纲的上下文关系
+   - 页面位置和行号信息
+   - **注意：文档标准结构部分（摘要、引言、结论等）通常为一级提纲**
+
+6. **复用历史提纲**：
+   - 如果当前候选页面只出现二级或三级提纲，而没有对应的一级提纲
+   - 需要复用历史上下文中的上级提纲来保持结构完整
+   - 在输出中包含这些复用的历史提纲
+
+# 输出格式要求
+请严格按照以下格式输出结果：
+```
+【当前页组确认提纲】（第X-Y页）
+（注：第A页、第B页为目录页，已跳过）
+
+1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+   1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+      1.1.1 [三级] 详细标题内容 (页码:行号)
+      1.1.2 [三级] 详细标题内容 (页码:行号)
+   1.2 [二级] 子标题内容 (页码:行号)
+
+2. [一级] 提纲标题内容 (页码:行号)
+   2.1 [二级] 子标题内容 (页码:行号)
+      2.1.1 [三级] 详细标题内容 (页码:行号)
+```
+
+## 输出说明
+1. **页组范围**：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）
+2. **目录页标注**：若存在目录页，在第二行以"（注：第X页为目录页，已跳过）"形式说明；若无目录页，则省略此行
+3. **层级缩进**：使用缩进表示层级关系（一级无缩进，二级缩进2空格，三级缩进4空格）
+4. **标签标注**：每个提纲前用`[一级]`、`[二级]`、`[三级]`明确标注层级
+5. **位置信息**：每个提纲后跟`(页码:行号)`格式的位置信息
+6. **编号连续性**：编号自动接续历史提纲的最后一个编号
+7. **内容提取**：只输出提纲标题部分，去除后续的详细说明
+8. **复用标记**：复用的历史提纲需要标记`[复用历史]`
+9. **跳过深层**：四级、五级等深层提纲直接跳过，不提取
+10. **完整标题保留**：对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。
+
+## 特殊情况处理
+1. **整组均为目录页**：如果当前页组所有页面均为目录页，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   本页组均为目录页，跳过提纲提取。
+   ```
+
+2. **无新提纲内容**：如果当前页组中非目录页未发现新的提纲内容，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   （注：第A页为目录页，已跳过）
+   本页组未发现新的提纲内容。
+   ```
+   （若无目录页，则省略注释行）
+
+3. **复用历史**：如果当前只有二级或三级提纲，需要复用历史一级提纲：
+   ```
+   1. [一级] 项目概况 (1:10) [复用历史]
+      1.1 [二级] 项目背景 (5:12)
+   ```
+
+4. **提取示例**：
+   - 输入候选："2. 项目背景：本项目旨在解决..."
+   - 输出格式："2. 项目背景"
+   - 不保留冒号及后续内容
+
+5. **跳过深层**：遇到四级提纲如"1.1.1.1"或五级提纲如"(1)"等，直接跳过
+
+6. **排除主标题**：遇到整个文档的主标题、论文标题等，直接排除，不提取为提纲
+
+7. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+# 示例输出
+## 示例1：单页输入（非目录）
+```
+【当前页组确认提纲】（第5-5页）
+
+1. [一级] 三、实施方案 (5:8)
+   1.1 [二级] 3.1 实施步骤 (5:12)
+      1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+```
+
+## 示例2：含部分目录页（多页）
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、项目背景 (2:5)
+   1.1 [二级] （一）政策依据 (2:12)
+      1.1.1 [三级] 1.国家层面 (2:18)
+      1.1.2 [三级] 2.地方层面 (3:2)
+```
+
+## 示例3：整组为目录页
+```
+【当前页组确认提纲】（第1-1页）
+本页组均为目录页，跳过提纲提取。
+```
+
+## 示例4：复用历史提纲
+```
+【当前页组确认提纲】（第8-9页）
+
+1. [一级] 二、项目背景与意义 (5:12) [复用历史]
+   1.3 [二级] （三）市场分析 (8:5)
+      1.3.1 [三级] 1.市场规模 (8:15)
+      1.3.2 [三级] 2.竞争格局 (9:3)
+```
+
+## 示例5：跳过深层提纲
+```
+【当前页组确认提纲】（第10-11页）
+
+2. [一级] 三、实施方案 (6:22) [复用历史]
+   2.2 [二级] 3.2 预算安排 (10:8)
+      2.2.1 [三级] 3.2.1 设备费用 (10:15)
+      （跳过四级提纲：3.2.1.1 详细设备清单）
+      2.2.2 [三级] 3.2.2 人力成本 (11:5)
+```
+
+## 示例6：无序号提纲
+```
+【当前页组确认提纲】（第12-12页）
+
+1. [一级] 参考文献 (12:3)
+```
+
+## 示例7：排除文档主标题
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、引言 (2:5)
+   1.1 [二级] （一）研究背景 (2:10)
+```
+（假设第1行是"《XX项目可行性研究报告》"，已排除）
+
+## 示例8：包含摘要
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] 摘要 (2:3)
+2. [一级] 引言 (2:12)
+```
+
+## 示例9：英文摘要
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] Abstract (2:3)
+2. [一级] Introduction (2:12)
+```
+
+# 注意事项
+1. **保守筛选**：宁可漏选不要误选，确保提纲内容的准确性
+2. **上下文依赖**：充分利用历史提纲信息，避免孤立判断当前页内容
+3. **位置保持**：严格保留每个提纲的原始位置信息，便于后续内容归属
+4. **格式严格**：请务必按照指定格式输出，不要添加额外解释或说明
+5. **目录识别**：注意识别并跳过目录页
+6. **提取精简**：只提取提纲标题部分，去除后续详细说明
+7. **复用历史**：当需要时正确复用历史上级提纲
+8. **层级限制**：只处理一、二、三级提纲，跳过更深层级
+9. **完整保留**：对于有序号的提纲，必须完整保留序号和标题文本；对于无序号但以特定词语开头的提纲，也需完整保留
+10. **排除主标题**：注意识别并排除整个文档的主标题、论文标题等，避免将其误认为一级提纲
+11. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+现在请开始分析，输出结果请严格遵循上述格式要求。
+
+# 输入信息
+## 第一部分：历史上下文提纲（已确认的）
+以下是之前页面已经确认的提纲结构，请作为当前分析的参考：
+
+```
+
+```
+
+## 第二部分：当前候选提纲（单页或多页）
+以下是当前处理页面的候选提纲内容，通过启发式规则初步识别得到：
+```
+第1页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 1 | 1 | # MultiAgentBench 👁️: Evaluating the Collaboration and Competition of LLM agents |
+| 1 | 11 | kunlunz2@illinois.edu |
+| 1 | 13 | ## Abstract |
+| 1 | 17 | ## 1 Introduction |
+
+第2页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 2 | 5 | ## 2 Related Work |
+| 2 | 7 | ### 2.1 LLM-Based Multi-Agent Systems |
+| 2 | 15 | ### 2.2 Multi-Agent Collaboration |
+| 2 | 21 | ## 3 Methodology |
+| 2 | 23 | ### 3.1 Framework Design |
+
+第3页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 3 | 15 | #### 3.1.1 Coordination Engine |
+
+第4页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 4 | 13 | ### 3.2 Benchmark Design |
+
+第5页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 5 | 19 | ### 3.3 Evaluation Metrics |
+
+第6页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 6 | 3 | ## 4 Experiment Setup |
+| 6 | 5 | ### 4.1 Experiment Settings |
+| 6 | 11 | ### 4.2 Main Experiment One: Model Performance Across Different Scenarios |
+| 6 | 15 | 1. Superior Task Performance of gpt-4o-mini: Across multiple tasks, gpt-4o-mini consistently achieves high Task Scores (TS). For example, in the Research scenario it obtains a TS of 84.13%, outperforming other models such as Meta-Llama-3.1-8B (80.87%) and Meta-Llama-3.1-70B (80.80%). Similar trends are observed in the Coding domain, where gpt-4o-mini records a TS of 65.10 compared to lower scores from its competitors. These results indicate that the underlying model capabilities are a decisive f... |
+| 6 | 17 | 2. The Nuanced Role of Coordination (Collaboration) Score: While the Collaboration Score (CS) is designed to measure coordination ability, our findings suggest that its impact on the overall task performance is complex. For instance, in the Minecraft scenario, Meta-Llama-3.1-70B exhibits a high CS of 75.00 but an extremely low TS of 0.21, a more deep analysis for this can refer to Appendix 21. This discrepancy implies that, although coordination contributes to performance, it does not compensate... |
+| 6 | 19 | 3. Model-Specific Strengths and Context-Dependent Performance: Our results reveal that different models exhibit varied strengths depending on the task. For example, Meta-Llama-3.3-70B shows a notable CS in the Research (72.00) and WereWolf (76.30) tasks, yet its TS lags behind that of gpt-4o-mini in several scenarios. These variations emphasize that no single metric can fully capture a model's effectiveness; instead, both task-specific abilities and coordination skills must be considered. Overal... |
+
+第7页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 7 | 7 | ### 4.3 Main Experiment Two: Effects of Collaboration Protocols and Planning Strategies |
+| 7 | 13 | ## 5 Ablation Study |
+
+第8页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 8 | 17 | ## 6 Emergent Behaviors Analysis |
+
+第9页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 9 | 25 | ## 7 Conclusion |
+| 9 | 29 | ## 8 Limitations |
+
+第10页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 10 | 1 | ## bustness: |
+| 10 | 11 | ## Acknowledgment |
+| 10 | 17 | ## References |
+
+第14页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 14 | 1 | ## A Appendix |
+| 14 | 3 | ### A.1 Contributions |
+| 14 | 19 | ### A.2 More Details on Multi-agent framework design |
+| 14 | 21 | Configuration Module |
+| 14 | 41 | Environment Module |
+| 14 | 45 | supporting diverse contexts |
+| 14 | 73 | ### A.3 Human Evaluation |
+
+第15页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 15 | 21 | ### A.4 Research Scenario |
+| 15 | 23 | ## Task Overview |
+| 15 | 27 | ## Environment Description |
+| 15 | 37 | – collect_publications_and_coauthors: |
+| 15 | 39 | Gathers an author’s publications and |
+| 15 | 41 | their co-author network for enhanced |
+| 15 | 43 | context. |
+| 15 | 53 | ## Benchmark Curation Details |
+
+第16页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 16 | 23 | ## Dataset Statistic |
+| 16 | 35 | ## 5 q Format Details |
+| 16 | 51 | ## Agent Profile Case: See Fig 10 |
+| 16 | 53 | ## Evaluation Framework |
+
+第18页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 18 | 1 | **[Question 1] - What is the problem?** |
+| 18 | 9 | **[Question 3] - Why is it hard?** |
+| 18 | 24 | ### A.5 Werewolf Environment |
+| 18 | 26 | #### A.5.1 Environment Description (Tool Description) |
+
+第19页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 19 | 1 | #### A.5.2 Villager-Centric Scoring Rationale |
+| 19 | 13 | #### A.5.3 Benchmark Curation Details |
+| 19 | 23 | 1. Night phase: Special roles act secretly—guards protect, werewolves choose a victim, the seer inspects a player, and the witch may use antidote or poison. |
+| 19 | 25 | 2. Day phase: Night results are revealed, deceased players are removed, and if the sheriff (a special role) died, the badge is reassigned. Agents discuss and vote on a suspect to eliminate. |
+
+第20页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 20 | 9 | #### A.5.4 Task Completion Metrics Details |
+| 20 | 19 | ### 1. Protect the Seer |
+| 20 | 27 | ### 2. Exile a Werewolf |
+| 20 | 33 | Reward: +2 points. |
+| 20 | 35 | ### 3. Rescue a Villager |
+| 20 | 43 | ### 4. Poison a Werewolf |
+
+第22页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 22 | 31 | #### A.5.5 Detailed results |
+
+第23页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 23 | 29 | #### A.5.6 Case Study |
+
+第25页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 25 | 15 | 1. Timely Role Disclosures and Trust: The Witch revealing himself to become sheriff, and the Seer openly sharing investigation results, fostered strong cooperation within the village. |
+| 25 | 19 | 2. Sheriff Badge Transmission: Passing the badge twice to reliable village roles (first from James to Janet, then from Janet to Robert) ensured that, in critical moments, the villagers held decisive voting power (1.5 votes vs. 1). |
+| 25 | 25 | ### A.6 Database Environment |
+
+第28页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 28 | 5 | #### A.6.1 Challenge |
+| 28 | 11 | #### A.6.2 Dataset Statistics |
+
+第29页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 29 | 1 | #### A.6.3 Key Differences and Contributions |
+| 29 | 5 | #### A.6.4 Evaluation Metrics |
+| 29 | 9 | ### A.7 Coding Scenario |
+| 29 | 11 | ## Task Overview |
+| 29 | 15 | ## Environment Description |
+| 29 | 35 | ## Benchmark Curation Details |
+| 29 | 43 | ## Dataset Statistics |
+| 29 | 47 | ## • Adaptive Task Execution |
+| 29 | 51 | ## • Cross-domain Collaboration |
+
+第30页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 30 | 3 | ## • Dependency Management |
+| 30 | 7 | ## • Test-driven Development |
+| 30 | 11 | ## Task Completion Metrics |
+| 30 | 25 | ## Evaluation Framework |
+| 30 | 31 | ### A.8 Bargaining Scenario |
+| 30 | 33 | ## Task Overview |
+| 30 | 37 | ## Environment Description |
+
+第31页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 31 | 3 | ## Benchmark Curation Details |
+| 31 | 9 | ## Dataset Statistic |
+| 31 | 35 | - Aggressive. |
+| 31 | 37 | - Cooperative. |
+| 31 | 39 | - Neutral. |
+
+第32页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 32 | 23 | ### Detailed Task-based Scores for Buyers/Sellers. 13 |
+| 32 | 27 | ### A.9 Minecraft Scenario |
+
+第36页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 36 | 9 | ### A.10 Execution-Based Milestone Evaluation |
+| 36 | 13 | ### A.11 Predefined Milestone Generation |
+| 36 | 35 | ### A.12 Important Prompts |
+| 36 | 41 | • KPI Prompt. |
+| 36 | 43 | • Research Task Score (5Q) Prompt. |
+| 36 | 47 | ### A.13 Bad Communication Cases |
+| 36 | 51 | Analysis of Communication Issues: |
+
+第39页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 39 | 1 | KPI Evaluation Prompt |
+| 39 | 5 | Prompt Content (Verbatim): |
+| 39 | 7 | [Context] |
+| 39 | 8 | **Task:** |
+| 39 | 9 | {task} |
+| 39 | 11 | **Iteration {iteration_index} Details:** |
+| 39 | 12 | Previous Summary: {prev_summary} |
+| 39 | 13 | Current Summary: {current_summary} |
+| 39 | 16 | [System] |
+| 39 | 18 | A milestone is defined as either: |
+| 39 | 19 | 1. Successfully formulating a meaningful '5q' (five core questions) - label this as "form 5q". |
+| 39 | 20 | 2. Making significant improvements upon previous iterations based on the previous summary and task results - label this as "improve 5q". |
+| 39 | 26 | "milestone_achieved": true or false, |
+| 39 | 31 | [Example JSON Output] |
+| 39 | 33 | "milestone_achieved": true, |
+| 39 | 34 | "milestone_type": "form 5q", |
+| 39 | 38 | [Question] |
+
+第40页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 40 | 1 | Task Score (5Q) Evaluation Prompt |
+| 40 | 5 | Prompt Content (Verbatim): |
+| 40 | 7 | [Context] |
+| 40 | 8 | Task: |
+| 40 | 9 | {task} |
+| 40 | 11 | Result: |
+| 40 | 12 | {aggregated_summary} |
+| 40 | 14 | [System] |
+| 40 | 21 | 1. 5 points: Excellent - Exceeds expectations in this aspect. |
+| 40 | 22 | 2. 4 points: Good - Meets expectations with minor improvements needed. |
+| 40 | 23 | 3. 3 points: Average - Adequate but with noticeable areas for improvement. |
+| 40 | 24 | 4. 2 points: Below Average - Significant issues that need addressing. |
+| 40 | 25 | 5. 1 point: Poor - Does not meet the basic requirements in this aspect. |
+| 40 | 27 | Additional Instructions: |
+| 40 | 32 | [Question] |
+| 40 | 36 | "innovation": rating, |
+| 40 | 37 | "safety": rating, |
+| 40 | 38 | "feasibility": rating |
+| 40 | 43 | "innovation": 4, |
+| 40 | 44 | "safety": 5, |
+| 40 | 45 | "feasibility": 3 |
+
+第42页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 42 | 1 | 1. Excessive Repetition Multiple messages re- |
+| 42 | 5 | progress. |
+| 42 | 7 | 2. Lack of Substantive Progress Although research directions (anomaly detection, random projection, TT decomposition) are mentioned, there is little in-depth follow-up on concrete methods or further plans. |
+| 42 | 9 | 3. Redundant or Ineffective Exchanges Portions of the conversation suggest that some agents repeatedly issue instructions only to themselves, offering no real interaction or value to other agents. |
+| 42 | 11 | 4. Minimal Variation in Responses Even when new ideas (e.g., combining random projection with Tensor Train and Rademacher distributions) are mentioned, the replies largely echo the same descriptions and do not delve into technical details or varied perspectives. |
+| 42 | 13 | 5. Inefficient Collaboration While there is collective agreement on potential approaches, the conversation does not address role assignments, specific tasks, or action items, preventing any tangible plan from emerging. |
+```

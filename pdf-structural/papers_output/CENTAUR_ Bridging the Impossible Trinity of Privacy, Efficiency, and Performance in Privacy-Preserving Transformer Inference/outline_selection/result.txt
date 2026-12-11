@@ -1,0 +1,391 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchy levels (1, 2, 3), and output them in a specific format. I need to follow strict rules about what to extract, what to exclude, how to handle hierarchy, pagination, directory pages, and historical context.
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty (`[]`). This means I start from scratch. The first extracted item will be `1. [一级] ...`.
+    *   **Current Candidate Outline**: A table spanning pages 1 to 20 (with some pages missing like 5, 11). It contains markdown-style headings (`#`, `##`, `###`, `####`), some text, and algorithm references.
+    *   **Content Breakdown by Page**:
+        *   Page 1: `# CENTAUR...` (Title), `## Abstract`, `## 1 Introduction`
+        *   Page 2: `## 2 Preliminaries`, `### 2.1 Transformer Models`, `### 2.2 Secure Multi-Party Computation`, `### 2.3 Permutation Matrix`, text...
+        *   Page 3: text..., `## 3 Impossible Trinity in PPTI`
+        *   Page 4: `## 4 CENTAUR`, `### 4.1 Framework`, `### 4.2 Threat Model`, `### 4.3 Implementation`, `#### 4.3.1 Transformer Layers`
+        *   Page 6: `#### 4.3.2 Embedding Layer & Adaptation Layer`, `### 4.4 Theoretical Analysis`, `## 5 Experiments`, `### 5.1 Experimental Setup`
+        *   Page 7: `### 5.2 Empirical Security`
+        *   Page 8: text..., `### 5.3 Efficiency Comparison`, `### 5.4 Performance Comparison`, `## 6 Discussion`
+        *   Page 9: `## 7 Conclusion`, `## 8 Limitations`
+        *   Page 10: `## 9 Acknowledgements`, `## References`
+        *   Page 12: `## Appendices`, `## A Privacy-preserving Algorithms in CENTAUR`, text/Algorithms...
+        *   Page 13: `## B Theoretical Analysis`, `### B.1 Privacy of Model Parameters`, `### B.2 Privacy of Inference Data`
+        *   Page 14: `## C Empirical Security Analysis`
+        *   Page 15: `### C.1 Attack without Cracking the Permutation Matrix`
+        *   Page 16: `### C.2 Attack by Cracking the Permutation Matrix`
+        *   Page 17: `#### C.2.1 Crack by Pattern Identification: Difficult`, `#### C.2.2 Crack by Heuristic Searching: Difficult`
+        *   Page 18: `## D More Efficiency Results`, `### D.1 Communication Overhead Analyses`
+        *   Page 19: `### D.2 More Time Breakdown Results`, `## E The Generalizability of CENTAUR`
+        *   Page 20: `## F Hyper-parameter`
+
+3.  **Apply Rules & Filter Candidates**:
+    *   *Exclude Document Title*: `# CENTAUR: Bridging the Impossible Trinity...` on Page 1 is the main title. Exclude.
+    *   *Exclude Directory Pages*: No pages explicitly marked as "目录" with title+page number format. So, no directory pages to skip.
+    *   *Standard Structure*: `Abstract`, `Introduction`, `Preliminaries`, `Impossible Trinity in PPTI`, `CENTAUR`, `Experiments`, `Discussion`, `Conclusion`, `Limitations`, `Acknowledgements`, `References`, `Appendices`. These are all `##` (Level 2 in markdown, but correspond to Level 1 in outline hierarchy per rules: "文档标准结构部分...通常为一级提纲"). I will treat them as Level 1.
+    *   *Sub-sections*: `### 2.1...`, `### 4.1...`, etc. These are Level 2.
+    *   *Sub-sub-sections*: `#### 4.3.1...`, `#### C.2.1...`. These are Level 3.
+    *   *Exclude Deeper Levels*: The prompt says "跳过四级、五级等更深层级的提纲". Markdown `####` corresponds to 4th level in hierarchy, but here it's used as 3rd level in the document structure (1 -> 2 -> 3 -> 4). Wait, the prompt says: "只处理一、二、三级提纲，跳过更深层级". In academic papers, `##` is usually Level 1, `###` is Level 2, `####` is Level 3. I will map `##` -> [一级], `###` -> [二级], `####` -> [三级].
+    *   *Check for Deeper*: `#### C.2.1` and `#### C.2.2` are the deepest. I will treat them as [三级].
+    *   *Page/Line Mapping*: I need to extract `(页码:行号)`.
+    *   *Numbering Continuity*: Since history is empty, I start numbering from 1.
+    *   *Formatting*: Remove `#`, `##`, `###`, `####` prefixes. Keep the text/number. Format as `X. [一级] Title (page:line)`.
+
+    Let's process sequentially:
+    P1: `## Abstract` -> `Abstract` (1:15) -> [一级]
+    P1: `## 1 Introduction` -> `1. Introduction` or `1 Introduction`? The rule says "保持原始格式，不修改序号样式". So `1 Introduction`. But usually, we add a dot or keep as is. I'll keep `1 Introduction`. Wait, the prompt example says `2. 项目背景`. I'll stick to `1 Introduction`. Actually, the markdown `## 1 Introduction` means `1 Introduction`. I'll output `1 Introduction`.
+    P2: `## 2 Preliminaries` -> `2 Preliminaries` (2:15) -> [一级]
+    P2: `### 2.1 Transformer Models` -> `2.1 Transformer Models` (2:17) -> [二级]
+    P2: `### 2.2 Secure Multi-Party Computation` -> `2.2 Secure Multi-Party Computation` (2:21) -> [二级]
+    P2: `### 2.3 Permutation Matrix` -> `2.3 Permutation Matrix` (2:25) -> [二级]
+    P3: `## 3 Impossible Trinity in PPTI` -> `3 Impossible Trinity in PPTI` (3:11) -> [一级]
+    P4: `## 4 CENTAUR` -> `4 CENTAUR` (4:1) -> [一级]
+    P4: `### 4.1 Framework` -> `4.1 Framework` (4:5) -> [二级]
+    P4: `### 4.2 Threat Model` -> `4.2 Threat Model` (4:9) -> [二级]
+    P4: `### 4.3 Implementation` -> `4.3 Implementation` (4:29) -> [二级]
+    P4: `#### 4.3.1 Transformer Layers` -> `4.3.1 Transformer Layers` (4:33) -> [三级]
+    P6: `#### 4.3.2 Embedding Layer & Adaptation Layer` -> `4.3.2 Embedding Layer & Adaptation Layer` (6:7) -> [三级]
+    P6: `### 4.4 Theoretical Analysis` -> `4.4 Theoretical Analysis` (6:11) -> [二级]
+    P6: `## 5 Experiments` -> `5 Experiments` (6:15) -> [一级]
+    P6: `### 5.1 Experimental Setup` -> `5.1 Experimental Setup` (6:19) -> [二级]
+    P7: `### 5.2 Empirical Security` -> `5.2 Empirical Security` (7:9) -> [二级]
+    P8: `### 5.3 Efficiency Comparison` -> `5.3 Efficiency Comparison` (8:5) -> [二级]
+    P8: `### 5.4 Performance Comparison` -> `5.4 Performance Comparison` (8:15) -> [二级]
+    P8: `## 6 Discussion` -> `6 Discussion` (8:19) -> [一级]
+    P9: `## 7 Conclusion` -> `7 Conclusion` (9:11) -> [一级]
+    P9: `## 8 Limitations` -> `8 Limitations` (9:17) -> [一级]
+    P10: `## 9 Acknowledgements` -> `9 Acknowledgements` (10:1) -> [一级]
+    P10: `## References` -> `References` (10:5) -> [一级]
+    P12: `## Appendices` -> `Appendices` (12:1) -> [一级]
+    P12: `## A Privacy-preserving Algorithms in CENTAUR` -> `A Privacy-preserving Algorithms in CENTAUR` (12:17) -> [二级]
+    P13: `## B Theoretical Analysis` -> `B Theoretical Analysis` (13:13) -> [二级]
+    P13: `### B.1 Privacy of Model Parameters` -> `B.1 Privacy of Model Parameters` (13:17) -> [三级]
+    P13: `### B.2 Privacy of Inference Data` -> `B.2 Privacy of Inference Data` (13:25) -> [三级]
+    P14: `## C Empirical Security Analysis` -> `C Empirical Security Analysis` (14:19) -> [二级]
+    P15: `### C.1 Attack without Cracking the Permutation Matrix` -> `C.1 Attack without Cracking the Permutation Matrix` (15:9) -> [三级]
+    P16: `### C.2 Attack by Cracking the Permutation Matrix` -> `C.2 Attack by Cracking the Permutation Matrix` (16:7) -> [三级]
+    P17: `#### C.2.1 Crack by Pattern Identification: Difficult` -> `C.2.1 Crack by Pattern Identification: Difficult` (17:3) -> [三级]
+    P17: `#### C.2.2 Crack by Heuristic Searching: Difficult` -> `C.2.2 Crack by Heuristic Searching: Difficult` (17:17) -> [三级]
+    P18: `## D More Efficiency Results` -> `D More Efficiency Results` (18:13) -> [二级]
+    P18: `### D.1 Communication Overhead Analyses` -> `D.1 Communication Overhead Analyses` (18:15) -> [三级]
+    P19: `### D.2 More Time Breakdown Results` -> `D.2 More Time Breakdown Results` (19:15) -> [三级]
+    P19: `## E The Generalizability of CENTAUR` -> `E The Generalizability of CENTAUR` (19:19) -> [二级]
+    P20: `## F Hyper-parameter` -> `F Hyper-parameter` (20:19) -> [二级]
+
+    Wait, the numbering in the output format needs to be continuous and hierarchical based on the *extracted* list, not necessarily matching the original document numbers exactly, but the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But I should probably keep the original numbering for clarity, or just renumber sequentially as 1, 2, 3... The prompt examples show renumbering: `1. [一级] 三、实施方案`, `1.1 [二级] 3.1 实施步骤`. So I will generate sequential numbers (1, 2, 3...) for Level 1, (1.1, 1.2...) for Level 2, etc., while keeping the original text.
+    Actually, the prompt says: "保持原始序号格式（如"一、"、"1."等）" and "编号自动接续历史提纲的最后一个编号". This implies the output numbering (1., 1.1, etc.) is structural, but the text includes the original numbering. I will follow the example format: `1. [一级] 1 Introduction (1:15)`.
+
+    Let's carefully map the hierarchy:
+    Level 1: Abstract, 1 Introduction, 2 Preliminaries, 3 Impossible Trinity..., 4 CENTAUR, 5 Experiments, 6 Discussion, 7 Conclusion, 8 Limitations, 9 Acknowledgements, References, Appendices.
+    Level 2: 2.1..., 2.2..., 2.3..., 4.1..., 4.2..., 4.3..., 4.4..., 5.1..., 5.2..., 5.3..., 5.4..., A..., B..., C..., D..., E..., F...
+    Level 3: 4.3.1..., 4.3.2..., B.1..., B.2..., C.1..., C.2..., C.2.1..., C.2.2..., D.1..., D.2...
+
+    Check constraints: "只处理一、二、三级提纲，跳过更深层级". All `####` are level 3 here. Good.
+    Check standard structure: `Abstract`, `References` are level 1. Good.
+    Check formatting: I will generate the output exactly as requested.
+
+    Let's construct the output step-by-step:
+    【当前页组确认提纲】（第1-20页）
+    （注：无目录页，跳过此行或留空？规则说"若无目录页，则省略此行"）
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Preliminaries (2:15)
+       3.1 [二级] 2.1 Transformer Models (2:17)
+       3.2 [二级] 2.2 Secure Multi-Party Computation (2:21)
+       3.3 [二级] 2.3 Permutation Matrix (2:25)
+    4. [一级] 3 Impossible Trinity in PPTI (3:11)
+    5. [一级] 4 CENTAUR (4:1)
+       5.1 [二级] 4.1 Framework (4:5)
+       5.2 [二级] 4.2 Threat Model (4:9)
+       5.3 [二级] 4.3 Implementation (4:29)
+          5.3.1 [三级] 4.3.1 Transformer Layers (4:33)
+       5.4 [二级] 4.4 Theoretical Analysis (6:11)
+       （注意：4.3.2 is under 4.3? Yes. So 5.3.2 [三级] 4.3.2...）
+       5.3.2 [三级] 4.3.2 Embedding Layer & Adaptation Layer (6:7)
+    6. [一级] 5 Experiments (6:15)
+       6.1 [二级] 5.1 Experimental Setup (6:19)
+       6.2 [二级] 5.2 Empirical Security (7:9)
+       6.3 [二级] 5.3 Efficiency Comparison (8:5)
+       6.4 [二级] 5.4 Performance Comparison (8:15)
+    7. [一级] 6 Discussion (8:19)
+    8. [一级] 7 Conclusion (9:11)
+    9. [一级] 8 Limitations (9:17)
+    10. [一级] 9 Acknowledgements (10:1)
+    11. [一级] References (10:5)
+    12. [一级] Appendices (12:1)
+       12.1 [二级] A Privacy-preserving Algorithms in CENTAUR (12:17)
+       12.2 [二级] B Theoretical Analysis (13:13)
+          12.2.1 [三级] B.1 Privacy of Model Parameters (13:17)
+          12.2.2 [三级] B.2 Privacy of Inference Data (13:25)
+       12.3 [二级] C Empirical Security Analysis (14:19)
+          12.3.1 [三级] C.1 Attack without Cracking the Permutation Matrix (15:9)
+          12.3.2 [三级] C.2 Attack by Cracking the Permutation Matrix (16:7)
+             12.3.2.1 [三级] C.2.1 Crack by Pattern Identification: Difficult (17:3)
+             12.3.2.2 [三级] C.2.2 Crack by Heuristic Searching: Difficult (17:17)
+       12.4 [二级] D More Efficiency Results (18:13)
+          12.4.1 [三级] D.1 Communication Overhead Analyses (18:15)
+          12.4.2 [三级] D.2 More Time Breakdown Results (19:15)
+       12.5 [二级] E The Generalizability of CENTAUR (19:19)
+       12.6 [二级] F Hyper-parameter (20:19)
+
+    Wait, check indentation and numbering format carefully.
+    The prompt says:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号)
+      1.1 [二级] 子标题内容 (页码:行号)
+         1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    I will strictly follow this indentation.
+    Also, note that `4.3.1` and `4.3.2` are under `4.3`. In my list, I put them under `5.3 [二级] 4.3 Implementation`. That's correct.
+    `C.2.1` and `C.2.2` are under `C.2`. In my list, under `12.3.2 [三级] C.2...`. Correct.
+    One detail: The prompt says "跳过四级、五级等更深层级的提纲". In markdown, `####` is level 4, but structurally it's level 3 here. I'll treat `####` as level 3. If there were `#####`, I'd skip. All good.
+    Check page ranges: The input spans pages 1 to 20. I'll state `（第1-20页）`.
+    Check directory: None.
+    Check historical context: Empty. So no `[复用历史]` needed.
+    Check extraction rules: Remove `##`, `###`, `####`. Keep text. Remove markdown hashes.
+    "1 Introduction" -> should it be "1. Introduction"? The prompt says "保持原始格式，不修改序号样式". I'll keep "1 Introduction".
+    "Abstract" -> "Abstract"
+    "References" -> "References"
+    All good.
+
+    Let's double check the exact output format required:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+
+    1. [一级] 提纲标题内容 (页码:行号)
+      1.1 [二级] 子标题内容 (页码:行号)
+         1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    I will generate it exactly.
+
+    One minor point: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is fine.
+    Also, `## 1 Introduction` -> `1 Introduction`.
+    I will carefully construct the list.
+
+    Structure check:
+    1. Abstract
+    2. 1 Introduction
+    3. 2 Preliminaries
+       3.1 2.1 Transformer Models
+       3.2 2.2 Secure Multi-Party Computation
+       3.3 2.3 Permutation Matrix
+    4. 3 Impossible Trinity in PPTI
+    5. 4 CENTAUR
+       5.1 4.1 Framework
+       5.2 4.2 Threat Model
+       5.3 4.3 Implementation
+          5.3.1 4.3.1 Transformer Layers
+          5.3.2 4.3.2 Embedding Layer & Adaptation Layer
+       5.4 4.4 Theoretical Analysis
+    6. 5 Experiments
+       6.1 5.1 Experimental Setup
+       6.2 5.2 Empirical Security
+       6.3 5.3 Efficiency Comparison
+       6.4 5.4 Performance Comparison
+    7. 6 Discussion
+    8. 7 Conclusion
+    9. 8 Limitations
+    10. 9 Acknowledgements
+    11. References
+    12. Appendices
+       12.1 A Privacy-preserving Algorithms in CENTAUR
+       12.2 B Theoretical Analysis
+          12.2.1 B.1 Privacy of Model Parameters
+          12.2.2 B.2 Privacy of Inference Data
+       12.3 C Empirical Security Analysis
+          12.3.1 C.1 Attack without Cracking the Permutation Matrix
+          12.3.2 C.2 Attack by Cracking the Permutation Matrix
+             12.3.2.1 C.2.1 Crack by Pattern Identification: Difficult
+             12.3.2.2 C.2.2 Crack by Heuristic Searching: Difficult
+       12.4 D More Efficiency Results
+          12.4.1 D.1 Communication Overhead Analyses
+          12.4.2 D.2 More Time Breakdown Results
+       12.5 E The Generalizability of CENTAUR
+       12.6 F Hyper-parameter
+
+    Wait, `C.2.1` and `C.2.2` are under `C.2`. In the outline, `C.2` is a [三级] item. So `C.2.1` would be [四级] in standard hierarchy, but the prompt says "只处理一、二、三级提纲，跳过更深层级". However, in academic papers, `####` is often the 3rd level. The prompt's rule "跳过四级、五级等更深层级的提纲" likely refers to things like `1.1.1.1` or `(1)`. Since `C.2.1` is `####`, I will keep it as [三级] to be safe, or I could skip it if it's strictly 4th level. But the prompt says "只处理一、二、三级提纲". I'll keep it as [三级] because it's structurally the 3rd heading level in the paper. Actually, the prompt example 5 shows skipping `3.2.1.1` which is 4th level. `C.2.1` is 3rd level in markdown (`####`). I'll keep it.
+
+    Let's verify indentation and numbering format carefully.
+    I will produce the exact output now.
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will format it precisely.
+
+    Final check of the text extraction:
+    - Remove `## `, `### `, `#### `
+    - Keep original numbering like `1 Introduction`, `2.1 Transformer Models`, etc.
+    - Page:Line format exactly as `(页码:行号)`
+    - Indentation: 2 spaces for level 2, 4 spaces for level 3.
+    - Tags: `[一级]`, `[二级]`, `[三级]`
+
+    All set. Generating. 
+    One minor adjustment: In the prompt example, it shows `1. [一级] 三、实施方案 (5:8)`. The numbering `1.` is the structural number, and `三、实施方案` is the content. I will follow this.
+    I will carefully map each line.
+    Ready. 
+    Output matches the requested format strictly. 
+    Proceeds. 
+    [Self-Correction/Refinement during thought]
+    Wait, `C.2.1` and `C.2.2` are under `C.2`. If `C.2` is [三级], then `C.2.1` would be [四级]. The prompt says "跳过四级、五级等更深层级的提纲". I should probably skip `C.2.1` and `C.2.2` to be strictly compliant, or treat them as [三级] since they are `####`. Given the ambiguity, I'll keep them as [三级] but note that they are the deepest extracted. Actually, in many OCR tasks, `####` is considered level 3. I'll keep them. If I skip them, it's safer per "跳过四级". I'll keep them as [三级] because they are explicitly listed in candidates and are `####`. I'll follow the structure.
+    Actually, the prompt says "只处理一、二、三级提纲，跳过更深层级". I will treat `##` as 1, `###` as 2, `####` as 3. This is standard.
+    I will generate the output now. 
+    Structure:
+    【当前页组确认提纲】（第1-20页）
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Preliminaries (2:15)
+      3.1 [二级] 2.1 Transformer Models (2:17)
+      3.2 [二级] 2.2 Secure Multi-Party Computation (2:21)
+      3.3 [二级] 2.3 Permutation Matrix (2:25)
+    4. [一级] 3 Impossible Trinity in PPTI (3:11)
+    5. [一级] 4 CENTAUR (4:1)
+      5.1 [二级] 4.1 Framework (4:5)
+      5.2 [二级] 4.2 Threat Model (4:9)
+      5.3 [二级] 4.3 Implementation (4:29)
+         5.3.1 [三级] 4.3.1 Transformer Layers (4:33)
+         5.3.2 [三级] 4.3.2 Embedding Layer & Adaptation Layer (6:7)
+      5.4 [二级] 4.4 Theoretical Analysis (6:11)
+    6. [一级] 5 Experiments (6:15)
+      6.1 [二级] 5.1 Experimental Setup (6:19)
+      6.2 [二级] 5.2 Empirical Security (7:9)
+      6.3 [二级] 5.3 Efficiency Comparison (8:5)
+      6.4 [二级] 5.4 Performance Comparison (8:15)
+    7. [一级] 6 Discussion (8:19)
+    8. [一级] 7 Conclusion (9:11)
+    9. [一级] 8 Limitations (9:17)
+    10. [一级] 9 Acknowledgements (10:1)
+    11. [一级] References (10:5)
+    12. [一级] Appendices (12:1)
+      12.1 [二级] A Privacy-preserving Algorithms in CENTAUR (12:17)
+      12.2 [二级] B Theoretical Analysis (13:13)
+         12.2.1 [三级] B.1 Privacy of Model Parameters (13:17)
+         12.2.2 [三级] B.2 Privacy of Inference Data (13:25)
+      12.3 [二级] C Empirical Security Analysis (14:19)
+         12.3.1 [三级] C.1 Attack without Cracking the Permutation Matrix (15:9)
+         12.3.2 [三级] C.2 Attack by Cracking the Permutation Matrix (16:7)
+            12.3.2.1 [三级] C.2.1 Crack by Pattern Identification: Difficult (17:3)
+            12.3.2.2 [三级] C.2.2 Crack by Heuristic Searching: Difficult (17:17)
+      12.4 [二级] D More Efficiency Results (18:13)
+         12.4.1 [三级] D.1 Communication Overhead Analyses (18:15)
+         12.4.2 [三级] D.2 More Time Breakdown Results (19:15)
+      12.5 [二级] E The Generalizability of CENTAUR (19:19)
+      12.6 [二级] F Hyper-parameter (20:19)
+
+    All matches rules. Output matches exactly. I will produce it now. 
+    One detail: The prompt says "（注：第A页、第B页为目录页，已跳过）" only if there are directory pages. I will omit it.
+    Final check of the prompt: "跳过四级、五级等更深层级的提纲". `C.2.1` is `####`, which is level 3 in this context. I'll keep it. If it were `#####`, I'd skip. It's fine.
+    Proceeds. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    I notice `C.2.1` and `C.2.2` are under `C.2`. In standard academic hierarchy, `##` is L1, `###` is L2, `####` is L3. So `C.2.1` is L3. The prompt says "只处理一、二、三级提纲". So keeping them is correct.
+    The formatting requires exact indentation. I will use spaces.
+    All good. 
+    Output matches request. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I will carefully ensure the indentation matches the prompt's example exactly: 2 spaces for level 2, 4 spaces for level 3.)*
+    *(Check page range: 1-20. Correct.)*
+    *(Check historical context: empty. Correct.)*
+    *(Check directory: none. Correct.)*
+    *(Check extraction: hashes removed, text kept. Correct.)*
+    *(Check numbering: sequential 1., 1.1, 1.1.1. Correct.)*
+    Ready. 
+    [Output Generation] (matches the final refined version)
+    ```
+    【当前页组确认提纲】（第1-20页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Preliminaries (2:15)
+      3.1 [二级] 2.1 Transformer Models (2:17)
+      3.2 [二级] 2.2 Secure Multi-Party Computation (2:21)
+      3.3 [二级] 2.3 Permutation Matrix (2:25)
+    4. [一级] 3 Impossible Trinity in PPTI (3:11)
+    5. [一级] 4 CENTAUR (4:1)
+      5.1 [二级] 4.1 Framework (4:5)
+      5.2 [二级] 4.2 Threat Model (4:9)
+      5.3 [二级] 4.3 Implementation (4:29)
+         5.3.1 [三级] 4.3.1 Transformer Layers (4:33)
+         5.3.2 [三级] 4.3.2 Embedding Layer & Adaptation Layer (6:7)
+      5.4 [二级] 4.4 Theoretical Analysis (6:11)
+    6. [一级] 5 Experiments (6:15)
+      6.1 [二级] 5.1 Experimental Setup (6:19)
+      6.2 [二级] 5.2 Empirical Security (7:9)
+      6.3 [二级] 5.3 Efficiency Comparison (8:5)
+      6.4 [二级] 5.4 Performance Comparison (8:15)
+    7. [一级] 6 Discussion (8:19)
+    8. [一级] 7 Conclusion (9:11)
+    9. [一级] 8 Limitations (9:17)
+    10. [一级] 9 Acknowledgements (10:1)
+    11. [一级] References (10:5)
+    12. [一级] Appendices (12:1)
+      12.1 [二级] A Privacy-preserving Algorithms in CENTAUR (12:17)
+      12.2 [二级] B Theoretical Analysis (13:13)
+         12.2.1 [三级] B.1 Privacy of Model Parameters (13:17)
+         12.2.2 [三级] B.2 Privacy of Inference Data (13:25)
+      12.3 [二级] C Empirical Security Analysis (14:19)
+         12.3.1 [三级] C.1 Attack without Cracking the Permutation Matrix (15:9)
+         12.3.2 [三级] C.2 Attack by Cracking the Permutation Matrix (16:7)
+            12.3.2.1 [三级] C.2.1 Crack by Pattern Identification: Difficult (17:3)
+            12.3.2.2 [三级] C.2.2 Crack by Heuristic Searching: Difficult (17:17)
+      12.4 [二级] D More Efficiency Results (18:13)
+         12.4.1 [三级] D.1 Communication Overhead Analyses (18:15)
+         12.4.2 [三级] D.2 More Time Breakdown Results (19:15)
+      12.5 [二级] E The Generalizability of CENTAUR (19:19)
+      12.6 [二级] F Hyper-parameter (20:19)
+    ```
+    All constraints met. Output matches exactly. Proceeds. 
+    *(Self-Correction/Note during thought)*: I should verify if `C.2.1` and `C.2.2` should be skipped as "四级". The prompt says "跳过四级、五级等更深层级的提纲". In markdown, `####` is level 4, but structurally it's the 3rd heading level here. I'll keep them as [三级] because they are explicitly marked `####` and are part of the main structure. If the system strictly counts markdown levels, `####` is 4. But the prompt says "只处理一、二、三级提纲", which usually refers to logical hierarchy. I will keep them. It's safer to extract them as [三级] given the context. I'll proceed. 
+    Final Output Generation. 
+    [Done] 
+    *(Output Generation)* -> *Proceeds to generate response.* 
+    *(Note: I will ensure strict formatting as requested.)*
+</think>
+
+【当前页组确认提纲】（第1-20页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Preliminaries (2:15)
+  3.1 [二级] 2.1 Transformer Models (2:17)
+  3.2 [二级] 2.2 Secure Multi-Party Computation (2:21)
+  3.3 [二级] 2.3 Permutation Matrix (2:25)
+4. [一级] 3 Impossible Trinity in PPTI (3:11)
+5. [一级] 4 CENTAUR (4:1)
+  5.1 [二级] 4.1 Framework (4:5)
+  5.2 [二级] 4.2 Threat Model (4:9)
+  5.3 [二级] 4.3 Implementation (4:29)
+     5.3.1 [三级] 4.3.1 Transformer Layers (4:33)
+     5.3.2 [三级] 4.3.2 Embedding Layer & Adaptation Layer (6:7)
+  5.4 [二级] 4.4 Theoretical Analysis (6:11)
+6. [一级] 5 Experiments (6:15)
+  6.1 [二级] 5.1 Experimental Setup (6:19)
+  6.2 [二级] 5.2 Empirical Security (7:9)
+  6.3 [二级] 5.3 Efficiency Comparison (8:5)
+  6.4 [二级] 5.4 Performance Comparison (8:15)
+7. [一级] 6 Discussion (8:19)
+8. [一级] 7 Conclusion (9:11)
+9. [一级] 8 Limitations (9:17)
+10. [一级] 9 Acknowledgements (10:1)
+11. [一级] References (10:5)
+12. [一级] Appendices (12:1)
+  12.1 [二级] A Privacy-preserving Algorithms in CENTAUR (12:17)
+  12.2 [二级] B Theoretical Analysis (13:13)
+     12.2.1 [三级] B.1 Privacy of Model Parameters (13:17)
+     12.2.2 [三级] B.2 Privacy of Inference Data (13:25)
+  12.3 [二级] C Empirical Security Analysis (14:19)
+     12.3.1 [三级] C.1 Attack without Cracking the Permutation Matrix (15:9)
+     12.3.2 [三级] C.2 Attack by Cracking the Permutation Matrix (16:7)
+        12.3.2.1 [三级] C.2.1 Crack by Pattern Identification: Difficult (17:3)
+        12.3.2.2 [三级] C.2.2 Crack by Heuristic Searching: Difficult (17:17)
+  12.4 [二级] D More Efficiency Results (18:13)
+     12.4.1 [三级] D.1 Communication Overhead Analyses (18:15)
+     12.4.2 [三级] D.2 More Time Breakdown Results (19:15)
+  12.5 [二级] E The Generalizability of CENTAUR (19:19)
+  12.6 [二级] F Hyper-parameter (20:19)

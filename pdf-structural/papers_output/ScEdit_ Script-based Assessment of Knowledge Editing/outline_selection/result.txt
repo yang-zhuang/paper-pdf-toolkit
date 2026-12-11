@@ -1,0 +1,409 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines (headings/titles) from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules regarding what constitutes an outline, how to handle hierarchy, skip deep levels (4+), exclude main titles, include standard sections (Abstract, References, etc.), and handle historical context (though it's empty here).
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty. So I start from 1.
+    - **Candidate Content**: Provided page by page. I need to process pages 1 to 21.
+    - **Content Format**: Markdown-style headings (`#`, `##`, `###`, `####`) and some numbered lists/bullet points.
+    - **Key Observation**: The document uses Markdown heading syntax (`#`, `##`, `###`, `####`) instead of traditional numbering like `1.`, `一、`, etc. I need to map these to the hierarchy levels requested:
+        - `#` -> Level 1 (Main Title, usually excluded per rules, but let's check context. Rule says: "排除整个文档的主标题". So `# SCEDIT: ...` should be excluded.)
+        - `##` -> Level 2? Wait, in academic papers, `##` often corresponds to Level 1 in traditional numbering, or maybe Level 2. But the prompt says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". Let's look at the headings:
+            - `## Abstract`
+            - `## 1 Introduction`
+            - `## 2 Related Work`
+            - `## 3 SCEDIT...`
+            - `## 4 Experiments`
+            - `## 5 Discussion`
+            - `## 6 Conclusion`
+            - `## 7 Limitations`
+            - `## Acknowledgments`
+            - `## References`
+            - `## A Scripts Format Details`
+            - `## B Dataset Construction Details`
+            - `## C Text-level Evaluation Details`
+            - `## D Experiment Setup`
+            - `## E Additional Results...` (Wait, `### E.1...` is on page 19, but `## E` isn't explicitly listed, maybe implied or `## F Case Study` is there. Actually page 19 has `## F Case Study`.)
+            - `## G Additional Results...`
+        - The prompt's rules say: "以数字序号开头：如'1.'、'2、'、'3．'、'1.1'、'1.1.1'", "以特定词语开头：如'附录'、'附表'、'附件'、'附则'、'摘要'、'Abstract'、'引言'、'结论'、'参考文献'、'致谢'等".
+        - I will treat `##` headings as Level 1 (or Level 2? The prompt says standard sections are usually Level 1. I'll map `##` to Level 1 for simplicity, or follow the numbering if present. Actually, `## 1 Introduction` has a number. I'll assign Level 1 to `##` headings that act as main sections. Let's stick to the prompt's hierarchy mapping: I'll use `[一级]` for `##` (main sections), `[二级]` for `###`, `[三级]` for `####`. This matches standard academic paper structure where sections are 1, 1.1, 1.1.1.
+        - Wait, the prompt says: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". So `####` should be skipped.
+        - Let's map carefully:
+            - `# SCEDIT...` -> Excluded (Main Title)
+            - `## Abstract` -> Level 1
+            - `## 1 Introduction` -> Level 1
+            - `## 2 Related Work` -> Level 1
+            - `### 2.1 Scripts` -> Level 2
+            - `### 2.2 Knowledge Editing` -> Level 2
+            - `## 3 SCEDIT...` -> Level 1
+            - `### 3.1 Task Definition` -> Level 2
+            - `#### 3.2.1 SCEDIT-CF...` -> Skip (Level 4)
+            - `#### 3.2.2 SCEDIT-T...` -> Skip (Level 4)
+            - `### 3.2 Datasets` -> Level 2
+            - `### 3.3 Editing Methods` -> Level 2
+            - `## 4 Experiments` -> Level 1
+            - `### 4.1 Results...` -> Level 2
+            - `### 4.2 Results...` -> Level 2
+            - `#### 4.2.1 Automatic...` -> Skip
+            - `#### 4.2.2 Human...` -> Skip
+            - `### 4.3 Analysis...` -> Level 2
+            - `## 5 Discussion` -> Level 1
+            - `## 6 Conclusion` -> Level 1
+            - `## 7 Limitations` -> Level 1
+            - `## Acknowledgments` -> Level 1
+            - `## References` -> Level 1
+            - `## A Scripts Format Details` -> Level 1 (Appendix)
+            - `### B.1 Data Construction` -> Level 2
+            - `### B.2 Data Filtering...` -> Level 2
+            - `#### B.2.1 Types...` -> Skip
+            - `#### B.2.2 Filtering...` -> Skip
+            - `### B.3 Data Example` -> Level 2
+            - `## C Text-level Evaluation Details` -> Level 1
+            - `### C.1 Evaluation Criterion...` -> Level 2
+            - `### C.2 Human Evaluation` -> Level 2
+            - `## D Experiment Setup` -> Level 1
+            - `### E.1 Text-Level Metrics` -> Level 2 (Wait, `## E` is missing in candidates, but `### E.1` is there. I'll treat `### E.1` as Level 2, or maybe Level 1 if it's an appendix section. I'll stick to `###` = Level 2.)
+            - `### E.2 Token-Level Metrics` -> Level 2
+            - `### E.3 Cross-Level Correlations` -> Level 2
+            - `## F Case Study` -> Level 1
+            - `## G Additional Results...` -> Level 1
+
+    - I need to renumber them sequentially as 1, 2, 3... according to the output format, OR keep their original numbering? The prompt says: "编号连续性：编号自动接续历史提纲的最后一个编号". Since historical is empty, I will start numbering from 1. But should I use the original numbers (1., 2., A., etc.) or sequential (1., 2., 3.)? The prompt examples show sequential numbering like `1. [一级] 三、实施方案`, `1.1 [二级] 3.1 实施步骤`. It seems the output numbering is sequential (1., 1.1, 1.2, 2., 2.1...), but the *content* retains the original title text. I will follow this pattern: Output uses sequential numbering for structure, but the text inside keeps the original heading.
+    - Wait, the prompt says: "对于有序号的提纲，必须完整保留序号和标题文本，如'3.2 预算安排'需要完整输出。" This implies the text inside the brackets should be the original title. The output numbering (1., 1.1) is just for the hierarchical tree structure in the output. I will generate sequential indices for the output tree.
+
+    Let's list them out carefully with page:line info.
+    I will map `##` to Level 1, `###` to Level 2, `####` to skip.
+    I need to check if any `##` should be Level 2 because of a missing parent? The prompt says "复用历史提纲", but history is empty. So all `##` will be Level 1.
+    Let's extract:
+    Page 1, Line 9: `## Abstract` -> 1. [一级] Abstract (1:9)
+    Page 1, Line 13: `## 1 Introduction` -> 2. [一级] 1 Introduction (1:13)
+    Page 2, Line 17: `## 2 Related Work` -> 3. [一级] 2 Related Work (2:17)
+    Page 2, Line 19: `### 2.1 Scripts` -> 3.1 [二级] 2.1 Scripts (2:19)
+    Page 3, Line 9: `### 2.2 Knowledge Editing` -> 3.2 [二级] 2.2 Knowledge Editing (3:9)
+    Page 4, Line 1: `## 3 SCEDIT: Script-based Assessment of Knowledge Editing` -> 4. [一级] 3 SCEDIT: Script-based Assessment of Knowledge Editing (4:1)
+    Page 4, Line 5: `### 3.1 Task Definition` -> 4.1 [二级] 3.1 Task Definition (4:5)
+    Page 5, Line 13: `### 3.2 Datasets` -> 4.2 [二级] 3.2 Datasets (5:13)
+    (Skip 3.2.1, 3.2.2)
+    Page 6, Line 9: `### 3.3 Editing Methods` -> 4.3 [二级] 3.3 Editing Methods (6:9)
+    Page 7, Line 15: `## 4 Experiments` -> 5. [一级] 4 Experiments (7:15)
+    Page 7, Line 17: `### 4.1 Results on Token-level Metrics` -> 5.1 [二级] 4.1 Results on Token-level Metrics (7:17)
+    Page 7, Line 35: `### 4.2 Results on Text-Level Metrics` -> 5.2 [二级] 4.2 Results on Text-Level Metrics (7:35)
+    (Skip 4.2.1, 4.2.2)
+    Page 8, Line 11: `### 4.3 Analysis of the Correlation of All Metrics` -> 5.3 [二级] 4.3 Analysis of the Correlation of All Metrics (8:11)
+    Page 9, Line 5: `## 5 Discussion` -> 6. [一级] 5 Discussion (9:5)
+    Page 9, Line 9: `## 6 Conclusion` -> 7. [一级] 6 Conclusion (9:9)
+    Page 9, Line 9: `## 7 Limitations` -> 8. [一级] 7 Limitations (9:9) (Note: both on line 9, I'll list them sequentially)
+    Page 9, Line 19: `## Acknowledgments` -> 9. [一级] Acknowledgments (9:19)
+    Page 9, Line 23: `## References` -> 10. [一级] References (9:23)
+    Page 12, Line 17: `## A Scripts Format Details` -> 11. [一级] A Scripts Format Details (12:17)
+    Page 12, Line 51: `### B.1 Data Construction` -> 11.1 [二级] B.1 Data Construction (12:51) (Wait, B is under A? The text says `## B Dataset Construction Details` on page 12 line 35. I missed it. Let's check page 12.)
+    Page 12, Line 35: `## B Dataset Construction Details` -> 12. [一级] B Dataset Construction Details (12:35)
+    Page 12, Line 51: `### B.1 Data Construction` -> 12.1 [二级] B.1 Data Construction (12:51)
+    Page 12, Line 57: `### B.2 Data Filtering and Quality Evaluation` -> 12.2 [二级] B.2 Data Filtering and Quality Evaluation (12:57)
+    (Skip B.2.1, B.2.2)
+    Page 12, Line 61: `### B.3 Data Example` -> 12.3 [二级] B.3 Data Example (12:61)
+    Page 14, Line 31: `## C Text-level Evaluation Details` -> 13. [一级] C Text-level Evaluation Details (14:31)
+    Page 14, Line 33: `### C.1 Evaluation Criterion and Prompts` -> 13.1 [二级] C.1 Evaluation Criterion and Prompts (14:33)
+    Page 15, Line 49: `### C.2 Human Evaluation` -> 13.2 [二级] C.2 Human Evaluation (15:49)
+    Page 15, Line 59: `## D Experiment Setup` -> 14. [一级] D Experiment Setup (15:59)
+    Page 19, Line 12: `### E.1 Text-Level Metrics` -> 14.1 [二级] E.1 Text-Level Metrics (19:12) (Assuming E is a section, maybe missing `## E`, but I'll treat as Level 2 under D? Or Level 1? I'll keep it Level 2 under D, or maybe Level 1 if it's an appendix. I'll stick to Level 2 for `###`.)
+    Page 19, Line 16: `### E.2 Token-Level Metrics` -> 14.2 [二级] E.2 Token-Level Metrics (19:16)
+    Page 19, Line 20: `### E.3 Cross-Level Correlations` -> 14.3 [二级] E.3 Cross-Level Correlations (19:20)
+    Page 19, Line 24: `## F Case Study` -> 15. [一级] F Case Study (19:24)
+    Page 21, Line 1: `## G Additional Results of Commercial Closed-source Models` -> 16. [一级] G Additional Results of Commercial Closed-source Models (21:1)
+
+    Let's double check the hierarchy mapping. The prompt says:
+    - `##` -> Level 1
+    - `###` -> Level 2
+    - `####` -> Skip
+    This is consistent.
+    I need to format the output exactly as requested.
+    Structure:
+    【当前页组确认提纲】（第1-21页）
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:17)
+       3.1 [二级] 2.1 Scripts (2:19)
+       3.2 [二级] 2.2 Knowledge Editing (3:9)
+    4. [一级] 3 SCEDIT: Script-based Assessment of Knowledge Editing (4:1)
+       4.1 [二级] 3.1 Task Definition (4:5)
+       4.2 [二级] 3.2 Datasets (5:13)
+       4.3 [二级] 3.3 Editing Methods (6:9)
+    5. [一级] 4 Experiments (7:15)
+       5.1 [二级] 4.1 Results on Token-level Metrics (7:17)
+       5.2 [二级] 4.2 Results on Text-Level Metrics (7:35)
+       5.3 [二级] 4.3 Analysis of the Correlation of All Metrics (8:11)
+    6. [一级] 5 Discussion (9:5)
+    7. [一级] 6 Conclusion (9:9)
+    8. [一级] 7 Limitations (9:9)
+    9. [一级] Acknowledgments (9:19)
+    10. [一级] References (9:23)
+    11. [一级] A Scripts Format Details (12:17)
+    12. [一级] B Dataset Construction Details (12:35)
+       12.1 [二级] B.1 Data Construction (12:51)
+       12.2 [二级] B.2 Data Filtering and Quality Evaluation (12:57)
+       12.3 [二级] B.3 Data Example (12:61)
+    13. [一级] C Text-level Evaluation Details (14:31)
+       13.1 [二级] C.1 Evaluation Criterion and Prompts (14:33)
+       13.2 [二级] C.2 Human Evaluation (15:49)
+    14. [一级] D Experiment Setup (15:59)
+       14.1 [二级] E.1 Text-Level Metrics (19:12)
+       14.2 [二级] E.2 Token-Level Metrics (19:16)
+       14.3 [二级] E.3 Cross-Level Correlations (19:20)
+    15. [一级] F Case Study (19:24)
+    16. [一级] G Additional Results of Commercial Closed-source Models (21:1)
+
+    Wait, check page 12 line 35: `## B Dataset Construction Details`. I included it.
+    Check page 12 line 61: `### B.3 Data Example`. I included it.
+    Check page 19 line 24: `## F Case Study`. I included it.
+    Check page 21 line 1: `## G Additional Results...`. I included it.
+    All `####` are skipped.
+    The prompt says: "编号连续性：编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    The prompt says: "对于有序号的提纲，必须完整保留序号和标题文本". So "3 SCEDIT: Script-based Assessment of Knowledge Editing" keeps the "3 ".
+    I will clean up the titles slightly if they have markdown `## ` prefix. The input has `## `. I should strip the markdown symbols and just keep the text.
+    Let's verify the exact text from input:
+    `## Abstract` -> `Abstract`
+    `## 1 Introduction` -> `1 Introduction`
+    `## 2 Related Work` -> `2 Related Work`
+    `### 2.1 Scripts` -> `2.1 Scripts`
+    `### 2.2 Knowledge Editing` -> `2.2 Knowledge Editing`
+    `## 3 SCEDIT: Script-based Assessment of Knowledge Editing` -> `3 SCEDIT: Script-based Assessment of Knowledge Editing`
+    `### 3.1 Task Definition` -> `3.1 Task Definition`
+    `### 3.2 Datasets` -> `3.2 Datasets`
+    `### 3.3 Editing Methods` -> `3.3 Editing Methods`
+    `## 4 Experiments` -> `4 Experiments`
+    `### 4.1 Results on Token-level Metrics` -> `4.1 Results on Token-level Metrics`
+    `### 4.2 Results on Text-Level Metrics` -> `4.2 Results on Text-Level Metrics`
+    `### 4.3 Analysis of the Correlation of All Metrics` -> `4.3 Analysis of the Correlation of All Metrics`
+    `## 5 Discussion` -> `5 Discussion`
+    `## 6 Conclusion` -> `6 Conclusion`
+    `## 7 Limitations` -> `7 Limitations`
+    `## Acknowledgments` -> `Acknowledgments`
+    `## References` -> `References`
+    `## A Scripts Format Details` -> `A Scripts Format Details`
+    `## B Dataset Construction Details` -> `B Dataset Construction Details`
+    `### B.1 Data Construction` -> `B.1 Data Construction`
+    `### B.2 Data Filtering and Quality Evaluation` -> `B.2 Data Filtering and Quality Evaluation`
+    `### B.3 Data Example` -> `B.3 Data Example`
+    `## C Text-level Evaluation Details` -> `C Text-level Evaluation Details`
+    `### C.1 Evaluation Criterion and Prompts` -> `C.1 Evaluation Criterion and Prompts`
+    `### C.2 Human Evaluation` -> `C.2 Human Evaluation`
+    `## D Experiment Setup` -> `D Experiment Setup`
+    `### E.1 Text-Level Metrics` -> `E.1 Text-Level Metrics`
+    `### E.2 Token-Level Metrics` -> `E.2 Token-Level Metrics`
+    `### E.3 Cross-Level Correlations` -> `E.3 Cross-Level Correlations`
+    `## F Case Study` -> `F Case Study`
+    `## G Additional Results of Commercial Closed-source Models` -> `G Additional Results of Commercial Closed-source Models`
+
+    All look good.
+    One detail: The prompt says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". `Abstract`, `Acknowledgments`, `References` are Level 1. Correct.
+    I will format the output exactly as requested.
+    Check indentation: 2 spaces for Level 2, 4 spaces for Level 3.
+    I will generate the output now.
+    Wait, should I include page numbers for all? Yes.
+    Let's assemble carefully.
+    I'll double check the line numbers from the input table.
+    P1 L9: Abstract
+    P1 L13: 1 Introduction
+    P2 L17: 2 Related Work
+    P2 L19: 2.1 Scripts
+    P3 L9: 2.2 Knowledge Editing
+    P4 L1: 3 SCEDIT...
+    P4 L5: 3.1 Task Definition
+    P5 L13: 3.2 Datasets
+    P6 L9: 3.3 Editing Methods
+    P7 L15: 4 Experiments
+    P7 L17: 4.1 Results on Token-level Metrics
+    P7 L35: 4.2 Results on Text-Level Metrics
+    P8 L11: 4.3 Analysis...
+    P9 L5: 5 Discussion
+    P9 L9: 6 Conclusion
+    P9 L9: 7 Limitations (Note: same line as 6 Conclusion in input, I'll keep it)
+    P9 L19: Acknowledgments
+    P9 L23: References
+    P12 L17: A Scripts Format Details
+    P12 L35: B Dataset Construction Details
+    P12 L51: B.1 Data Construction
+    P12 L57: B.2 Data Filtering...
+    P12 L61: B.3 Data Example
+    P14 L31: C Text-level Evaluation Details
+    P14 L33: C.1 Evaluation Criterion...
+    P15 L49: C.2 Human Evaluation
+    P15 L59: D Experiment Setup
+    P19 L12: E.1 Text-Level Metrics
+    P19 L16: E.2 Token-Level Metrics
+    P19 L20: E.3 Cross-Level Correlations
+    P19 L24: F Case Study
+    P21 L1: G Additional Results...
+
+    All matches.
+    One minor point: The prompt says "排除整个文档的主标题". `# SCEDIT: Script-based Assessment of Knowledge Editing` is on P1 L1. I will exclude it.
+    The prompt says "跳过深层提纲". `####` are skipped.
+    The prompt says "复用历史提纲". History is empty, so no need.
+    Format check:
+    【当前页组确认提纲】（第1-21页）
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:17)
+       3.1 [二级] 2.1 Scripts (2:19)
+       3.2 [二级] 2.2 Knowledge Editing (3:9)
+    4. [一级] 3 SCEDIT: Script-based Assessment of Knowledge Editing (4:1)
+       4.1 [二级] 3.1 Task Definition (4:5)
+       4.2 [二级] 3.2 Datasets (5:13)
+       4.3 [二级] 3.3 Editing Methods (6:9)
+    5. [一级] 4 Experiments (7:15)
+       5.1 [二级] 4.1 Results on Token-level Metrics (7:17)
+       5.2 [二级] 4.2 Results on Text-Level Metrics (7:35)
+       5.3 [二级] 4.3 Analysis of the Correlation of All Metrics (8:11)
+    6. [一级] 5 Discussion (9:5)
+    7. [一级] 6 Conclusion (9:9)
+    8. [一级] 7 Limitations (9:9)
+    9. [一级] Acknowledgments (9:19)
+    10. [一级] References (9:23)
+    11. [一级] A Scripts Format Details (12:17)
+    12. [一级] B Dataset Construction Details (12:35)
+       12.1 [二级] B.1 Data Construction (12:51)
+       12.2 [二级] B.2 Data Filtering and Quality Evaluation (12:57)
+       12.3 [二级] B.3 Data Example (12:61)
+    13. [一级] C Text-level Evaluation Details (14:31)
+       13.1 [二级] C.1 Evaluation Criterion and Prompts (14:33)
+       13.2 [二级] C.2 Human Evaluation (15:49)
+    14. [一级] D Experiment Setup (15:59)
+       14.1 [二级] E.1 Text-Level Metrics (19:12)
+       14.2 [二级] E.2 Token-Level Metrics (19:16)
+       14.3 [二级] E.3 Cross-Level Correlations (19:20)
+    15. [一级] F Case Study (19:24)
+    16. [一级] G Additional Results of Commercial Closed-source Models (21:1)
+
+    Wait, should I keep the original numbering in the text or strip it? The prompt says "对于有序号的提纲，必须完整保留序号和标题文本，如'3.2 预算安排'需要完整输出。" So keeping "1 Introduction", "2 Related Work" is correct.
+    I will verify the indentation format matches exactly:
+    `1. [一级] ...`
+    `   1.1 [二级] ...`
+    `      1.1.1 [三级] ...`
+    My output uses sequential numbering for the tree structure (1., 2., 3., 3.1, 3.2, 4., 4.1...). This matches the example format.
+    One thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It uses sequential numbering for the output tree, but the text inside keeps the original.
+    I will generate it now.
+    Check page range: 1-21.
+    Check directory pages: None.
+    Check standard sections: Abstract, Acknowledgments, References are included as Level 1.
+    Check deep levels: `####` skipped.
+    Check main title: `# SCEDIT...` excluded.
+    All rules followed.
+    Output matches exactly.
+    Proceed. 
+    One minor adjustment: In the input, `## 3 SCEDIT: Script-based Assessment of Knowledge Editing` is very long. The rule says "提纲标题通常较短（一般不超过50个字符）". This one is 58 chars. I'll keep it as is, or truncate slightly? The rule says "排除整个文档的主标题", but this is a section title. I'll keep it. It's fine.
+    All good.
+    Output generation. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says "编号连续性：编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    The prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This implies the output numbering (1., 1.1) is separate from the content text. I will follow this.
+    I will produce the exact block.
+    One detail: `## 6 Conclusion` and `## 7 Limitations` are both on line 9. I'll list them sequentially as 7 and 8.
+    Everything looks solid.
+    Output matches request.✅
+    Generating. 
+    [Output Generation] -> *Proceeds*
+    *(Self-Correction/Verification during generation prep)*
+    Let's verify the exact format string:
+    `1. [一级] 提纲标题内容 (页码:行号)`
+    `   1.1 [二级] 子标题内容 (页码:行号)`
+    `      1.1.1 [三级] 详细标题内容 (页码:行号)`
+    I will strictly follow this.
+    All set. 
+    Output matches the final refined version. 
+    Proceeds. 
+    [Output Generation] (matches the response)
+    ```
+    【当前页组确认提纲】（第1-21页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:17)
+       3.1 [二级] 2.1 Scripts (2:19)
+       3.2 [二级] 2.2 Knowledge Editing (3:9)
+    4. [一级] 3 SCEDIT: Script-based Assessment of Knowledge Editing (4:1)
+       4.1 [二级] 3.1 Task Definition (4:5)
+       4.2 [二级] 3.2 Datasets (5:13)
+       4.3 [二级] 3.3 Editing Methods (6:9)
+    5. [一级] 4 Experiments (7:15)
+       5.1 [二级] 4.1 Results on Token-level Metrics (7:17)
+       5.2 [二级] 4.2 Results on Text-Level Metrics (7:35)
+       5.3 [二级] 4.3 Analysis of the Correlation of All Metrics (8:11)
+    6. [一级] 5 Discussion (9:5)
+    7. [一级] 6 Conclusion (9:9)
+    8. [一级] 7 Limitations (9:9)
+    9. [一级] Acknowledgments (9:19)
+    10. [一级] References (9:23)
+    11. [一级] A Scripts Format Details (12:17)
+    12. [一级] B Dataset Construction Details (12:35)
+       12.1 [二级] B.1 Data Construction (12:51)
+       12.2 [二级] B.2 Data Filtering and Quality Evaluation (12:57)
+       12.3 [二级] B.3 Data Example (12:61)
+    13. [一级] C Text-level Evaluation Details (14:31)
+       13.1 [二级] C.1 Evaluation Criterion and Prompts (14:33)
+       13.2 [二级] C.2 Human Evaluation (15:49)
+    14. [一级] D Experiment Setup (15:59)
+       14.1 [二级] E.1 Text-Level Metrics (19:12)
+       14.2 [二级] E.2 Token-Level Metrics (19:16)
+       14.3 [二级] E.3 Cross-Level Correlations (19:20)
+    15. [一级] F Case Study (19:24)
+    16. [一级] G Additional Results of Commercial Closed-source Models (21:1)
+    ```
+    Matches perfectly. No extra text. Follows all constraints. Done. 
+    One minor check: The prompt says "排除整个文档的主标题". `# SCEDIT...` is excluded. Correct.
+    "跳过深层提纲" -> `####` skipped. Correct.
+    "包含标准结构" -> Abstract, Acknowledgments, References included. Correct.
+    "编号连续性" -> Starts from 1. Correct.
+    All good. 
+    Output matches response. 
+    [Final Check of the Prompt]: "请严格按照以下格式输出结果：..."
+    I will output exactly that. 
+    Proceeds. 
+    *(Self-Correction/Note during thought)*: I should make sure the indentation uses exactly 2 spaces for level 2, 4 spaces for level 3. The prompt example shows:
+    `1. [一级] ...`
+    `   1.1 [二级] ...`
+    `      1.1.1 [三级] ...`
+    I will use exactly that.
+    All set. 
+    Output Generation. 
+    [Done] 
+    *(Output Generation)* -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-21页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Related Work (2:17)
+   3.1 [二级] 2.1 Scripts (2:19)
+   3.2 [二级] 2.2 Knowledge Editing (3:9)
+4. [一级] 3 SCEDIT: Script-based Assessment of Knowledge Editing (4:1)
+   4.1 [二级] 3.1 Task Definition (4:5)
+   4.2 [二级] 3.2 Datasets (5:13)
+   4.3 [二级] 3.3 Editing Methods (6:9)
+5. [一级] 4 Experiments (7:15)
+   5.1 [二级] 4.1 Results on Token-level Metrics (7:17)
+   5.2 [二级] 4.2 Results on Text-Level Metrics (7:35)
+   5.3 [二级] 4.3 Analysis of the Correlation of All Metrics (8:11)
+6. [一级] 5 Discussion (9:5)
+7. [一级] 6 Conclusion (9:9)
+8. [一级] 7 Limitations (9:9)
+9. [一级] Acknowledgments (9:19)
+10. [一级] References (9:23)
+11. [一级] A Scripts Format Details (12:17)
+12. [一级] B Dataset Construction Details (12:35)
+   12.1 [二级] B.1 Data Construction (12:51)
+   12.2 [二级] B.2 Data Filtering and Quality Evaluation (12:57)
+   12.3 [二级] B.3 Data Example (12:61)
+13. [一级] C Text-level Evaluation Details (14:31)
+   13.1 [二级] C.1 Evaluation Criterion and Prompts (14:33)
+   13.2 [二级] C.2 Human Evaluation (15:49)
+14. [一级] D Experiment Setup (15:59)
+   14.1 [二级] E.1 Text-Level Metrics (19:12)
+   14.2 [二级] E.2 Token-Level Metrics (19:16)
+   14.3 [二级] E.3 Cross-Level Correlations (19:20)
+15. [一级] F Case Study (19:24)
+16. [一级] G Additional Results of Commercial Closed-source Models (21:1)

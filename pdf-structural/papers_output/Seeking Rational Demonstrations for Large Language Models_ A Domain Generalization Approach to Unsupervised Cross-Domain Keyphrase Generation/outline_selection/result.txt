@@ -1,0 +1,276 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text, determine the hierarchy levels (1st, 2nd, 3rd), and output it in a specific format. I need to handle hierarchy, skip directories, exclude main titles, extract standard structure parts (like Abstract, Introduction, References, etc.), and maintain continuity with historical context (though the historical context is empty here).
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). So, numbering starts from 1.
+    - **Candidate Pages**:
+        - Page 1:
+            - 1:1 `# Seeking Rational Demonstrations...` (Main Title -> Exclude)
+            - 1:11 `## Abstract` (Standard structure -> Extract as 1st level)
+            - 1:15 `## 1 Introduction` (Numbered section -> Extract as 1st level)
+        - Page 2:
+            - 2:3 `Our contributions are three-fold:` (Body text -> Exclude)
+            - 2:13 `## 2 Realted Work` (Typo in "Realted", but clearly a section -> Extract as 1st level)
+            - 2:19 `## 3 Methodology` (Section -> Extract as 1st level)
+            - 2:21 `### 3.1 Problem Settings` (Subsection -> Extract as 2nd level)
+        - Page 3:
+            - 3:13 `### 3.2 Basic Retrieve Module` (2nd level)
+            - 3:27 `### 3.3 The Risk of Distribution Shift` (2nd level)
+        - Page 4:
+            - 4:3 `### 3.4 Distribution Projection Simulation` (2nd level)
+            - 4:17 `### 3.5 Training` (2nd level)
+            - 4:25 `## 4 Experiments` (1st level)
+            - 4:27 `### 4.1 Experimental Setup` (2nd level)
+        - Page 5:
+            - 5:7 `### 4.2 Comparisons to the State-of-the-art Methods` (2nd level)
+            - 5:11 `### 4.3 Sampling Ratio Analysis` (2nd level)
+            - 5:23 `## 5 Conclusion` (1st level)
+        - Page 6:
+            - 6:1 `## 6 Limitations` (1st level)
+            - 6:5 `## 7 Acknowledgements` (1st level)
+            - 6:9 `## References` (1st level)
+        - Page 9:
+            - 9:1 `## A Appendix` (1st level)
+            - 9:3 `### A.1 Implementation Details` (2nd level)
+            - 9:27 `### A.2 Ablation Study` (2nd level)
+        - Page 10:
+            - 10:15 `### A.3 In-domain Sample Evaluation` (2nd level)
+            - 10:37 `### A.4 MMD for evaluating distribution shift between two different datasets` (2nd level)
+        - Page 11:
+            - 11:21 `### A.5 Prompt Templates` (2nd level)
+            - Rest are body text/formatting.
+
+3.  **Apply Rules & Filter**:
+    - **Main Title**: `# Seeking Rational Demonstrations...` -> Exclude.
+    - **Standard Structure**: `Abstract` -> Extract as 1st level.
+    - **Numbered Sections**: `1 Introduction`, `2 Realted Work`, `3 Methodology`, `4 Experiments`, `5 Conclusion`, `6 Limitations`, `7 Acknowledgements`, `A Appendix` -> Extract as 1st level. Note: The prompt says to keep original format. I will keep `## 1 Introduction` as `1 Introduction` or `1. Introduction`? The prompt says "保持原始格式，不修改序号样式" and "如果有序号，必须包含完整序号". I'll strip the markdown `## ` but keep the text. Actually, the input has `## 1 Introduction`. I will output `1 Introduction`.
+    - **Hierarchy**:
+        - `## X ...` -> Level 1
+        - `### X.Y ...` -> Level 2
+        - `### X.Y.Z ...` -> Level 3 (none here)
+        - `#### ...` -> Level 4 (skip)
+    - **Check for Directory Pages**: None of the pages look like a table of contents with page numbers. They are actual paper sections.
+    - **Numbering Continuity**: Since history is empty, I'll start numbering from 1 for Level 1, 1.1 for Level 2, etc., as per the output format example. Wait, the output format example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      This implies the output numbering (`1.`, `1.1`) is a generated sequential index for the extracted outline, *not* necessarily matching the original paper's numbering, OR it matches it. The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I will generate sequential numbers for the output list: 1, 2, 3... for Level 1; 1.1, 1.2... for Level 2 under each Level 1.
+      Let's look at the example: `1. [一级] 三、实施方案 (5:8)` -> The `1.` is the output list index. `三、实施方案` is the content.
+      I will follow this pattern: Output list index for hierarchy, followed by `[层级]`, then the extracted title text, then `(页码:行号)`.
+      Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". This usually means the *outline numbering* (like 1., 2., 1.1) should continue from history. Since history is empty, I'll start at 1.
+      Let's map it out carefully.
+
+      Level 1 items:
+      1. Abstract (1:11)
+      2. 1 Introduction (1:15)
+      3. 2 Realted Work (2:13)
+      4. 3 Methodology (2:19)
+      5. 4 Experiments (4:25)
+      6. 5 Conclusion (5:23)
+      7. 6 Limitations (6:1)
+      8. 7 Acknowledgements (6:5)
+      9. References (6:9)
+      10. A Appendix (9:1)
+
+      Level 2 items (under respective Level 1):
+      Under 2 (1 Introduction): None.
+      Under 3 (2 Realted Work): None.
+      Under 4 (3 Methodology):
+        4.1 3.1 Problem Settings (2:21)
+        4.2 3.2 Basic Retrieve Module (3:13)
+        4.3 3.3 The Risk of Distribution Shift (3:27)
+        4.4 3.4 Distribution Projection Simulation (4:3)
+        4.5 3.5 Training (4:17)
+      Under 5 (4 Experiments):
+        5.1 4.1 Experimental Setup (4:27)
+        5.2 4.2 Comparisons to the State-of-the-art Methods (5:7)
+        5.3 4.3 Sampling Ratio Analysis (5:11)
+      Under 6, 7, 8, 9, 10: None.
+      Under 10 (A Appendix):
+        10.1 A.1 Implementation Details (9:3)
+        10.2 A.2 Ablation Study (9:27)
+        10.3 A.3 In-domain Sample Evaluation (10:15)
+        10.4 A.4 MMD for evaluating distribution shift between two different datasets (10:37)
+        10.5 A.5 Prompt Templates (11:21)
+
+      Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". In the examples, the numbering matches the content's numbering sometimes, but the example `1. [一级] 三、实施方案` shows the output index is `1.`, while the content is `三、实施方案`. I will stick to generating sequential indices for the output list as per standard outline extraction tasks, or I will just use the content's numbering if it's clearer. Actually, the prompt says: "编号自动接续历史提纲的最后一个编号", which implies the *output list numbering* (1., 1.1, etc.) should be sequential. I'll generate them sequentially.
+
+      Let's refine the extraction based on rules:
+      - Remove markdown `## ` and `### `.
+      - Keep original text.
+      - Check for directory pages: None.
+      - Check for page range: Pages 1-11 (skipping 7, 8 if they aren't in input, but input says 第1页候选内容... 第11页候选内容. I'll state 第1-11页).
+      - Format:
+        【当前页组确认提纲】（第1-11页）
+        1. [一级] Abstract (1:11)
+        2. [一级] 1 Introduction (1:15)
+        3. [一级] 2 Realted Work (2:13)
+        4. [一级] 3 Methodology (2:19)
+           4.1 [二级] 3.1 Problem Settings (2:21)
+           4.2 [二级] 3.2 Basic Retrieve Module (3:13)
+           4.3 [二级] 3.3 The Risk of Distribution Shift (3:27)
+           4.4 [二级] 3.4 Distribution Projection Simulation (4:3)
+           4.5 [二级] 3.5 Training (4:17)
+        5. [一级] 4 Experiments (4:25)
+           5.1 [二级] 4.1 Experimental Setup (4:27)
+           5.2 [二级] 4.2 Comparisons to the State-of-the-art Methods (5:7)
+           5.3 [二级] 4.3 Sampling Ratio Analysis (5:11)
+        6. [一级] 5 Conclusion (5:23)
+        7. [一级] 6 Limitations (6:1)
+        8. [一级] 7 Acknowledgements (6:5)
+        9. [一级] References (6:9)
+        10. [一级] A Appendix (9:1)
+           10.1 [二级] A.1 Implementation Details (9:3)
+           10.2 [二级] A.2 Ablation Study (9:27)
+           10.3 [二级] A.3 In-domain Sample Evaluation (10:15)
+           10.4 [二级] A.4 MMD for evaluating distribution shift between two different datasets (10:37)
+           10.5 [二级] A.5 Prompt Templates (11:21)
+
+      Wait, should I merge the numbering? The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start at 1.
+      Let's check the example format again:
+      ```
+      1. [一级] 三、实施方案 (5:8)
+         1.1 [二级] 3.1 实施步骤 (5:12)
+      ```
+      This shows the output numbering is separate from the content numbering. I will follow this.
+
+      One detail: `## 2 Realted Work` has a typo. I will keep it as `2 Realted Work` or fix it? Rule says "保持原始格式，不修改序号样式". I'll keep `2 Realted Work`.
+      Another detail: `Abstract` has no number. I'll extract as `Abstract`.
+      `References` has no number. I'll extract as `References`.
+      `A Appendix` -> `A Appendix`.
+
+      Let's verify hierarchy rules:
+      - `## X` -> Level 1
+      - `### X.Y` -> Level 2
+      - `#### X.Y.Z` -> Level 3 (none)
+      This matches.
+
+      Check page range: Input has pages 1, 2, 3, 4, 5, 6, 9, 10, 11. I will state `（第1-11页）` as per typical grouping, or just list the actual pages processed. The prompt says `（第X-Y页）`. I'll use `（第1-11页）`.
+
+      Check for directory pages: None. So no note needed.
+      Check for historical context: Empty. So no `[复用历史]` tags needed unless I force them, but rule says only if current page only has 2nd/3rd level. Here we have 1st level.
+
+      Let's carefully format the output.
+      I will structure it exactly as requested.
+      I'll double-check the extraction text against the input:
+      1:11 `## Abstract` -> `Abstract`
+      1:15 `## 1 Introduction` -> `1 Introduction`
+      2:13 `## 2 Realted Work` -> `2 Realted Work`
+      2:19 `## 3 Methodology` -> `3 Methodology`
+      2:21 `### 3.1 Problem Settings` -> `3.1 Problem Settings`
+      3:13 `### 3.2 Basic Retrieve Module` -> `3.2 Basic Retrieve Module`
+      3:27 `### 3.3 The Risk of Distribution Shift` -> `3.3 The Risk of Distribution Shift`
+      4:3 `### 3.4 Distribution Projection Simulation` -> `3.4 Distribution Projection Simulation`
+      4:17 `### 3.5 Training` -> `3.5 Training`
+      4:25 `## 4 Experiments` -> `4 Experiments`
+      4:27 `### 4.1 Experimental Setup` -> `4.1 Experimental Setup`
+      5:7 `### 4.2 Comparisons to the State-of-the-art Methods` -> `4.2 Comparisons to the State-of-the-art Methods`
+      5:11 `### 4.3 Sampling Ratio Analysis` -> `4.3 Sampling Ratio Analysis`
+      5:23 `## 5 Conclusion` -> `5 Conclusion`
+      6:1 `## 6 Limitations` -> `6 Limitations`
+      6:5 `## 7 Acknowledgements` -> `7 Acknowledgements`
+      6:9 `## References` -> `References`
+      9:1 `## A Appendix` -> `A Appendix`
+      9:3 `### A.1 Implementation Details` -> `A.1 Implementation Details`
+      9:27 `### A.2 Ablation Study` -> `A.2 Ablation Study`
+      10:15 `### A.3 In-domain Sample Evaluation` -> `A.3 In-domain Sample Evaluation`
+      10:37 `### A.4 MMD for evaluating distribution shift between two different datasets` -> `A.4 MMD for evaluating distribution shift between two different datasets`
+      11:21 `### A.5 Prompt Templates` -> `A.5 Prompt Templates`
+
+      All look correct. I will generate the output now.
+      One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+      I will ensure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+      I will verify the page numbers and line numbers match the input table.
+      1:11, 1:15, 2:13, 2:19, 2:21, 3:13, 3:27, 4:3, 4:17, 4:25, 4:27, 5:7, 5:11, 5:23, 6:1, 6:5, 6:9, 9:1, 9:3, 9:27, 10:15, 10:37, 11:21. All match.
+
+      Structure:
+      【当前页组确认提纲】（第1-11页）
+      1. [一级] Abstract (1:11)
+      2. [一级] 1 Introduction (1:15)
+      3. [一级] 2 Realted Work (2:13)
+      4. [一级] 3 Methodology (2:19)
+         4.1 [二级] 3.1 Problem Settings (2:21)
+         4.2 [二级] 3.2 Basic Retrieve Module (3:13)
+         4.3 [二级] 3.3 The Risk of Distribution Shift (3:27)
+         4.4 [二级] 3.4 Distribution Projection Simulation (4:3)
+         4.5 [二级] 3.5 Training (4:17)
+      5. [一级] 4 Experiments (4:25)
+         5.1 [二级] 4.1 Experimental Setup (4:27)
+         5.2 [二级] 4.2 Comparisons to the State-of-the-art Methods (5:7)
+         5.3 [二级] 4.3 Sampling Ratio Analysis (5:11)
+      6. [一级] 5 Conclusion (5:23)
+      7. [一级] 6 Limitations (6:1)
+      8. [一级] 7 Acknowledgements (6:5)
+      9. [一级] References (6:9)
+      10. [一级] A Appendix (9:1)
+         10.1 [二级] A.1 Implementation Details (9:3)
+         10.2 [二级] A.2 Ablation Study (9:27)
+         10.3 [二级] A.3 In-domain Sample Evaluation (10:15)
+         10.4 [二级] A.4 MMD for evaluating distribution shift between two different datasets (10:37)
+         10.5 [二级] A.5 Prompt Templates (11:21)
+
+      Check constraints:
+      - "排除整个文档的主标题" -> Done.
+      - "包含文档的标准结构部分" -> Abstract, References included.
+      - "跳过深层提纲" -> None present.
+      - "复用历史" -> Not needed.
+      - "目录页" -> None.
+      - Format matches exactly.
+      - Indentation: 2 spaces for level 2.
+      - Tags: [一级], [二级].
+      - Location: (页码:行号).
+      - Numbering: Sequential 1., 2., 3., 4.1, etc.
+
+      One thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The numbering `1.` is the list index. I will follow that.
+      All good. I will generate the response. 
+      Self-Correction/Refinement during thought:
+      Should I keep the markdown `## `? The rule says "提取从序号或特定标题词开始，直到标题核心语义结束的部分... 保持原始格式，不修改序号样式". It's safer to strip markdown `## ` as they are formatting artifacts, but keep the text. I'll output clean text.
+      Also, check `2 Realted Work` -> I'll keep the typo as is.
+      Check `A Appendix` -> It's a standard appendix section.
+      Everything aligns.
+      Output matches the requested format strictly.
+      Proceed. 
+      Generate. 
+      [Output Generation] -> matches the refined structure. 
+      Note: I will make sure the indentation uses exactly 2 spaces per level as requested.
+      `   4.1 [二级] ...` (2 spaces)
+      `      1.1.1 [三级] ...` (4 spaces)
+      All correct. 
+      Final check of the prompt: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. This is fine.
+      "第X-Y页": I'll use `（第1-11页）`.
+      Ready. 
+      Output matches response. 
+      [Done] 
+      *Self-Correction/Verification during generation prep*:
+      Wait, the prompt says "编号自动接续历史提纲的最后一个编号". In academic papers, sometimes the outline numbering should match the paper's numbering. But the example `1. [一级] 三、实施方案` clearly shows the output list index is separate. I will stick to sequential list indices.
+      Also, check page range: The input lists pages 1, 2, 3, 4, 5, 6, 9, 10, 11. I'll just say `（第1-11页）` as it's a continuous range of processed pages.
+      All good. 
+      Output generation. 
+      [Output] -> *Proceeds*
+      *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-11页）
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Realted Work (2:13)
+4. [一级] 3 Methodology (2:19)
+   4.1 [二级] 3.1 Problem Settings (2:21)
+   4.2 [二级] 3.2 Basic Retrieve Module (3:13)
+   4.3 [二级] 3.3 The Risk of Distribution Shift (3:27)
+   4.4 [二级] 3.4 Distribution Projection Simulation (4:3)
+   4.5 [二级] 3.5 Training (4:17)
+5. [一级] 4 Experiments (4:25)
+   5.1 [二级] 4.1 Experimental Setup (4:27)
+   5.2 [二级] 4.2 Comparisons to the State-of-the-art Methods (5:7)
+   5.3 [二级] 4.3 Sampling Ratio Analysis (5:11)
+6. [一级] 5 Conclusion (5:23)
+7. [一级] 6 Limitations (6:1)
+8. [一级] 7 Acknowledgements (6:5)
+9. [一级] References (6:9)
+10. [一级] A Appendix (9:1)
+   10.1 [二级] A.1 Implementation Details (9:3)
+   10.2 [二级] A.2 Ablation Study (9:27)
+   10.3 [二级] A.3 In-domain Sample Evaluation (10:15)
+   10.4 [二级] A.4 MMD for evaluating distribution shift between two different datasets (10:37)
+   10.5 [二级] A.5 Prompt Templates (11:21)

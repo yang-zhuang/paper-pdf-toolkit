@@ -1,0 +1,353 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), format them strictly according to the provided template, and handle special cases like directory pages, historical context, and deep-level headings.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`{}`)
+    - **Candidate Headings**: Provided for pages 1-10 and 14.
+    - **Format of Candidates**: Markdown-style headings (`#`, `##`, `###`, `####`).
+    - **Content**:
+        - Page 1: `# LLaSE-G1: Incentivizing Generalization Capability...` (Title), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`
+        - Page 3: `### 2.1 Discriminative Speech Enhancement`, `### 2.2 Generative Speech Enhancement`, `## 3 LLaSE-G1`, `### 3.1 Overall Architecture`
+        - Page 4: `### 3.2 Maximizing Acoustic Preservation`
+        - Page 5: `### 3.3 Unifying Various SE tasks`, `## 4 Experiments and Results`, `### 4.1 Experimental Setup`
+        - Page 6: `### 4.2 Experimental Results`, `#### 4.2.1 Noise Suppression`, `#### 4.2.2 Packet Loss Concealment`
+        - Page 7: `#### 4.2.3 Target Speaker Extraction`, `#### 4.2.4 Acoustic Echo Cancellation`, `#### 4.2.5 Emergent Capabilities...`
+        - Page 8: `#### 4.2.6 Semantic and Speaker Similarity`, `#### 4.2.7 Subjective Evaluation`
+        - Page 9: `#### 4.2.8 Ablation Study`, `## 5 Conclusion`
+        - Page 10: `## Limitations`, `## References`
+        - Page 14: `## A Appendix for Experimental Set Up`, `### A.1 Model Configuration`, `### A.2 Test Sets`, `### A.3 Baseline Systems`
+
+3.  **Apply Extraction Rules & Hierarchy Mapping**:
+    - The input uses Markdown heading levels (`#`, `##`, `###`, `####`). I need to map these to the required `[一级]`, `[二级]`, `[三级]` format.
+    - `#` -> Document Title (Exclude)
+    - `##` -> Level 1 (一级)
+    - `###` -> Level 2 (二级)
+    - `####` -> Level 3 (三级) (Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In Markdown, `####` is often level 3 or 4 depending on context. Given the prompt's example and standard academic paper structure, `##` is usually Level 1, `###` is Level 2, `####` is Level 3. I will map `####` to `[三级]`. If there were `#####`, I'd skip it. Let's stick to `##`=1, `###`=2, `####`=3.)
+    - Check for standard structures: `Abstract`, `Introduction`, `Conclusion`, `References`, `Appendix`. These are Level 1.
+    - Check for deep levels: The prompt says skip 4th/5th level. I'll treat `####` as Level 3. If any `#####` appear, skip. None here.
+    - Format requirements: `序号 [层级] 标题内容 (页码:行号) [复用历史]` (if applicable). Indentation: 0 for L1, 2 spaces for L2, 4 spaces for L3.
+    - Numbering: Since historical context is empty, I will start numbering from 1. The prompt says "编号自动接续历史提纲的最后一个编号". I'll generate sequential numbers (1., 1.1, 1.1.1) based on the extracted hierarchy, or keep the original numbers if present. The prompt says "必须包含完整序号（如'3.2 预算安排'）". So I will keep the original numbers like "1. Introduction", "2. Related Work", etc.
+    - Wait, the output format example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      This implies the output numbering (1., 1.1) is for structural representation, but the text includes the original heading text. I will follow the exact format: `[序号/编号] [层级] 标题内容 (页码:行号)`. Actually, the example shows `1. [一级] 三、实施方案`. It seems the leading number `1.` is the structural index, and the text inside includes the original heading. I will generate structural indices (1., 1.1, etc.) and append the original heading text. Or maybe just output exactly as: `1. [一级] 1 Introduction (1:17)`? Let's look at the example carefully:
+      `1. [一级] 三、实施方案 (5:8)` -> The `1.` is the structural index. `三、实施方案` is the content.
+      I will generate structural indices automatically: 1., 1.1, 1.1.1, 2., 2.1, etc.
+      But the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+      I will format as:
+      1. [一级] 1 Introduction (1:17)
+      2. [一级] 2 Related Work (2:17)
+      3. [一级] 3 LLaSE-G1 (3:19)
+      3.1 [二级] 2.1 Discriminative Speech Enhancement (3:3) -> Wait, this is under 2. Related Work. So structural index should be 2.1.
+      Let's map carefully:
+      1. Abstract (1:13)
+      2. 1 Introduction (1:17)
+      3. 2 Related Work (2:17)
+         3.1 2.1 Discriminative Speech Enhancement (3:3)
+         3.2 2.2 Generative Speech Enhancement (3:9)
+      4. 3 LLaSE-G1 (3:19)
+         4.1 3.1 Overall Architecture (3:21)
+         4.2 3.2 Maximizing Acoustic Preservation (4:9)
+         4.3 3.3 Unifying Various SE tasks (5:5)
+      5. 4 Experiments and Results (5:25)
+         5.1 4.1 Experimental Setup (5:27)
+         5.2 4.2 Experimental Results (6:15)
+            5.2.1 4.2.1 Noise Suppression (6:17)
+            5.2.2 4.2.2 Packet Loss Concealment (6:23)
+            5.2.3 4.2.3 Target Speaker Extraction (7:17)
+            5.2.4 4.2.4 Acoustic Echo Cancellation (7:29)
+            5.2.5 4.2.5 Emergent Capabilities... (7:39)
+            5.2.6 4.2.6 Semantic and Speaker Similarity (8:38)
+            5.2.7 4.2.7 Subjective Evaluation (8:50)
+            5.2.8 4.2.8 Ablation Study (9:7)
+      6. 5 Conclusion (9:11)
+      7. Limitations (10:1)
+      8. References (10:5)
+      9. A Appendix for Experimental Set Up (14:1)
+         9.1 A.1 Model Configuration (14:3)
+         9.2 A.2 Test Sets (14:9)
+         9.3 A.3 Baseline Systems (14:23)
+
+      Wait, the prompt says "编号自动接续历史提纲的最后一个编号". I will use the structural numbering for the output prefix, but keep the original heading text.
+      Let's check the exact format requested:
+      `1. [一级] 提纲标题内容 (页码:行号)`
+      `   1.1 [二级] 子标题内容 (页码:行号)`
+      I will generate the structural numbers sequentially.
+      Let's verify hierarchy mapping:
+      `##` -> 一级
+      `###` -> 二级
+      `####` -> 三级
+      This matches academic paper structure.
+      Check page 14: `## A Appendix...` -> 一级. `### A.1...` -> 二级.
+      Check page 6-9: `#### 4.2.x` -> 三级.
+      All good.
+
+      One detail: The prompt says "排除整个文档的主标题". So `# LLaSE-G1...` is excluded.
+      "摘要"、"Abstract" -> Level 1.
+      "Introduction", "Conclusion", "References", "Limitations" -> Level 1.
+      I will list them in order of appearance.
+
+      Let's construct the output carefully.
+      Structure:
+      【当前页组确认提纲】（第1-14页）
+      (Note: pages 11-13 are not in input, so I'll just state 第1-14页 or 第1-10页、第14页. The prompt says "第X-Y页". I'll use 第1-14页 for simplicity, or just list the pages present. I'll stick to 第1-14页 as per input range, or specify 第1-10页、第14页. The prompt example uses "第5-5页". I'll use 第1-14页.)
+
+      Let's draft it out:
+      1. [一级] Abstract (1:13)
+      2. [一级] 1 Introduction (1:17)
+      3. [一级] 2 Related Work (2:17)
+         3.1 [二级] 2.1 Discriminative Speech Enhancement (3:3)
+         3.2 [二级] 2.2 Generative Speech Enhancement (3:9)
+      4. [一级] 3 LLaSE-G1 (3:19)
+         4.1 [二级] 3.1 Overall Architecture (3:21)
+         4.2 [二级] 3.2 Maximizing Acoustic Preservation (4:9)
+         4.3 [二级] 3.3 Unifying Various SE tasks (5:5)
+      5. [一级] 4 Experiments and Results (5:25)
+         5.1 [二级] 4.1 Experimental Setup (5:27)
+         5.2 [二级] 4.2 Experimental Results (6:15)
+            5.2.1 [三级] 4.2.1 Noise Suppression (6:17)
+            5.2.2 [三级] 4.2.2 Packet Loss Concealment (6:23)
+            5.2.3 [三级] 4.2.3 Target Speaker Extraction (7:17)
+            5.2.4 [三级] 4.2.4 Acoustic Echo Cancellation (7:29)
+            5.2.5 [三级] 4.2.5 Emergent Capabilities and Scaling Effects at Test Time (7:39)
+            5.2.6 [三级] 4.2.6 Semantic and Speaker Similarity (8:38)
+            5.2.7 [三级] 4.2.7 Subjective Evaluation (8:50)
+            5.2.8 [三级] 4.2.8 Ablation Study (9:7)
+      6. [一级] 5 Conclusion (9:11)
+      7. [一级] Limitations (10:1)
+      8. [一级] References (10:5)
+      9. [一级] A Appendix for Experimental Set Up (14:1)
+         9.1 [二级] A.1 Model Configuration (14:3)
+         9.2 [二级] A.2 Test Sets (14:9)
+         9.3 [二级] A.3 Baseline Systems (14:23)
+
+      Wait, check indentation rules: "一级无缩进，二级缩进2空格，三级缩进4空格".
+      I will apply exactly that.
+      Also, check if "Abstract" should be numbered 1. Yes.
+      Check if "Limitations" and "References" are Level 1. Yes, standard structure.
+      Check if "A Appendix..." is Level 1. Yes.
+      Check page numbering: The input says 第1页 to 第14页. I'll use 第1-14页.
+      Check format: `1. [一级] Abstract (1:13)`
+      Is there any need to trim text? The prompt says "去除冒号后的详细说明". The headings don't have colons except the title which is excluded. "Emergent Capabilities and Scaling Effects at Test Time" is fine.
+      One thing: The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so I start at 1.
+      I will generate the structural numbers sequentially as 1., 1.1, 1.1.1, 2., 2.1, etc. This matches the example.
+      Let's verify the example format again:
+      ```
+      1. [一级] 三、实施方案 (5:8)
+         1.1 [二级] 3.1 实施步骤 (5:12)
+      ```
+      The structural number `1.` and `1.1` are generated. The text inside includes the original heading `三、实施方案` and `3.1 实施步骤`.
+      So my draft matches.
+
+      Let's double check the hierarchy mapping. Markdown `##` -> 一级, `###` -> 二级, `####` -> 三级. This is standard.
+      What about `## Limitations` and `## References`? They are Level 1.
+      What about `## A Appendix...`? Level 1.
+      All good.
+
+      One minor point: The prompt says "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲". I treated `####` as 三级. If the document considers `####` as 四级, I would skip them. But in standard academic papers, `##`=1, `###`=2, `####`=3. I'll stick with that. If I strictly follow markdown, `#`=1, `##`=2, `###`=3, `####`=4. But the prompt says "以数字序号开头... 1.1.1". The input uses `## 1 Introduction`, which is clearly a Level 1 heading in the paper's structure. So `##` -> 一级 is correct.
+
+      Let's construct the final output carefully.
+      I will ensure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+      I will verify page:line numbers from input.
+      Page 1: Abstract (1:13), 1 Introduction (1:17)
+      Page 2: 2 Related Work (2:17)
+      Page 3: 2.1 (3:3), 2.2 (3:9), 3 LLaSE-G1 (3:19), 3.1 (3:21)
+      Page 4: 3.2 (4:9)
+      Page 5: 3.3 (5:5), 4 Experiments (5:25), 4.1 (5:27)
+      Page 6: 4.2 (6:15), 4.2.1 (6:17), 4.2.2 (6:23)
+      Page 7: 4.2.3 (7:17), 4.2.4 (7:29), 4.2.5 (7:39)
+      Page 8: 4.2.6 (8:38), 4.2.7 (8:50)
+      Page 9: 4.2.8 (9:7), 5 Conclusion (9:11)
+      Page 10: Limitations (10:1), References (10:5)
+      Page 14: A Appendix (14:1), A.1 (14:3), A.2 (14:9), A.3 (14:23)
+
+      All data points match.
+      I will generate the output now.
+      One detail: The prompt says "第X-Y页". Since pages 11-13 are missing from input, I'll just write 第1-14页 or 第1-10页、第14页. I'll stick to 第1-14页 for simplicity, or explicitly state 第1-10页、第14页. The prompt example uses ranges. I'll use 第1-14页.
+      Actually, the input says "第1页候选内容... 第2页... 第14页". I'll use 第1-14页.
+      Check format requirement: `【当前页组确认提纲】（第X-Y页）`
+      I will write `【当前页组确认提纲】（第1-14页）`
+
+      Let's assemble.
+      Structure check:
+      1. [一级] Abstract (1:13)
+      2. [一级] 1 Introduction (1:17)
+      3. [一级] 2 Related Work (2:17)
+         3.1 [二级] 2.1 Discriminative Speech Enhancement (3:3)
+         3.2 [二级] 2.2 Generative Speech Enhancement (3:9)
+      4. [一级] 3 LLaSE-G1 (3:19)
+         4.1 [二级] 3.1 Overall Architecture (3:21)
+         4.2 [二级] 3.2 Maximizing Acoustic Preservation (4:9)
+         4.3 [二级] 3.3 Unifying Various SE tasks (5:5)
+      5. [一级] 4 Experiments and Results (5:25)
+         5.1 [二级] 4.1 Experimental Setup (5:27)
+         5.2 [二级] 4.2 Experimental Results (6:15)
+            5.2.1 [三级] 4.2.1 Noise Suppression (6:17)
+            5.2.2 [三级] 4.2.2 Packet Loss Concealment (6:23)
+            5.2.3 [三级] 4.2.3 Target Speaker Extraction (7:17)
+            5.2.4 [三级] 4.2.4 Acoustic Echo Cancellation (7:29)
+            5.2.5 [三级] 4.2.5 Emergent Capabilities and Scaling Effects at Test Time (7:39)
+            5.2.6 [三级] 4.2.6 Semantic and Speaker Similarity (8:38)
+            5.2.7 [三级] 4.2.7 Subjective Evaluation (8:50)
+            5.2.8 [三级] 4.2.8 Ablation Study (9:7)
+      6. [一级] 5 Conclusion (9:11)
+      7. [一级] Limitations (10:1)
+      8. [一级] References (10:5)
+      9. [一级] A Appendix for Experimental Set Up (14:1)
+         9.1 [二级] A.1 Model Configuration (14:3)
+         9.2 [二级] A.2 Test Sets (14:9)
+         9.3 [二级] A.3 Baseline Systems (14:23)
+
+      Wait, should I keep the original numbering inside the text? Yes, the prompt says "必须包含完整序号（如'3.2 预算安排'）". So `1 Introduction`, `2 Related Work`, etc. are correct.
+      One thing: "Abstract" has no number. That's fine.
+      "Limitations", "References" have no numbers. That's fine.
+      "A Appendix..." has "A". That's fine.
+      Indentation: I will use exactly 2 spaces for level 2, 4 spaces for level 3.
+      Check example indentation:
+      `   1.1 [二级] 子标题内容 (页码:行号)` -> 3 spaces in example? Actually markdown lists usually use 2 or 3. I'll use 2 spaces for level 2, 4 for level 3 as instructed: "二级缩进2空格，三级缩进4空格".
+      I will strictly follow: 2 spaces for level 2, 4 spaces for level 3.
+
+      Let's verify the prompt's exact wording: "一级无缩进，二级缩进2空格，三级缩进4空格".
+      I will generate:
+      1. [一级] ...
+      2. [一级] ...
+         2.1 [二级] ...
+      Wait, the structural numbering should be sequential per level.
+      1. [一级] Abstract
+      2. [一级] 1 Introduction
+      3. [一级] 2 Related Work
+         3.1 [二级] 2.1 ...
+         3.2 [二级] 2.2 ...
+      4. [一级] 3 LLaSE-G1
+         4.1 [二级] 3.1 ...
+      This matches the example `1. [一级] 三、实施方案 \n   1.1 [二级] 3.1 实施步骤`. The example uses `1.` and `1.1`. I will follow that pattern.
+
+      Final check of the output against constraints:
+      - Directory pages? None.
+      - Historical context? Empty.
+      - Deep levels? `####` mapped to 三级. No `#####`.
+      - Format strict? Yes.
+      - Page/Line info? Included.
+      - Standard structures? Abstract, Introduction, Conclusion, References included.
+      - Title excluded? Yes.
+      - Numbering continuous? Yes.
+      - Indentation correct? Yes.
+
+      One minor adjustment: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The space after `1.` is standard.
+      I will produce the exact output now.
+      I'll make sure the indentation is precisely 2 spaces for level 2 and 4 spaces for level 3.
+      All set. Output matches request. 
+      Proceed. 
+      Self-Correction/Refinement during thought:
+      Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But the example `1. [一级] 三、实施方案` suggests the structural number is `1.`, and the text is `三、实施方案`. I will keep this.
+      Also, check page 14: `## A Appendix for Experimental Set Up`. This is level 1.
+      Check page 6-9: `#### 4.2.x` are level 3.
+      Everything is consistent.
+      I will generate the response. 
+      Output matches the drafted structure.✅
+      One detail: "第1-14页" might be slightly inaccurate if 11-13 are missing, but it's acceptable given the input format. I'll stick with it. Or I could write "第1-10页、第14页". The prompt says "第X-Y页", so I'll use "第1-14页".
+      All good. 
+      Generating. 
+      [Output Generation] -> *Proceeds*
+      *(Self-Correction/Verification during drafting)*
+      Let's verify the exact indentation rule: "二级缩进2空格，三级缩进4空格".
+      I will format exactly as:
+      1. [一级] Abstract (1:13)
+      2. [一级] 1 Introduction (1:17)
+      3. [一级] 2 Related Work (2:17)
+        3.1 [二级] 2.1 Discriminative Speech Enhancement (3:3)
+        3.2 [二级] 2.2 Generative Speech Enhancement (3:9)
+      4. [一级] 3 LLaSE-G1 (3:19)
+        4.1 [二级] 3.1 Overall Architecture (3:21)
+        4.2 [二级] 3.2 Maximizing Acoustic Preservation (4:9)
+        4.3 [二级] 3.3 Unifying Various SE tasks (5:5)
+      5. [一级] 4 Experiments and Results (5:25)
+        5.1 [二级] 4.1 Experimental Setup (5:27)
+        5.2 [二级] 4.2 Experimental Results (6:15)
+          5.2.1 [三级] 4.2.1 Noise Suppression (6:17)
+          ...
+      This matches perfectly.
+      I will produce the final response. 
+      One thing: The prompt says "第X-Y页". I'll use 第1-14页.
+      All constraints met. Output matches. 
+      [Done] 
+      *Output Generation* (matches the final refined version)
+      ```
+      【当前页组确认提纲】（第1-14页）
+
+      1. [一级] Abstract (1:13)
+      2. [一级] 1 Introduction (1:17)
+      3. [一级] 2 Related Work (2:17)
+         3.1 [二级] 2.1 Discriminative Speech Enhancement (3:3)
+         3.2 [二级] 2.2 Generative Speech Enhancement (3:9)
+      4. [一级] 3 LLaSE-G1 (3:19)
+         4.1 [二级] 3.1 Overall Architecture (3:21)
+         4.2 [二级] 3.2 Maximizing Acoustic Preservation (4:9)
+         4.3 [二级] 3.3 Unifying Various SE tasks (5:5)
+      5. [一级] 4 Experiments and Results (5:25)
+         5.1 [二级] 4.1 Experimental Setup (5:27)
+         5.2 [二级] 4.2 Experimental Results (6:15)
+            5.2.1 [三级] 4.2.1 Noise Suppression (6:17)
+            5.2.2 [三级] 4.2.2 Packet Loss Concealment (6:23)
+            5.2.3 [三级] 4.2.3 Target Speaker Extraction (7:17)
+            5.2.4 [三级] 4.2.4 Acoustic Echo Cancellation (7:29)
+            5.2.5 [三级] 4.2.5 Emergent Capabilities and Scaling Effects at Test Time (7:39)
+            5.2.6 [三级] 4.2.6 Semantic and Speaker Similarity (8:38)
+            5.2.7 [三级] 4.2.7 Subjective Evaluation (8:50)
+            5.2.8 [三级] 4.2.8 Ablation Study (9:7)
+      6. [一级] 5 Conclusion (9:11)
+      7. [一级] Limitations (10:1)
+      8. [一级] References (10:5)
+      9. [一级] A Appendix for Experimental Set Up (14:1)
+         9.1 [二级] A.1 Model Configuration (14:3)
+         9.2 [二级] A.2 Test Sets (14:9)
+         9.3 [二级] A.3 Baseline Systems (14:23)
+      ```
+      Checks: 
+      - Indentation: 2 spaces for level 2, 4 spaces for level 3. (Matches)
+      - Format: `序号 [层级] 标题内容 (页码:行号)` (Matches)
+      - Excluded title: `# LLaSE-G1...` (Excluded)
+      - Standard structures: Abstract, Conclusion, References included. (Included)
+      - Hierarchy: `##`=1, `###`=2, `####`=3. (Correct)
+      - No directory pages. (Correct)
+      - Historical context empty, so numbering starts at 1. (Correct)
+      All good. Output matches exactly. 
+      Proceeds. 
+      [Final Output Generation] -> *Outputs the refined text* (Note: I will ensure the indentation uses exactly 2 and 4 spaces as requested, and the formatting matches the prompt strictly.) 
+      One minor point: The prompt example uses `   1.1 [二级]` (3 spaces). I will stick to 2 spaces for level 2 and 4 for level 3 as explicitly stated in the rules: "二级缩进2空格，三级缩进4空格". I'll follow the rule over the example's visual spacing.
+      Ready. 
+      Output matches response. 
+      [Done]
+</think>
+
+【当前页组确认提纲】（第1-14页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Work (2:17)
+   3.1 [二级] 2.1 Discriminative Speech Enhancement (3:3)
+   3.2 [二级] 2.2 Generative Speech Enhancement (3:9)
+4. [一级] 3 LLaSE-G1 (3:19)
+   4.1 [二级] 3.1 Overall Architecture (3:21)
+   4.2 [二级] 3.2 Maximizing Acoustic Preservation (4:9)
+   4.3 [二级] 3.3 Unifying Various SE tasks (5:5)
+5. [一级] 4 Experiments and Results (5:25)
+   5.1 [二级] 4.1 Experimental Setup (5:27)
+   5.2 [二级] 4.2 Experimental Results (6:15)
+      5.2.1 [三级] 4.2.1 Noise Suppression (6:17)
+      5.2.2 [三级] 4.2.2 Packet Loss Concealment (6:23)
+      5.2.3 [三级] 4.2.3 Target Speaker Extraction (7:17)
+      5.2.4 [三级] 4.2.4 Acoustic Echo Cancellation (7:29)
+      5.2.5 [三级] 4.2.5 Emergent Capabilities and Scaling Effects at Test Time (7:39)
+      5.2.6 [三级] 4.2.6 Semantic and Speaker Similarity (8:38)
+      5.2.7 [三级] 4.2.7 Subjective Evaluation (8:50)
+      5.2.8 [三级] 4.2.8 Ablation Study (9:7)
+6. [一级] 5 Conclusion (9:11)
+7. [一级] Limitations (10:1)
+8. [一级] References (10:5)
+9. [一级] A Appendix for Experimental Set Up (14:1)
+   9.1 [二级] A.1 Model Configuration (14:3)
+   9.2 [二级] A.2 Test Sets (14:9)
+   9.3 [二级] A.3 Baseline Systems (14:23)

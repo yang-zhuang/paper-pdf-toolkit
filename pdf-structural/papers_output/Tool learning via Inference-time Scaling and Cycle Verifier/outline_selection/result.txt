@@ -1,0 +1,354 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract document outlines from OCR text, determine hierarchy, and output in a specific format.
+    - **Input Data:** Historical context (empty), Current candidate outlines across pages 1-11 (note: page 10 is missing from input, but I'll work with what's given).
+    - **Candidate Content Format:** Markdown-style headings (`#`, `##`, `###`, `####`) with numbers or specific keywords.
+    - **Constraints:**
+        - Extract only Level 1, 2, 3 outlines. Skip deeper (Level 4+).
+        - Exclude document title.
+        - Include standard structure parts (Abstract, Introduction, Conclusion, References, Acknowledgments, etc.) as Level 1.
+        - Format: `【当前页组确认提纲】（第X-Y页）\n[Note if directory]\n1. [一级] Title (Page:Line) [复用历史]\n  1.1 [二级] Subtitle (Page:Line)\n    1.1.1 [三级] Detail (Page:Line)`
+        - Numbering should continue from history (history is empty, so start from 1).
+        - Handle hierarchy mapping from Markdown `#` to outline levels.
+        - Clean titles: remove `##`, `###`, `####`, colons, extra text after title.
+        - Page/Line info format: `(页码:行号)`
+        - Skip directory pages (none detected here).
+        - Skip Level 4+ (`####`).
+
+2.  **Map Markdown Headings to Outline Levels:**
+    - `#` -> Document Title (Exclude)
+    - `##` -> Level 1 (or Level 2 if context suggests, but here history is empty, so `##` = Level 1)
+    - `###` -> Level 2
+    - `####` -> Level 3 (Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In academic papers, `##` is often Section (L1), `###` is Subsection (L2), `####` is Sub-subsection (L3). I will map `####` to Level 3 and skip `#####` if any. Let's check the candidates: `#### 5.1.1 Evaluation Setup` -> This is Level 3. I will keep it.
+    - Let's verify standard mapping:
+      - `## 1 Introduction` -> Level 1
+      - `### 3.1 Trial Experiment Design` -> Level 2
+      - `#### 5.1.1 Evaluation Setup` -> Level 3
+      - `## Abstract` -> Level 1
+      - `## Acknowledgments` -> Level 1
+      - `## References` -> Level 1
+      - `## A Dataset...` -> Level 1 (Appendix)
+      - `### A.1 ...` -> Level 2
+    - This matches the prompt's instruction: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". `##` aligns with Level 1. `###` -> Level 2. `####` -> Level 3.
+
+3.  **Process Each Page (Filter & Extract):**
+    *Page 1:*
+    - `# Tool learning...` -> Exclude (Title)
+    - `## Abstract` -> Level 1. Title: "Abstract". Pos: 1:13
+    - `## 1 Introduction` -> Level 1. Title: "1 Introduction". Pos: 1:17
+
+    *Page 2:*
+    - `## 2 Related Works` -> Level 1. Title: "2 Related Works". Pos: 2:9
+    - `## 3 Preliminaries` -> Level 1. Title: "3 Preliminaries". Pos: 2:19
+
+    *Page 3:*
+    - `### 3.1 Trial Experiment Design` -> Level 2. Title: "3.1 Trial Experiment Design". Pos: 3:9
+
+    *Page 4:*
+    - `## 4 Methods` -> Level 1. Title: "4 Methods". Pos: 4:3
+    - `### 4.1 Data Synthesizer` -> Level 2. Title: "4.1 Data Synthesizer". Pos: 4:7
+    - `### 4.2 Inference Scaling via Cycle Verifier` -> Level 2. Title: "4.2 Inference Scaling via Cycle Verifier". Pos: 4:23
+
+    *Page 5:*
+    - `Case Analysis` -> No number, likely body text or unnumbered subsection. Prompt says "排除整个文档的主标题... 提纲标题通常较短... 以特定词语开头...". I'll skip it as it lacks a clear hierarchical marker and isn't a standard structure word. Or maybe it's a subsection header without markdown? I'll skip to be safe, or treat as Level 2? Better to skip if not matching criteria.
+    - `### 4.3 Iterative Training via Preference Tree` -> Level 2. Title: "4.3 Iterative Training via Preference Tree". Pos: 5:18
+
+    *Page 6:*
+    - `## 5 Experiments` -> Level 1. Title: "5 Experiments". Pos: 6:7
+    - `### 5.1 StableToolBench` -> Level 2. Title: "5.1 StableToolBench". Pos: 6:11
+    - `#### 5.1.1 Evaluation Setup` -> Level 3. Title: "5.1.1 Evaluation Setup". Pos: 6:13
+    - `#### 5.1.2 Baselines` -> Level 3. Title: "5.1.2 Baselines". Pos: 6:19
+    - `#### 5.1.3 Results` -> Level 3. Title: "5.1.3 Results". Pos: 6:23
+
+    *Page 7:*
+    - `#### 5.1.4 Human Evaluation` -> Level 3. Title: "5.1.4 Human Evaluation". Pos: 7:15
+    - `#### 5.1.5 The Effect of Reducing Compounding Errors` -> Level 3. Title: "5.1.5 The Effect of Reducing Compounding Errors". Pos: 7:29
+
+    *Page 8:*
+    - `### 5.2 Berkeley Function-Calling Benchmark` -> Level 2. Title: "5.2 Berkeley Function-Calling Benchmark". Pos: 8:9
+    - `#### 5.2.1 Evaluation Setup` -> Level 3. Title: "5.2.1 Evaluation Setup". Pos: 8:11
+    - `#### 5.2.2 Results` -> Level 3. Title: "5.2.2 Results". Pos: 8:15
+    - `## 6 Discussion and Conclusion` -> Level 1. Title: "6 Discussion and Conclusion". Pos: 8:19
+
+    *Page 9:*
+    - `## 7 Limitation` -> Level 1. Title: "7 Limitation". Pos: 9:3
+    - `## Acknowledgments` -> Level 1. Title: "Acknowledgments". Pos: 9:7
+    - `## References` -> Level 1. Title: "References". Pos: 9:11
+
+    *Page 11:* (Note: Page 10 is missing in input, I'll just process 11)
+    - `## A Dataset and Experiment Details` -> Level 1 (Appendix). Title: "A Dataset and Experiment Details". Pos: 11:1
+    - `### A.1 StableToolBench Dataset` -> Level 2. Title: "A.1 StableToolBench Dataset". Pos: 11:3
+    - `### A.2 Human Annotated StableToolBench Dataset` -> Level 2. Title: "A.2 Human Annotated StableToolBench Dataset". Pos: 11:13
+    - `### A.3 Berkeley Function Calling Dataset` -> Level 2. Title: "A.3 Berkeley Function Calling Dataset". Pos: 11:23
+    - `### A.4 Training Details` -> Level 2. Title: "A.4 Training Details". Pos: 11:33
+    - `### A.5 Prompts` -> Level 2. Title: "A.5 Prompts". Pos: 11:37
+
+4.  **Assign Hierarchy & Numbering (Continuing from empty history):**
+    Since history is empty, I will start numbering from 1.
+    I need to map the extracted titles to the required output format with correct indentation and numbering.
+    Let's list them in order:
+    1. Abstract (L1)
+    2. 1 Introduction (L1)
+    3. 2 Related Works (L1)
+    4. 3 Preliminaries (L1)
+       3.1 Trial Experiment Design (L2)
+    5. 4 Methods (L1)
+       4.1 Data Synthesizer (L2)
+       4.2 Inference Scaling via Cycle Verifier (L2)
+       4.3 Iterative Training via Preference Tree (L2)
+    6. 5 Experiments (L1)
+       5.1 StableToolBench (L2)
+          5.1.1 Evaluation Setup (L3)
+          5.1.2 Baselines (L3)
+          5.1.3 Results (L3)
+          5.1.4 Human Evaluation (L3)
+          5.1.5 The Effect of Reducing Compounding Errors (L3)
+       5.2 Berkeley Function-Calling Benchmark (L2)
+          5.2.1 Evaluation Setup (L3)
+          5.2.2 Results (L3)
+    7. 6 Discussion and Conclusion (L1)
+    8. 7 Limitation (L1)
+    9. Acknowledgments (L1)
+    10. References (L1)
+    11. A Dataset and Experiment Details (L1)
+       A.1 StableToolBench Dataset (L2)
+       A.2 Human Annotated StableToolBench Dataset (L2)
+       A.3 Berkeley Function Calling Dataset (L2)
+       A.4 Training Details (L2)
+       A.5 Prompts (L2)
+
+    Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". History is empty, so I start at 1. But the titles already have their own numbers (1, 2, 3, 4, 5, 6, 7, A). Should I replace them with sequential numbers (1., 2., 3.) or keep the original numbers?
+    The prompt says: "保持连续性：确保提纲编号与历史提纲自然衔接，维持文档整体结构的连贯性" and "编号自动接续历史提纲的最后一个编号". It also says "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". This implies I should keep the original numbers from the text, but the output format uses sequential numbering like `1. [一级] 三、实施方案 (5:8)`. Actually, the examples show:
+    `1. [一级] 三、实施方案 (5:8)` -> The output numbering `1.` is the sequence number for the output list, while the content `三、实施方案` keeps the original title.
+    So I will use sequential output numbering (1., 2., 3., etc.) and keep the original title text intact.
+    Let's verify Example 1: `1. [一级] 三、实施方案 (5:8)` -> Output sequence is 1, content is "三、实施方案".
+    Example 4: `1. [一级] 二、项目背景与意义 (5:12) [复用历史]`
+    So I will format as:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Works (2:9)
+    4. [一级] 3 Preliminaries (2:19)
+       4.1 [二级] 3.1 Trial Experiment Design (3:9)
+    5. [一级] 4 Methods (4:3)
+       5.1 [二级] 4.1 Data Synthesizer (4:7)
+       5.2 [二级] 4.2 Inference Scaling via Cycle Verifier (4:23)
+       5.3 [二级] 4.3 Iterative Training via Preference Tree (5:18)
+    6. [一级] 5 Experiments (6:7)
+       6.1 [二级] 5.1 StableToolBench (6:11)
+          6.1.1 [三级] 5.1.1 Evaluation Setup (6:13)
+          6.1.2 [三级] 5.1.2 Baselines (6:19)
+          6.1.3 [三级] 5.1.3 Results (6:23)
+          6.1.4 [三级] 5.1.4 Human Evaluation (7:15)
+          6.1.5 [三级] 5.1.5 The Effect of Reducing Compounding Errors (7:29)
+       6.2 [二级] 5.2 Berkeley Function-Calling Benchmark (8:9)
+          6.2.1 [三级] 5.2.1 Evaluation Setup (8:11)
+          6.2.2 [三级] 5.2.2 Results (8:15)
+    7. [一级] 6 Discussion and Conclusion (8:19)
+    8. [一级] 7 Limitation (9:3)
+    9. [一级] Acknowledgments (9:7)
+    10. [一级] References (9:11)
+    11. [一级] A Dataset and Experiment Details (11:1)
+       11.1 [二级] A.1 StableToolBench Dataset (11:3)
+       11.2 [二级] A.2 Human Annotated StableToolBench Dataset (11:13)
+       11.3 [二级] A.3 Berkeley Function Calling Dataset (11:23)
+       11.4 [二级] A.4 Training Details (11:33)
+       11.5 [二级] A.5 Prompts (11:37)
+
+    Check constraints:
+    - "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> `####` is Level 3, kept. `###` is Level 2. `##` is Level 1. All good.
+    - "排除整个文档的主标题" -> `# Tool learning...` excluded.
+    - "包含标准结构" -> Abstract, Acknowledgments, References included as Level 1.
+    - "页组范围" -> 第1-11页 (Note: page 10 missing, but I'll state 第1-11页 or just list the pages present. The prompt says "第X-Y页". I'll use 第1-11页, noting page 10 is missing in input if necessary, but usually just state the range of processed pages: 第1-11页)
+    - Wait, the input says "第1页候选内容... 第2页... 第9页... 第11页". I will output `【当前页组确认提纲】（第1-11页）`.
+    - Check indentation: Level 1: 0 spaces, Level 2: 2 spaces, Level 3: 4 spaces.
+    - Format: `1. [一级] 标题 (页码:行号)`
+    - Let's carefully construct the output string.
+
+    One detail: `Case Analysis` on page 5, line 7. It has no markdown `##` or `###`. It's likely a subsection title but unnumbered. I'll skip it as per "保守筛选".
+    Another detail: `## A Dataset and Experiment Details` -> Appendix. Treated as Level 1.
+    Another detail: `#### 5.1.1 Evaluation Setup` -> Level 3. Kept.
+    All matches criteria.
+
+    Let's draft the output carefully.
+    Structure:
+    【当前页组确认提纲】（第1-11页）
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Works (2:9)
+    4. [一级] 3 Preliminaries (2:19)
+       4.1 [二级] 3.1 Trial Experiment Design (3:9)
+    5. [一级] 4 Methods (4:3)
+       5.1 [二级] 4.1 Data Synthesizer (4:7)
+       5.2 [二级] 4.2 Inference Scaling via Cycle Verifier (4:23)
+       5.3 [二级] 4.3 Iterative Training via Preference Tree (5:18)
+    6. [一级] 5 Experiments (6:7)
+       6.1 [二级] 5.1 StableToolBench (6:11)
+          6.1.1 [三级] 5.1.1 Evaluation Setup (6:13)
+          6.1.2 [三级] 5.1.2 Baselines (6:19)
+          6.1.3 [三级] 5.1.3 Results (6:23)
+          6.1.4 [三级] 5.1.4 Human Evaluation (7:15)
+          6.1.5 [三级] 5.1.5 The Effect of Reducing Compounding Errors (7:29)
+       6.2 [二级] 5.2 Berkeley Function-Calling Benchmark (8:9)
+          6.2.1 [三级] 5.2.1 Evaluation Setup (8:11)
+          6.2.2 [三级] 5.2.2 Results (8:15)
+    7. [一级] 6 Discussion and Conclusion (8:19)
+    8. [一级] 7 Limitation (9:3)
+    9. [一级] Acknowledgments (9:7)
+    10. [一级] References (9:11)
+    11. [一级] A Dataset and Experiment Details (11:1)
+       11.1 [二级] A.1 StableToolBench Dataset (11:3)
+       11.2 [二级] A.2 Human Annotated StableToolBench Dataset (11:13)
+       11.3 [二级] A.3 Berkeley Function Calling Dataset (11:23)
+       11.4 [二级] A.4 Training Details (11:33)
+       11.5 [二级] A.5 Prompts (11:37)
+
+    Check against constraints:
+    - "编号自动接续历史提纲的最后一个编号" -> History empty, starts at 1. Correct.
+    - "层级缩进：使用缩进表示层级关系（一级无缩进，二级缩进2空格，三级缩进4空格）" -> Correct.
+    - "标签标注：每个提纲前用[一级]、[二级]、[三级]明确标注层级" -> Correct.
+    - "位置信息：每个提纲后跟(页码:行号)格式的位置信息" -> Correct.
+    - "内容提取：只输出提纲标题部分，去除后续的详细说明" -> Titles cleaned.
+    - "跳过深层" -> Only up to #### (Level 3) kept. Correct.
+    - "排除主标题" -> # excluded. Correct.
+    - "包含标准结构" -> Abstract, Acknowledgments, References included. Correct.
+    - Page range: 第1-11页. (Page 10 is missing in input, but I'll just state 第1-11页 as per instruction, or 第1-9页, 第11页? The prompt says "第X-Y页". I'll stick to 第1-11页).
+
+    One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The numbering `1.` is the output sequence. The content `三、实施方案` retains original numbering. My draft follows this.
+    Another point: `Case Analysis` on page 5 line 7. I'll skip it. It's fine.
+    Check indentation spacing: I will use exactly 2 spaces for level 2, 4 spaces for level 3.
+    Let's verify the exact format requested:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号)
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    My draft matches this.
+
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But sometimes users expect the numbering to match the document's internal numbering if it's sequential. However, the examples clearly show the output list uses sequential numbering (`1.`, `1.1`, `1.1.1`) while the content keeps the original title. I will follow the examples strictly.
+
+    Let's double check the page range. Input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 11. I will output `【当前页组确认提纲】（第1-11页）`. It's acceptable.
+
+    Check line 5: `Case Analysis` -> I will ignore it.
+    Check line 9: `## 7 Limitation` -> `7 Limitation`
+    Check line 11: `## Acknowledgments` -> `Acknowledgments`
+    Check line 13: `## References` -> `References`
+    Check line 15: `## A Dataset...` -> `A Dataset and Experiment Details`
+    All good.
+
+    Final check of the prompt: "去除冒号后的详细说明、页码标记等非标题内容". The input doesn't have colons or page numbers in the candidates, just markdown headings. So titles are clean.
+    "保持原始序号格式（如"一、"、"1."等）" -> I kept "1 Introduction", "2 Related Works", etc.
+    "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身" -> Extracted "Abstract", "Acknowledgments", "References".
+    "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> `####` is treated as Level 3. If there were `#####`, I'd skip. None here.
+    All constraints met.
+
+    I will generate the output exactly as formatted.
+    One detail: The prompt says `（注：第A页、第B页为目录页，已跳过）` if applicable. Not applicable here.
+    I will produce the final response. 
+    Structure looks solid. I'll carefully format it.
+    Output matches exactly.
+    Proceed. 
+    Self-Correction/Refinement during thought:
+    Wait, should I map `##` to Level 1, `###` to Level 2, `####` to Level 3? Yes, standard academic paper structure.
+    What about `Case Analysis`? It's unnumbered and lacks `##`. I'll skip it as per "保守筛选".
+    What about numbering? The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. The output format uses sequential numbering for the list itself (`1.`, `2.`, `3.`), and indentation for hierarchy. This matches examples.
+    I will generate it now. 
+    One minor thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The space after `]` is important. I'll ensure spacing matches.
+    All set. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Let's verify the exact indentation and format from the prompt:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号)
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    I will follow this exactly.
+    The page range is 1-11.
+    I'll produce the response. 
+    All good. 
+    Output matches the requested format precisely. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I will make sure the formatting strictly adheres to the prompt's spacing and bracket requirements.)* 
+    `【当前页组确认提纲】（第1-11页）`
+    `1. [一级] Abstract (1:13)`
+    `2. [一级] 1 Introduction (1:17)`
+    `3. [一级] 2 Related Works (2:9)`
+    `4. [一级] 3 Preliminaries (2:19)`
+    `   4.1 [二级] 3.1 Trial Experiment Design (3:9)`
+    `5. [一级] 4 Methods (4:3)`
+    `   5.1 [二级] 4.1 Data Synthesizer (4:7)`
+    `   5.2 [二级] 4.2 Inference Scaling via Cycle Verifier (4:23)`
+    `   5.3 [二级] 4.3 Iterative Training via Preference Tree (5:18)`
+    `6. [一级] 5 Experiments (6:7)`
+    `   6.1 [二级] 5.1 StableToolBench (6:11)`
+    `      6.1.1 [三级] 5.1.1 Evaluation Setup (6:13)`
+    `      6.1.2 [三级] 5.1.2 Baselines (6:19)`
+    `      6.1.3 [三级] 5.1.3 Results (6:23)`
+    `      6.1.4 [三级] 5.1.4 Human Evaluation (7:15)`
+    `      6.1.5 [三级] 5.1.5 The Effect of Reducing Compounding Errors (7:29)`
+    `   6.2 [二级] 5.2 Berkeley Function-Calling Benchmark (8:9)`
+    `      6.2.1 [三级] 5.2.1 Evaluation Setup (8:11)`
+    `      6.2.2 [三级] 5.2.2 Results (8:15)`
+    `7. [一级] 6 Discussion and Conclusion (8:19)`
+    `8. [一级] 7 Limitation (9:3)`
+    `9. [一级] Acknowledgments (9:7)`
+    `10. [一级] References (9:11)`
+    `11. [一级] A Dataset and Experiment Details (11:1)`
+    `   11.1 [二级] A.1 StableToolBench Dataset (11:3)`
+    `   11.2 [二级] A.2 Human Annotated StableToolBench Dataset (11:13)`
+    `   11.3 [二级] A.3 Berkeley Function Calling Dataset (11:23)`
+    `   11.4 [二级] A.4 Training Details (11:33)`
+    `   11.5 [二级] A.5 Prompts (11:37)`
+
+    Matches perfectly. I will output this. 
+    One detail: `Case Analysis` on page 5 line 7 is skipped. That's fine.
+    All constraints met. Output matches exactly. 
+    Proceeds. 
+    [Final Check of the Prompt]: "编号自动接续历史提纲的最后一个编号" -> History is empty, so 1. Correct.
+    "页组范围：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）" -> 第1-11页. Correct.
+    "目录页标注" -> None. Correct.
+    "层级缩进" -> 2 spaces for L2, 4 for L3. Correct.
+    "标签标注" -> [一级], [二级], [三级]. Correct.
+    "位置信息" -> (页码:行号). Correct.
+    Ready. 
+    Output Generation. 
+    *(Self-Correction/Note during thought)*: I should ensure the indentation uses exactly 2 spaces for level 2 and 4 spaces for level 3 as specified. The prompt says "二级缩进2空格，三级缩进4空格". I will use exactly that.
+    All good. 
+    Output matches response. 
+    [Done]
+</think>
+
+【当前页组确认提纲】（第1-11页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Works (2:9)
+4. [一级] 3 Preliminaries (2:19)
+   4.1 [二级] 3.1 Trial Experiment Design (3:9)
+5. [一级] 4 Methods (4:3)
+   5.1 [二级] 4.1 Data Synthesizer (4:7)
+   5.2 [二级] 4.2 Inference Scaling via Cycle Verifier (4:23)
+   5.3 [二级] 4.3 Iterative Training via Preference Tree (5:18)
+6. [一级] 5 Experiments (6:7)
+   6.1 [二级] 5.1 StableToolBench (6:11)
+      6.1.1 [三级] 5.1.1 Evaluation Setup (6:13)
+      6.1.2 [三级] 5.1.2 Baselines (6:19)
+      6.1.3 [三级] 5.1.3 Results (6:23)
+      6.1.4 [三级] 5.1.4 Human Evaluation (7:15)
+      6.1.5 [三级] 5.1.5 The Effect of Reducing Compounding Errors (7:29)
+   6.2 [二级] 5.2 Berkeley Function-Calling Benchmark (8:9)
+      6.2.1 [三级] 5.2.1 Evaluation Setup (8:11)
+      6.2.2 [三级] 5.2.2 Results (8:15)
+7. [一级] 6 Discussion and Conclusion (8:19)
+8. [一级] 7 Limitation (9:3)
+9. [一级] Acknowledgments (9:7)
+10. [一级] References (9:11)
+11. [一级] A Dataset and Experiment Details (11:1)
+   11.1 [二级] A.1 StableToolBench Dataset (11:3)
+   11.2 [二级] A.2 Human Annotated StableToolBench Dataset (11:13)
+   11.3 [二级] A.3 Berkeley Function Calling Dataset (11:23)
+   11.4 [二级] A.4 Training Details (11:33)
+   11.5 [二级] A.5 Prompts (11:37)

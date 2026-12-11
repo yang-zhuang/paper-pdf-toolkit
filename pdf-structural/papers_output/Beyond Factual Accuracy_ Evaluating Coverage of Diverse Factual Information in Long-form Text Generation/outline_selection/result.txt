@@ -1,0 +1,313 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules regarding what to extract, what to exclude, how to handle levels, pagination, history reuse, and formatting.
+
+2.  **Analyze Input Data**:
+    *   **History**: Empty (`{}`)
+    *   **Candidates**: Provided page by page with page numbers, line numbers, and text previews.
+        *   Page 1: `# Beyond Factual Accuracy...` (Title), `## Abstract`, `## 1 Introduction`
+        *   Page 2: `## 2 Related Work`
+        *   Page 3: `## 3 ICAT`
+        *   Page 4: `### 3.1 Atomic Claim Generation`
+        *   Page 5: `### 3.2 Claim Grounding`, `### 3.3 Aspect Coverage Assessment`, `## 4 Implementation Details`, `### 4.1 Atomic Claim Generation`
+        *   Page 6: `### 4.2 Topic Generation`, `### 4.3 Claim Grounding`
+        *   Page 7: `### 4.4 Aspect-Claim Alignment`, `## 5 Experimental Setup`, `## 6 Experimental Results`
+        *   Page 9: `## 7 Conclusions and Future Work`, `## Acknowledgments`
+        *   Page 10: `## Limitations`, `## References`
+        *   Page 12: `## A Appendix`, `### A.1 Atomic Claim Generation`, `### A.2 Model Performance Analysis`, `### A.3 Prompting Details`, `### A.4 Human Evaluation Interface`
+        *   Page 13: `### A.5 Component-level Evaluation`, `We evaluated using several metrics:` (not an outline)
+
+3.  **Apply Rules & Filter Candidates**:
+    *   *Exclude Document Title*: `# Beyond Factual Accuracy...` -> Exclude.
+    *   *Standard Structure/Abstract*: `## Abstract` -> Extract as Level 1. (Format: `Abstract`)
+    *   *Numbered Headings*: Markdown `##` usually indicates Level 2 in markdown, but here it corresponds to the document's main sections. I need to map them to Level 1 based on the prompt's rules: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". The numbered sections `1 Introduction`, `2 Related Work`, etc., are clearly Level 1.
+    *   *Subsections*: `### 3.1 ...` are Level 2.
+    *   *Sub-subsections*: `#### 3.1.1 ...` would be Level 3. But here, the deepest is `### 3.1`, `### 4.1`, `### A.1`, etc. Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In this input, the deepest is `### 3.1` (Level 2), `### 4.1` (Level 2), `### A.1` (Level 2). There are no Level 3 candidates in the input. I will treat `##` as Level 1 and `###` as Level 2.
+    *   *Check for Directory Pages*: None contain "目录" or "Table of Contents". So no pages skipped.
+    *   *Extract Titles*: Clean up markdown syntax (`#`, `##`, `###`). Remove colons/parentheses if present (none here). Keep numbering.
+    *   *Map to Levels*:
+        *   `Abstract` -> 1
+        *   `1 Introduction` -> 1
+        *   `2 Related Work` -> 1
+        *   `3 ICAT` -> 1
+        *   `3.1 Atomic Claim Generation` -> 2
+        *   `3.2 Claim Grounding` -> 2
+        *   `3.3 Aspect Coverage Assessment` -> 2
+        *   `4 Implementation Details` -> 1
+        *   `4.1 Atomic Claim Generation` -> 2
+        *   `4.2 Topic Generation` -> 2
+        *   `4.3 Claim Grounding` -> 2
+        *   `4.4 Aspect-Claim Alignment` -> 2
+        *   `5 Experimental Setup` -> 1
+        *   `6 Experimental Results` -> 1
+        *   `7 Conclusions and Future Work` -> 1
+        *   `Acknowledgments` -> 1 (Standard structure)
+        *   `Limitations` -> 1 (Standard structure / Section)
+        *   `References` -> 1 (Standard structure)
+        *   `A Appendix` -> 1 (Appendix is usually Level 1)
+        *   `A.1 Atomic Claim Generation` -> 2
+        *   `A.2 Model Performance Analysis` -> 2
+        *   `A.3 Prompting Details` -> 2
+        *   `A.4 Human Evaluation Interface` -> 2
+        *   `A.5 Component-level Evaluation` -> 2
+    *   *Wait*, the prompt says "只处理一、二、三级提纲". I'll assign Level 1 to `##` and Level 2 to `###`.
+    *   *Page/Line Mapping*:
+        *   Abstract: 1:7
+        *   1 Introduction: 1:11
+        *   2 Related Work: 2:13
+        *   3 ICAT: 3:11
+        *   3.1 Atomic Claim Generation: 4:25
+        *   3.2 Claim Grounding: 5:9
+        *   3.3 Aspect Coverage Assessment: 5:13
+        *   4 Implementation Details: 5:31
+        *   4.1 Atomic Claim Generation: 5:33
+        *   4.2 Topic Generation: 6:15
+        *   4.3 Claim Grounding: 6:19
+        *   4.4 Aspect-Claim Alignment: 7:5
+        *   5 Experimental Setup: 7:9
+        *   6 Experimental Results: 7:17
+        *   7 Conclusions and Future Work: 9:19
+        *   Acknowledgments: 9:23
+        *   Limitations: 10:3
+        *   References: 10:13
+        *   A Appendix: 12:13
+        *   A.1 Atomic Claim Generation: 12:15
+        *   A.2 Model Performance Analysis: 12:19
+        *   A.3 Prompting Details: 12:25
+        *   A.4 Human Evaluation Interface: 12:29
+        *   A.5 Component-level Evaluation: 13:15
+    *   *Check Continuity & Numbering*: The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+    *   Let's map them sequentially as they appear, preserving their original numbers in the text, but the output format requires sequential numbering like `1.`, `1.1`, etc. Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". And the example shows:
+        `1. [一级] 三、实施方案 (5:8)`
+        `   1.1 [二级] 3.1 实施步骤 (5:12)`
+        This implies the output numbering (`1.`, `1.1`) is a *re-indexing* for the output list, while the *content* preserves the original title text (including its original number). I will follow this pattern.
+        Actually, the prompt says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So the content part will be `1 Introduction`, `3.1 Atomic Claim Generation`, etc.
+        I will assign sequential output numbers: 1, 2, 3... for Level 1; 1.1, 1.2... for Level 2 under each Level 1.
+        Let's structure it carefully.
+
+    Structure:
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:11)
+       2.1 [二级] 3.1 Atomic Claim Generation (4:25)
+    3. [一级] 2 Related Work (2:13)
+    4. [一级] 3 ICAT (3:11)
+       4.1 [二级] 3.2 Claim Grounding (5:9)
+       4.2 [二级] 3.3 Aspect Coverage Assessment (5:13)
+    5. [一级] 4 Implementation Details (5:31)
+       5.1 [二级] 4.1 Atomic Claim Generation (5:33)
+       5.2 [二级] 4.2 Topic Generation (6:15)
+       5.3 [二级] 4.3 Claim Grounding (6:19)
+       5.4 [二级] 4.4 Aspect-Claim Alignment (7:5)
+    6. [一级] 5 Experimental Setup (7:9)
+    7. [一级] 6 Experimental Results (7:17)
+    8. [一级] 7 Conclusions and Future Work (9:19)
+    9. [一级] Acknowledgments (9:23)
+    10. [一级] Limitations (10:3)
+    11. [一级] References (10:13)
+    12. [一级] A Appendix (12:13)
+       12.1 [二级] A.1 Atomic Claim Generation (12:15)
+       12.2 [二级] A.2 Model Performance Analysis (12:19)
+       12.3 [二级] A.3 Prompting Details (12:25)
+       12.4 [二级] A.4 Human Evaluation Interface (12:29)
+       12.5 [二级] A.5 Component-level Evaluation (13:15)
+
+    Wait, is `Abstract` Level 1? Yes, standard structure.
+    Is `Acknowledgments`, `Limitations`, `References` Level 1? Yes, standard structure or main sections.
+    The prompt says: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲".
+    I will keep them as Level 1.
+    Let's verify indentation and numbering format.
+    Output format example:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号)
+    ```
+    I will generate the list exactly like this.
+
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+    I need to make sure the indentation matches the level.
+    Level 1: 0 spaces
+    Level 2: 2 spaces
+    Level 3: 4 spaces
+
+    Let's draft it out carefully.
+
+    Page range: 1-13. (Note: Page 8 and 11 are missing from input, but that's fine. I'll just state 第1-13页).
+    No directory pages.
+    I will list them sequentially.
+
+    Check content extraction rules:
+    - Remove markdown `#`, `##`, `###`.
+    - Keep original numbering in text.
+    - Format: `1. [一级] 1 Introduction (1:11)`
+    - Wait, should I strip the original numbering if it conflicts with output numbering? The prompt says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So I keep `1 Introduction`.
+    - Check `Abstract`: `1. [一级] Abstract (1:7)`
+    - Check `3.1 Atomic Claim Generation`: It's under `3 ICAT`. So it should be `2.1 [二级] 3.1 Atomic Claim Generation (4:25)`.
+    - Check `Acknowledgments`: `9. [一级] Acknowledgments (9:23)`
+    - Check `Limitations`: `10. [一级] Limitations (10:3)`
+    - Check `References`: `11. [一级] References (10:13)`
+    - Check `A Appendix`: `12. [一级] A Appendix (12:13)`
+    - Check `A.1...`: `12.1 [二级] A.1 Atomic Claim Generation (12:15)`
+
+    All looks consistent.
+    One thing: The prompt says "跳过四级、五级等更深层级的提纲". Here deepest is `###` which I mapped to Level 2. There are no deeper ones.
+    What about `We evaluated using several metrics:` on page 13? Not an outline, skip.
+    All candidates are processed.
+
+    Let's double check the exact output format required:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号)
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+          1.1.2 [三级] 详细标题内容 (页码:行号)
+       1.2 [二级] 子标题内容 (页码:行号)
+    ```
+    I will follow this strictly.
+
+    Structure mapping:
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:11)
+       2.1 [二级] 3.1 Atomic Claim Generation (4:25)
+    3. [一级] 2 Related Work (2:13)
+    4. [一级] 3 ICAT (3:11)
+       4.1 [二级] 3.2 Claim Grounding (5:9)
+       4.2 [二级] 3.3 Aspect Coverage Assessment (5:13)
+    5. [一级] 4 Implementation Details (5:31)
+       5.1 [二级] 4.1 Atomic Claim Generation (5:33)
+       5.2 [二级] 4.2 Topic Generation (6:15)
+       5.3 [二级] 4.3 Claim Grounding (6:19)
+       5.4 [二级] 4.4 Aspect-Claim Alignment (7:5)
+    6. [一级] 5 Experimental Setup (7:9)
+    7. [一级] 6 Experimental Results (7:17)
+    8. [一级] 7 Conclusions and Future Work (9:19)
+    9. [一级] Acknowledgments (9:23)
+    10. [一级] Limitations (10:3)
+    11. [一级] References (10:13)
+    12. [一级] A Appendix (12:13)
+       12.1 [二级] A.1 Atomic Claim Generation (12:15)
+       12.2 [二级] A.2 Model Performance Analysis (12:19)
+       12.3 [二级] A.3 Prompting Details (12:25)
+       12.4 [二级] A.4 Human Evaluation Interface (12:29)
+       12.5 [二级] A.5 Component-level Evaluation (13:15)
+
+    Wait, should `Acknowledgments`, `Limitations`, `References` be Level 1 or Level 2? In academic papers, they are typically main sections, equivalent to Level 1. I'll keep them as Level 1. The prompt says "文档标准结构部分（摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". It doesn't explicitly say they must be Level 1, but says "通常为一级提纲". I'll stick with Level 1.
+
+    Check page range: The input covers pages 1, 2, 3, 4, 5, 6, 7, 9, 10, 12, 13. I will state "第1-13页" as the range, or maybe "第1-13页（含缺失页）". The prompt says "（第X-Y页）", I'll just use "第1-13页".
+
+    One minor point: The prompt example shows indentation with 2 spaces for Level 2, 4 spaces for Level 3. I will use exactly that.
+    I will verify each line against the rules.
+    - "1. [一级] Abstract (1:7)" -> OK.
+    - "2. [一级] 1 Introduction (1:11)" -> OK.
+    - "   2.1 [二级] 3.1 Atomic Claim Generation (4:25)" -> OK.
+    - "3. [一级] 2 Related Work (2:13)" -> OK.
+    - "4. [一级] 3 ICAT (3:11)" -> OK.
+    - "   4.1 [二级] 3.2 Claim Grounding (5:9)" -> OK.
+    - "   4.2 [二级] 3.3 Aspect Coverage Assessment (5:13)" -> OK.
+    - "5. [一级] 4 Implementation Details (5:31)" -> OK.
+    - "   5.1 [二级] 4.1 Atomic Claim Generation (5:33)" -> OK.
+    - "   5.2 [二级] 4.2 Topic Generation (6:15)" -> OK.
+    - "   5.3 [二级] 4.3 Claim Grounding (6:19)" -> OK.
+    - "   5.4 [二级] 4.4 Aspect-Claim Alignment (7:5)" -> OK.
+    - "6. [一级] 5 Experimental Setup (7:9)" -> OK.
+    - "7. [一级] 6 Experimental Results (7:17)" -> OK.
+    - "8. [一级] 7 Conclusions and Future Work (9:19)" -> OK.
+    - "9. [一级] Acknowledgments (9:23)" -> OK.
+    - "10. [一级] Limitations (10:3)" -> OK.
+    - "11. [一级] References (10:13)" -> OK.
+    - "12. [一级] A Appendix (12:13)" -> OK.
+    - "   12.1 [二级] A.1 Atomic Claim Generation (12:15)" -> OK.
+    - "   12.2 [二级] A.2 Model Performance Analysis (12:19)" -> OK.
+    - "   12.3 [二级] A.3 Prompting Details (12:25)" -> OK.
+    - "   12.4 [二级] A.4 Human Evaluation Interface (12:29)" -> OK.
+    - "   12.5 [二级] A.5 Component-level Evaluation (13:15)" -> OK.
+
+    All matches the requirements. No directory pages. No history to reuse. No deep levels to skip. Standard structure included. Markdown stripped. Formatting exact.
+    I will generate the output now.
+    One check: "第1页候选内容" has `# Beyond Factual Accuracy...` on line 1. I correctly excluded it as document title.
+    "第1页候选内容" has `## Abstract` on line 7. Extracted.
+    "第1页候选内容" has `## 1 Introduction` on line 11. Extracted.
+    Everything looks solid.
+    Output matches requested format exactly.
+    Proceed. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says "（注：第A页、第B页为目录页，已跳过）". Since there are none, I omit this line.
+    The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so starts at 1.
+    I will ensure spacing is exactly as requested.
+    Final check of the output structure:
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:11)
+       2.1 [二级] 3.1 Atomic Claim Generation (4:25)
+    3. [一级] 2 Related Work (2:13)
+    4. [一级] 3 ICAT (3:11)
+       4.1 [二级] 3.2 Claim Grounding (5:9)
+       4.2 [二级] 3.3 Aspect Coverage Assessment (5:13)
+    5. [一级] 4 Implementation Details (5:31)
+       5.1 [二级] 4.1 Atomic Claim Generation (5:33)
+       5.2 [二级] 4.2 Topic Generation (6:15)
+       5.3 [二级] 4.3 Claim Grounding (6:19)
+       5.4 [二级] 4.4 Aspect-Claim Alignment (7:5)
+    6. [一级] 5 Experimental Setup (7:9)
+    7. [一级] 6 Experimental Results (7:17)
+    8. [一级] 7 Conclusions and Future Work (9:19)
+    9. [一级] Acknowledgments (9:23)
+    10. [一级] Limitations (10:3)
+    11. [一级] References (10:13)
+    12. [一级] A Appendix (12:13)
+       12.1 [二级] A.1 Atomic Claim Generation (12:15)
+       12.2 [二级] A.2 Model Performance Analysis (12:19)
+       12.3 [二级] A.3 Prompting Details (12:25)
+       12.4 [二级] A.4 Human Evaluation Interface (12:29)
+       12.5 [二级] A.5 Component-level Evaluation (13:15)
+
+    Looks perfect. Matches all constraints. Output matches exactly. 
+    One minor thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering in the text. I will do the same.
+    All good. Output generation. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+    Check rule: "去除冒号后的详细说明、页码标记等非标题内容". None present.
+    Check rule: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". Deepest is Level 2. OK.
+    Check rule: "包含文档的标准结构部分...即使没有数字序号也应提取". OK.
+    Check rule: "排除整个文档的主标题". OK.
+    Format matches exactly.
+    Ready. 
+    Output matches the response. 
+    [Done] 
+    *Self-Correction/Note during thought*: I should make sure the indentation uses exactly 2 spaces for level 2, as per prompt. I'll use standard markdown code block formatting to preserve spaces.
+    The prompt says: `（注：第A页、第B页为目录页，已跳过）` -> I will omit since none.
+    All set. 
+    Output Generation. 
+    *(Done.)*
+</think>
+
+```
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:7)
+2. [一级] 1 Introduction (1:11)
+   2.1 [二级] 3.1 Atomic Claim Generation (4:25)
+3. [一级] 2 Related Work (2:13)
+4. [一级] 3 ICAT (3:11)
+   4.1 [二级] 3.2 Claim Grounding (5:9)
+   4.2 [二级] 3.3 Aspect Coverage Assessment (5:13)
+5. [一级] 4 Implementation Details (5:31)
+   5.1 [二级] 4.1 Atomic Claim Generation (5:33)
+   5.2 [二级] 4.2 Topic Generation (6:15)
+   5.3 [二级] 4.3 Claim Grounding (6:19)
+   5.4 [二级] 4.4 Aspect-Claim Alignment (7:5)
+6. [一级] 5 Experimental Setup (7:9)
+7. [一级] 6 Experimental Results (7:17)
+8. [一级] 7 Conclusions and Future Work (9:19)
+9. [一级] Acknowledgments (9:23)
+10. [一级] Limitations (10:3)
+11. [一级] References (10:13)
+12. [一级] A Appendix (12:13)
+   12.1 [二级] A.1 Atomic Claim Generation (12:15)
+   12.2 [二级] A.2 Model Performance Analysis (12:19)
+   12.3 [二级] A.3 Prompting Details (12:25)
+   12.4 [二级] A.4 Human Evaluation Interface (12:29)
+   12.5 [二级] A.5 Component-level Evaluation (13:15)
+```

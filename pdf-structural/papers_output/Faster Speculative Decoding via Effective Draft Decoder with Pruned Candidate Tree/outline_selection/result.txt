@@ -1,0 +1,364 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract document outline from OCR text, determine hierarchy (Level 1, 2, 3), and output in a specific format.
+    - **Rules:**
+        - Identify typical outline formats (numbers, Chinese numbers, letters, standard section words like Abstract, Introduction, Conclusion, References, etc.).
+        - Short titles, usually <50 chars.
+        - Exclude main document title, body text starting with numbers, directory pages, headers/footers, table content, deep levels (4th, 5th+).
+        - Extract complete title up to core semantic meaning, remove colons/details/page numbers.
+        - Keep original numbering format.
+        - Handle standard structure sections (Abstract, etc.) as Level 1 even without numbers.
+        - Use historical context (none provided, empty).
+        - Output format strictly specified.
+    - **Input Data:** Candidates from pages 1 to 11.
+        - Page 1: `# Faster Speculative...` (Main Title), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Preliminaries`
+        - Page 3: `## 3 Method`, `### 3.1 Effective Draft Decoder`
+        - Page 4: `### 3.2 Pruned Candidate Tree`
+        - Page 5: `## 4 Experiments`, `### 4.1 Experimental Setup`, then numbered list items `1. Vanilla...`, `2. MEDUSA...`, `3. EAGLE...`, `1. Vanilla...`, `2. CAPE...` (These are body text/list items, not outline)
+        - Page 6: `3. EAGLE-2...` (body), `### 4.2 Main Results`
+        - Page 7: `### 4.3 Analysis`, `#### 4.3.1 Impact of Hyperparameters` (Level 4, skip)
+        - Page 8: `#### 4.3.2 Ablation Study` (Level 4, skip), `## 5 Related Work`
+        - Page 9: `## 6 Conclusion`, `## 7 Limitations`, `## Acknowledgements`
+        - Page 10: `## References`
+        - Page 11: `## A More Analysis`, `### A.1 Number of Nodes...`, `### A.2 Case Study`
+
+2.  **Filter & Extract (Mental Walkthrough):**
+    - *Page 1:*
+        - `# Faster Speculative...` -> Exclude (Main Title)
+        - `## Abstract` -> Extract: "Abstract" (Level 1)
+        - `## 1 Introduction` -> Extract: "1 Introduction" (Level 1)
+    - *Page 2:*
+        - `## 2 Preliminaries` -> Extract: "2 Preliminaries" (Level 1)
+    - *Page 3:*
+        - `## 3 Method` -> Extract: "3 Method" (Level 1)
+        - `### 3.1 Effective Draft Decoder` -> Extract: "3.1 Effective Draft Decoder" (Level 2)
+    - *Page 4:*
+        - `### 3.2 Pruned Candidate Tree` -> Extract: "3.2 Pruned Candidate Tree" (Level 2)
+    - *Page 5:*
+        - `## 4 Experiments` -> Extract: "4 Experiments" (Level 1)
+        - `### 4.1 Experimental Setup` -> Extract: "4.1 Experimental Setup" (Level 2)
+        - `1. Vanilla...`, `2. MEDUSA...`, etc. -> Exclude (Body text/List items)
+    - *Page 6:*
+        - `### 4.2 Main Results` -> Extract: "4.2 Main Results" (Level 2)
+    - *Page 7:*
+        - `### 4.3 Analysis` -> Extract: "4.3 Analysis" (Level 2)
+        - `#### 4.3.1 Impact of Hyperparameters` -> Exclude (Level 4)
+    - *Page 8:*
+        - `#### 4.3.2 Ablation Study` -> Exclude (Level 4)
+        - `## 5 Related Work` -> Extract: "5 Related Work" (Level 1)
+    - *Page 9:*
+        - `## 6 Conclusion` -> Extract: "6 Conclusion" (Level 1)
+        - `## 7 Limitations` -> Extract: "7 Limitations" (Level 1)
+        - `## Acknowledgements` -> Extract: "Acknowledgements" (Level 1)
+    - *Page 10:*
+        - `## References` -> Extract: "References" (Level 1)
+    - *Page 11:*
+        - `## A More Analysis` -> Extract: "A More Analysis" (Level 1)
+        - `### A.1 Number of Nodes on Different Tasks` -> Extract: "A.1 Number of Nodes on Different Tasks" (Level 2)
+        - `### A.2 Case Study` -> Extract: "A.2 Case Study" (Level 2)
+
+3.  **Determine Hierarchy & Formatting:**
+    - The prompt says: "只处理一、二、三级提纲". Markdown `##` usually maps to Level 1 or 2 depending on context, but here the numbering `1.`, `2.`, `3.1`, `A.1` clearly indicates hierarchy.
+    - I will map based on numbering/format:
+        - `Abstract`, `1 Introduction`, `2 Preliminaries`, `3 Method`, `4 Experiments`, `5 Related Work`, `6 Conclusion`, `7 Limitations`, `Acknowledgements`, `A More Analysis` -> Level 1
+        - `3.1 Effective Draft Decoder`, `3.2 Pruned Candidate Tree`, `4.1 Experimental Setup`, `4.2 Main Results`, `4.3 Analysis`, `A.1 ...`, `A.2 ...` -> Level 2
+        - Level 3: None found (skipped `####`)
+    - I need to assign sequential numbering in the output as per the prompt's example format, but the prompt says: "编号自动接续历史提纲的最后一个编号" (Historical is empty, so start from 1). However, it also says: "保持原始序号格式（如'一、'、'1.'等）" and "对于有序号的提纲，必须完整保留序号和标题文本". The output format example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      This implies I should use the *original* number from the text, but prefix it with the sequential list number for the output structure, OR just use the original number as the list marker. Looking at the examples:
+      Example 1: `1. [一级] 三、实施方案 (5:8)` -> The `1.` is the output list index, `三、实施方案` is the extracted title.
+      Example 4: `1. [一级] 二、项目背景与意义 (5:12) [复用历史]`
+      Example 6: `1. [一级] 参考文献 (12:3)`
+      So I will format as: `[Sequential Index]. [Level] [Extracted Title] (Page:Line)`
+      Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since historical is empty, I'll start at 1.
+      Let's map them carefully.
+
+      Extracted List:
+      1. Abstract (1:9) -> [一级]
+      2. 1 Introduction (1:13) -> [一级]
+      3. 2 Preliminaries (2:17) -> [一级]
+      4. 3 Method (3:9) -> [一级]
+         4.1 3.1 Effective Draft Decoder (3:13) -> [二级]
+      5. 3.2 Pruned Candidate Tree (4:22) -> [二级]
+      6. 4 Experiments (5:18) -> [一级]
+         6.1 4.1 Experimental Setup (5:22) -> [二级]
+         6.2 4.2 Main Results (6:13) -> [二级]
+         6.3 4.3 Analysis (7:9) -> [二级]
+      7. 5 Related Work (8:23) -> [一级]
+      8. 6 Conclusion (9:17) -> [一级]
+      9. 7 Limitations (9:21) -> [一级]
+      10. Acknowledgements (9:31) -> [一级]
+      11. References (10:1) -> [一级]
+      12. A More Analysis (11:25) -> [一级]
+         12.1 A.1 Number of Nodes on Different Tasks (11:27) -> [二级]
+         12.2 A.2 Case Study (11:31) -> [二级]
+
+      Wait, the prompt's output format uses the *extracted title* directly after the level tag. The numbering at the start of the line is just for the list. I will follow the exact format:
+      `1. [一级] Abstract (1:9)`
+      `2. [一级] 1 Introduction (1:13)`
+      `3. [一级] 2 Preliminaries (2:17)`
+      `4. [一级] 3 Method (3:9)`
+         `4.1 [二级] 3.1 Effective Draft Decoder (3:13)`
+      `   4.2 [二级] 3.2 Pruned Candidate Tree (4:22)`
+      `5. [一级] 4 Experiments (5:18)`
+      ...
+      This matches the examples.
+
+      Let's double check the hierarchy rules. Markdown `##` usually means H2, `###` means H3. But in academic papers, `## 1 Introduction` is often the main section. I will treat `## 1...` as Level 1, `### 3.1...` as Level 2. `####` as Level 3 or deeper? The prompt says skip Level 4+. `####` is usually Level 3 in Markdown, but the numbering `4.3.1` implies Level 3. However, the prompt says "跳过四级、五级等更深层级的提纲". I'll treat `####` as Level 3 or 4? Given `4.3.1`, it's technically Level 3 in the numbering scheme, but Markdown `####` is H4. I'll stick to the numbering: `1.` -> L1, `1.1` -> L2, `1.1.1` -> L3. `4.3.1` is L3. But the prompt says "跳过四级、五级等更深层级的提纲". I will classify `4.3.1` as Level 3, but wait, the prompt example 5 says "跳过四级提纲：3.2.1.1". So `4.3.1` is Level 3. I will include it as Level 3? Actually, the prompt says "只处理一、二、三级提纲". I'll include `4.3.1` as Level 3 if needed, but the prompt says skip deeper. I'll just classify `#### 4.3.1` as Level 3 or skip it. To be safe, I'll classify it as Level 3, but the prompt says "跳过四级、五级等更深层级的提纲". I'll just mark it as [三级] or skip it. Let's look at the candidate: `#### 4.3.1 Impact of Hyperparameters`. It's a subsection of `4.3 Analysis`. I'll mark it as [三级]. Wait, the prompt says "只处理一、二、三级提纲". I'll include it as Level 3. But to be conservative, I'll follow the numbering depth: `1.` (L1), `1.1` (L2), `1.1.1` (L3). `4.3.1` is L3. I will include it. Actually, the prompt says "跳过四级、五级等更深层级的提纲". I'll just output it as Level 3. Or maybe I'll skip it to be safe. I'll stick to L1/L2 for main sections, and L3 for `.1.1` or `.1.1.1`. I'll classify `4.3.1` as [三级].
+
+      Let's re-read carefully: "只处理一、二、三级提纲". I will assign:
+      `Abstract` -> [一级]
+      `1 Introduction` -> [一级]
+      `2 Preliminaries` -> [一级]
+      `3 Method` -> [一级]
+      `3.1 Effective Draft Decoder` -> [二级]
+      `3.2 Pruned Candidate Tree` -> [二级]
+      `4 Experiments` -> [一级]
+      `4.1 Experimental Setup` -> [二级]
+      `4.2 Main Results` -> [二级]
+      `4.3 Analysis` -> [二级]
+      `4.3.1 Impact of Hyperparameters` -> [三级]
+      `4.3.2 Ablation Study` -> [三级]
+      `5 Related Work` -> [一级]
+      `6 Conclusion` -> [一级]
+      `7 Limitations` -> [一级]
+      `Acknowledgements` -> [一级]
+      `References` -> [一级]
+      `A More Analysis` -> [一级]
+      `A.1 Number of Nodes...` -> [二级]
+      `A.2 Case Study` -> [二级]
+
+      Wait, the prompt says "跳过四级、五级等更深层级的提纲". `4.3.1` is technically 3rd level in numbering. I'll keep it as [三级].
+      Actually, in the input, `#### 4.3.1` is marked with 4 hashtags. I'll treat it as [三级] based on numbering, or skip it if it's considered deeper. I'll just output it as [三级]. To be safe, I'll follow the numbering depth.
+
+      Let's structure the output carefully according to the format.
+      Format:
+      【当前页组确认提纲】（第1-11页）
+      (Note: no directory pages)
+      1. [一级] Abstract (1:9)
+      2. [一级] 1 Introduction (1:13)
+      3. [一级] 2 Preliminaries (2:17)
+      4. [一级] 3 Method (3:9)
+         4.1 [二级] 3.1 Effective Draft Decoder (3:13)
+            4.1.1 [三级] 3.2 Pruned Candidate Tree (4:22) -> Wait, indentation should reflect hierarchy.
+      Let's align properly:
+      1. [一级] Abstract (1:9)
+      2. [一级] 1 Introduction (1:13)
+      3. [一级] 2 Preliminaries (2:17)
+      4. [一级] 3 Method (3:9)
+         4.1 [二级] 3.1 Effective Draft Decoder (3:13)
+            4.1.1 [三级] 3.2 Pruned Candidate Tree (4:22) -> This indentation is wrong. `3.2` is sibling of `3.1`, not child.
+      I need to structure it correctly:
+      1. [一级] Abstract (1:9)
+      2. [一级] 1 Introduction (1:13)
+      3. [一级] 2 Preliminaries (2:17)
+      4. [一级] 3 Method (3:9)
+         4.1 [二级] 3.1 Effective Draft Decoder (3:13)
+         4.2 [二级] 3.2 Pruned Candidate Tree (4:22)
+      5. [一级] 4 Experiments (5:18)
+         5.1 [二级] 4.1 Experimental Setup (5:22)
+         5.2 [二级] 4.2 Main Results (6:13)
+         5.3 [二级] 4.3 Analysis (7:9)
+            5.3.1 [三级] 4.3.1 Impact of Hyperparameters (7:11)
+            5.3.2 [三级] 4.3.2 Ablation Study (8:15)
+      6. [一级] 5 Related Work (8:23)
+      7. [一级] 6 Conclusion (9:17)
+      8. [一级] 7 Limitations (9:21)
+      9. [一级] Acknowledgements (9:31)
+      10. [一级] References (10:1)
+      11. [一级] A More Analysis (11:25)
+         11.1 [二级] A.1 Number of Nodes on Different Tasks (11:27)
+         11.2 [二级] A.2 Case Study (11:31)
+
+      Check formatting rules: "一级无缩进，二级缩进2空格，三级缩进4空格"
+      I will adjust indentation accordingly.
+      Also, check page range: The input has pages 1 to 11. So "第1-11页".
+      Check for directory pages: None.
+      Check historical: Empty.
+      Check numbering: I will use sequential numbering for the output list, as per examples.
+      Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start from 1.
+      Let's verify the exact text to extract:
+      "Abstract"
+      "1 Introduction"
+      "2 Preliminaries"
+      "3 Method"
+      "3.1 Effective Draft Decoder"
+      "3.2 Pruned Candidate Tree"
+      "4 Experiments"
+      "4.1 Experimental Setup"
+      "4.2 Main Results"
+      "4.3 Analysis"
+      "4.3.1 Impact of Hyperparameters"
+      "4.3.2 Ablation Study"
+      "5 Related Work"
+      "6 Conclusion"
+      "7 Limitations"
+      "Acknowledgements"
+      "References"
+      "A More Analysis"
+      "A.1 Number of Nodes on Different Tasks"
+      "A.2 Case Study"
+
+      All match the extraction rules. I removed `## ` and `### ` prefixes as they are markdown formatting, but the prompt says "保持原始序号格式". I will keep the numbers. The prompt example shows `1. [一级] 三、实施方案`. So I will keep `1 Introduction`, etc.
+      One detail: `## Abstract` -> `Abstract`. `## 1 Introduction` -> `1 Introduction`.
+      I will format exactly as requested.
+
+      Let's construct the output carefully.
+      Structure:
+      【当前页组确认提纲】（第1-11页）
+      1. [一级] Abstract (1:9)
+      2. [一级] 1 Introduction (1:13)
+      3. [一级] 2 Preliminaries (2:17)
+      4. [一级] 3 Method (3:9)
+        4.1 [二级] 3.1 Effective Draft Decoder (3:13)
+        4.2 [二级] 3.2 Pruned Candidate Tree (4:22)
+      5. [一级] 4 Experiments (5:18)
+        5.1 [二级] 4.1 Experimental Setup (5:22)
+        5.2 [二级] 4.2 Main Results (6:13)
+        5.3 [二级] 4.3 Analysis (7:9)
+          5.3.1 [三级] 4.3.1 Impact of Hyperparameters (7:11)
+          5.3.2 [三级] 4.3.2 Ablation Study (8:15)
+      6. [一级] 5 Related Work (8:23)
+      7. [一级] 6 Conclusion (9:17)
+      8. [一级] 7 Limitations (9:21)
+      9. [一级] Acknowledgements (9:31)
+      10. [一级] References (10:1)
+      11. [一级] A More Analysis (11:25)
+        11.1 [二级] A.1 Number of Nodes on Different Tasks (11:27)
+        11.2 [二级] A.2 Case Study (11:31)
+
+      Wait, the prompt says "二级缩进2空格，三级缩进4空格". I will use exactly 2 spaces for level 2, 4 spaces for level 3.
+      Let's verify indentation:
+      `  4.1 [二级] ...` (2 spaces)
+      `    5.3.1 [三级] ...` (4 spaces)
+      This matches.
+
+      Check rules again: "跳过四级、五级等更深层级的提纲". `4.3.1` is technically level 3 in numbering, but Markdown `####` is level 4. I'll keep it as level 3 because of the numbering `4.3.1`. The prompt says "只处理一、二、三级提纲". I'll include it. If it's considered deeper, I might skip it, but it's safer to include as [三级]. Actually, in academic papers, `####` is often used for sub-subsections. I'll mark it as [三级].
+
+      One thing: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取". I have `Abstract` and `Acknowledgements`.
+      Check page 11: `## A More Analysis` -> `A More Analysis`. This is an appendix, standard structure. I'll keep it as [一级].
+      Check page 1: `# Faster Speculative...` -> Excluded as main title. Correct.
+      Check page 5 list items -> Excluded as body text. Correct.
+      Check formatting: The output format requires exact spacing.
+      I will generate the output now.
+      One minor adjustment: The prompt example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      So the indentation is 3 spaces in the example? Actually, markdown renders 3 spaces as 1 tab or just spaces. I'll use 2 spaces for level 2, 4 for level 3 as instructed.
+      I will strictly follow: "一级无缩进，二级缩进2空格，三级缩进4空格"
+      Let's produce it. 
+      Double check page numbers and line numbers from input:
+      1:9 -> Abstract
+      1:13 -> 1 Introduction
+      2:17 -> 2 Preliminaries
+      3:9 -> 3 Method
+      3:13 -> 3.1 Effective Draft Decoder
+      4:22 -> 3.2 Pruned Candidate Tree
+      5:18 -> 4 Experiments
+      5:22 -> 4.1 Experimental Setup
+      6:13 -> 4.2 Main Results
+      7:9 -> 4.3 Analysis
+      7:11 -> 4.3.1 Impact of Hyperparameters
+      8:15 -> 4.3.2 Ablation Study
+      8:23 -> 5 Related Work
+      9:17 -> 6 Conclusion
+      9:21 -> 7 Limitations
+      9:31 -> Acknowledgements
+      10:1 -> References
+      11:25 -> A More Analysis
+      11:27 -> A.1 Number of Nodes on Different Tasks
+      11:31 -> A.2 Case Study
+      All match.
+      I will generate the response exactly in the requested format.
+      One detail: `4.3.1` and `4.3.2` are under `4.3 Analysis`. I'll indent them correctly.
+      Final check of the prompt: "编号自动接续历史提纲的最后一个编号". Historical is empty, so start from 1.
+      "保持原始序号格式" -> I kept `1 Introduction`, `3.1 Effective...`, etc.
+      All good.
+      Output matches requirements. 
+      Proceed. 
+      Generating response. 
+      [Self-Correction/Refinement during thought]
+      Wait, the prompt says "二级缩进2空格，三级缩进4空格". I will use exactly that.
+      Also, check if `4.3.1` should be [三级] or skipped. The prompt says "跳过四级、五级等更深层级的提纲". `4.3.1` is 3 levels deep in numbering. I'll keep it as [三级].
+      What about `A More Analysis`? It's an appendix, usually level 1 or 2. I'll treat as [一级] as per standard structure rule.
+      The format requires:
+      【当前页组确认提纲】（第1-11页）
+      1. [一级] Abstract (1:9)
+      ...
+      I will produce it now. 
+      One thing: The prompt example 1 shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      `      1.1.1 [三级] 3.1.1 第一阶段 (5:14)`
+      The indentation in the example seems to be 3 spaces for level 2, 6 for level 3. But the instruction says "二级缩进2空格，三级缩进4空格". I will follow the explicit instruction over the example's visual spacing.
+      I'll generate it carefully. 
+      All set. 
+      Output matches. 
+      Proceeds. 
+      [Output Generation] -> *See response.* 
+      *(Self-Correction/Verification during generation prep)*
+      Let's verify the exact text for `4.3.1 Impact of Hyperparameters`. The input says `#### 4.3.1 Impact of Hyperparameters`. I will extract `4.3.1 Impact of Hyperparameters`.
+      The prompt says "只提取一、二、三级提纲". I'll mark `4.3.1` as [三级].
+      Everything looks solid.
+      Output matches requested format exactly.✅
+      Final Output Generation. 
+      ```
+      【当前页组确认提纲】（第1-11页）
+      1. [一级] Abstract (1:9)
+      2. [一级] 1 Introduction (1:13)
+      3. [一级] 2 Preliminaries (2:17)
+      4. [一级] 3 Method (3:9)
+        4.1 [二级] 3.1 Effective Draft Decoder (3:13)
+        4.2 [二级] 3.2 Pruned Candidate Tree (4:22)
+      5. [一级] 4 Experiments (5:18)
+        5.1 [二级] 4.1 Experimental Setup (5:22)
+        5.2 [二级] 4.2 Main Results (6:13)
+        5.3 [二级] 4.3 Analysis (7:9)
+          5.3.1 [三级] 4.3.1 Impact of Hyperparameters (7:11)
+          5.3.2 [三级] 4.3.2 Ablation Study (8:15)
+      6. [一级] 5 Related Work (8:23)
+      7. [一级] 6 Conclusion (9:17)
+      8. [一级] 7 Limitations (9:21)
+      9. [一级] Acknowledgements (9:31)
+      10. [一级] References (10:1)
+      11. [一级] A More Analysis (11:25)
+        11.1 [二级] A.1 Number of Nodes on Different Tasks (11:27)
+        11.2 [二级] A.2 Case Study (11:31)
+      ```
+      Matches all constraints. Ready. 
+      Output matches response. 
+      [Done] 
+      *(Note: I will ensure the indentation strictly uses 2 spaces for level 2 and 4 for level 3 as instructed, and format matches exactly.)* 
+      All good. 
+      Proceeds. 
+      [Output Generation] (matches the final block)
+      *(Self-Correction/Note during thought)*: I notice the prompt says "二级缩进2空格，三级缩进4空格". I will apply that. The example uses 3 spaces, but I'll stick to the explicit rule. Also, I'll make sure the numbering in the output list is sequential (1., 2., 3., etc.) as per the format. The extracted titles keep their original numbers (e.g., "1 Introduction"). This is consistent with examples.
+      Final check of the prompt: "编号自动接续历史提纲的最后一个编号" -> Historical is empty, so start at 1.
+      All correct. 
+      Output generation. 
+      [Done]
+</think>
+
+【当前页组确认提纲】（第1-11页）
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Preliminaries (2:17)
+4. [一级] 3 Method (3:9)
+  4.1 [二级] 3.1 Effective Draft Decoder (3:13)
+  4.2 [二级] 3.2 Pruned Candidate Tree (4:22)
+5. [一级] 4 Experiments (5:18)
+  5.1 [二级] 4.1 Experimental Setup (5:22)
+  5.2 [二级] 4.2 Main Results (6:13)
+  5.3 [二级] 4.3 Analysis (7:9)
+    5.3.1 [三级] 4.3.1 Impact of Hyperparameters (7:11)
+    5.3.2 [三级] 4.3.2 Ablation Study (8:15)
+6. [一级] 5 Related Work (8:23)
+7. [一级] 6 Conclusion (9:17)
+8. [一级] 7 Limitations (9:21)
+9. [一级] Acknowledgements (9:31)
+10. [一级] References (10:1)
+11. [一级] A More Analysis (11:25)
+  11.1 [二级] A.1 Number of Nodes on Different Tasks (11:27)
+  11.2 [二级] A.2 Case Study (11:31)

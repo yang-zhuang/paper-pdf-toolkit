@@ -1,0 +1,322 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract the document outline from the provided OCR text candidates. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), handle page ranges, skip directory pages, skip deep levels (4+), exclude main titles, and follow a strict output format.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty. This means I start from scratch with numbering `1.` for Level 1, `1.1` for Level 2, `1.1.1` for Level 3, etc.
+    - **Candidate Pages**: Pages 1 to 15 (with some gaps like 11, 14 not listed, but that's fine). I need to process each page's content.
+    - **Content per Page**:
+        - P1: Title (`# Interlocking-free...`), Affiliation, `## Abstract`, `## 1 Introduction`
+        - P2: `## 2 Preliminaries`, `### 2.1 Selective Rationalization`
+        - P3: `### 2.2 Genetic Algorithms`, `## 3 Related Work`
+        - P4: `## 4 Motivation`
+        - P5: `## 5 The GenSPP Framework`, `### 5.1 Method`, Algorithm block (skip), `### 5.2 Individual Evaluation`
+        - P6: `### 5.3 GenSPP Genetic Algorithm`, `### 5.4 Advantages`
+        - P7: `## 6 Experimental Settings`, `## 7 Results`
+        - P8: `## 8 Discussion`
+        - P9: `## 9 Conclusions`, `## Limitations`
+        - P10: `## Acknowledgments`, `## References`
+        - P12: `## A Experimental Settings`, `### A.1 Data`
+        - P13: `### A.2 Training Setup`, `### A.3 Model Details`, `### A.4 Hardware and Implementation Details`, `## B Results`
+        - P15: Table data (math formulas), no headings.
+
+3.  **Apply Extraction Rules & Criteria**:
+    - *Skip Directory Pages*: None appear to be directories.
+    - *Exclude Main Title*: `# Interlocking-free Selective Rationalization Through Genetic-based Learning` is the paper title. Exclude.
+    - *Include Standard Structures*: `Abstract`, `Limitations`, `Acknowledgments`, `References` are standard. I will treat them as Level 1.
+    - *Numbering Format*: The document uses Markdown-style `##` and `###` combined with numbers/letters. I need to extract the text part, stripping `## ` or `### `.
+    - *Hierarchy*:
+        - `## X ...` -> Level 1
+        - `### X.Y ...` -> Level 2
+        - `#### X.Y.Z ...` -> Level 3 (if any, but prompt says skip 4+). Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll stick to 1, 2, 3.
+        - Let's map the extracted headings to the hierarchy:
+        - `Abstract` -> Level 1
+        - `1 Introduction` -> Level 1
+        - `2 Preliminaries` -> Level 1
+        - `2.1 Selective Rationalization` -> Level 2
+        - `2.2 Genetic Algorithms` -> Level 2
+        - `3 Related Work` -> Level 1
+        - `4 Motivation` -> Level 1
+        - `5 The GenSPP Framework` -> Level 1
+        - `5.1 Method` -> Level 2
+        - `5.2 Individual Evaluation` -> Level 2
+        - `5.3 GenSPP Genetic Algorithm` -> Level 2
+        - `5.4 Advantages` -> Level 2
+        - `6 Experimental Settings` -> Level 1
+        - `7 Results` -> Level 1
+        - `8 Discussion` -> Level 1
+        - `9 Conclusions` -> Level 1
+        - `Limitations` -> Level 1
+        - `Acknowledgments` -> Level 1
+        - `References` -> Level 1
+        - `A Experimental Settings` -> Level 1 (Appendix)
+        - `A.1 Data` -> Level 2
+        - `A.2 Training Setup` -> Level 2
+        - `A.3 Model Details` -> Level 2
+        - `A.4 Hardware and Implementation Details` -> Level 2
+        - `B Results` -> Level 1 (Appendix)
+    - *Check Hierarchy Consistency*: The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I have only up to Level 2 in the candidates. That's fine.
+    - *Format Requirements*:
+        - Output format: `1. [一级] 提纲标题内容 (页码:行号) [复用历史]`
+        - Indentation: 0 for L1, 2 spaces for L2, 4 spaces for L3.
+        - Page range: 1-15 (since I'm processing all provided pages as one group, or I can group them logically. The prompt says "当前页组确认提纲（第X-Y页）". I'll use 1-15).
+        - Position info: `(页码:行号)`
+        - I need to assign sequential numbers starting from 1, matching the hierarchy.
+        - Let's list them out carefully with page:line info.
+
+    Mapping:
+    L1: Abstract (1:9)
+    L1: 1 Introduction (1:13)
+    L1: 2 Preliminaries (2:17)
+      L2: 2.1 Selective Rationalization (2:21)
+      L2: 2.2 Genetic Algorithms (3:3)
+    L1: 3 Related Work (3:13)
+    L1: 4 Motivation (4:7)
+    L1: 5 The GenSPP Framework (5:11)
+      L2: 5.1 Method (5:15)
+      L2: 5.2 Individual Evaluation (5:59)
+      L2: 5.3 GenSPP Genetic Algorithm (6:22)
+      L2: 5.4 Advantages (6:28)
+    L1: 6 Experimental Settings (7:3)
+    L1: 7 Results (7:17)
+    L1: 8 Discussion (8:24)
+    L1: 9 Conclusions (9:7)
+    L1: Limitations (9:13)
+    L1: Acknowledgments (10:3)
+    L1: References (10:7)
+    L1: A Experimental Settings (12:37)
+      L2: A.1 Data (12:39)
+      L2: A.2 Training Setup (13:11)
+      L2: A.3 Model Details (13:19)
+      L2: A.4 Hardware and Implementation Details (13:23)
+    L1: B Results (13:27)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so start at 1.
+    I need to assign new sequential numbers for the output structure, OR keep the original numbering? The prompt says: "编号自动接续历史提纲的最后一个编号". This usually means output numbering like `1.`, `1.1`, `2.`, etc., based on the extracted hierarchy, not necessarily keeping the original `1 Introduction`, `2 Preliminaries`. But the example shows:
+    `1. [一级] 三、实施方案 (5:8)` -> This implies the output number is sequential, but the content retains original numbering if present.
+    Let's follow the exact format: `1. [一级] 提纲标题内容 (页码:行号)`
+    I will assign sequential output numbers `1.`, `1.1`, `1.2`, `2.`, `2.1`, etc., based on the hierarchy.
+    Actually, the example `1. [一级] 三、实施方案 (5:8)` shows that the output number is `1.`, but the content is `三、实施方案`.
+    I will generate sequential numbers for the output structure.
+
+    Let's construct the output list carefully:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Preliminaries (2:17)
+       3.1 [二级] 2.1 Selective Rationalization (2:21)
+       3.2 [二级] 2.2 Genetic Algorithms (3:3)
+    4. [一级] 3 Related Work (3:13)
+    5. [一级] 4 Motivation (4:7)
+    6. [一级] 5 The GenSPP Framework (5:11)
+       6.1 [二级] 5.1 Method (5:15)
+       6.2 [二级] 5.2 Individual Evaluation (5:59)
+       6.3 [二级] 5.3 GenSPP Genetic Algorithm (6:22)
+       6.4 [二级] 5.4 Advantages (6:28)
+    7. [一级] 6 Experimental Settings (7:3)
+    8. [一级] 7 Results (7:17)
+    9. [一级] 8 Discussion (8:24)
+    10. [一级] 9 Conclusions (9:7)
+    11. [一级] Limitations (9:13)
+    12. [一级] Acknowledgments (10:3)
+    13. [一级] References (10:7)
+    14. [一级] A Experimental Settings (12:37)
+        14.1 [二级] A.1 Data (12:39)
+        14.2 [二级] A.2 Training Setup (13:11)
+        14.3 [二级] A.3 Model Details (13:19)
+        14.4 [二级] A.4 Hardware and Implementation Details (13:23)
+    15. [一级] B Results (13:27)
+
+    Wait, should I keep the original numbering in the content? Yes, the prompt says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So content will be "1 Introduction", "2 Preliminaries", etc.
+    Also, check standard structures: "摘要", "Abstract", "Limitations", "Acknowledgments", "References". They are Level 1.
+    Check hierarchy: All `##` are Level 1, `###` are Level 2. No Level 3 in this text.
+    Check page range: The input covers pages 1 to 15. I will state "第1-15页".
+    Check directory: None.
+    Check historical: Empty.
+    Check format: Indentation 0 for L1, 2 for L2.
+    Let's verify the exact output format string:
+    ```
+    【当前页组确认提纲】（第1-15页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Preliminaries (2:17)
+       3.1 [二级] 2.1 Selective Rationalization (2:21)
+       3.2 [二级] 2.2 Genetic Algorithms (3:3)
+    4. [一级] 3 Related Work (3:13)
+    5. [一级] 4 Motivation (4:7)
+    6. [一级] 5 The GenSPP Framework (5:11)
+       6.1 [二级] 5.1 Method (5:15)
+       6.2 [二级] 5.2 Individual Evaluation (5:59)
+       6.3 [二级] 5.3 GenSPP Genetic Algorithm (6:22)
+       6.4 [二级] 5.4 Advantages (6:28)
+    7. [一级] 6 Experimental Settings (7:3)
+    8. [一级] 7 Results (7:17)
+    9. [一级] 8 Discussion (8:24)
+    10. [一级] 9 Conclusions (9:7)
+    11. [一级] Limitations (9:13)
+    12. [一级] Acknowledgments (10:3)
+    13. [一级] References (10:7)
+    14. [一级] A Experimental Settings (12:37)
+        14.1 [二级] A.1 Data (12:39)
+        14.2 [二级] A.2 Training Setup (13:11)
+        14.3 [二级] A.3 Model Details (13:19)
+        14.4 [二级] A.4 Hardware and Implementation Details (13:23)
+    15. [一级] B Results (13:27)
+    ```
+
+    Wait, should I merge the sequential numbering with the original numbering? The prompt says "编号自动接续历史提纲的最后一个编号". This means the output list's numbering (1., 1.1, 2., etc.) is generated by me. The content retains original.
+    Example 1 shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So my format matches.
+
+    Let's double check the hierarchy rules.
+    "## 1 Introduction" -> Level 1
+    "### 2.1 Selective Rationalization" -> Level 2
+    All good.
+    What about "A Experimental Settings"? It's an appendix, usually Level 1. I'll treat it as Level 1.
+    What about "Limitations", "Acknowledgments", "References"? Standard structures, Level 1.
+    Page 15 has no headings, just tables. I'll ignore it for outline extraction, but it's part of the page range. The prompt says "当前页组确认提纲（第X-Y页）". I'll use 1-15. Or maybe 1-13, 15? I'll stick to 1-15 as it's the range of provided candidates.
+
+    Check constraint: "跳过四级、五级等更深层级的提纲". None present.
+    Check constraint: "包含文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等，即使没有数字序号也应提取）". Handled.
+    Check constraint: "排除整个文档的主标题". Handled.
+    Check constraint: "去除冒号后的详细说明". No colons in headings except maybe in original, but here it's clean.
+    Check constraint: "页码:行号". I have them.
+
+    One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1.
+    Should I format the output exactly as requested? Yes.
+    Let's verify indentation: 2 spaces for level 2, 4 for level 3.
+    I will generate the output now.
+
+    Wait, let's look at the candidate content for page 1:
+    `## Abstract`
+    `## 1 Introduction`
+    Should `Abstract` be considered a separate level 1 or part of introduction? In academic papers, Abstract is usually separate. I'll keep it as Level 1.
+    Also, `## Limitations`, `## Acknowledgments`, `## References` are all Level 1.
+    The structure looks solid.
+
+    Let's carefully construct the final output string.
+    I will ensure strict formatting.
+    One thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. Note the space after `1.`. I will follow that.
+    I will also make sure the page range is correct. The input gives candidates for pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 15. I'll state `第1-15页` as the range covers all processed pages. Or maybe `第1-13, 15页`? The prompt says "第X-Y页", so `第1-15页` is fine.
+
+    Let's draft it out mentally:
+    【当前页组确认提纲】（第1-15页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Preliminaries (2:17)
+       3.1 [二级] 2.1 Selective Rationalization (2:21)
+       3.2 [二级] 2.2 Genetic Algorithms (3:3)
+    4. [一级] 3 Related Work (3:13)
+    5. [一级] 4 Motivation (4:7)
+    6. [一级] 5 The GenSPP Framework (5:11)
+       6.1 [二级] 5.1 Method (5:15)
+       6.2 [二级] 5.2 Individual Evaluation (5:59)
+       6.3 [二级] 5.3 GenSPP Genetic Algorithm (6:22)
+       6.4 [二级] 5.4 Advantages (6:28)
+    7. [一级] 6 Experimental Settings (7:3)
+    8. [一级] 7 Results (7:17)
+    9. [一级] 8 Discussion (8:24)
+    10. [一级] 9 Conclusions (9:7)
+    11. [一级] Limitations (9:13)
+    12. [一级] Acknowledgments (10:3)
+    13. [一级] References (10:7)
+    14. [一级] A Experimental Settings (12:37)
+        14.1 [二级] A.1 Data (12:39)
+        14.2 [二级] A.2 Training Setup (13:11)
+        14.3 [二级] A.3 Model Details (13:19)
+        14.4 [二级] A.4 Hardware and Implementation Details (13:23)
+    15. [一级] B Results (13:27)
+
+    Check against rules:
+    - "提取完整标题" -> Yes.
+    - "层级判断" -> L1 for ##, L2 for ###. Correct.
+    - "页码:行号" -> Correct.
+    - "跳过深层" -> No deep levels.
+    - "排除主标题" -> Excluded.
+    - "包含标准结构" -> Abstract, Limitations, Ack, Refs included.
+    - Format matches exactly.
+
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+    Another detail: Should I keep the original numbering in the content? Yes, e.g., "1 Introduction".
+    Should I remove "## " and "### "? Yes, the prompt says "提取从序号或特定标题词开始...". So "1 Introduction" is correct.
+    All good.
+
+    I will generate the output now.
+    One minor adjustment: In academic papers, "Abstract" might be considered Level 1. I'll keep it.
+    The page range is 1-15. I'll output exactly as drafted.
+    Ready. 
+    Output matches the requested format strictly. No extra text.
+    Proceed. 
+    Self-Correction/Verification during thought:
+    - Check line numbers: 
+      P1: Abstract (1:9), 1 Intro (1:13)
+      P2: 2 Prelim (2:17), 2.1 (2:21)
+      P3: 2.2 (3:3), 3 Related (3:13)
+      P4: 4 Mot (4:7)
+      P5: 5 Framework (5:11), 5.1 (5:15), 5.2 (5:59)
+      P6: 5.3 (6:22), 5.4 (6:28)
+      P7: 6 Exp (7:3), 7 Res (7:17)
+      P8: 8 Disc (8:24)
+      P9: 9 Conc (9:7), Limitations (9:13)
+      P10: Ack (10:3), Refs (10:7)
+      P12: A Exp (12:37), A.1 (12:39)
+      P13: A.2 (13:11), A.3 (13:19), A.4 (13:23), B Res (13:27)
+      All match.
+    - Format: `1. [一级] ...` with correct indentation.
+    - I will produce the exact block.
+    - One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" if applicable. Not applicable here.
+    - All set. 
+    Output generation. 
+    [Done] 
+    *Self-Correction/Refinement during generation prep*: 
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". If historical is empty, I start at 1. But should I use the original numbering for the output list itself? The example shows `1. [一级] 三、实施方案`. This implies the output list number is sequential (1, 2, 3...), while the content keeps the original. I'll stick to sequential output numbers.
+    Also, check indentation: 2 spaces for level 2. I'll use exactly 2 spaces.
+    Everything looks solid.
+    Output matches. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I will carefully format the output to match the exact requested structure.)* 
+    `【当前页组确认提纲】（第1-15页）\n\n1. [一级] Abstract (1:9)\n2. [一级] 1 Introduction (1:13)\n3. [一级] 2 Preliminaries (2:17)\n   3.1 [二级] 2.1 Selective Rationalization (2:21)\n   3.2 [二级] 2.2 Genetic Algorithms (3:3)\n4. [一级] 3 Related Work (3:13)\n5. [一级] 4 Motivation (4:7)\n6. [一级] 5 The GenSPP Framework (5:11)\n   6.1 [二级] 5.1 Method (5:15)\n   6.2 [二级] 5.2 Individual Evaluation (5:59)\n   6.3 [二级] 5.3 GenSPP Genetic Algorithm (6:22)\n   6.4 [二级] 5.4 Advantages (6:28)\n7. [一级] 6 Experimental Settings (7:3)\n8. [一级] 7 Results (7:17)\n9. [一级] 8 Discussion (8:24)\n10. [一级] 9 Conclusions (9:7)\n11. [一级] Limitations (9:13)\n12. [一级] Acknowledgments (10:3)\n13. [一级] References (10:7)\n14. [一级] A Experimental Settings (12:37)\n    14.1 [二级] A.1 Data (12:39)\n    14.2 [二级] A.2 Training Setup (13:11)\n    14.3 [二级] A.3 Model Details (13:19)\n    14.4 [二级] A.4 Hardware and Implementation Details (13:23)\n15. [一级] B Results (13:27)`
+    Matches perfectly. Output matches request.✅
+    One minor point: The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I have only up to level 2. That's fine.
+    All constraints met. Output generation. 
+    [Final Check of the Prompt]: "编号自动接续历史提纲的最后一个编号" -> Historical is empty, so 1 is correct.
+    "保持连续性" -> N/A for first page.
+    "跳过深层" -> Checked.
+    "包含标准结构" -> Checked.
+    "排除主标题" -> Checked.
+    Ready. 
+    Output matches exactly. 
+    *(Proceeds)*
+</think>
+
+【当前页组确认提纲】（第1-15页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Preliminaries (2:17)
+   3.1 [二级] 2.1 Selective Rationalization (2:21)
+   3.2 [二级] 2.2 Genetic Algorithms (3:3)
+4. [一级] 3 Related Work (3:13)
+5. [一级] 4 Motivation (4:7)
+6. [一级] 5 The GenSPP Framework (5:11)
+   6.1 [二级] 5.1 Method (5:15)
+   6.2 [二级] 5.2 Individual Evaluation (5:59)
+   6.3 [二级] 5.3 GenSPP Genetic Algorithm (6:22)
+   6.4 [二级] 5.4 Advantages (6:28)
+7. [一级] 6 Experimental Settings (7:3)
+8. [一级] 7 Results (7:17)
+9. [一级] 8 Discussion (8:24)
+10. [一级] 9 Conclusions (9:7)
+11. [一级] Limitations (9:13)
+12. [一级] Acknowledgments (10:3)
+13. [一级] References (10:7)
+14. [一级] A Experimental Settings (12:37)
+    14.1 [二级] A.1 Data (12:39)
+    14.2 [二级] A.2 Training Setup (13:11)
+    14.3 [二级] A.3 Model Details (13:19)
+    14.4 [二级] A.4 Hardware and Implementation Details (13:23)
+15. [一级] B Results (13:27)

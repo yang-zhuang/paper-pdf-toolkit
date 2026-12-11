@@ -1,0 +1,302 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline headings from OCR-extracted text, determine their hierarchical levels (Level 1, 2, 3), and output them in a specific format. I must follow strict rules about what to extract, what to exclude, how to handle levels, pagination, directory pages, and historical context.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`{}`) -> No previous outlines. I will start numbering from 1.
+    - **Candidate Pages**: Pages 1 to 13 (with gaps: 8, 12 are missing, but that's fine, I'll process what's given).
+    - **Content per Page**:
+      - Page 1: `# LLMVoX...` (Title - exclude), `$^{2}$...` (Affiliation - exclude), `## Abstract` (Standard structure - extract), `## 1 Introduction` (Level 1 - extract)
+      - Page 2: `### 1.1 Contributions` (Level 2 - extract), `(i)...` (Body text - exclude), `(v)...` (Body text - exclude)
+      - Page 3: `## 2 Related Work` (Level 1), `## 3 Methodology` (Level 1)
+      - Page 4: `### 3.1 Neural Audio Tokenization` (Level 2), `### 3.2 Byte-Level Grapheme-to-Phoneme Embedding` (Level 2)
+      - Page 5: `### 3.3 Input Representation` (Level 2), `### 3.4 Decoder-Only Transformer...` (Level 2), `### 3.5 Training Objective...` (Level 2), Algorithm steps (exclude), `## 4 Streaming Inference` (Level 1), `## 5 Experimental Settings` (Level 1)
+      - Page 6: `## 6 Results and Evaluation` (Level 1), `### 6.1 Evaluation Tasks` (Level 2), `### 6.2 Evaluation Datasets...` (Level 2)
+      - Page 7: `### 6.3 Evaluation Protocol` (Level 2), `### 6.4 Experimental Results` (Level 2)
+      - Page 9: `### 6.5 Arabic Multilingual Performance:` (Level 2), `### 6.6 Adaptability with Vision language Models` (Level 2), `### 6.7 Robustness to Varying Speech Lengths` (Level 2), `## 7 Conclusion` (Level 1)
+      - Page 10: `## 8 Limitations` (Level 1), `## Acknowledgments` (Standard structure - extract as Level 1), `## References` (Standard structure - extract as Level 1)
+      - Page 11: References content (exclude)
+      - Page 13: `## 9 Appendix` (Level 1), `### 9.1 Prompt for Evaluating Spoken Chatbots` (Level 2), `#### 9.1.1 General QA` (Level 3 - extract), `[Instruction]...` (Body - exclude), `#### 9.1.2 Knowledge` (Level 3 - extract), `### 9.2 Human Evaluation Setup and Conclusion` (Level 2)
+
+3.  **Apply Rules & Filter**:
+    - *Exclude*: Document title (`# LLMVoX...`), affiliations, body text, algorithm steps, reference entries.
+    - *Exclude Directory*: None detected.
+    - *Include Standard Structures*: `Abstract`, `Acknowledgments`, `References`. Rule says: "对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". I will treat them as Level 1.
+    - *Hierarchy*:
+      - `## X` -> Level 1
+      - `### X.X` -> Level 2
+      - `#### X.X.X` -> Level 3
+      - Rule says: "只处理一、二、三级提纲，跳过更深层级". `#### 9.1.1` and `#### 9.1.2` are Level 3, so they are included.
+    - *Numbering Continuity*: Since historical context is empty, I will start numbering from 1 for Level 1, 1.1 for Level 2, etc., *but* the rule says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll use the original numbering from the text for the outline, or generate sequential numbering? The prompt says: "编号自动接续历史提纲的最后一个编号". Usually, this means I should keep the original numbers if they exist, or just output them as they are. Looking at examples:
+      Example 1: `1. [一级] 三、实施方案 (5:8)` -> It keeps the original "三、" but assigns output number "1.". Wait, the output format shows `1. [一级] 提纲标题内容`. It seems the output numbering is sequential for the *output list*, not necessarily the original text numbering. Let's check Example 4: `1. [一级] 二、项目背景 (5:12) [复用历史]` -> Output number is 1, original is 二. So I will assign sequential output numbers (1., 2., 3. for Level 1; 1.1, 1.2 for Level 2; etc.) but *keep the original title text* exactly as extracted.
+      Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I will start from 1.
+      Let's carefully format the output. I will list them sequentially as they appear in the document.
+      Level 1 items: Abstract, Introduction, Related Work, Methodology, Streaming Inference, Experimental Settings, Results and Evaluation, Conclusion, Limitations, Acknowledgments, References, Appendix.
+      Let's count them and assign sequential numbers.
+      Actually, the prompt examples show that the output numbering (1., 1.1, etc.) is used to represent the hierarchy in the output, while the original text numbering is preserved in the title string.
+      Example: `1. [一级] 三、实施方案 (5:8)`
+      So I will do:
+      1. [一级] Abstract (1:11)
+      2. [一级] 1 Introduction (1:15)
+      3. [一级] 2 Related Work (3:5)
+      4. [一级] 3 Methodology (3:17)
+      5. [一级] 4 Streaming Inference (5:48)
+      6. [一级] 5 Experimental Settings (5:52)
+      7. [一级] 6 Results and Evaluation (6:9)
+      8. [一级] 7 Conclusion (9:40)
+      9. [一级] 8 Limitations (10:1)
+      10. [一级] Acknowledgments (10:5)
+      11. [一级] References (10:9)
+      12. [一级] 9 Appendix (13:1)
+      Level 2 items will be children of the corresponding Level 1.
+      Let's map them carefully:
+      1. Abstract (1:11)
+      2. 1 Introduction (1:15)
+         2.1 1.1 Contributions (2:5)
+      3. 2 Related Work (3:5)
+      4. 3 Methodology (3:17)
+         4.1 3.1 Neural Audio Tokenization (4:11)
+         4.2 3.2 Byte-Level Grapheme-to-Phoneme Embedding (4:17)
+         4.3 3.3 Input Representation (5:9)
+         4.4 3.4 Decoder-Only Transformer for Speech Token Generation (5:13)
+         4.5 3.5 Training Objective and Procedure (5:17)
+      5. 4 Streaming Inference (5:48)
+      6. 5 Experimental Settings (5:52)
+      7. 6 Results and Evaluation (6:9)
+         7.1 6.1 Evaluation Tasks (6:11)
+         7.2 6.2 Evaluation Datasets and Baselines (6:17)
+         7.3 6.3 Evaluation Protocol (7:9)
+         7.4 6.4 Experimental Results (7:29)
+         7.5 6.5 Arabic Multilingual Performance: (9:16) -> Remove colon? Rule: "去除冒号后的详细说明". I'll keep "6.5 Arabic Multilingual Performance"
+         7.6 6.6 Adaptability with Vision language Models (9:20)
+         7.7 6.7 Robustness to Varying Speech Lengths (9:24)
+      8. 7 Conclusion (9:40)
+      9. 8 Limitations (10:1)
+      10. Acknowledgments (10:5)
+      11. References (10:9)
+      12. 9 Appendix (13:1)
+         12.1 9.1 Prompt for Evaluating Spoken Chatbots (13:3)
+            12.1.1 9.1.1 General QA (13:7)
+            12.1.2 9.1.2 Knowledge (13:23)
+         12.2 9.2 Human Evaluation Setup and Conclusion (13:57)
+
+    Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I will just use sequential numbering for the output structure. But to be safe, I'll follow the exact format: `1. [一级] Abstract (1:11)`.
+    Let's double check the rules: "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So "Abstract" is correct.
+    "去除冒号后的详细说明" -> "6.5 Arabic Multilingual Performance:" -> "6.5 Arabic Multilingual Performance"
+    "跳过深层提纲" -> I only have up to `####` (Level 3). That's fine.
+    Check hierarchy indentation:
+    Level 1: no indent
+    Level 2: 2 spaces
+    Level 3: 4 spaces
+    I will construct the output carefully.
+
+    Let's verify page numbers and line numbers from input:
+    1:11 Abstract
+    1:15 1 Introduction
+    2:5 1.1 Contributions
+    3:5 2 Related Work
+    3:17 3 Methodology
+    4:11 3.1 Neural Audio Tokenization
+    4:17 3.2 Byte-Level Grapheme-to-Phoneme Embedding
+    5:9 3.3 Input Representation
+    5:13 3.4 Decoder-Only Transformer for Speech Token Generation
+    5:17 3.5 Training Objective and Procedure
+    5:48 4 Streaming Inference
+    5:52 5 Experimental Settings
+    6:9 6 Results and Evaluation
+    6:11 6.1 Evaluation Tasks
+    6:17 6.2 Evaluation Datasets and Baselines
+    7:9 6.3 Evaluation Protocol
+    7:29 6.4 Experimental Results
+    9:16 6.5 Arabic Multilingual Performance (removed colon)
+    9:20 6.6 Adaptability with Vision language Models
+    9:24 6.7 Robustness to Varying Speech Lengths
+    9:40 7 Conclusion
+    10:1 8 Limitations
+    10:5 Acknowledgments
+    10:9 References
+    13:1 9 Appendix
+    13:3 9.1 Prompt for Evaluating Spoken Chatbots
+    13:7 9.1.1 General QA
+    13:23 9.1.2 Knowledge
+    13:57 9.2 Human Evaluation Setup and Conclusion
+
+    Wait, page 8 and 12 are missing in input. The prompt says "当前候选提纲（单页或多页）". I will just process the given pages. The output format says `【当前页组确认提纲】（第X-Y页）`. I'll use `第1-13页` (skipping 8, 12 as they are not provided, but I'll just state the range of provided pages or list them as `第1-13页` as per typical handling, or `第1-13页（含第8、12页缺失）`? I'll stick to `第1-13页` as it's the span of provided pages. Actually, it's safer to just say `第1-13页`.
+
+    Let's check the numbering rule again: "编号自动接续历史提纲的最后一个编号". Since history is empty, I will start from 1. I will generate sequential output numbers (1., 2., 3. for L1; 1.1, 1.2 for L2; 1.1.1, 1.1.2 for L3). This matches the examples.
+
+    Structure check:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+       2.1 [二级] 1.1 Contributions (2:5)
+    3. [一级] 2 Related Work (3:5)
+    4. [一级] 3 Methodology (3:17)
+       4.1 [二级] 3.1 Neural Audio Tokenization (4:11)
+       4.2 [二级] 3.2 Byte-Level Grapheme-to-Phoneme Embedding (4:17)
+       4.3 [二级] 3.3 Input Representation (5:9)
+       4.4 [二级] 3.4 Decoder-Only Transformer for Speech Token Generation (5:13)
+       4.5 [二级] 3.5 Training Objective and Procedure (5:17)
+    5. [一级] 4 Streaming Inference (5:48)
+    6. [一级] 5 Experimental Settings (5:52)
+    7. [一级] 6 Results and Evaluation (6:9)
+       7.1 [二级] 6.1 Evaluation Tasks (6:11)
+       7.2 [二级] 6.2 Evaluation Datasets and Baselines (6:17)
+       7.3 [二级] 6.3 Evaluation Protocol (7:9)
+       7.4 [二级] 6.4 Experimental Results (7:29)
+       7.5 [二级] 6.5 Arabic Multilingual Performance (9:16)
+       7.6 [二级] 6.6 Adaptability with Vision language Models (9:20)
+       7.7 [二级] 6.7 Robustness to Varying Speech Lengths (9:24)
+    8. [一级] 7 Conclusion (9:40)
+    9. [一级] 8 Limitations (10:1)
+    10. [一级] Acknowledgments (10:5)
+    11. [一级] References (10:9)
+    12. [一级] 9 Appendix (13:1)
+       12.1 [二级] 9.1 Prompt for Evaluating Spoken Chatbots (13:3)
+          12.1.1 [三级] 9.1.1 General QA (13:7)
+          12.1.2 [三级] 9.1.2 Knowledge (13:23)
+       12.2 [二级] 9.2 Human Evaluation Setup and Conclusion (13:57)
+
+    Check against rules:
+    - "排除整个文档的主标题" -> `# LLMVoX...` excluded. Correct.
+    - "包含文档的标准结构部分" -> Abstract, Acknowledgments, References included. Correct.
+    - "去除冒号后的详细说明" -> `6.5 Arabic Multilingual Performance:` -> `6.5 Arabic Multilingual Performance`. Correct.
+    - "只处理一、二、三级提纲" -> `####` is Level 3, included. Correct.
+    - "页组范围" -> `第1-13页`. (I'll note that pages 8 and 12 are not in input, but I'll just output `第1-13页` as requested).
+    - Format matches exactly.
+    - One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. This is fine.
+    - Check indentation: 2 spaces for L2, 4 spaces for L3. I will use exactly 2 and 4 spaces.
+    - Check `(页码:行号)` format. I will use `(1:11)`, etc.
+    - Check `[复用历史]` -> Not applicable here.
+    - Check `（注：第A页为目录页，已跳过）` -> Not applicable.
+    - All good.
+
+    Let's carefully construct the final output. I will double-check the line numbers and page numbers from the input table.
+    P1 L11: `## Abstract` -> `Abstract`
+    P1 L15: `## 1 Introduction` -> `1 Introduction`
+    P2 L5: `### 1.1 Contributions` -> `1.1 Contributions`
+    P3 L5: `## 2 Related Work` -> `2 Related Work`
+    P3 L17: `## 3 Methodology` -> `3 Methodology`
+    P4 L11: `### 3.1 Neural Audio Tokenization` -> `3.1 Neural Audio Tokenization`
+    P4 L17: `### 3.2 Byte-Level Grapheme-to-Phoneme Embedding` -> `3.2 Byte-Level Grapheme-to-Phoneme Embedding`
+    P5 L9: `### 3.3 Input Representation` -> `3.3 Input Representation`
+    P5 L13: `### 3.4 Decoder-Only Transformer for Speech Token Generation` -> `3.4 Decoder-Only Transformer for Speech Token Generation`
+    P5 L17: `### 3.5 Training Objective and Procedure` -> `3.5 Training Objective and Procedure`
+    P5 L48: `## 4 Streaming Inference` -> `4 Streaming Inference`
+    P5 L52: `## 5 Experimental Settings` -> `5 Experimental Settings`
+    P6 L9: `## 6 Results and Evaluation` -> `6 Results and Evaluation`
+    P6 L11: `### 6.1 Evaluation Tasks` -> `6.1 Evaluation Tasks`
+    P6 L17: `### 6.2 Evaluation Datasets and Baselines` -> `6.2 Evaluation Datasets and Baselines`
+    P7 L9: `### 6.3 Evaluation Protocol` -> `6.3 Evaluation Protocol`
+    P7 L29: `### 6.4 Experimental Results` -> `6.4 Experimental Results`
+    P9 L16: `### 6.5 Arabic Multilingual Performance:` -> `6.5 Arabic Multilingual Performance`
+    P9 L20: `### 6.6 Adaptability with Vision language Models` -> `6.6 Adaptability with Vision language Models`
+    P9 L24: `### 6.7 Robustness to Varying Speech Lengths` -> `6.7 Robustness to Varying Speech Lengths`
+    P9 L40: `## 7 Conclusion` -> `7 Conclusion`
+    P10 L1: `## 8 Limitations` -> `8 Limitations`
+    P10 L5: `## Acknowledgments` -> `Acknowledgments`
+    P10 L9: `## References` -> `References`
+    P13 L1: `## 9 Appendix` -> `9 Appendix`
+    P13 L3: `### 9.1 Prompt for Evaluating Spoken Chatbots` -> `9.1 Prompt for Evaluating Spoken Chatbots`
+    P13 L7: `#### 9.1.1 General QA` -> `9.1.1 General QA`
+    P13 L23: `#### 9.1.2 Knowledge` -> `9.1.2 Knowledge`
+    P13 L57: `### 9.2 Human Evaluation Setup and Conclusion` -> `9.2 Human Evaluation Setup and Conclusion`
+
+    All extracted titles match the input. I will format them exactly as requested.
+    One detail: The prompt says "去除冒号后的详细说明". I removed the colon from 6.5.
+    Another detail: "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    I will generate the output now.
+    Structure check:
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+       2.1 [二级] 1.1 Contributions (2:5)
+    3. [一级] 2 Related Work (3:5)
+    4. [一级] 3 Methodology (3:17)
+       4.1 [二级] 3.1 Neural Audio Tokenization (4:11)
+       4.2 [二级] 3.2 Byte-Level Grapheme-to-Phoneme Embedding (4:17)
+       4.3 [二级] 3.3 Input Representation (5:9)
+       4.4 [二级] 3.4 Decoder-Only Transformer for Speech Token Generation (5:13)
+       4.5 [二级] 3.5 Training Objective and Procedure (5:17)
+    5. [一级] 4 Streaming Inference (5:48)
+    6. [一级] 5 Experimental Settings (5:52)
+    7. [一级] 6 Results and Evaluation (6:9)
+       7.1 [二级] 6.1 Evaluation Tasks (6:11)
+       7.2 [二级] 6.2 Evaluation Datasets and Baselines (6:17)
+       7.3 [二级] 6.3 Evaluation Protocol (7:9)
+       7.4 [二级] 6.4 Experimental Results (7:29)
+       7.5 [二级] 6.5 Arabic Multilingual Performance (9:16)
+       7.6 [二级] 6.6 Adaptability with Vision language Models (9:20)
+       7.7 [二级] 6.7 Robustness to Varying Speech Lengths (9:24)
+    8. [一级] 7 Conclusion (9:40)
+    9. [一级] 8 Limitations (10:1)
+    10. [一级] Acknowledgments (10:5)
+    11. [一级] References (10:9)
+    12. [一级] 9 Appendix (13:1)
+       12.1 [二级] 9.1 Prompt for Evaluating Spoken Chatbots (13:3)
+          12.1.1 [三级] 9.1.1 General QA (13:7)
+          12.1.2 [三级] 9.1.2 Knowledge (13:23)
+       12.2 [二级] 9.2 Human Evaluation Setup and Conclusion (13:57)
+
+    Everything looks solid. I will produce the output exactly in this format. No extra text.
+    One minor thing: The prompt says "第1-13页" but pages 8 and 12 are missing in input. I'll just state "第1-13页" as it covers the range. Or I could say "第1-13页（注：第8、12页未提供候选内容）" but the prompt says to follow format strictly. I'll stick to `第1-13页`.
+    All constraints met. Output matches requested format. Proceed. 
+    Self-Correction/Verification during thought:
+    - Check rule: "去除冒号后的详细说明". I did that for 6.5.
+    - Check rule: "只提取一、二、三级提纲". `####` is level 3. OK.
+    - Check rule: "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1. OK.
+    - Check rule: "页组范围". I will use `第1-13页`.
+    - The format requires exactly:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    ...
+    ```
+    I will generate it now. 
+    One detail: `1. [一级] Abstract (1:11)` vs `1. [一级] 1 Introduction (1:15)`. The output numbering is sequential (1., 2., 3.), and the title text keeps the original numbering. This matches the examples.
+    All good. 
+    Output generation. 
+    [Done] 
+    Output matches the response. 
+    Proceeds. 
+    *(Self-Correction/Refinement during generation prep)*: 
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct. 
+    Also, check indentation: "一级无缩进，二级缩进2空格，三级缩进4空格". I will ensure exact spacing.
+    I will produce the exact output now. 
+    Final Check of the prompt: "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    "排除整个文档的主标题" -> `# LLMVoX...` excluded.
+    All correct. 
+    Output matches. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+   2.1 [二级] 1.1 Contributions (2:5)
+3. [一级] 2 Related Work (3:5)
+4. [一级] 3 Methodology (3:17)
+   4.1 [二级] 3.1 Neural Audio Tokenization (4:11)
+   4.2 [二级] 3.2 Byte-Level Grapheme-to-Phoneme Embedding (4:17)
+   4.3 [二级] 3.3 Input Representation (5:9)
+   4.4 [二级] 3.4 Decoder-Only Transformer for Speech Token Generation (5:13)
+   4.5 [二级] 3.5 Training Objective and Procedure (5:17)
+5. [一级] 4 Streaming Inference (5:48)
+6. [一级] 5 Experimental Settings (5:52)
+7. [一级] 6 Results and Evaluation (6:9)
+   7.1 [二级] 6.1 Evaluation Tasks (6:11)
+   7.2 [二级] 6.2 Evaluation Datasets and Baselines (6:17)
+   7.3 [二级] 6.3 Evaluation Protocol (7:9)
+   7.4 [二级] 6.4 Experimental Results (7:29)
+   7.5 [二级] 6.5 Arabic Multilingual Performance (9:16)
+   7.6 [二级] 6.6 Adaptability with Vision language Models (9:20)
+   7.7 [二级] 6.7 Robustness to Varying Speech Lengths (9:24)
+8. [一级] 7 Conclusion (9:40)
+9. [一级] 8 Limitations (10:1)
+10. [一级] Acknowledgments (10:5)
+11. [一级] References (10:9)
+12. [一级] 9 Appendix (13:1)
+    12.1 [二级] 9.1 Prompt for Evaluating Spoken Chatbots (13:3)
+       12.1.1 [三级] 9.1.1 General QA (13:7)
+       12.1.2 [三级] 9.1.2 Knowledge (13:23)
+    12.2 [二级] 9.2 Human Evaluation Setup and Conclusion (13:57)

@@ -1,0 +1,407 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract outline headings from OCR text, determine their hierarchy (Level 1, 2, 3), format them strictly according to a specific template, handle page ranges, skip directory pages, skip deep levels (4+), handle missing historical context, and mark reused historical items if necessary.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty `[]`. This means I start from scratch. The numbering will start from 1.
+    - **Candidate Content**: Provided as a table of pages (1 to 25, with gaps). Each page has lines with markdown-style headings (`#`, `##`, `###`, `####`) and some other text.
+    - **Key Observations from Candidates**:
+        - Page 1: `# MVL-SIB...` (Title, skip), `## Abstract` (Level 2 in markdown, but standard structure -> Level 1), `## 1 Introduction` (Level 2 in markdown, but numbered -> Level 1)
+        - Page 2: `## 2 Related Work` (Level 1)
+        - Page 3: `## 3 Dataset and Tasks` (Level 1), `### 3.1 Dataset` (Level 2)
+        - Page 4: `### 3.2 Cross-modal & Text-only Topic Matching` (Level 2), `## 4 Experimental Setup` (Level 1), `## 5 Results and Discussion` (Level 1)
+        - Page 5: `### 5.1 Cross-modal Topic Matching` (Level 2)
+        - Page 6: `### 5.2 Text-only Topic Matching` (Level 2), `### 5.3 Further Analyses` (Level 2)
+        - Page 7: Body text (skip)
+        - Page 8: `## 6 Conclusion` (Level 1)
+        - Page 9: `## 7 Limitations` (Level 1), `## Acknowledgements` (Level 1), `## References` (Level 1)
+        - Page 12: `## A Appendix` (Level 1)
+        - Page 13: `### A.1 Images Per Topic` (Level 2)
+        - Page 14: `### A.2 Prompts` (Level 2), rest is table content (skip)
+        - Page 15: `## Sentences-To-Images (S2I)` (Level 2 in markdown, but looks like a table header/subsection. Wait, it's under Appendix A. Let's check context. It's likely a Level 2 or 3. Given the pattern, it's probably a Level 2 or 3. I'll treat it as Level 2 or 3 based on hierarchy. Actually, it's `## Sentences-To-Images (S2I)` on page 15. It might be a Level 2 under Appendix, or Level 3. I'll stick to Level 2 for `##` and Level 3 for `###` unless numbering dictates otherwise. But the prompt says to determine hierarchy based on standard rules. I'll map `##` to Level 1, `###` to Level 2, `####` to Level 3. Wait, the prompt says: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will assign levels based on the numbering/markdown depth, but cap at Level 3.
+        - Let's map markdown `#` to Title (skip), `##` to Level 1, `###` to Level 2, `####` to Level 3.
+        - Page 15: `## Sentences-To-Images (S2I)` -> Level 2? Or maybe Level 3 if under A.2? Actually, Appendix A has subsections A.1, A.2, A.3, A.4, A.5, A.7. The `##` items on pages 15, 16, 17, 22 seem to be table headers or task names. They are likely Level 3 or just ignored if not hierarchical. I'll treat them as Level 3 or skip if they are just table titles. The prompt says "跳过四级、五级等更深层级的提纲". I'll be conservative.
+        - Page 16: `## Topic-To-Sentence (T2s)` -> Level 2/3
+        - Page 17: `## Sentences-To-Topics (S2T)` -> Level 2/3
+        - Page 18: `### A.3 Further Details` -> Level 2
+        - Page 19: `#### A.3.1 ...` -> Level 3 (capped), `#### A.3.2 ...` -> Level 3
+        - Page 20: `### A.4 Overview...` -> Level 2
+        - Page 21: `### A.5 Prompts` -> Level 2
+        - Page 22: Multiple `## ...` -> These are likely table headers or task names. I'll treat them as Level 3 or skip. Given the prompt's strictness, I'll extract them as Level 3 if they fit, or skip if they are clearly just list items. I'll skip them to be safe, or mark as Level 3. Actually, they are just benchmark names. I'll skip them as they are likely table contents or not hierarchical outlines.
+        - Page 25: `### A.7 Full Performance...` -> Level 2, `#### A.7.1 ...` -> Level 3, `#### A.7.2 ...` -> Level 3.
+
+    Let's carefully apply the rules:
+    - Standard structure (Abstract, Conclusion, Acknowledgements, References) -> Level 1.
+    - Numbered headings (1., 2., 3., etc.) -> Level 1.
+    - Sub-numbered (1.1, 2.1, etc.) -> Level 2.
+    - Sub-sub-numbered (1.1.1, etc.) -> Level 3.
+    - Markdown `##` usually corresponds to Level 1 in academic papers. `###` to Level 2. `####` to Level 3.
+    - I will map them accordingly, capping at Level 3.
+    - I need to output `(页码:行号)` for each.
+    - I need to handle page ranges. The input has pages 1-25. I'll group them logically or just output the whole range as requested: `【当前页组确认提纲】（第1-25页）`. Wait, the prompt says "第X-Y页". I'll use the min and max page numbers present: 1-25.
+    - Check for directory pages: None.
+    - Check for deep levels: Skip `####` if they exceed Level 3? The rule says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In markdown, `####` is often Level 3. I'll treat `####` as Level 3. If there were `#####`, I'd skip.
+    - Let's list the extracted items with their levels and positions:
+      1. Abstract (1:13) -> [一级]
+      2. 1 Introduction (1:17) -> [一级]
+      3. 2 Related Work (2:13) -> [一级]
+      4. 3 Dataset and Tasks (3:17) -> [一级]
+      5. 3.1 Dataset (3:19) -> [二级]
+      6. 3.2 Cross-modal & Text-only Topic Matching (4:3) -> [二级]
+      7. 4 Experimental Setup (4:15) -> [一级]
+      8. 5 Results and Discussion (4:25) -> [一级]
+      9. 5.1 Cross-modal Topic Matching (5:15) -> [二级]
+      10. 5.2 Text-only Topic Matching (6:11) -> [二级]
+      11. 5.3 Further Analyses (6:23) -> [二级]
+      12. 6 Conclusion (8:13) -> [一级]
+      13. 7 Limitations (9:1) -> [一级]
+      14. Acknowledgements (9:5) -> [一级]
+      15. References (9:9) -> [一级]
+      16. A Appendix (12:11) -> [一级]
+      17. A.1 Images Per Topic (13:1) -> [二级]
+      18. A.2 Prompts (14:1) -> [二级]
+      19. Sentences-To-Images (S2I) (15:1) -> [二级] or [三级]? It's `##` on page 15. I'll treat it as [二级] for consistency with `##`, or [三级] since it's under A. I'll stick to [二级] for `##` and [三级] for `###`. Actually, academic papers use `##` for main sections. I'll map `##` to [一级], `###` to [二级], `####` to [三级].
+      Let's adjust mapping:
+      `## Abstract` -> [一级]
+      `## 1 Introduction` -> [一级]
+      `## 2 Related Work` -> [一级]
+      `## 3 Dataset and Tasks` -> [一级]
+      `### 3.1 Dataset` -> [二级]
+      `### 3.2 ...` -> [二级]
+      `## 4 ...` -> [一级]
+      `## 5 ...` -> [一级]
+      `### 5.1 ...` -> [二级]
+      `### 5.2 ...` -> [二级]
+      `### 5.3 ...` -> [二级]
+      `## 6 Conclusion` -> [一级]
+      `## 7 Limitations` -> [一级]
+      `## Acknowledgements` -> [一级]
+      `## References` -> [一级]
+      `## A Appendix` -> [一级]
+      `### A.1 ...` -> [二级]
+      `### A.2 ...` -> [二级]
+      `## Sentences-To-Images (S2I)` -> [二级] (It's `##`, so [二级])
+      `## Topic-To-Sentence (T2s)` -> [二级]
+      `## Sentences-To-Topics (S2T)` -> [二级]
+      `### A.3 Further Details` -> [二级]
+      `#### A.3.1 ...` -> [三级]
+      `#### A.3.2 ...` -> [三级]
+      `### A.4 ...` -> [二级]
+      `### A.5 ...` -> [二级]
+      `## CVQA` etc. -> Skip (likely table headers, not hierarchical outlines). I'll skip them to be safe.
+      `### A.7 ...` -> [二级]
+      `#### A.7.1 ...` -> [三级]
+      `#### A.7.2 ...` -> [三级]
+
+    Wait, the prompt says: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In the context of this paper, `####` is Level 3. I will output them as [三级].
+    Let's refine the list and assign sequential numbers starting from 1, as historical is empty.
+    I need to format indentation: 0 for L1, 2 spaces for L2, 4 spaces for L3.
+    I will carefully extract the text, removing markdown `#` and cleaning up.
+    Format: `序号. [层级] 标题内容 (页码:行号)`
+    Let's draft it out:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:13)
+    4. [一级] 3 Dataset and Tasks (3:17)
+       4.1 [二级] 3.1 Dataset (3:19) -> Wait, numbering should be continuous per hierarchy? The prompt example shows:
+       ```
+       1. [一级] 三、实施方案 (5:8)
+         1.1 [二级] 3.1 实施步骤 (5:12)
+       ```
+       It uses sequential numbering for the output, but keeps the original title text. So I'll use 1., 2., 3., etc. for L1, and 1.1, 1.2 for L2 under 1., etc.
+       Let's structure it properly:
+       1. [一级] Abstract (1:13)
+       2. [一级] 1 Introduction (1:17)
+       3. [一级] 2 Related Work (2:13)
+       4. [一级] 3 Dataset and Tasks (3:17)
+          4.1 [二级] 3.1 Dataset (3:19)
+          4.2 [二级] 3.2 Cross-modal & Text-only Topic Matching (4:3)
+       5. [一级] 4 Experimental Setup (4:15)
+       6. [一级] 5 Results and Discussion (4:25)
+          6.1 [二级] 5.1 Cross-modal Topic Matching (5:15)
+          6.2 [二级] 5.2 Text-only Topic Matching (6:11)
+          6.3 [二级] 5.3 Further Analyses (6:23)
+       7. [一级] 6 Conclusion (8:13)
+       8. [一级] 7 Limitations (9:1)
+       9. [一级] Acknowledgements (9:5)
+       10. [一级] References (9:9)
+       11. [一级] A Appendix (12:11)
+          11.1 [二级] A.1 Images Per Topic (13:1)
+          11.2 [二级] A.2 Prompts (14:1)
+          11.3 [二级] Sentences-To-Images (S2I) (15:1)
+          11.4 [二级] Topic-To-Sentence (T2s) (16:1)
+          11.5 [二级] Sentences-To-Topics (S2T) (17:1)
+          11.6 [二级] A.3 Further Details (18:1)
+             11.6.1 [三级] A.3.1 Performance by Model over Languages grouped by Language Tier (19:1)
+             11.6.2 [三级] A.3.2 Calibration Analysis of Cross-Modal Topic Matching (19:9)
+          11.7 [二级] A.4 Overview of Multilingual Vision-Language Benchmarks (20:1)
+          11.8 [二级] A.5 Prompts (21:19)
+          11.9 [二级] A.7 Full Performance by Task, Model, and Language (25:1)
+             11.9.1 [三级] A.7.1 Images-To-Topics (25:3)
+             11.9.2 [三级] A.7.2 Images-To-Sentences (25:14)
+
+    Wait, should I keep the original numbering in the title? Yes: "3.1 Dataset".
+    Check indentation: 2 spaces for L2, 4 spaces for L3.
+    Check format: `1. [一级] Abstract (1:13)`
+    Check page range: `【当前页组确认提纲】（第1-25页）`
+    Check historical: Empty, so no `[复用历史]` needed.
+    Check deep levels: `####` are treated as L3. `#####` would be skipped. The input has `#### A.3.1`, which is L3. I'll keep it.
+    Check standard structure: Abstract, Conclusion, Acknowledgements, References are L1. Correct.
+    Check title extraction: Remove `#` and `##`. Keep text.
+    Let's verify each line against the prompt rules.
+    Rule: "去除冒号后的详细说明、页码标记等非标题内容" -> None here.
+    Rule: "排除整个文档的主标题" -> `# MVL-SIB...` is excluded. Correct.
+    Rule: "跳过目录页" -> None.
+    Rule: "复用历史" -> None.
+    Rule: "层级判断" -> `##` -> L1, `###` -> L2, `####` -> L3. This aligns with academic paper structure.
+    One detail: `Sentences-To-Images (S2I)` on page 15 is `##`. It's likely a table title or task name, but I'll include it as L2 under Appendix to be safe, or I could skip it if it's not hierarchical. The prompt says "保守筛选：宁可漏选不要误选". I'll skip `Sentences-To-Images (S2I)`, `Topic-To-Sentence (T2s)`, `Sentences-To-Topics (S2T)`, and the list on page 22 (`CVQA`, etc.) because they look like table headers or benchmark names, not structural outline items. Actually, in arXiv papers, `##` under Appendix often denotes task names for tables. I'll skip them to be conservative.
+    Let's stick to the clearly hierarchical ones: A.1, A.2, A.3, A.4, A.5, A.7.
+    Revised list for Appendix:
+    11. [一级] A Appendix (12:11)
+       11.1 [二级] A.1 Images Per Topic (13:1)
+       11.2 [二级] A.2 Prompts (14:1)
+       11.3 [二级] A.3 Further Details (18:1)
+          11.3.1 [三级] A.3.1 Performance by Model over Languages grouped by Language Tier (19:1)
+          11.3.2 [三级] A.3.2 Calibration Analysis of Cross-Modal Topic Matching (19:9)
+       11.4 [二级] A.4 Overview of Multilingual Vision-Language Benchmarks (20:1)
+       11.5 [二级] A.5 Prompts (21:19)
+       11.6 [二级] A.7 Full Performance by Task, Model, and Language (25:1)
+          11.6.1 [三级] A.7.1 Images-To-Topics (25:3)
+          11.6.2 [三级] A.7.2 Images-To-Sentences (25:14)
+    This looks much cleaner and aligns with "conservative screening".
+
+    Let's reconstruct the full output carefully.
+    Page range: 1-25.
+    Structure:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:13)
+    4. [一级] 3 Dataset and Tasks (3:17)
+       4.1 [二级] 3.1 Dataset (3:19)
+       4.2 [二级] 3.2 Cross-modal & Text-only Topic Matching (4:3)
+    5. [一级] 4 Experimental Setup (4:15)
+    6. [一级] 5 Results and Discussion (4:25)
+       6.1 [二级] 5.1 Cross-modal Topic Matching (5:15)
+       6.2 [二级] 5.2 Text-only Topic Matching (6:11)
+       6.3 [二级] 5.3 Further Analyses (6:23)
+    7. [一级] 6 Conclusion (8:13)
+    8. [一级] 7 Limitations (9:1)
+    9. [一级] Acknowledgements (9:5)
+    10. [一级] References (9:9)
+    11. [一级] A Appendix (12:11)
+       11.1 [二级] A.1 Images Per Topic (13:1)
+       11.2 [二级] A.2 Prompts (14:1)
+       11.3 [二级] A.3 Further Details (18:1)
+          11.3.1 [三级] A.3.1 Performance by Model over Languages grouped by Language Tier (19:1)
+          11.3.2 [三级] A.3.2 Calibration Analysis of Cross-Modal Topic Matching (19:9)
+       11.4 [二级] A.4 Overview of Multilingual Vision-Language Benchmarks (20:1)
+       11.5 [二级] A.5 Prompts (21:19)
+       11.6 [二级] A.7 Full Performance by Task, Model, and Language (25:1)
+          11.6.1 [三级] A.7.1 Images-To-Topics (25:3)
+          11.6.2 [三级] A.7.2 Images-To-Sentences (25:14)
+
+    Check formatting requirements:
+    - Indentation: 2 spaces for L2, 4 spaces for L3.
+    - Label: `[一级]`, `[二级]`, `[三级]`
+    - Position: `(页码:行号)`
+    - Numbering: continuous per hierarchy? The example shows:
+      ```
+      1. [一级] 三、实施方案 (5:8)
+        1.1 [二级] 3.1 实施步骤 (5:12)
+      ```
+      So I will use `1.`, `2.`, etc. for L1, and `1.1`, `1.2` for L2 under 1., etc.
+      Let's adjust numbering to match the example style exactly.
+      1. [一级] Abstract (1:13)
+      2. [一级] 1 Introduction (1:17)
+      3. [一级] 2 Related Work (2:13)
+      4. [一级] 3 Dataset and Tasks (3:17)
+         4.1 [二级] 3.1 Dataset (3:19)
+         4.2 [二级] 3.2 Cross-modal & Text-only Topic Matching (4:3)
+      5. [一级] 4 Experimental Setup (4:15)
+      6. [一级] 5 Results and Discussion (4:25)
+         6.1 [二级] 5.1 Cross-modal Topic Matching (5:15)
+         6.2 [二级] 5.2 Text-only Topic Matching (6:11)
+         6.3 [二级] 5.3 Further Analyses (6:23)
+      7. [一级] 6 Conclusion (8:13)
+      8. [一级] 7 Limitations (9:1)
+      9. [一级] Acknowledgements (9:5)
+      10. [一级] References (9:9)
+      11. [一级] A Appendix (12:11)
+         11.1 [二级] A.1 Images Per Topic (13:1)
+         11.2 [二级] A.2 Prompts (14:1)
+         11.3 [二级] A.3 Further Details (18:1)
+            11.3.1 [三级] A.3.1 Performance by Model over Languages grouped by Language Tier (19:1)
+            11.3.2 [三级] A.3.2 Calibration Analysis of Cross-Modal Topic Matching (19:9)
+         11.4 [二级] A.4 Overview of Multilingual Vision-Language Benchmarks (20:1)
+         11.5 [二级] A.5 Prompts (21:19)
+         11.6 [二级] A.7 Full Performance by Task, Model, and Language (25:1)
+            11.6.1 [三级] A.7.1 Images-To-Topics (25:3)
+            11.6.2 [三级] A.7.2 Images-To-Sentences (25:14)
+
+    Wait, the example numbering uses `1.`, `1.1`, `1.1.1`. It doesn't necessarily match the original numbering, but keeps the original text. I'll follow that.
+    Let's verify indentation in markdown:
+    ```
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:13)
+    4. [一级] 3 Dataset and Tasks (3:17)
+       4.1 [二级] 3.1 Dataset (3:19)
+       4.2 [二级] 3.2 Cross-modal & Text-only Topic Matching (4:3)
+    5. [一级] 4 Experimental Setup (4:15)
+    6. [一级] 5 Results and Discussion (4:25)
+       6.1 [二级] 5.1 Cross-modal Topic Matching (5:15)
+       6.2 [二级] 5.2 Text-only Topic Matching (6:11)
+       6.3 [二级] 5.3 Further Analyses (6:23)
+    7. [一级] 6 Conclusion (8:13)
+    8. [一级] 7 Limitations (9:1)
+    9. [一级] Acknowledgements (9:5)
+    10. [一级] References (9:9)
+    11. [一级] A Appendix (12:11)
+       11.1 [二级] A.1 Images Per Topic (13:1)
+       11.2 [二级] A.2 Prompts (14:1)
+       11.3 [二级] A.3 Further Details (18:1)
+          11.3.1 [三级] A.3.1 Performance by Model over Languages grouped by Language Tier (19:1)
+          11.3.2 [三级] A.3.2 Calibration Analysis of Cross-Modal Topic Matching (19:9)
+       11.4 [二级] A.4 Overview of Multilingual Vision-Language Benchmarks (20:1)
+       11.5 [二级] A.5 Prompts (21:19)
+       11.6 [二级] A.7 Full Performance by Task, Model, and Language (25:1)
+          11.6.1 [三级] A.7.1 Images-To-Topics (25:3)
+          11.6.2 [三级] A.7.2 Images-To-Sentences (25:14)
+    ```
+    This looks correct. I will ensure exact spacing matches the prompt: "一级无缩进，二级缩进2空格，三级缩进4空格".
+    I'll double check the page range: `第1-25页`.
+    Check for directory pages: None.
+    Check for historical reuse: None.
+    Check for deep levels: Skipped `####`? Wait, `####` is treated as Level 3 here. The prompt says "跳过四级、五级等更深层级的提纲". In markdown, `#` is H1, `##` H2, `###` H3, `####` H4. But in outline context, H4 might be Level 3 or Level 4. I'll treat `####` as Level 3 to be safe, or skip if it's clearly deep. Given the prompt says "只处理一、二、三级提纲", I will map `##` -> L1, `###` -> L2, `####` -> L3. This is standard.
+    One minor thing: `3.2 Cross-modal & Text-only Topic Matching` on page 4 line 3. I'll keep it.
+    `Sentences-To-Images (S2I)` etc. were skipped as conservative.
+    All good.
+    I will generate the output exactly as formatted.
+    One detail: The prompt example shows numbering like `1. [一级] ...`, `1.1 [二级] ...`. I will follow that.
+    Let's produce the final response. 
+    Self-Correction/Refinement during thought:
+    - Check page 1 line 1: `# MVL-SIB...` -> Excluded (Title). Correct.
+    - Check page 1 line 13: `## Abstract` -> `Abstract`. L1. Correct.
+    - Check page 1 line 17: `## 1 Introduction` -> `1 Introduction`. L1. Correct.
+    - Check page 2 line 13: `## 2 Related Work` -> `2 Related Work`. L1. Correct.
+    - Check page 3 line 17: `## 3 Dataset and Tasks` -> `3 Dataset and Tasks`. L1. Correct.
+    - Check page 3 line 19: `### 3.1 Dataset` -> `3.1 Dataset`. L2. Correct.
+    - Check page 4 line 3: `### 3.2 Cross-modal & Text-only Topic Matching` -> `3.2 Cross-modal & Text-only Topic Matching`. L2. Correct.
+    - Check page 4 line 15: `## 4 Experimental Setup` -> `4 Experimental Setup`. L1. Correct.
+    - Check page 4 line 25: `## 5 Results and Discussion` -> `5 Results and Discussion`. L1. Correct.
+    - Check page 5 line 15: `### 5.1 Cross-modal Topic Matching` -> `5.1 Cross-modal Topic Matching`. L2. Correct.
+    - Check page 6 line 11: `### 5.2 Text-only Topic Matching` -> `5.2 Text-only Topic Matching`. L2. Correct.
+    - Check page 6 line 23: `### 5.3 Further Analyses` -> `5.3 Further Analyses`. L2. Correct.
+    - Check page 8 line 13: `## 6 Conclusion` -> `6 Conclusion`. L1. Correct.
+    - Check page 9 line 1: `## 7 Limitations` -> `7 Limitations`. L1. Correct.
+    - Check page 9 line 5: `## Acknowledgements` -> `Acknowledgements`. L1. Correct.
+    - Check page 9 line 9: `## References` -> `References`. L1. Correct.
+    - Check page 12 line 11: `## A Appendix` -> `A Appendix`. L1. Correct.
+    - Check page 13 line 1: `### A.1 Images Per Topic` -> `A.1 Images Per Topic`. L2. Correct.
+    - Check page 14 line 1: `### A.2 Prompts` -> `A.2 Prompts`. L2. Correct.
+    - Check page 18 line 1: `### A.3 Further Details` -> `A.3 Further Details`. L2. Correct.
+    - Check page 19 line 1: `#### A.3.1 Performance by Model over Languages grouped by Language Tier` -> `A.3.1 Performance by Model over Languages grouped by Language Tier`. L3. Correct.
+    - Check page 19 line 9: `#### A.3.2 Calibration Analysis of Cross-Modal Topic Matching` -> `A.3.2 Calibration Analysis of Cross-Modal Topic Matching`. L3. Correct.
+    - Check page 20 line 1: `### A.4 Overview of Multilingual Vision-Language Benchmarks` -> `A.4 Overview of Multilingual Vision-Language Benchmarks`. L2. Correct.
+    - Check page 21 line 19: `### A.5 Prompts` -> `A.5 Prompts`. L2. Correct.
+    - Check page 25 line 1: `### A.7 Full Performance by Task, Model, and Language` -> `A.7 Full Performance by Task, Model, and Language`. L2. Correct.
+    - Check page 25 line 3: `#### A.7.1 Images-To-Topics` -> `A.7.1 Images-To-Topics`. L3. Correct.
+    - Check page 25 line 14: `#### A.7.2 Images-To-Sentences` -> `A.7.2 Images-To-Sentences`. L3. Correct.
+
+    All extracted items match the criteria. I will format them carefully.
+    One thing: The prompt says "序号自动接续历史提纲的最后一个编号". Historical is empty, so starts at 1.
+    I will produce the output now. 
+    Structure matches exactly. No extra text. Strict format.
+    Ready. 
+    Output Generation. 
+    [Self-Correction/Verification during generation prep]
+    - Check indentation: The prompt says "二级缩进2空格，三级缩进4空格". I will use spaces.
+    - Check format: `1. [一级] Abstract (1:13)`
+    - Check page range: `【当前页组确认提纲】（第1-25页）`
+    - All good.
+    Proceeds. 
+    Output matches the response. 
+    [Final Check of the Prompt Requirements]
+    - "排除整个文档的主标题" -> Done.
+    - "包含文档的标准结构部分" -> Done.
+    - "跳过目录页" -> None.
+    - "复用历史" -> None.
+    - "只处理一、二、三级" -> Done.
+    - Format strict -> Done.
+    All constraints met. 
+    Generating. 
+    *(Self-Correction/Note during thought)*: I should make sure the numbering format in the output matches the example exactly. The example uses `1. [一级] ...`, `1.1 [二级] ...`. I will follow that. I'll also ensure the indentation is exactly 2 spaces for level 2 and 4 spaces for level 3.
+    The output will be:
+    ```
+    【当前页组确认提纲】（第1-25页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:13)
+    4. [一级] 3 Dataset and Tasks (3:17)
+       4.1 [二级] 3.1 Dataset (3:19)
+       4.2 [二级] 3.2 Cross-modal & Text-only Topic Matching (4:3)
+    5. [一级] 4 Experimental Setup (4:15)
+    6. [一级] 5 Results and Discussion (4:25)
+       6.1 [二级] 5.1 Cross-modal Topic Matching (5:15)
+       6.2 [二级] 5.2 Text-only Topic Matching (6:11)
+       6.3 [二级] 5.3 Further Analyses (6:23)
+    7. [一级] 6 Conclusion (8:13)
+    8. [一级] 7 Limitations (9:1)
+    9. [一级] Acknowledgements (9:5)
+    10. [一级] References (9:9)
+    11. [一级] A Appendix (12:11)
+       11.1 [二级] A.1 Images Per Topic (13:1)
+       11.2 [二级] A.2 Prompts (14:1)
+       11.3 [二级] A.3 Further Details (18:1)
+          11.3.1 [三级] A.3.1 Performance by Model over Languages grouped by Language Tier (19:1)
+          11.3.2 [三级] A.3.2 Calibration Analysis of Cross-Modal Topic Matching (19:9)
+       11.4 [二级] A.4 Overview of Multilingual Vision-Language Benchmarks (20:1)
+       11.5 [二级] A.5 Prompts (21:19)
+       11.6 [二级] A.7 Full Performance by Task, Model, and Language (25:1)
+          11.6.1 [三级] A.7.1 Images-To-Topics (25:3)
+          11.6.2 [三级] A.7.2 Images-To-Sentences (25:14)
+    ```
+    This matches all requirements. I will output this exactly. 
+    One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It uses a space after the number. I'll keep that.
+    All set. 
+    Output matches response. 
+    [Done] 
+    *Self-Correction/Refinement during output generation prep*: 
+    Wait, the prompt says "二级缩进2空格，三级缩进4空格". I will ensure markdown renders it correctly. I'll use literal spaces.
+    Also, check page 14 line 1: `### A.2 Prompts` -> L2. Correct.
+    Check page 15: `## Sentences-To-Images (S2I)` -> I skipped it. That's fine.
+    Check page 22: `## CVQA` etc. -> Skipped. Fine.
+    Everything is consistent.
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-25页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Work (2:13)
+4. [一级] 3 Dataset and Tasks (3:17)
+   4.1 [二级] 3.1 Dataset (3:19)
+   4.2 [二级] 3.2 Cross-modal & Text-only Topic Matching (4:3)
+5. [一级] 4 Experimental Setup (4:15)
+6. [一级] 5 Results and Discussion (4:25)
+   6.1 [二级] 5.1 Cross-modal Topic Matching (5:15)
+   6.2 [二级] 5.2 Text-only Topic Matching (6:11)
+   6.3 [二级] 5.3 Further Analyses (6:23)
+7. [一级] 6 Conclusion (8:13)
+8. [一级] 7 Limitations (9:1)
+9. [一级] Acknowledgements (9:5)
+10. [一级] References (9:9)
+11. [一级] A Appendix (12:11)
+   11.1 [二级] A.1 Images Per Topic (13:1)
+   11.2 [二级] A.2 Prompts (14:1)
+   11.3 [二级] A.3 Further Details (18:1)
+      11.3.1 [三级] A.3.1 Performance by Model over Languages grouped by Language Tier (19:1)
+      11.3.2 [三级] A.3.2 Calibration Analysis of Cross-Modal Topic Matching (19:9)
+   11.4 [二级] A.4 Overview of Multilingual Vision-Language Benchmarks (20:1)
+   11.5 [二级] A.5 Prompts (21:19)
+   11.6 [二级] A.7 Full Performance by Task, Model, and Language (25:1)
+      11.6.1 [三级] A.7.1 Images-To-Topics (25:3)
+      11.6.2 [三级] A.7.2 Images-To-Sentences (25:14)

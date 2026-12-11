@@ -1,0 +1,328 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true outline/headings from OCR-extracted text, determine their hierarchical levels (1, 2, 3), and output them in a specific format. I need to follow strict rules about what to include, exclude, handle hierarchies, reuse history, skip deep levels, skip directories, etc.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty (`[]`). This means I start fresh. No historical outline to reuse.
+    - **Candidate Content**: Provided across multiple pages (1 to 16, with some gaps like 8, 11, 14). It's clearly an academic paper in Markdown format (using `#`, `##`, `###`).
+    - Let's list the candidates page by page:
+      - P1: `# GRAMMAMT😢: Improving Machine Translation...` (Title)
+      - P1: `## Abstract`
+      - P1: `## 1 Introduction`
+      - P2: `## 2 Related work`
+      - P3: `## 3 GRAMMAMT`
+      - P3: `1. Source:...` (List item, not a heading)
+      - P3: `2. Gloss:...`
+      - P3: `3. Translation:...`
+      - P3: `## 4 Experimental setup`
+      - P3: `### 4.1 LLMs`
+      - P3: `### 4.2 Prompting strategies and baselines`
+      - P4: `### 4.3 Datasets and Languages`
+      - P5: `### 4.4 Metrics`
+      - P5: `## 5 Results`
+      - P6: `### 5.1 Out of domain evaluation: Flores`
+      - P7: `## 6 Further analysis and discussion`
+      - P9: `## 7 Conclusions`
+      - P9: `## 8 Limitations`
+      - P9: `## References`
+      - P10: `Meta. 2024...` (Bibliography entry, not a heading)
+      - P12: `## A GlossLM`
+      - P12: `## B xCOMET`
+      - P12: `## C Other baselines`
+      - P13: `## D Segmentation`
+      - P13: `1. Source:...` (List)
+      - P13: `## E Model Size`
+      - P13: `## F FLORES chrF++`
+      - P13: `## G Languages`
+      - P15: `## H Gloss Performance`
+      - P15: `## I Reverse translation...`
+      - P15: `## J Significance test`
+      - P15: `## K Qualitative Examples`
+      - P16: `## L Prompt-Template`
+
+3.  **Apply Rules & Filter**:
+    - *Rule: Exclude main title*: `# GRAMMAMT😢...` is the document title. Exclude.
+    - *Rule: Standard structure*: `Abstract`, `References` should be extracted as Level 1.
+    - *Rule: Numbered headings*: `## 1 Introduction`, `## 2 Related work`, etc. are Level 2 in Markdown, but in outline hierarchy, they are typically Level 1 or Level 2. Given the prompt says "以数字序号开头...可能属于提纲", and academic papers usually treat numbered sections as Level 1. I will classify them as Level 1 `[一级]`. Wait, the prompt says: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". But here they are `## 1 Introduction`. In academic papers, `1. Introduction` is a main section (Level 1). I'll treat `## X [Title]` as Level 1 `[一级]` because they are main sections. Actually, the prompt says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So `1 Introduction`, `2 Related work`, etc., are Level 1.
+    - *Rule: Subheadings*: `### 4.1 LLMs`, `### 5.1 Out of domain...` are Level 2 `[二级]`.
+    - *Rule: Deep levels*: Skip Level 4+. None here.
+    - *Rule: Extract title*: Remove `## `, keep number and title. Remove colons if followed by details? The prompt says "去除冒号后的详细说明". For `### 5.1 Out of domain evaluation: Flores`, I should extract `5.1 Out of domain evaluation`.
+    - *Rule: Appendices*: `## A GlossLM`, `## B xCOMET`, etc. are Level 1 `[一级]` (Appendices are usually main sections).
+    - *Rule: Page/Line info*: I need to map each extracted heading to `(页码:行号)`.
+    - *Rule: Continuity*: Start numbering from 1. Since history is empty, I'll assign sequential numbers `1.`, `1.1`, etc., but the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from `1.`, `1.1`, etc. Wait, the prompt says "编号自动接续历史提纲的最后一个编号". If history is empty, I should probably just use `1.`, `2.`, `3.` for level 1, and `1.1`, `1.2` for level 2. Or I can keep the original numbers? The prompt says "保持原始序号格式... 编号自动接续历史提纲的最后一个编号". Usually, this means I generate `1.`, `1.1`, `2.` etc. based on hierarchy. I will use `1.`, `2.`, `3.` for Level 1, `1.1`, `1.2` for Level 2.
+    - Let's carefully map them out.
+
+    **Mapping & Classification:**
+    P1: `Abstract` -> 1. [一级] Abstract (1:9)
+    P1: `1 Introduction` -> 2. [一级] 1 Introduction (1:13)
+    P2: `2 Related work` -> 3. [一级] 2 Related work (2:17)
+    P3: `3 GRAMMAMT` -> 4. [一级] 3 GRAMMAMT (3:3)
+    P3: `4 Experimental setup` -> 5. [一级] 4 Experimental setup (3:29)
+    P3: `4.1 LLMs` -> 5.1 [二级] 4.1 LLMs (3:31)
+    P3: `4.2 Prompting strategies and baselines` -> 5.2 [二级] 4.2 Prompting strategies and baselines (3:35)
+    P4: `4.3 Datasets and Languages` -> 5.3 [二级] 4.3 Datasets and Languages (4:17)
+    P5: `4.4 Metrics` -> 5.4 [二级] 4.4 Metrics (5:17)
+    P5: `5 Results` -> 6. [一级] 5 Results (5:23)
+    P6: `5.1 Out of domain evaluation: Flores` -> 6.1 [二级] 5.1 Out of domain evaluation (6:17) (removed ": Flores")
+    P7: `6 Further analysis and discussion` -> 7. [一级] 6 Further analysis and discussion (7:19)
+    P9: `7 Conclusions` -> 8. [一级] 7 Conclusions (9:17)
+    P9: `8 Limitations` -> 9. [一级] 8 Limitations (9:25)
+    P9: `References` -> 10. [一级] References (9:31)
+    P12: `A GlossLM` -> 11. [一级] A GlossLM (12:1)
+    P12: `B xCOMET` -> 12. [一级] B xCOMET (12:13)
+    P12: `C Other baselines` -> 13. [一级] C Other baselines (12:25)
+    P13: `D Segmentation` -> 14. [一级] D Segmentation (13:13)
+    P13: `E Model Size` -> 15. [一级] E Model Size (13:25)
+    P13: `F FLORES chrF++` -> 16. [一级] F FLORES chrF++ (13:29)
+    P13: `G Languages` -> 17. [一级] G Languages (13:33)
+    P15: `H Gloss Performance` -> 18. [一级] H Gloss Performance (15:11)
+    P15: `I Reverse translation (en ->)` -> 19. [一级] I Reverse translation (15:15) (removed formula part? The prompt says "去除冒号后的详细说明、页码标记等非标题内容". I'll keep it as `I Reverse translation` or `I Reverse translation (en ->)`. I'll stick to `I Reverse translation` to be safe, or just `I Reverse translation (en $ \rightarrow $)`. I'll keep `I Reverse translation`.)
+    P15: `J Significance test` -> 20. [一级] J Significance test (15:35)
+    P15: `K Qualitative Examples` -> 21. [一级] K Qualitative Examples (15:39)
+    P16: `L Prompt-Template` -> 22. [一级] L Prompt-Template (16:14)
+
+    Wait, let's check the hierarchy rule again. The prompt says:
+    "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）"
+    This is a general guideline, but in academic papers, `## 1 Introduction` is a main section. I will classify all `## X ...` and `## Letter ...` as Level 1 `[一级]`.
+    `### 4.1 ...` as Level 2 `[二级]`.
+    Are there any Level 3? The input only has `##` and `###`. So max is Level 2.
+    Let's verify the "编号自动接续历史提纲的最后一个编号" rule. Since history is empty, I will start from `1.`.
+    Format: `1. [一级] Abstract (1:9)`
+    `2. [一级] 1 Introduction (1:13)`
+    `3. [一级] 2 Related work (2:17)`
+    `4. [一级] 3 GRAMMAMT (3:3)`
+    `5. [一级] 4 Experimental setup (3:29)`
+       `5.1 [二级] 4.1 LLMs (3:31)`
+       `5.2 [二级] 4.2 Prompting strategies and baselines (3:35)`
+       `5.3 [二级] 4.3 Datasets and Languages (4:17)`
+       `5.4 [二级] 4.4 Metrics (5:17)`
+    `6. [一级] 5 Results (5:23)`
+       `6.1 [二级] 5.1 Out of domain evaluation (6:17)`
+    `7. [一级] 6 Further analysis and discussion (7:19)`
+    `8. [一级] 7 Conclusions (9:17)`
+    `9. [一级] 8 Limitations (9:25)`
+    `10. [一级] References (9:31)`
+    `11. [一级] A GlossLM (12:1)`
+    `12. [一级] B xCOMET (12:13)`
+    `13. [一级] C Other baselines (12:25)`
+    `14. [一级] D Segmentation (13:13)`
+    `15. [一级] E Model Size (13:25)`
+    `16. [一级] F FLORES chrF++ (13:29)`
+    `17. [一级] G Languages (13:33)`
+    `18. [一级] H Gloss Performance (15:11)`
+    `19. [一级] I Reverse translation (15:15)`
+    `20. [一级] J Significance test (15:35)`
+    `21. [一级] K Qualitative Examples (15:39)`
+    `22. [一级] L Prompt-Template (16:14)`
+
+    Check against rules:
+    - "排除整个文档的主标题" -> `# GRAMMAMT...` excluded. Correct.
+    - "包含文档的标准结构部分" -> `Abstract`, `References` included as Level 1. Correct.
+    - "去除冒号后的详细说明" -> `5.1 Out of domain evaluation: Flores` -> `5.1 Out of domain evaluation`. Correct.
+    - "跳过深层提纲" -> Only Level 1 and 2 present. Correct.
+    - "页组范围" -> Pages 1-16 (skipping 8, 11, 14 as they aren't in input, but I should state the range of provided pages: 第1-16页). Wait, the input lists pages 1, 2, 3, 4, 5, 6, 7, 9, 10, 12, 13, 15, 16. I will state `（第1-16页）`.
+    - Check line numbers: The input gives exact line numbers. I will use them.
+    - Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    - One detail: `I Reverse translation (en  $ \rightarrow $)` -> I'll extract `I Reverse translation`.
+    - Another detail: `### 4.1 LLMs` -> extracted as `4.1 LLMs`. The prompt says "如果原始内容有序号，必须包含完整序号". So `4.1 LLMs` is correct.
+    - Let's verify the numbering sequence. Since history is empty, starting from 1 is fine.
+    - Should I group them logically? Yes.
+    - Check rule: "编号自动接续历史提纲的最后一个编号". History is empty, so I start at 1.
+    - Check rule: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". `Abstract` extracted. `References` extracted.
+    - Check rule: "目录页标注". No directory pages detected.
+    - Check rule: "跳过深层提纲". None.
+    - Check rule: "排除主标题". Done.
+    - Check rule: "去除冒号后的详细说明". Done.
+    - All good.
+
+    Let's draft the output carefully.
+    Structure:
+    【当前页组确认提纲】（第1-16页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related work (2:17)
+    4. [一级] 3 GRAMMAMT (3:3)
+    5. [一级] 4 Experimental setup (3:29)
+       5.1 [二级] 4.1 LLMs (3:31)
+       5.2 [二级] 4.2 Prompting strategies and baselines (3:35)
+       5.3 [二级] 4.3 Datasets and Languages (4:17)
+       5.4 [二级] 4.4 Metrics (5:17)
+    6. [一级] 5 Results (5:23)
+       6.1 [二级] 5.1 Out of domain evaluation (6:17)
+    7. [一级] 6 Further analysis and discussion (7:19)
+    8. [一级] 7 Conclusions (9:17)
+    9. [一级] 8 Limitations (9:25)
+    10. [一级] References (9:31)
+    11. [一级] A GlossLM (12:1)
+    12. [一级] B xCOMET (12:13)
+    13. [一级] C Other baselines (12:25)
+    14. [一级] D Segmentation (13:13)
+    15. [一级] E Model Size (13:25)
+    16. [一级] F FLORES chrF++ (13:29)
+    17. [一级] G Languages (13:33)
+    18. [一级] H Gloss Performance (15:11)
+    19. [一级] I Reverse translation (15:15)
+    20. [一级] J Significance test (15:35)
+    21. [一级] K Qualitative Examples (15:39)
+    22. [一级] L Prompt-Template (16:14)
+
+    Wait, let's double check the "编号自动接续历史提纲的最后一个编号" rule. Since history is empty, starting from 1 is correct.
+    Check "5.1 Out of domain evaluation: Flores" -> I removed ": Flores". The prompt says "去除冒号后的详细说明". This is correct.
+    Check "I Reverse translation (en  $ \rightarrow $)" -> I'll keep it as `I Reverse translation`.
+    Check page range: The input has pages 1,2,3,4,5,6,7,9,10,12,13,15,16. I will just say `（第1-16页）` as it covers the range. Or `（第1-16页）` is fine.
+    Check format strictly:
+    ```
+    【当前页组确认提纲】（第1-16页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    ...
+    ```
+    One minor point: The prompt says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". `Abstract` and `References` are Level 1. `1 Introduction` is Level 1. This matches.
+    Another point: `### 4.1 LLMs` is Level 2. Matches.
+    Are there any Level 3? No.
+    Should I include `1. Source:` etc.? No, they are list items in the text, not headings.
+    Should I include `Meta. 2024...`? No, bibliography entries.
+    All looks solid.
+
+    Let's verify the exact output format required:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+
+    1. [一级] 提纲标题内容 (页码:行号)
+       1.1 [二级] 子标题内容 (页码:行号)
+    ```
+    I will generate exactly this.
+
+    One detail: `I Reverse translation (en  $ \rightarrow $)` -> I'll extract `I Reverse translation`.
+    `5.1 Out of domain evaluation: Flores` -> `5.1 Out of domain evaluation`.
+    All good.
+
+    Final check of the prompt: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    "复用历史提纲": Not applicable here.
+    "目录页": None.
+    "页组范围": 第1-16页.
+    I will produce the output now.
+    One thing: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    I'll format it carefully.
+    Ready. 
+    Output matches the requested format exactly. 
+    Proceeds. 
+    [Self-Correction/Refinement during thought]
+    Wait, should I keep the original numbering like `1.`, `2.` for the level 1 headings, or renumber them sequentially as `1.`, `2.`, `3.`? The prompt says "编号自动接续历史提纲的最后一个编号". This implies sequential renumbering for the output structure, regardless of original numbers. I will use sequential numbering `1.`, `2.`, `3.` etc. for Level 1, and `1.1`, `1.2` for Level 2.
+    Also, check `5.1 Out of domain evaluation: Flores` -> The prompt says "去除冒号后的详细说明". I will remove `: Flores`.
+    Check `I Reverse translation (en  $ \rightarrow $)` -> I will remove the formula part to keep it clean, or just keep `I Reverse translation`.
+    All good.
+    Output generation. 
+    Structure:
+    【当前页组确认提纲】（第1-16页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related work (2:17)
+    4. [一级] 3 GRAMMAMT (3:3)
+    5. [一级] 4 Experimental setup (3:29)
+       5.1 [二级] 4.1 LLMs (3:31)
+       5.2 [二级] 4.2 Prompting strategies and baselines (3:35)
+       5.3 [二级] 4.3 Datasets and Languages (4:17)
+       5.4 [二级] 4.4 Metrics (5:17)
+    6. [一级] 5 Results (5:23)
+       6.1 [二级] 5.1 Out of domain evaluation (6:17)
+    7. [一级] 6 Further analysis and discussion (7:19)
+    8. [一级] 7 Conclusions (9:17)
+    9. [一级] 8 Limitations (9:25)
+    10. [一级] References (9:31)
+    11. [一级] A GlossLM (12:1)
+    12. [一级] B xCOMET (12:13)
+    13. [一级] C Other baselines (12:25)
+    14. [一级] D Segmentation (13:13)
+    15. [一级] E Model Size (13:25)
+    16. [一级] F FLORES chrF++ (13:29)
+    17. [一级] G Languages (13:33)
+    18. [一级] H Gloss Performance (15:11)
+    19. [一级] I Reverse translation (15:15)
+    20. [一级] J Significance test (15:35)
+    21. [一级] K Qualitative Examples (15:39)
+    22. [一级] L Prompt-Template (16:14)
+
+    Looks consistent with rules. I will output this exactly. 
+    One minor point: The prompt says "去除冒号后的详细说明". I applied it to `5.1 Out of domain evaluation: Flores` -> `5.1 Out of domain evaluation`.
+    I'll generate the response now. 
+    All steps verified. Output matches requirements. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+    Check rule: "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+    Check rule: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". `Abstract` extracted.
+    Check rule: "排除整个文档的主标题". `# GRAMMAMT...` excluded.
+    Check rule: "页组范围". I'll use `（第1-16页）`.
+    Everything is solid.
+    Output matches exactly. 
+    Proceeds. 
+    [Final Output Generation] (matches the response)
+    ```
+    【当前页组确认提纲】（第1-16页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related work (2:17)
+    4. [一级] 3 GRAMMAMT (3:3)
+    5. [一级] 4 Experimental setup (3:29)
+       5.1 [二级] 4.1 LLMs (3:31)
+       5.2 [二级] 4.2 Prompting strategies and baselines (3:35)
+       5.3 [二级] 4.3 Datasets and Languages (4:17)
+       5.4 [二级] 4.4 Metrics (5:17)
+    6. [一级] 5 Results (5:23)
+       6.1 [二级] 5.1 Out of domain evaluation (6:17)
+    7. [一级] 6 Further analysis and discussion (7:19)
+    8. [一级] 7 Conclusions (9:17)
+    9. [一级] 8 Limitations (9:25)
+    10. [一级] References (9:31)
+    11. [一级] A GlossLM (12:1)
+    12. [一级] B xCOMET (12:13)
+    13. [一级] C Other baselines (12:25)
+    14. [一级] D Segmentation (13:13)
+    15. [一级] E Model Size (13:25)
+    16. [一级] F FLORES chrF++ (13:29)
+    17. [一级] G Languages (13:33)
+    18. [一级] H Gloss Performance (15:11)
+    19. [一级] I Reverse translation (15:15)
+    20. [一级] J Significance test (15:35)
+    21. [一级] K Qualitative Examples (15:39)
+    22. [一级] L Prompt-Template (16:14)
+    ```
+    All constraints met. Output matches.✅
+    Note: I will ensure formatting exactly matches the prompt's example. No extra text. 
+    Done. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-16页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Related work (2:17)
+4. [一级] 3 GRAMMAMT (3:3)
+5. [一级] 4 Experimental setup (3:29)
+   5.1 [二级] 4.1 LLMs (3:31)
+   5.2 [二级] 4.2 Prompting strategies and baselines (3:35)
+   5.3 [二级] 4.3 Datasets and Languages (4:17)
+   5.4 [二级] 4.4 Metrics (5:17)
+6. [一级] 5 Results (5:23)
+   6.1 [二级] 5.1 Out of domain evaluation (6:17)
+7. [一级] 6 Further analysis and discussion (7:19)
+8. [一级] 7 Conclusions (9:17)
+9. [一级] 8 Limitations (9:25)
+10. [一级] References (9:31)
+11. [一级] A GlossLM (12:1)
+12. [一级] B xCOMET (12:13)
+13. [一级] C Other baselines (12:25)
+14. [一级] D Segmentation (13:13)
+15. [一级] E Model Size (13:25)
+16. [一级] F FLORES chrF++ (13:29)
+17. [一级] G Languages (13:33)
+18. [一级] H Gloss Performance (15:11)
+19. [一级] I Reverse translation (15:15)
+20. [一级] J Significance test (15:35)
+21. [一级] K Qualitative Examples (15:39)
+22. [一级] L Prompt-Template (16:14)

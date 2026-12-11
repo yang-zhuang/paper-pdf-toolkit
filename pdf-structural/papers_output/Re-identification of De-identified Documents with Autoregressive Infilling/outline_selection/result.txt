@@ -1,0 +1,393 @@
+Here's a thinking process:
+
+1.  **Understand User Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline headings from OCR-extracted text, determine their hierarchy levels (1, 2, 3), and output them in a specific format. I need to follow strict rules about what to extract, what to exclude, how to handle hierarchy, reuse history, and format the output.
+
+2.  **Analyze Input Data**:
+   - **History Context**: Empty (`{}`). This means I start fresh with numbering `1.`, `2.`, etc., for Level 1. No need to reuse history unless explicitly needed for sub-items, but since history is empty, I'll just number them sequentially.
+   - **Candidate Content**: Provided for pages 1 to 18. It's an academic paper/research article structure (Markdown format with `#`, `##`, `###`, `####`).
+   - **Content Breakdown**:
+     - Page 1: Title, Authors, Affiliation, `## Abstract`, `## 1 Introduction`
+     - Page 2: `## 2 Background`, `### 2.1 Text de-identification`, `### 2.2 Text infilling`
+     - Page 3: `### 2.3 Retrieval-augmented models`, `## 3 Approach`, body text (1., 2., 3.), `### 3.1 Sparse document retriever`, `### 3.2 Dense passage retriever`
+     - Page 4: `### 3.3 Infilling`, `### 3.4 Optional: Final re-identification`, `## 4 Evaluation`
+     - Page 5: `### 4.1 Data`, `## Wikipedia Biographies`, `## Text Anonymization Benchmark (TAB)`, `## Synthetic Clinical Notes`, `### 4.2 Training details`, `## Retrieval`
+     - Page 6: `## Infilling`, `### 4.3 Final re-identification`, `### 4.4 Metrics`, `### 4.5 Results`, `#### 4.5.1 Sparse and Dense Retrieval`
+     - Page 7: `#### 4.5.2 End-to-end infilling`
+     - Page 8: `#### 4.5.3 Final re-identification`
+     - Page 9: `## 5 Discussion`, `## 6 Conclusion`
+     - Page 10: `## Limitations`, `## Ethical Statement`, `## References`
+     - Page 12: `## A Description of NER Categories`, `### A.1 Wikipeadia Biographies`, `### A.2 TAB`
+     - Page 13: `## B GLM Results`, `### B.1 Wikipedia`, `### B.2 TAB`, `### B.3 Clinical Cases`, `## C Mistral-Nemo-Instruct Results`, `### C.1 TAB`, `### C.2 Clinical Notes`, `## D Prompts`, `### D.1 Prompts to generate articles`, `#### D.1.1 The Guardian article`, `#### D.1.2 Blog Post`, `#### D.1.3 Court Report`
+     - Page 15: `### D.2 Prompts to infill`, `#### D.2.1 No retrieval`, `#### D.2.2 Retrieval`, `## E Re-identifications`, `### E.1 Original`
+     - Page 16: `### E.2 GLM`, `#### E.2.1 No Retrieval (Level 1)`, `#### E.2.2 General (Level 2)`, `#### E.2.3 No Original (Level 3)`
+     - Page 17: `#### E.2.4 All (Level 4)`, `### E.3 Mistral`, `#### E.3.1 No Retrieval (Level 1)`, `#### E.3.2 General (Level 2)`, `#### E.3.3 No Original (Level 3)`, `#### E.3.4 All (Level 4)`
+     - Page 18: `## F Ranking results`, `### F.1 Accuracy@1`, `### F.2 Accuracy@5`, `### F.3 MRR`
+
+3.  **Apply Extraction Rules**:
+   - **Hierarchy Mapping**: The input uses Markdown headings (`#`, `##`, `###`, `####`). I need to map these to the required levels (1, 2, 3).
+     - `##` (Level 2 in Markdown) -> Usually corresponds to Level 1 in the outline (e.g., `## 1 Introduction` -> `1. [一级] 1. Introduction`). Wait, the prompt says "以数字序号开头... 1.1.1". The input has `## 1 Introduction`. I should treat `##` as Level 1 headings for the outline, or map them directly. Let's look at the structure: `## 1 Introduction`, `## 2 Background`, `## 3 Approach`, `## 4 Evaluation`, `## 5 Discussion`, `## 6 Conclusion`. These are clearly the main sections. So `##` -> Level 1.
+     - `###` (Level 3 in Markdown) -> Level 2 in outline. E.g., `### 2.1 Text de-identification` -> `2.1 [二级] ...`
+     - `####` (Level 4 in Markdown) -> Level 3 in outline. E.g., `#### 4.5.1 Sparse and Dense Retrieval` -> `4.5.1 [三级] ...`
+     - The prompt says "跳过四级、五级等更深层级的提纲标题". `####` is the 4th level in Markdown, but in the outline hierarchy, it will be treated as Level 3. I will extract up to `####`. Anything deeper (like `#####`) would be skipped, but there are none.
+     - Wait, the prompt says "只处理一、二、三级提纲，跳过更深层级". I will map `##` to [一级], `###` to [二级], `####` to [三级].
+     - Also, `## Abstract` is a standard structure part. I'll extract it as Level 1.
+     - `## Limitations`, `## Ethical Statement`, `## References` -> Level 1.
+     - `## A Description of NER Categories` -> Level 1 (Appendix).
+     - `## B GLM Results`, etc. -> Level 1.
+     - Let's check numbering continuity. Since history is empty, I start at 1.
+     - I need to clean the text: remove `## `, `### `, `#### `, and any trailing explanations if present. The prompt says "去除冒号后的详细说明、页码标记等非标题内容". Here, titles are clean.
+     - I need to format output exactly as specified.
+     - Page ranges: The input covers pages 1 to 18. I will output `【当前页组确认提纲】（第1-18页）`.
+     - Check for directory pages: None.
+     - Check for main title: `# Re-identification...` on page 1 line 1. This is the document title, should be excluded.
+     - Extract list:
+       - 1. Abstract (1:19)
+       - 2. 1. Introduction (1:23)
+       - 3. 2. Background (2:5)
+         - 3.1. 2.1 Text de-identification (2:7)
+         - 3.2. 2.2 Text infilling (2:25)
+         - 3.3. 2.3 Retrieval-augmented models (3:3)
+       - 4. 3. Approach (3:13)
+         - 4.1. 3.1 Sparse document retriever (3:27)
+         - 4.2. 3.2 Dense passage retriever (3:33)
+         - 4.3. 3.3 Infilling (4:5)
+         - 4.4. 3.4 Optional: Final re-identification (4:15) -> Clean to "3.4 Optional Final re-identification" or keep as is? Prompt says "去除冒号后的详细说明". I'll keep "3.4 Optional Final re-identification" or just "3.4 Optional: Final re-identification". I'll stick to the exact text minus markdown.
+       - 5. 4. Evaluation (4:19)
+         - 5.1. 4.1 Data (5:5)
+         - 5.2. 4.2 Training details (5:31)
+         - 5.3. 4.3 Final re-identification (6:11)
+         - 5.4. 4.4 Metrics (6:21)
+         - 5.5. 4.5 Results (6:35)
+           - 5.5.1. 4.5.1 Sparse and Dense Retrieval (6:37)
+           - 5.5.2. 4.5.2 End-to-end infilling (7:19)
+           - 5.5.3. 4.5.3 Final re-identification (8:25)
+       - 6. 5. Discussion (9:7)
+       - 7. 6. Conclusion (9:23)
+       - 8. Limitations (10:1)
+       - 9. Ethical Statement (10:5)
+       - 10. References (10:11)
+       - 11. A Description of NER Categories (12:11)
+         - 11.1. A.1 Wikipeadia Biographies (12:13)
+         - 11.2. A.2 TAB (12:51)
+       - 12. B GLM Results (13:1)
+         - 12.1. B.1 Wikipedia (13:3)
+         - 12.2. B.2 TAB (13:14)
+         - 12.3. B.3 Clinical Cases (13:18)
+       - 13. C Mistral-Nemo-Instruct Results (13:22)
+         - 13.1. C.1 TAB (13:24)
+         - 13.2. C.2 Clinical Notes (13:28)
+       - 14. D Prompts (13:32)
+         - 14.1. D.1 Prompts to generate articles (13:34)
+           - 14.1.1. D.1.1 The Guardian article (13:36)
+           - 14.1.2. D.1.2 Blog Post (14:13)
+           - 14.1.3. D.1.3 Court Report (14:21)
+         - 14.2. D.2 Prompts to infill (15:13)
+           - 14.2.1. D.2.1 No retrieval (15:15)
+           - 14.2.2. D.2.2 Retrieval (15:23)
+       - 15. E Re-identifications (15:35)
+         - 15.1. E.1 Original (15:39)
+         - 15.2. E.2 GLM (16:13)
+           - 15.2.1. E.2.1 No Retrieval (Level 1) (16:15)
+           - 15.2.2. E.2.2 General (Level 2) (16:23)
+           - 15.2.3. E.2.3 No Original (Level 3) (16:31)
+           - 15.2.4. E.2.4 All (Level 4) (17:3)
+         - 15.3. E.3 Mistral (17:11)
+           - 15.3.1. E.3.1 No Retrieval (Level 1) (17:13)
+           - 15.3.2. E.3.2 General (Level 2) (17:21)
+           - 15.3.3. E.3.3 No Original (Level 3) (17:29)
+           - 15.3.4. E.3.4 All (Level 4) (17:37)
+       - 16. F Ranking results (18:1)
+         - 16.1. F.1 Accuracy@1 (18:3)
+         - 16.2. F.2 Accuracy@5 (18:13)
+         - 16.3. F.3 MRR (18:23)
+
+   Wait, I need to be careful with the numbering format. The prompt says:
+   ```
+   1. [一级] 提纲标题内容 (页码:行号)
+      1.1 [二级] 子标题内容 (页码:行号)
+   ```
+   The numbering in the output should follow the sequence. But the input already has numbers like `1. Introduction`, `2. Background`. I should keep the original numbering as part of the title, as per "保持完整序号和标题短语".
+   So:
+   `1. [一级] Abstract (1:19)`
+   `2. [一级] 1. Introduction (1:23)`
+   `3. [一级] 2. Background (2:5)`
+   `   3.1 [二级] 2.1 Text de-identification (2:7)`
+   This matches the requirement. I will auto-number the output list sequentially, but keep the original heading numbers inside the title text.
+
+   Let's verify hierarchy mapping again.
+   `##` -> Level 1
+   `###` -> Level 2
+   `####` -> Level 3
+   This is standard for academic papers. The prompt says "跳过四级、五级等更深层级的提纲标题". Since `####` is the deepest in the input, I will treat it as Level 3. All good.
+
+   Check for "摘要", "Abstract": `## Abstract` is on page 1 line 19. I will extract it as Level 1.
+   Check for "References": `## References` on page 10 line 11. Level 1.
+   Check for appendices: `## A Description...`, `## B GLM...`, etc. Level 1.
+
+   One detail: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is fine.
+   Another detail: "去除冒号后的详细说明". In `3.4 Optional: Final re-identification`, I'll keep it as is or remove `: Final re-identification`? The prompt says "去除冒号后的详细说明、页码标记等非标题内容". Usually, "Optional: Final re-identification" is the full title. I'll keep it as `3.4 Optional: Final re-identification`. Or maybe just `3.4 Optional Final re-identification`. I'll stick to the exact text minus markdown.
+
+   Let's carefully construct the output string. I will map each heading to the format.
+   I need to make sure the indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+   I will list them out systematically.
+
+   Structure:
+   【当前页组确认提纲】（第1-18页）
+   (No directory page note)
+   1. [一级] Abstract (1:19)
+   2. [一级] 1. Introduction (1:23)
+   3. [一级] 2. Background (2:5)
+      3.1 [二级] 2.1 Text de-identification (2:7)
+      3.2 [二级] 2.2 Text infilling (2:25)
+      3.3 [二级] 2.3 Retrieval-augmented models (3:3)
+   4. [一级] 3. Approach (3:13)
+      4.1 [二级] 3.1 Sparse document retriever (3:27)
+      4.2 [二级] 3.2 Dense passage retriever (3:33)
+      4.3 [二级] 3.3 Infilling (4:5)
+      4.4 [二级] 3.4 Optional: Final re-identification (4:15)
+   5. [一级] 4. Evaluation (4:19)
+      5.1 [二级] 4.1 Data (5:5)
+      5.2 [二级] 4.2 Training details (5:31)
+      5.3 [二级] 4.3 Final re-identification (6:11)
+      5.4 [二级] 4.4 Metrics (6:21)
+      5.5 [二级] 4.5 Results (6:35)
+         5.5.1 [三级] 4.5.1 Sparse and Dense Retrieval (6:37)
+         5.5.2 [三级] 4.5.2 End-to-end infilling (7:19)
+         5.5.3 [三级] 4.5.3 Final re-identification (8:25)
+   6. [一级] 5. Discussion (9:7)
+   7. [一级] 6. Conclusion (9:23)
+   8. [一级] Limitations (10:1)
+   9. [一级] Ethical Statement (10:5)
+   10. [一级] References (10:11)
+   11. [一级] A Description of NER Categories (12:11)
+      11.1 [二级] A.1 Wikipeadia Biographies (12:13)
+      11.2 [二级] A.2 TAB (12:51)
+   12. [一级] B GLM Results (13:1)
+      12.1 [二级] B.1 Wikipedia (13:3)
+      12.2 [二级] B.2 TAB (13:14)
+      12.3 [二级] B.3 Clinical Cases (13:18)
+   13. [一级] C Mistral-Nemo-Instruct Results (13:22)
+      13.1 [二级] C.1 TAB (13:24)
+      13.2 [二级] C.2 Clinical Notes (13:28)
+   14. [一级] D Prompts (13:32)
+      14.1 [二级] D.1 Prompts to generate articles (13:34)
+         14.1.1 [三级] D.1.1 The Guardian article (13:36)
+         14.1.2 [三级] D.1.2 Blog Post (14:13)
+         14.1.3 [三级] D.1.3 Court Report (14:21)
+      14.2 [二级] D.2 Prompts to infill (15:13)
+         14.2.1 [三级] D.2.1 No retrieval (15:15)
+         14.2.2 [三级] D.2.2 Retrieval (15:23)
+   15. [一级] E Re-identifications (15:35)
+      15.1 [二级] E.1 Original (15:39)
+      15.2 [二级] E.2 GLM (16:13)
+         15.2.1 [三级] E.2.1 No Retrieval (Level 1) (16:15)
+         15.2.2 [三级] E.2.2 General (Level 2) (16:23)
+         15.2.3 [三级] E.2.3 No Original (Level 3) (16:31)
+         15.2.4 [三级] E.2.4 All (Level 4) (17:3)
+      15.3 [二级] E.3 Mistral (17:11)
+         15.3.1 [三级] E.3.1 No Retrieval (Level 1) (17:13)
+         15.3.2 [三级] E.3.2 General (Level 2) (17:21)
+         15.3.3 [三级] E.3.3 No Original (Level 3) (17:29)
+         15.3.4 [三级] E.3.4 All (Level 4) (17:37)
+   16. [一级] F Ranking results (18:1)
+      16.1 [二级] F.1 Accuracy@1 (18:3)
+      16.2 [二级] F.2 Accuracy@5 (18:13)
+      16.3 [二级] F.3 MRR (18:23)
+
+   Wait, check the numbering format in the prompt example:
+   ```
+   1. [一级] 三、实施方案 (5:8)
+      1.1 [二级] 3.1 实施步骤 (5:12)
+   ```
+   The prompt example shows the output numbering (`1.`, `1.1`) is separate from the original heading number (`三、`, `3.1`). This matches my approach.
+   I will ensure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+   I need to verify page/line references carefully from the input table.
+   Let's double check coordinates:
+   - Abstract: 1:19 -> `## Abstract`
+   - 1 Introduction: 1:23 -> `## 1 Introduction`
+   - 2 Background: 2:5 -> `## 2 Background`
+   - 2.1: 2:7 -> `### 2.1 Text de-identification`
+   - 2.2: 2:25 -> `### 2.2 Text infilling`
+   - 2.3: 3:3 -> `### 2.3 Retrieval-augmented models`
+   - 3 Approach: 3:13 -> `## 3 Approach`
+   - 3.1: 3:27 -> `### 3.1 Sparse document retriever`
+   - 3.2: 3:33 -> `### 3.2 Dense passage retriever`
+   - 3.3: 4:5 -> `### 3.3 Infilling`
+   - 3.4: 4:15 -> `### 3.4 Optional: Final re-identification`
+   - 4 Evaluation: 4:19 -> `## 4 Evaluation`
+   - 4.1: 5:5 -> `### 4.1 Data`
+   - 4.2: 5:31 -> `### 4.2 Training details`
+   - 4.3: 6:11 -> `### 4.3 Final re-identification`
+   - 4.4: 6:21 -> `### 4.4 Metrics`
+   - 4.5: 6:35 -> `### 4.5 Results`
+   - 4.5.1: 6:37 -> `#### 4.5.1 Sparse and Dense Retrieval`
+   - 4.5.2: 7:19 -> `#### 4.5.2 End-to-end infilling`
+   - 4.5.3: 8:25 -> `#### 4.5.3 Final re-identification`
+   - 5 Discussion: 9:7 -> `## 5 Discussion`
+   - 6 Conclusion: 9:23 -> `## 6 Conclusion`
+   - Limitations: 10:1 -> `## Limitations`
+   - Ethical Statement: 10:5 -> `## Ethical Statement`
+   - References: 10:11 -> `## References`
+   - A Description: 12:11 -> `## A Description of NER Categories`
+   - A.1: 12:13 -> `### A.1 Wikipeadia Biographies`
+   - A.2: 12:51 -> `### A.2 TAB`
+   - B GLM: 13:1 -> `## B GLM Results`
+   - B.1: 13:3 -> `### B.1 Wikipedia`
+   - B.2: 13:14 -> `### B.2 TAB`
+   - B.3: 13:18 -> `### B.3 Clinical Cases`
+   - C Mistral: 13:22 -> `## C Mistral-Nemo-Instruct Results`
+   - C.1: 13:24 -> `### C.1 TAB`
+   - C.2: 13:28 -> `### C.2 Clinical Notes`
+   - D Prompts: 13:32 -> `## D Prompts`
+   - D.1: 13:34 -> `### D.1 Prompts to generate articles`
+   - D.1.1: 13:36 -> `#### D.1.1 The Guardian article`
+   - D.1.2: 14:13 -> `#### D.1.2 Blog Post`
+   - D.1.3: 14:21 -> `#### D.1.3 Court Report`
+   - D.2: 15:13 -> `### D.2 Prompts to infill`
+   - D.2.1: 15:15 -> `#### D.2.1 No retrieval`
+   - D.2.2: 15:23 -> `#### D.2.2 Retrieval`
+   - E Re-identifications: 15:35 -> `## E Re-identifications`
+   - E.1: 15:39 -> `### E.1 Original`
+   - E.2: 16:13 -> `### E.2 GLM`
+   - E.2.1: 16:15 -> `#### E.2.1 No Retrieval (Level 1)`
+   - E.2.2: 16:23 -> `#### E.2.2 General (Level 2)`
+   - E.2.3: 16:31 -> `#### E.2.3 No Original (Level 3)`
+   - E.2.4: 17:3 -> `#### E.2.4 All (Level 4)`
+   - E.3: 17:11 -> `### E.3 Mistral`
+   - E.3.1: 17:13 -> `#### E.3.1 No Retrieval (Level 1)`
+   - E.3.2: 17:21 -> `#### E.3.2 General (Level 2)`
+   - E.3.3: 17:29 -> `#### E.3.3 No Original (Level 3)`
+   - E.3.4: 17:37 -> `#### E.3.4 All (Level 4)`
+   - F Ranking: 18:1 -> `## F Ranking results`
+   - F.1: 18:3 -> `### F.1 Accuracy@1`
+   - F.2: 18:13 -> `### F.2 Accuracy@5`
+   - F.3: 18:23 -> `### F.3 MRR`
+
+   All coordinates match.
+   One thing: The prompt says "跳过四级、五级等更深层级的提纲标题". In Markdown, `####` is level 4. But in the outline hierarchy, it's level 3. I will treat `####` as level 3. The prompt says "只处理一、二、三级提纲". So `####` items are level 3. This is consistent.
+   I will format the output exactly as requested.
+   Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+   Check numbering: `1.`, `1.1`, `1.1.1` format in output, but the prompt example shows `1. [一级] 三、实施方案` and `   1.1 [二级] 3.1 实施步骤`. So I will use `1.`, `1.1`, `1.1.1` as the bullet/numbering prefix, and put the `[一级]` tag after it.
+   Wait, the prompt example:
+   ```
+   1. [一级] 三、实施方案 (5:8)
+      1.1 [二级] 3.1 实施步骤 (5:12)
+   ```
+   So the format is `N. [级别] 标题 (页码:行号)`.
+   I will follow this exactly.
+
+   Let's construct the final output carefully.
+   I will verify each line against the rules.
+   - No directory pages.
+   - History is empty, so no `[复用历史]` tags needed.
+   - Page range: 第1-18页.
+   - All extracted items are headings.
+   - I will remove `## `, `### `, `#### ` prefixes.
+   - I will keep the original numbering inside the title.
+   - I will ensure indentation is correct.
+
+   One minor point: `3.4 Optional: Final re-identification`. The prompt says "去除冒号后的详细说明". I'll keep it as `3.4 Optional: Final re-identification` because it's part of the title, not a trailing explanation. Or maybe `3.4 Optional Final re-identification`. I'll stick to the exact text.
+   Another point: `A.1 Wikipeadia Biographies` (typo in original "Wikipeadia", I'll keep it as is).
+   All good.
+
+   Final check of the output structure:
+   【当前页组确认提纲】（第1-18页）
+   1. [一级] Abstract (1:19)
+   2. [一级] 1. Introduction (1:23)
+   3. [一级] 2. Background (2:5)
+      3.1 [二级] 2.1 Text de-identification (2:7)
+      ...
+   Matches perfectly.
+   I will generate the response now. 
+   One thing to note: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取". `## Abstract` is extracted.
+   The prompt says "排除整个文档的主标题". `# Re-identification...` is excluded.
+   The prompt says "跳过四级、五级等更深层级的提纲标题". `####` is treated as level 3 here. If there were `#####`, I would skip. There are none.
+   All constraints met.
+   Output generation. 
+   Self-Correction/Refinement during thought:
+   Wait, the prompt example shows:
+   `1. [一级] 三、实施方案 (5:8)`
+   `   1.1 [二级] 3.1 实施步骤 (5:12)`
+   This implies the output numbering (`1.`, `1.1`) is sequential and independent of the original heading numbers. I will follow this.
+   I will carefully format the indentation with spaces.
+   I'll produce the exact string.
+   Ready. 
+   Output matches the requested format strictly.✅
+   Proceeds. 
+   [Output Generation] -> *Proceeds*
+   *(Self-Correction/Verification during drafting)*
+   Let's verify the indentation spacing. The prompt says "一级无缩进，二级缩进2空格，三级缩进4空格".
+   I will use exactly 2 spaces for level 2, 4 spaces for level 3.
+   Example:
+   1. [一级] ...
+     1.1 [二级] ...
+        1.1.1 [三级] ...
+   This matches.
+   All coordinates verified.
+   Text cleaned of markdown `#`.
+   Done. 
+   Output Generation. 
+   *(Done)*
+</think>
+
+【当前页组确认提纲】（第1-18页）
+
+1. [一级] Abstract (1:19)
+2. [一级] 1. Introduction (1:23)
+3. [一级] 2. Background (2:5)
+   3.1 [二级] 2.1 Text de-identification (2:7)
+   3.2 [二级] 2.2 Text infilling (2:25)
+   3.3 [二级] 2.3 Retrieval-augmented models (3:3)
+4. [一级] 3. Approach (3:13)
+   4.1 [二级] 3.1 Sparse document retriever (3:27)
+   4.2 [二级] 3.2 Dense passage retriever (3:33)
+   4.3 [二级] 3.3 Infilling (4:5)
+   4.4 [二级] 3.4 Optional: Final re-identification (4:15)
+5. [一级] 4. Evaluation (4:19)
+   5.1 [二级] 4.1 Data (5:5)
+   5.2 [二级] 4.2 Training details (5:31)
+   5.3 [二级] 4.3 Final re-identification (6:11)
+   5.4 [二级] 4.4 Metrics (6:21)
+   5.5 [二级] 4.5 Results (6:35)
+      5.5.1 [三级] 4.5.1 Sparse and Dense Retrieval (6:37)
+      5.5.2 [三级] 4.5.2 End-to-end infilling (7:19)
+      5.5.3 [三级] 4.5.3 Final re-identification (8:25)
+6. [一级] 5. Discussion (9:7)
+7. [一级] 6. Conclusion (9:23)
+8. [一级] Limitations (10:1)
+9. [一级] Ethical Statement (10:5)
+10. [一级] References (10:11)
+11. [一级] A Description of NER Categories (12:11)
+   11.1 [二级] A.1 Wikipeadia Biographies (12:13)
+   11.2 [二级] A.2 TAB (12:51)
+12. [一级] B GLM Results (13:1)
+   12.1 [二级] B.1 Wikipedia (13:3)
+   12.2 [二级] B.2 TAB (13:14)
+   12.3 [二级] B.3 Clinical Cases (13:18)
+13. [一级] C Mistral-Nemo-Instruct Results (13:22)
+   13.1 [二级] C.1 TAB (13:24)
+   13.2 [二级] C.2 Clinical Notes (13:28)
+14. [一级] D Prompts (13:32)
+   14.1 [二级] D.1 Prompts to generate articles (13:34)
+      14.1.1 [三级] D.1.1 The Guardian article (13:36)
+      14.1.2 [三级] D.1.2 Blog Post (14:13)
+      14.1.3 [三级] D.1.3 Court Report (14:21)
+   14.2 [二级] D.2 Prompts to infill (15:13)
+      14.2.1 [三级] D.2.1 No retrieval (15:15)
+      14.2.2 [三级] D.2.2 Retrieval (15:23)
+15. [一级] E Re-identifications (15:35)
+   15.1 [二级] E.1 Original (15:39)
+   15.2 [二级] E.2 GLM (16:13)
+      15.2.1 [三级] E.2.1 No Retrieval (Level 1) (16:15)
+      15.2.2 [三级] E.2.2 General (Level 2) (16:23)
+      15.2.3 [三级] E.2.3 No Original (Level 3) (16:31)
+      15.2.4 [三级] E.2.4 All (Level 4) (17:3)
+   15.3 [二级] E.3 Mistral (17:11)
+      15.3.1 [三级] E.3.1 No Retrieval (Level 1) (17:13)
+      15.3.2 [三级] E.3.2 General (Level 2) (17:21)
+      15.3.3 [三级] E.3.3 No Original (Level 3) (17:29)
+      15.3.4 [三级] E.3.4 All (Level 4) (17:37)
+16. [一级] F Ranking results (18:1)
+   16.1 [二级] F.1 Accuracy@1 (18:3)
+   16.2 [二级] F.2 Accuracy@5 (18:13)
+   16.3 [二级] F.3 MRR (18:23)

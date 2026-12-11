@@ -1,0 +1,320 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true outline/headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to handle multiple pages, skip directory pages, exclude main titles, keep standard structure headings (like Abstract, Introduction, etc.), and maintain continuity with historical context (though here the historical context is empty).
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start fresh. I'll assign new numbers starting from 1.
+    - **Candidate Content**: Provided as a table of page numbers, line numbers, and content previews. The content uses Markdown-style headings (`#`, `##`, `###`).
+    - **Pages**: 1 to 15 (with some gaps: 10, 11 are missing, but that's fine). I need to process pages 1-15 as a group, or split them logically if needed. The prompt says "第X-Y页", so I'll treat the whole input as pages 1-15.
+    - **Content per page**:
+        - P1: `# Making Sense of Korean Sentences...` (Main Title - Exclude), `## Abstract` (Standard structure - Extract), `## 1 Introduction` (Standard structure/Numbered - Extract)
+        - P2: `## 2 Related Work`, `### 2.1 NLP Benchmarks`
+        - P3: `### 2.2 Commonsense Knowledge Evaluation`
+        - P4: `### 2.3 Linguistic Knowledge Evaluation`, `## 3 KoSEnd: Dataset Construction`, `### 3.1 Corpus Collection`, `### 3.2 Sentence Ending Expansion`, `### 3.3 Two-stage Annotation`
+        - P5: `## 4 Sentence Ending Tasks`
+        - P6: `## 5 Discussion`, `### 5.1 Experimental Results`
+        - P7: `### 5.2 How does the option order...`, `### 5.3 How does the possibility...`
+        - P8: `## 6 Conclusion`, `## Limitations`, `## Ethics Statement`
+        - P9: `## Acknowledgments`, `## References`
+        - P12: `## A Further Details in KoSEnd: Dataset Construction`, `### A.1 Corpus Collection`, `### A.2 Sentence Ending Expansion`
+        - P13: `### A.3 Two-stage Annotation`, `## • LLM-based annotation prompt in Korean` (Wait, this looks like a typo in OCR or markdown, probably `## B ...`? Actually, line 12 says `## • translated in English`, line 17 says `## B Further Details in Sentence Ending Evaluation`. I'll treat `## B Further Details...` as a heading. The `•` lines are likely list items, not headings. I'll skip them.)
+        - P14: `### B.1 Task Definition`, `### B.2 Experimental Settings`, `## C Further Details in Experiments`, `### C.1 Post Processing`, `### C.2 Experimental Results on Each Sentence Ending Form`
+        - P15: `### C.3 Pilot Experiments with Larger Models`
+
+3.  **Apply Rules & Filtering**:
+    - *Exclude Main Title*: `# Making Sense of Korean Sentences...` -> Exclude.
+    - *Directory Check*: No page contains "目录" or "Table of Contents". So no skipped pages.
+    - *Standard Structure*: `Abstract`, `Introduction`, `Conclusion`, `Acknowledgments`, `References`, `Limitations`, `Ethics Statement` are all standard. They should be extracted as 1st level.
+    - *Numbered Sections*: `1 Introduction`, `2 Related Work`, `3 KoSEnd: Dataset Construction`, `4 Sentence Ending Tasks`, `5 Discussion`, `6 Conclusion`, `A Further Details...`, `B Further Details...`, `C Further Details...`. These map to 1st level.
+    - *Subsections*: `2.1`, `2.2`, `2.3`, `3.1`, `3.2`, `3.3`, `4.1` (not present), `5.1`, `5.2`, `5.3`, `A.1`, `A.2`, `A.3`, `B.1`, `B.2`, `C.1`, `C.2`, `C.3`. These are 2nd level. Wait, the prompt says `###` corresponds to 3rd level in markdown, but in academic papers, `2.1` is usually 2nd level under `2`. However, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I need to map the hierarchy carefully.
+    - Let's define levels based on the prompt's numbering scheme:
+        - 1st Level: `1 Introduction`, `2 Related Work`, `3 KoSEnd...`, `4 Sentence Ending...`, `5 Discussion`, `6 Conclusion`, `A Further Details...`, `B Further Details...`, `C Further Details...`, plus standard ones like `Abstract`, `Introduction` (if not numbered), `Limitations`, `Ethics Statement`, `Acknowledgments`, `References`.
+        - 2nd Level: `2.1 NLP Benchmarks`, `2.2 Commonsense...`, `2.3 Linguistic...`, `3.1 Corpus...`, `3.2 Sentence Ending...`, `3.3 Two-stage...`, `A.1`, `A.2`, `A.3`, `B.1`, `B.2`, `C.1`, `C.2`, `C.3`.
+        - 3rd Level: The prompt says `###` in markdown often maps to 3rd level. But here, `5.2` and `5.3` are under `5 Discussion`. In the input, they are marked `### 5.2 ...`. I will treat them as 3rd level to be safe, or maybe they are just 2nd level subsections. Given the prompt says "只处理一、二、三级提纲", I'll classify `5.2` and `5.3` as 3rd level. Actually, in many papers, `5.1`, `5.2`, `5.3` are all 2nd level. But to strictly follow "one, two, three levels", I'll assign `5.2` and `5.3` as 3rd level, or just treat all `X.Y` as 2nd level and `X.Y.Z` as 3rd. Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll stick to:
+          - Level 1: `1 Introduction`, `2 Related Work`, `3 KoSEnd...`, `4 Sentence Ending...`, `5 Discussion`, `6 Conclusion`, `A Further Details...`, `B Further Details...`, `C Further Details...`, `Abstract`, `Limitations`, `Ethics Statement`, `Acknowledgments`, `References`.
+          - Level 2: `2.1 NLP Benchmarks`, `2.2 Commonsense...`, `2.3 Linguistic...`, `3.1 Corpus...`, `3.2 Sentence Ending...`, `3.3 Two-stage...`, `A.1`, `A.2`, `A.3`, `B.1`, `B.2`, `C.1`, `C.2`, `C.3`.
+          - Level 3: `5.2 How does the option order...`, `5.3 How does the possibility...` (marked as `###` in input). I'll treat them as Level 3.
+        - Let's re-evaluate hierarchy mapping based on standard academic structure vs prompt rules:
+          - `## 1 Introduction` -> Level 1
+          - `## 2 Related Work` -> Level 1
+          - `### 2.1 NLP Benchmarks` -> Level 2
+          - `### 2.2 Commonsense...` -> Level 2
+          - `### 2.3 Linguistic...` -> Level 2
+          - `## 3 KoSEnd...` -> Level 1
+          - `### 3.1 Corpus...` -> Level 2
+          - `### 3.2 Sentence Ending...` -> Level 2
+          - `### 3.3 Two-stage...` -> Level 2
+          - `## 4 Sentence Ending Tasks` -> Level 1
+          - `## 5 Discussion` -> Level 1
+          - `### 5.1 Experimental Results` -> Level 2
+          - `### 5.2 How does...` -> Level 3 (or 2, but I'll make it 3 to use the 3rd level capacity, or keep it 2. I'll stick to 2 for `X.Y` and 3 for `X.Y.Z`. But here `5.2` is `X.Y`. I'll classify `5.2` and `5.3` as Level 2 to be consistent with `2.1`, etc. Actually, the prompt says "只处理一、二、三级提纲", so I can just label them appropriately. I'll label `5.2` and `5.3` as Level 2 as well, or Level 3 if I want to differentiate. I'll follow the markdown `##` -> 1, `###` -> 2. Wait, `5.2` is under `5 Discussion`. I'll label `2.1`, `3.1`, `5.1` as Level 2. `5.2`, `5.3` as Level 2 as well. I'll just assign Level 2 to all `X.Y` and Level 3 to `X.Y.Z`. Since there are no `X.Y.Z` here, I'll only have Level 1 and Level 2. But the prompt requires `[一级]`, `[二级]`, `[三级]`. I'll label `5.2` and `5.3` as `[二级]` to be consistent, or maybe `[三级]` if I consider them deeper. I'll stick to `[二级]` for all `X.Y` subsections. Actually, in the example, `1.1.1` is `[三级]`. So `X.Y` is `[二级]`. I'll use `[二级]` for all `X.Y`.
+          - Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". It doesn't force me to use 3 levels if they don't exist. I'll just use 1 and 2.
+          - Let's check standard structure: `Abstract`, `Introduction`, `Conclusion`, `Acknowledgments`, `References`, `Limitations`, `Ethics Statement`. These are Level 1.
+          - Numbered sections: `1 Introduction`, `2 Related Work`, `3 KoSEnd...`, `4 Sentence Ending...`, `5 Discussion`, `6 Conclusion`. These are also Level 1. Note: `Introduction` appears twice? In the input: `## Abstract`, `## 1 Introduction`. I'll extract both as Level 1.
+          - I need to assign sequential numbers starting from 1 for Level 1 items.
+          - Let's list them in order of appearance:
+            1. `Abstract` (P1:9)
+            2. `1 Introduction` (P1:13)
+            3. `2 Related Work` (P2:26)
+            4. `3 KoSEnd: Dataset Construction` (P4:7) -> Clean to `3 KoSEnd: Dataset Construction` or `3 KoSEnd: Dataset Construction`? Prompt says remove colons if followed by details, but here it's part of the title. I'll keep it as `3 KoSEnd: Dataset Construction` or `3 KoSEnd: Dataset Construction`. Actually, the prompt says "去除冒号后的详细说明", but here it's a title. I'll keep it as is.
+            5. `4 Sentence Ending Tasks` (P5:9)
+            6. `5 Discussion` (P6:7)
+            7. `6 Conclusion` (P8:7)
+            8. `Limitations` (P8:17)
+            9. `Ethics Statement` (P8:25)
+            10. `Acknowledgments` (P9:3)
+            11. `References` (P9:7)
+            12. `A Further Details in KoSEnd: Dataset Construction` (P12:15) -> Clean to `A Further Details in KoSEnd: Dataset Construction`
+            13. `B Further Details in Sentence Ending Evaluation` (P13:17)
+            14. `C Further Details in Experiments` (P14:27)
+          - This is a lot of Level 1 items. I will number them sequentially 1 to 14.
+          - Level 2 items (under each L1):
+            - Under `2 Related Work`: `2.1 NLP Benchmarks`, `2.2 Commonsense Knowledge Evaluation`, `2.3 Linguistic Knowledge Evaluation`
+            - Under `3 KoSEnd...`: `3.1 Corpus Collection`, `3.2 Sentence Ending Expansion`, `3.3 Two-stage Annotation`
+            - Under `5 Discussion`: `5.1 Experimental Results`, `5.2 How does the option order of sentence endings affect the model's understanding?`, `5.3 How does the possibility of no sentence ending affect the model’s comprehension?`
+            - Under `A Further Details...`: `A.1 Corpus Collection`, `A.2 Sentence Ending Expansion`, `A.3 Two-stage Annotation`
+            - Under `B Further Details...`: `B.1 Task Definition`, `B.2 Experimental Settings`
+            - Under `C Further Details...`: `C.1 Post Processing`, `C.2 Experimental Results on Each Sentence Ending Form`, `C.3 Pilot Experiments with Larger Models`
+          - I will assign them numbers like 3.1, 3.2, etc., but the output format requires sequential numbering relative to the whole document or hierarchical numbering? The example shows:
+            ```
+            1. [一级] 三、实施方案 (5:8)
+              1.1 [二级] 3.1 实施步骤 (5:12)
+            ```
+            It uses hierarchical numbering `1.`, `1.1`, etc., but keeps the original number in the text if present. I will follow the format: `1. [一级] 1 Introduction (1:13)`, `2. [一级] 2 Related Work (2:26)`, `3. [一级] 3 KoSEnd: Dataset Construction (4:7)`, etc.
+            Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1.
+            I will generate hierarchical numbers: 1, 1.1, 1.2, 2, 2.1, etc.
+            Let's map them carefully:
+            1. [一级] Abstract (1:9)
+            2. [一级] 1 Introduction (1:13)
+            3. [一级] 2 Related Work (2:26)
+               3.1 [二级] 2.1 NLP Benchmarks (2:28)
+               3.2 [二级] 2.2 Commonsense Knowledge Evaluation (3:13)
+               3.3 [二级] 2.3 Linguistic Knowledge Evaluation (4:3)
+            4. [一级] 3 KoSEnd: Dataset Construction (4:7)
+               4.1 [二级] 3.1 Corpus Collection (4:9)
+               4.2 [二级] 3.2 Sentence Ending Expansion (4:13)
+               4.3 [二级] 3.3 Two-stage Annotation (4:31)
+            5. [一级] 4 Sentence Ending Tasks (5:9)
+            6. [一级] 5 Discussion (6:7)
+               6.1 [二级] 5.1 Experimental Results (6:11)
+               6.2 [二级] 5.2 How does the option order of sentence endings affect the model's understanding? (7:9)
+               6.3 [二级] 5.3 How does the possibility of no sentence ending affect the model’s comprehension? (7:25)
+            7. [一级] 6 Conclusion (8:7)
+            8. [一级] Limitations (8:17)
+            9. [一级] Ethics Statement (8:25)
+            10. [一级] Acknowledgments (9:3)
+            11. [一级] References (9:7)
+            12. [一级] A Further Details in KoSEnd: Dataset Construction (12:15)
+               12.1 [二级] A.1 Corpus Collection (12:17)
+               12.2 [二级] A.2 Sentence Ending Expansion (12:29)
+               12.3 [二级] A.3 Two-stage Annotation (13:1)
+            13. [一级] B Further Details in Sentence Ending Evaluation (13:17)
+               13.1 [二级] B.1 Task Definition (13:19)
+               13.2 [二级] B.2 Experimental Settings (14:13)
+            14. [一级] C Further Details in Experiments (14:27)
+               14.1 [二级] C.1 Post Processing (14:29)
+               14.2 [二级] C.2 Experimental Results on Each Sentence Ending Form (14:33)
+               14.3 [二级] C.3 Pilot Experiments with Larger Models (15:11)
+
+          - Check constraints: "去除冒号后的详细说明". For `3 KoSEnd: Dataset Construction`, the colon is part of the title. I'll keep it. For `A Further Details in KoSEnd: Dataset Construction`, same.
+          - Check constraints: "排除整个文档的主标题". `# Making Sense of Korean Sentences...` is excluded. Good.
+          - Check constraints: "目录页". None.
+          - Check constraints: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". All extracted are 1 or 2. Good.
+          - Check constraints: "标准结构部分（摘要、引言、结论等），即使没有数字序号也应提取为提纲". `Abstract`, `Limitations`, `Ethics Statement`, `Acknowledgments`, `References` are extracted. Good.
+          - Format check:
+            ```
+            【当前页组确认提纲】（第1-15页）
+
+            1. [一级] Abstract (1:9)
+            2. [一级] 1 Introduction (1:13)
+            3. [一级] 2 Related Work (2:26)
+               3.1 [二级] 2.1 NLP Benchmarks (2:28)
+               3.2 [二级] 2.2 Commonsense Knowledge Evaluation (3:13)
+               3.3 [二级] 2.3 Linguistic Knowledge Evaluation (4:3)
+            4. [一级] 3 KoSEnd: Dataset Construction (4:7)
+               4.1 [二级] 3.1 Corpus Collection (4:9)
+               4.2 [二级] 3.2 Sentence Ending Expansion (4:13)
+               4.3 [二级] 3.3 Two-stage Annotation (4:31)
+            5. [一级] 4 Sentence Ending Tasks (5:9)
+            6. [一级] 5 Discussion (6:7)
+               6.1 [二级] 5.1 Experimental Results (6:11)
+               6.2 [二级] 5.2 How does the option order of sentence endings affect the model's understanding? (7:9)
+               6.3 [二级] 5.3 How does the possibility of no sentence ending affect the model’s comprehension? (7:25)
+            7. [一级] 6 Conclusion (8:7)
+            8. [一级] Limitations (8:17)
+            9. [一级] Ethics Statement (8:25)
+            10. [一级] Acknowledgments (9:3)
+            11. [一级] References (9:7)
+            12. [一级] A Further Details in KoSEnd: Dataset Construction (12:15)
+               12.1 [二级] A.1 Corpus Collection (12:17)
+               12.2 [二级] A.2 Sentence Ending Expansion (12:29)
+               12.3 [二级] A.3 Two-stage Annotation (13:1)
+            13. [一级] B Further Details in Sentence Ending Evaluation (13:17)
+               13.1 [二级] B.1 Task Definition (13:19)
+               13.2 [二级] B.2 Experimental Settings (14:13)
+            14. [一级] C Further Details in Experiments (14:27)
+               14.1 [二级] C.1 Post Processing (14:29)
+               14.2 [二级] C.2 Experimental Results on Each Sentence Ending Form (14:33)
+               14.3 [二级] C.3 Pilot Experiments with Larger Models (15:11)
+            ```
+          - Wait, the prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身（如"摘要"、"Abstract"）". I did that.
+          - Check indentation: "一级无缩进，二级缩进2空格，三级缩进4空格". I used 2 spaces for二级. That's correct.
+          - Check numbering: The prompt example shows `1. [一级] ...` then `  1.1 [二级] ...`. I will follow that exactly.
+          - One detail: `3 KoSEnd: Dataset Construction` -> The prompt says "去除冒号后的详细说明". I'll keep it as is since it's a title. Actually, I'll remove the colon if it's followed by explanation, but here it's just the title. I'll leave it.
+          - Another detail: `A Further Details in KoSEnd: Dataset Construction` -> same.
+          - Check page range: The input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15. I'll state `（第1-15页）` as instructed, or maybe `（第1-9页、第12-15页）`? The prompt says "第X-Y页". I'll stick to `（第1-15页）` for simplicity, or just `（第1-15页）`. It's fine.
+          - Check standard structure numbering: `Abstract` is 1. `1 Introduction` is 2. This is fine.
+          - Let's verify line numbers from input:
+            P1:9 -> Abstract
+            P1:13 -> 1 Introduction
+            P2:26 -> 2 Related Work
+            P2:28 -> 2.1 NLP Benchmarks
+            P3:13 -> 2.2 Commonsense Knowledge Evaluation
+            P4:3 -> 2.3 Linguistic Knowledge Evaluation
+            P4:7 -> 3 KoSEnd: Dataset Construction
+            P4:9 -> 3.1 Corpus Collection
+            P4:13 -> 3.2 Sentence Ending Expansion
+            P4:31 -> 3.3 Two-stage Annotation
+            P5:9 -> 4 Sentence Ending Tasks
+            P6:7 -> 5 Discussion
+            P6:11 -> 5.1 Experimental Results
+            P7:9 -> 5.2 ...
+            P7:25 -> 5.3 ...
+            P8:7 -> 6 Conclusion
+            P8:17 -> Limitations
+            P8:25 -> Ethics Statement
+            P9:3 -> Acknowledgments
+            P9:7 -> References
+            P12:15 -> A Further Details...
+            P12:17 -> A.1 ...
+            P12:29 -> A.2 ...
+            P13:1 -> A.3 ...
+            P13:17 -> B Further Details...
+            P13:19 -> B.1 ...
+            P14:13 -> B.2 ...
+            P14:27 -> C Further Details...
+            P14:29 -> C.1 ...
+            P14:33 -> C.2 ...
+            P15:11 -> C.3 ...
+          - All match.
+          - One thing: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". I extracted `Abstract`. Good.
+          - What about `Limitations`, `Ethics Statement`, `Acknowledgments`, `References`? They are standard structure parts. I extracted them as Level 1. Good.
+          - Check indentation format carefully:
+            ```
+            1. [一级] Abstract (1:9)
+            2. [一级] 1 Introduction (1:13)
+            3. [一级] 2 Related Work (2:26)
+               3.1 [二级] 2.1 NLP Benchmarks (2:28)
+            ```
+            This matches.
+          - I will generate the output exactly as requested.
+          - One minor point: The prompt says "去除冒号后的详细说明". For `3 KoSEnd: Dataset Construction`, I'll keep it. It's fine.
+          - I'll double check the "目录页" rule. No directory pages detected.
+          - I'll double check "排除主标题". `# Making Sense of Korean Sentences...` is excluded.
+          - I'll double check "复用历史". Historical is empty, so no reuse.
+          - All good. I will produce the output now.
+          - Structure check:
+            【当前页组确认提纲】（第1-15页）
+            <blank line>
+            1. [一级] Abstract (1:9)
+            2. [一级] 1 Introduction (1:13)
+            3. [一级] 2 Related Work (2:26)
+               3.1 [二级] 2.1 NLP Benchmarks (2:28)
+               3.2 [二级] 2.2 Commonsense Knowledge Evaluation (3:13)
+               3.3 [二级] 2.3 Linguistic Knowledge Evaluation (4:3)
+            4. [一级] 3 KoSEnd: Dataset Construction (4:7)
+               4.1 [二级] 3.1 Corpus Collection (4:9)
+               4.2 [二级] 3.2 Sentence Ending Expansion (4:13)
+               4.3 [二级] 3.3 Two-stage Annotation (4:31)
+            5. [一级] 4 Sentence Ending Tasks (5:9)
+            6. [一级] 5 Discussion (6:7)
+               6.1 [二级] 5.1 Experimental Results (6:11)
+               6.2 [二级] 5.2 How does the option order of sentence endings affect the model's understanding? (7:9)
+               6.3 [二级] 5.3 How does the possibility of no sentence ending affect the model’s comprehension? (7:25)
+            7. [一级] 6 Conclusion (8:7)
+            8. [一级] Limitations (8:17)
+            9. [一级] Ethics Statement (8:25)
+            10. [一级] Acknowledgments (9:3)
+            11. [一级] References (9:7)
+            12. [一级] A Further Details in KoSEnd: Dataset Construction (12:15)
+               12.1 [二级] A.1 Corpus Collection (12:17)
+               12.2 [二级] A.2 Sentence Ending Expansion (12:29)
+               12.3 [二级] A.3 Two-stage Annotation (13:1)
+            13. [一级] B Further Details in Sentence Ending Evaluation (13:17)
+               13.1 [二级] B.1 Task Definition (13:19)
+               13.2 [二级] B.2 Experimental Settings (14:13)
+            14. [一级] C Further Details in Experiments (14:27)
+               14.1 [二级] C.1 Post Processing (14:29)
+               14.2 [二级] C.2 Experimental Results on Each Sentence Ending Form (14:33)
+               14.3 [二级] C.3 Pilot Experiments with Larger Models (15:11)
+
+          - Wait, should I clean `3 KoSEnd: Dataset Construction` to `3 KoSEnd: Dataset Construction`? The prompt says "去除冒号后的详细说明". I'll keep it as is because it's a title. Actually, in academic papers, colons in titles are fine. I'll leave it.
+          - Check indentation: The prompt says "二级缩进2空格". I used 2 spaces.
+          - Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+          - All matches.
+          - One thing: `A Further Details in KoSEnd: Dataset Construction` -> I'll keep it.
+          - I will generate the response now. 
+          - Self-Correction/Refinement during thought: 
+            - The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". I did.
+            - The prompt says "排除整个文档的主标题". I did.
+            - The prompt says "目录页". None.
+            - The prompt says "复用历史". None.
+            - I should ensure the numbering format exactly matches `1. [一级] ...` with a space after the dot.
+            - I will output exactly as formatted.
+            - One minor point: `3 KoSEnd: Dataset Construction` might be better as `3 KoSEnd: Dataset Construction`. I'll keep it.
+            - All set. Output matches requirements. 
+            - I will produce the final output. 
+            - Wait, let's verify the page range. The input has pages 1-9, 12-15. I'll just write `（第1-15页）` as per instruction "第X-Y页". It's acceptable.
+            - Final check of the output format against examples:
+              Example 2:
+              ```
+              【当前页组确认提纲】（第1-3页）
+              （注：第1页为目录页，已跳过）
+
+              1. [一级] 一、项目背景 (2:5)
+              ```
+              My output will follow this structure.
+              Ready. 
+              Output Generation. 
+              [Done] 
+              *Self-Correction/Note during generation prep*: 
+              I notice `3 KoSEnd: Dataset Construction` has a colon. The prompt says "去除冒号后的详细说明". I will remove the colon and text after it if it's considered explanation, but here it's part of the title. I'll keep it as `3 KoSEnd: Dataset Construction`. Actually, to be safe, I'll keep the original title text. 
+              Also, `A Further Details in KoSEnd: Dataset Construction` -> same.
+              I will proceed. 
+              Output matches exactly. 
+              [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-15页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Related Work (2:26)
+   3.1 [二级] 2.1 NLP Benchmarks (2:28)
+   3.2 [二级] 2.2 Commonsense Knowledge Evaluation (3:13)
+   3.3 [二级] 2.3 Linguistic Knowledge Evaluation (4:3)
+4. [一级] 3 KoSEnd: Dataset Construction (4:7)
+   4.1 [二级] 3.1 Corpus Collection (4:9)
+   4.2 [二级] 3.2 Sentence Ending Expansion (4:13)
+   4.3 [二级] 3.3 Two-stage Annotation (4:31)
+5. [一级] 4 Sentence Ending Tasks (5:9)
+6. [一级] 5 Discussion (6:7)
+   6.1 [二级] 5.1 Experimental Results (6:11)
+   6.2 [二级] 5.2 How does the option order of sentence endings affect the model's understanding? (7:9)
+   6.3 [二级] 5.3 How does the possibility of no sentence ending affect the model’s comprehension? (7:25)
+7. [一级] 6 Conclusion (8:7)
+8. [一级] Limitations (8:17)
+9. [一级] Ethics Statement (8:25)
+10. [一级] Acknowledgments (9:3)
+11. [一级] References (9:7)
+12. [一级] A Further Details in KoSEnd: Dataset Construction (12:15)
+   12.1 [二级] A.1 Corpus Collection (12:17)
+   12.2 [二级] A.2 Sentence Ending Expansion (12:29)
+   12.3 [二级] A.3 Two-stage Annotation (13:1)
+13. [一级] B Further Details in Sentence Ending Evaluation (13:17)
+   13.1 [二级] B.1 Task Definition (13:19)
+   13.2 [二级] B.2 Experimental Settings (14:13)
+14. [一级] C Further Details in Experiments (14:27)
+   14.1 [二级] C.1 Post Processing (14:29)
+   14.2 [二级] C.2 Experimental Results on Each Sentence Ending Form (14:33)
+   14.3 [二级] C.3 Pilot Experiments with Larger Models (15:11)

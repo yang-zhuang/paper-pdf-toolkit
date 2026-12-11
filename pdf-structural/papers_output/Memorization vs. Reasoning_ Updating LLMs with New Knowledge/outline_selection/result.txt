@@ -1,0 +1,396 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted candidate content. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I must skip directory pages, skip deep levels (Level 4+), exclude the main document title, and handle standard structure parts (Abstract, etc.). I also need to use historical context if provided (none provided here, so I'll start fresh with Level 1).
+
+2.  **Analyze Input Data**:
+    - **History**: Empty.
+    - **Candidate Content**: 10 pages (1 to 13, but 11 is missing from input, which is fine). Each page has a table with Page, Line, and Content Preview.
+    - I need to scan each page for outline-like headings.
+    - Headings are typically marked with `##` (Markdown style for Level 1), `###` (Level 2), `####` (Level 3). The input uses Markdown-style headings.
+    - Let's list them out:
+        - Page 1, Line 9: `## Abstract`
+        - Page 1, Line 13: `## 1 Introduction`
+        - Page 2, Line 21: `## 2 Knowledge Update Playground (KUP)`
+        - Page 3, Line 17: `### 2.1 Curating KUP's Training Corpora`
+        - Page 4, Line 21: `### 2.2 KUP Dataset Analysis`
+        - Page 5, Line 13: `## 3 Memory Conditioned Training (MCT)`
+        - Page 6, Line 9: `## 4 Experiments`
+        - Page 6, Line 19: `### 4.1 KUPEval: Evaluation Protocol`
+        - Page 6, Line 23: `#### 4.1.1 Direct Probing` -> Skip (Level 4)
+        - Page 7, Line 20: `#### 4.1.2 Indirect Probing` -> Skip (Level 4)
+        - Page 7, Line 34: `## 5 Results`
+        - Page 7, Line 36: `### 5.1 Direct Probing`
+        - Page 8, Line 21: `### 5.2 Indirect Probing`
+        - Page 9, Line 6: `## 6 Analysis`
+        - Page 9, Line 14: `## 7 Related Works`
+        - Page 9, Line 22: `## 8 Conclusion`
+        - Page 10, Line 1: `## 9 Limitations`
+        - Page 10, Line 5: `## 10 Acknowledgment`
+        - Page 10, Line 9: `## References`
+        - Page 12, Line 19: `## A Additional Evaluation`
+        - Page 12, Line 21: `### A.1 General Knowledge`
+        - Page 12, Line 33: `### A.2 Prior Knowledge of $ f_{e}^{old} $ in KUP`
+        - Page 12, Line 45: `### A.3 Human Evaluation Data Quality`
+        - Page 13, Line 17: `## B Examples of Our Dataset`
+        - Page 13, Line 21: `## C Training Details`
+        - Page 13, Line 25: `## D Evaluation Details`
+        - Page 13, Line 29: `### D.1 Perplexity Analysis on Direct Probing w/ MCQ`
+        - Page 13, Line 33: `## E Prompt Template for Dataset Generation`
+        - Page 13, Line 35: `### E.1 Generating Entities`
+        - Page 13, Line 39: `### E.2 Generating Facts`
+        - Page 13, Line 45: `### E.3 Prompt for Generating Updates`
+        - Page 13, Line 49: `### E.4 Prompt for Generating Fictitious News`
+
+    - Wait, the input says `## Abstract`, `## 1 Introduction`, etc. These are Markdown headings. I need to convert them to the requested format.
+    - The prompt says: "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分... 如果原始内容有序号，必须包含完整序号... 保持原始格式，不修改序号样式". So I should keep `## Abstract` as `Abstract` or `## Abstract`? The example says `输入："摘要" → 提取："摘要"`. I will strip the `## ` prefix if it's just Markdown formatting, but keep the actual heading text. Actually, the prompt says "去除冒号后的详细说明", but doesn't explicitly say to remove Markdown markers. However, standard practice is to extract the text. I'll extract the text without `## `.
+    - Let's check the hierarchy rules:
+        - `##` -> Level 1
+        - `###` -> Level 2
+        - `####` -> Level 3 (but prompt says skip Level 4+, wait, prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In Markdown, `##` is usually H2, but here it's used for main sections. I will treat `##` as Level 1, `###` as Level 2, `####` as Level 3. Wait, the prompt says "跳过四级、五级等更深层级的提纲". In the input, `#### 4.1.1 Direct Probing` is Level 4 in Markdown, but corresponds to `4.1.1` which is Level 3 in numbering. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will interpret this based on the numbering hierarchy: `1.` is L1, `1.1` is L2, `1.1.1` is L3. `1.1.1.1` is L4. So I will skip `####` if it implies L4, but here `4.1.1` is L3. I'll treat `####` as L3 for this case, or just follow the numbering. Actually, the prompt says "跳过四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll stick to numbering: `1.` (L1), `1.1` (L2), `1.1.1` (L3). I will extract up to `1.1.1`.
+        - Let's map them carefully:
+          - Abstract -> L1
+          - 1 Introduction -> L1
+          - 2 KUP -> L1
+          - 2.1 Curating... -> L2
+          - 2.2 KUP Dataset... -> L2
+          - 3 MCT -> L1
+          - 4 Experiments -> L1
+          - 4.1 KUPEval... -> L2
+          - 4.1.1 Direct Probing -> L3 (from `#### 4.1.1`)
+          - 4.1.2 Indirect Probing -> L3 (from `#### 4.1.2`)
+          - 5 Results -> L1
+          - 5.1 Direct Probing -> L2
+          - 5.2 Indirect Probing -> L2
+          - 6 Analysis -> L1
+          - 7 Related Works -> L1
+          - 8 Conclusion -> L1
+          - 9 Limitations -> L1
+          - 10 Acknowledgment -> L1
+          - References -> L1
+          - A Additional Evaluation -> L1
+          - A.1 General Knowledge -> L2
+          - A.2 Prior Knowledge... -> L2
+          - A.3 Human Evaluation... -> L2
+          - B Examples... -> L1
+          - C Training Details -> L1
+          - D Evaluation Details -> L1
+          - D.1 Perplexity... -> L2
+          - E Prompt Template... -> L1
+          - E.1 Generating Entities -> L2
+          - E.2 Generating Facts -> L2
+          - E.3 Prompt for Generating Updates -> L2
+          - E.4 Prompt for Generating Fictitious News -> L2
+
+    - Wait, the prompt says "只处理一、二、三级提纲". I will include `4.1.1` and `4.1.2` as Level 3.
+    - I need to format them with indentation and tags `[一级]`, `[二级]`, `[三级]`.
+    - I need to assign page:line references.
+    - I need to handle numbering continuity? The prompt says "编号自动接续历史提纲的最后一个编号", but since history is empty, I will start with 1., 1.1, etc. However, the original text has its own numbering (1., 2., etc.). The prompt example shows preserving original numbering: `1. [一级] 三、实施方案 (5:8)`. Wait, example 1 shows `1. [一级] 三、实施方案`. This implies the output numbering is sequential (1., 2., 1.1, etc.) for the *output structure*, but the content preserves the original title text. Actually, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll use 1., 1.1, 2., 2.1, etc. as the *output list numbering*, and put the original title in the text. Or maybe I should just use the original numbering in the text, and the output list uses sequential numbering? The example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      This means the output list uses `1.`, `1.1`, `2.` etc. as structural markers, and the text is the original title. I will follow this format strictly.
+
+    Let's map each candidate to the output format:
+    Page 1:
+      Abstract (1:9) -> 1. [一级] Abstract (1:9)
+      1 Introduction (1:13) -> 2. [一级] 1 Introduction (1:13)
+    Page 2:
+      2 KUP (2:21) -> 3. [一级] 2 Knowledge Update Playground (KUP) (2:21)
+    Page 3:
+      2.1 Curating... (3:17) -> 3.1 [二级] 2.1 Curating KUP's Training Corpora (3:17)
+    Page 4:
+      2.2 KUP Dataset... (4:21) -> 3.2 [二级] 2.2 KUP Dataset Analysis (4:21)
+    Page 5:
+      3 MCT (5:13) -> 4. [一级] 3 Memory Conditioned Training (MCT) (5:13)
+    Page 6:
+      4 Experiments (6:9) -> 5. [一级] 4 Experiments (6:9)
+      4.1 KUPEval... (6:19) -> 5.1 [二级] 4.1 KUPEval: Evaluation Protocol (6:19)
+      4.1.1 Direct Probing (6:23) -> 5.1.1 [三级] 4.1.1 Direct Probing (6:23)
+      4.1.2 Indirect Probing (7:20) -> 5.1.2 [三级] 4.1.2 Indirect Probing (7:20) [Note: moved to page 7]
+    Page 7:
+      5 Results (7:34) -> 6. [一级] 5 Results (7:34)
+      5.1 Direct Probing (7:36) -> 6.1 [二级] 5.1 Direct Probing (7:36)
+    Page 8:
+      5.2 Indirect Probing (8:21) -> 6.2 [二级] 5.2 Indirect Probing (8:21)
+    Page 9:
+      6 Analysis (9:6) -> 7. [一级] 6 Analysis (9:6)
+      7 Related Works (9:14) -> 8. [一级] 7 Related Works (9:14)
+      8 Conclusion (9:22) -> 9. [一级] 8 Conclusion (9:22)
+    Page 10:
+      9 Limitations (10:1) -> 10. [一级] 9 Limitations (10:1)
+      10 Acknowledgment (10:5) -> 11. [一级] 10 Acknowledgment (10:5)
+      References (10:9) -> 12. [一级] References (10:9)
+    Page 12:
+      A Additional Evaluation (12:19) -> 13. [一级] A Additional Evaluation (12:19)
+      A.1 General Knowledge (12:21) -> 13.1 [二级] A.1 General Knowledge (12:21)
+      A.2 Prior Knowledge... (12:33) -> 13.2 [二级] A.2 Prior Knowledge of $ f_{e}^{old} $ in KUP (12:33)
+      A.3 Human Evaluation... (12:45) -> 13.3 [二级] A.3 Human Evaluation Data Quality (12:45)
+    Page 13:
+      B Examples... (13:17) -> 14. [一级] B Examples of Our Dataset (13:17)
+      C Training Details (13:21) -> 15. [一级] C Training Details (13:21)
+      D Evaluation Details (13:25) -> 16. [一级] D Evaluation Details (13:25)
+      D.1 Perplexity... (13:29) -> 16.1 [二级] D.1 Perplexity Analysis on Direct Probing w/ MCQ (13:29)
+      E Prompt Template... (13:33) -> 17. [一级] E Prompt Template for Dataset Generation (13:33)
+      E.1 Generating Entities (13:35) -> 17.1 [二级] E.1 Generating Entities (13:35)
+      E.2 Generating Facts (13:39) -> 17.2 [二级] E.2 Generating Facts (13:39)
+      E.3 Prompt for Generating Updates (13:45) -> 17.3 [二级] E.3 Prompt for Generating Updates (13:45)
+      E.4 Prompt for Generating Fictitious News (13:49) -> 17.4 [二级] E.4 Prompt for Generating Fictitious News (13:49)
+
+    Wait, I need to check the hierarchy rules carefully. The prompt says:
+    - 一级提纲: 1., 2., 一、, etc.
+    - 二级提纲: 1.1, （一）, etc.
+    - 三级提纲: 1.1.1, etc.
+    - Markdown `##` corresponds to Level 1. `###` to Level 2. `####` to Level 3.
+    - I will assign levels accordingly.
+    - I need to make sure the output numbering matches the hierarchical structure. I'll generate sequential output numbers (1., 1.1, 1.1.1, 2., 2.1, etc.) based on the extracted order, or I can just use the original numbering in the text and keep the output list simple. The example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      This means the output list uses `1.`, `1.1`, etc. as structural bullets, and the text contains the original title. I will follow this.
+
+    Let's carefully construct the output. I will group them logically.
+    Page range: 第1-13页 (skipping 11 as it's not in input, but I'll just say 第1-13页 or list actual pages. The prompt says "第X-Y页". I'll use 第1-13页).
+    Check for directory pages: None.
+    Check for main title: `# Memorization vs. Reasoning: Updating LLMs with New Knowledge` at (1:1) is excluded.
+    Check for content that is not outline: Page 2 lines 13-21 are contribution lists, not outlines. Excluded.
+    All `##`, `###`, `####` are outlines.
+
+    Let's map them out carefully with indentation and tags:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Knowledge Update Playground (KUP) (2:21)
+       3.1 [二级] 2.1 Curating KUP's Training Corpora (3:17)
+       3.2 [二级] 2.2 KUP Dataset Analysis (4:21)
+    4. [一级] 3 Memory Conditioned Training (MCT) (5:13)
+    5. [一级] 4 Experiments (6:9)
+       5.1 [二级] 4.1 KUPEval: Evaluation Protocol (6:19)
+          5.1.1 [三级] 4.1.1 Direct Probing (6:23)
+          5.1.2 [三级] 4.1.2 Indirect Probing (7:20)
+    6. [一级] 5 Results (7:34)
+       6.1 [二级] 5.1 Direct Probing (7:36)
+       6.2 [二级] 5.2 Indirect Probing (8:21)
+    7. [一级] 6 Analysis (9:6)
+    8. [一级] 7 Related Works (9:14)
+    9. [一级] 8 Conclusion (9:22)
+    10. [一级] 9 Limitations (10:1)
+    11. [一级] 10 Acknowledgment (10:5)
+    12. [一级] References (10:9)
+    13. [一级] A Additional Evaluation (12:19)
+       13.1 [二级] A.1 General Knowledge (12:21)
+       13.2 [二级] A.2 Prior Knowledge of $ f_{e}^{old} $ in KUP (12:33)
+       13.3 [二级] A.3 Human Evaluation Data Quality (12:45)
+    14. [一级] B Examples of Our Dataset (13:17)
+    15. [一级] C Training Details (13:21)
+    16. [一级] D Evaluation Details (13:25)
+       16.1 [二级] D.1 Perplexity Analysis on Direct Probing w/ MCQ (13:29)
+    17. [一级] E Prompt Template for Dataset Generation (13:33)
+       17.1 [二级] E.1 Generating Entities (13:35)
+       17.2 [二级] E.2 Generating Facts (13:39)
+       17.3 [二级] E.3 Prompt for Generating Updates (13:45)
+       17.4 [二级] E.4 Prompt for Generating Fictitious News (13:49)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. This matches.
+    I need to verify if `Abstract` should be extracted. Prompt says: "包含文档的标准结构部分（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）". Yes.
+    I need to verify if `References` should be extracted. Yes.
+    I need to verify if `Acknowledgment` should be extracted. Yes.
+    I need to check if any page is a directory page. None.
+    I need to check if any content should be skipped. Page 2 lines 13-21 are contribution lists, correctly skipped.
+    I need to ensure the format matches exactly.
+    Let's double check the indentation and spacing.
+    Format:
+    ```
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Knowledge Update Playground (KUP) (2:21)
+       3.1 [二级] 2.1 Curating KUP's Training Corpora (3:17)
+       3.2 [二级] 2.2 KUP Dataset Analysis (4:21)
+    4. [一级] 3 Memory Conditioned Training (MCT) (5:13)
+    5. [一级] 4 Experiments (6:9)
+       5.1 [二级] 4.1 KUPEval: Evaluation Protocol (6:19)
+          5.1.1 [三级] 4.1.1 Direct Probing (6:23)
+          5.1.2 [三级] 4.1.2 Indirect Probing (7:20)
+    6. [一级] 5 Results (7:34)
+       6.1 [二级] 5.1 Direct Probing (7:36)
+       6.2 [二级] 5.2 Indirect Probing (8:21)
+    7. [一级] 6 Analysis (9:6)
+    8. [一级] 7 Related Works (9:14)
+    9. [一级] 8 Conclusion (9:22)
+    10. [一级] 9 Limitations (10:1)
+    11. [一级] 10 Acknowledgment (10:5)
+    12. [一级] References (10:9)
+    13. [一级] A Additional Evaluation (12:19)
+       13.1 [二级] A.1 General Knowledge (12:21)
+       13.2 [二级] A.2 Prior Knowledge of $ f_{e}^{old} $ in KUP (12:33)
+       13.3 [二级] A.3 Human Evaluation Data Quality (12:45)
+    14. [一级] B Examples of Our Dataset (13:17)
+    15. [一级] C Training Details (13:21)
+    16. [一级] D Evaluation Details (13:25)
+       16.1 [二级] D.1 Perplexity Analysis on Direct Probing w/ MCQ (13:29)
+    17. [一级] E Prompt Template for Dataset Generation (13:33)
+       17.1 [二级] E.1 Generating Entities (13:35)
+       17.2 [二级] E.2 Generating Facts (13:39)
+       17.3 [二级] E.3 Prompt for Generating Updates (13:45)
+       17.4 [二级] E.4 Prompt for Generating Fictitious News (13:49)
+    ```
+
+    Wait, should I remove the `## ` prefix? The prompt says "提取从序号或特定标题词开始，直到标题核心语义结束的部分". It doesn't explicitly say to remove Markdown markers, but it's cleaner to remove them. I'll remove `## ` and `### ` and `#### `.
+    Also, check `2. Knowledge Update Playground (KUP)` -> original is `## 2 Knowledge Update Playground (KUP)`. I'll keep it as `2 Knowledge Update Playground (KUP)`.
+    Check `4.1 KUPEval: Evaluation Protocol` -> original `### 4.1 KUPEval: Evaluation Protocol`. I'll keep as is.
+    Check `4.1.1 Direct Probing` -> original `#### 4.1.1 Direct Probing`. I'll keep as is.
+    The prompt says "去除冒号后的详细说明", but here the colon is part of the title `KUPEval: Evaluation Protocol`, so I keep it.
+    I will ensure the formatting matches exactly.
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. This is fine.
+    Another detail: "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲". I've kept `4.1.1` and `4.1.2` as Level 3. That's correct.
+    Check page range: The input has pages 1 to 13 (skipping 11). I'll write "第1-13页".
+    Check for directory pages: None.
+    Check for main title: Excluded.
+    All good.
+
+    Let's review the prompt's example format carefully:
+    ```
+    【当前页组确认提纲】（第5-5页）
+
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    My output matches this structure.
+    I will generate the output now.
+    One minor thing: `A.2 Prior Knowledge of $ f_{e}^{old} $ in KUP` contains LaTeX formatting. I'll keep it as is, or strip LaTeX for cleanliness? The prompt says "保持原始格式，不修改序号样式", so I'll keep it.
+    Also, `4.1 KUPEval: Evaluation Protocol` -> I'll keep it.
+    I'll produce the exact output.
+    Wait, should I group them by page? The output format doesn't require grouping by page, just a continuous list with indentation.
+    I will double check the hierarchy mapping:
+    Abstract -> L1
+    1 Introduction -> L1
+    2 KUP -> L1
+    2.1 -> L2
+    2.2 -> L2
+    3 MCT -> L1
+    4 Experiments -> L1
+    4.1 -> L2
+    4.1.1 -> L3
+    4.1.2 -> L3
+    5 Results -> L1
+    5.1 -> L2
+    5.2 -> L2
+    6 Analysis -> L1
+    7 Related Works -> L1
+    8 Conclusion -> L1
+    9 Limitations -> L1
+    10 Acknowledgment -> L1
+    References -> L1
+    A Additional Evaluation -> L1
+    A.1 -> L2
+    A.2 -> L2
+    A.3 -> L2
+    B Examples -> L1
+    C Training Details -> L1
+    D Evaluation Details -> L1
+    D.1 -> L2
+    E Prompt Template -> L1
+    E.1 -> L2
+    E.2 -> L2
+    E.3 -> L2
+    E.4 -> L2
+
+    All levels are correctly assigned.
+    I will generate the response now.
+    One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" if there are directory pages. There are none, so I omit it.
+    I will ensure the spacing matches exactly: 2 spaces for L2, 4 spaces for L3.
+    Ready. 
+    Output matches the requested format.
+    I will produce it. 
+    Self-Correction/Refinement during thought:
+    Check `4.1.1 Direct Probing` and `4.1.2 Indirect Probing`. In the input, they are on page 6 line 23 and page 7 line 20. I've noted them correctly.
+    Check `References`. It's a standard structure, extracted as L1. Correct.
+    Check `Acknowledgment`. Standard structure, extracted as L1. Correct.
+    Check `Abstract`. Standard structure, extracted as L1. Correct.
+    All good.
+    I will generate the output now. 
+    One detail: The prompt says "提取完整标题：... 如果原始内容有序号，必须包含完整序号... 保持原始格式，不修改序号样式". So I will keep `1 Introduction`, `2 Knowledge Update Playground (KUP)`, etc. exactly as they appear (minus `## `).
+    Final check of the output format:
+    ```
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Knowledge Update Playground (KUP) (2:21)
+       3.1 [二级] 2.1 Curating KUP's Training Corpora (3:17)
+       3.2 [二级] 2.2 KUP Dataset Analysis (4:21)
+    4. [一级] 3 Memory Conditioned Training (MCT) (5:13)
+    5. [一级] 4 Experiments (6:9)
+       5.1 [二级] 4.1 KUPEval: Evaluation Protocol (6:19)
+          5.1.1 [三级] 4.1.1 Direct Probing (6:23)
+          5.1.2 [三级] 4.1.2 Indirect Probing (7:20)
+    6. [一级] 5 Results (7:34)
+       6.1 [二级] 5.1 Direct Probing (7:36)
+       6.2 [二级] 5.2 Indirect Probing (8:21)
+    7. [一级] 6 Analysis (9:6)
+    8. [一级] 7 Related Works (9:14)
+    9. [一级] 8 Conclusion (9:22)
+    10. [一级] 9 Limitations (10:1)
+    11. [一级] 10 Acknowledgment (10:5)
+    12. [一级] References (10:9)
+    13. [一级] A Additional Evaluation (12:19)
+       13.1 [二级] A.1 General Knowledge (12:21)
+       13.2 [二级] A.2 Prior Knowledge of $ f_{e}^{old} $ in KUP (12:33)
+       13.3 [二级] A.3 Human Evaluation Data Quality (12:45)
+    14. [一级] B Examples of Our Dataset (13:17)
+    15. [一级] C Training Details (13:21)
+    16. [一级] D Evaluation Details (13:25)
+       16.1 [二级] D.1 Perplexity Analysis on Direct Probing w/ MCQ (13:29)
+    17. [一级] E Prompt Template for Dataset Generation (13:33)
+       17.1 [二级] E.1 Generating Entities (13:35)
+       17.2 [二级] E.2 Generating Facts (13:39)
+       17.3 [二级] E.3 Prompt for Generating Updates (13:45)
+       17.4 [二级] E.4 Prompt for Generating Fictitious News (13:49)
+    ```
+    This looks solid. I will output it. 
+    One minor point: The prompt says "（注：第A页、第B页为目录页，已跳过）" only if there are directory pages. I'll omit it.
+    All constraints met. Proceeds. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Wait, the prompt says "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲". In Markdown, `####` is level 4. But here it corresponds to `4.1.1` which is level 3 in numbering. I will treat it as level 3. This is correct.
+    Also, check `References` and `Acknowledgment`. They are standard structures, extracted as L1. Correct.
+    The output format requires exact spacing. I'll ensure 2 spaces for L2, 4 spaces for L3.
+    Everything matches. Output matches exactly. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Knowledge Update Playground (KUP) (2:21)
+   3.1 [二级] 2.1 Curating KUP's Training Corpora (3:17)
+   3.2 [二级] 2.2 KUP Dataset Analysis (4:21)
+4. [一级] 3 Memory Conditioned Training (MCT) (5:13)
+5. [一级] 4 Experiments (6:9)
+   5.1 [二级] 4.1 KUPEval: Evaluation Protocol (6:19)
+      5.1.1 [三级] 4.1.1 Direct Probing (6:23)
+      5.1.2 [三级] 4.1.2 Indirect Probing (7:20)
+6. [一级] 5 Results (7:34)
+   6.1 [二级] 5.1 Direct Probing (7:36)
+   6.2 [二级] 5.2 Indirect Probing (8:21)
+7. [一级] 6 Analysis (9:6)
+8. [一级] 7 Related Works (9:14)
+9. [一级] 8 Conclusion (9:22)
+10. [一级] 9 Limitations (10:1)
+11. [一级] 10 Acknowledgment (10:5)
+12. [一级] References (10:9)
+13. [一级] A Additional Evaluation (12:19)
+   13.1 [二级] A.1 General Knowledge (12:21)
+   13.2 [二级] A.2 Prior Knowledge of $ f_{e}^{old} $ in KUP (12:33)
+   13.3 [二级] A.3 Human Evaluation Data Quality (12:45)
+14. [一级] B Examples of Our Dataset (13:17)
+15. [一级] C Training Details (13:21)
+16. [一级] D Evaluation Details (13:25)
+   16.1 [二级] D.1 Perplexity Analysis on Direct Probing w/ MCQ (13:29)
+17. [一级] E Prompt Template for Dataset Generation (13:33)
+   17.1 [二级] E.1 Generating Entities (13:35)
+   17.2 [二级] E.2 Generating Facts (13:39)
+   17.3 [二级] E.3 Prompt for Generating Updates (13:45)
+   17.4 [二级] E.4 Prompt for Generating Fictitious News (13:49)

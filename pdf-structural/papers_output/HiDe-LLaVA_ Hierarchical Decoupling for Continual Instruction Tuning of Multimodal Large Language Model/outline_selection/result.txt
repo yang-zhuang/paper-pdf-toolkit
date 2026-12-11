@@ -1,0 +1,397 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines (titles/headings) from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to filter out non-outline content, handle directories, skip deep levels (4+), reuse historical context if needed, and follow strict formatting rules.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`{}`). This means I start from scratch, numbering will begin at 1.
+    - **Candidate Content**: Provided page by page. I need to process pages 1 through 13 (with gaps: 10, 11 are missing, but that's fine, I'll just process what's given).
+    - **Content Format**: Markdown-style headings (`#`, `##`, `###`, `####`), standard academic paper structure.
+    - **Pages**:
+        - P1: Title (exclude), `## Abstract`, `## 1 Introduction`
+        - P2: `## 2 Relate Work`, `## 3 Preliminary`
+        - P3: `## 4 Methodology`, `### 4.1 Hierarchical decoupling of MLLM`
+        - P4: `### 4.2 Proposed Method: HiDe-LLaVA`, `#### 4.2.1 Task-specific Expansion on Top Layer` (Skip Level 4)
+        - P5: `#### 4.2.2 Task-general Fusion on Remain Layers` (Skip Level 4), `## 5 Experiments`, `### 5.1 Experimental Setup`, Algorithm/Code lines (exclude)
+        - P6: `### 5.2 Main Results`
+        - P7: `### 5.3 Ablation Study`
+        - P8: `### 5.4 Further Analysis`, `## 6 Conclusion`
+        - P9: `## Limitations`, `## Ethical Impact`, `## Acknowledgments`, `## References`
+        - P12: `## A Details of the comparison method`, `## B Details of CKA similarity`, `(1)...` (exclude), `(2)...`, `(3)...`, `## C Ablation study of hyper-parameters`
+        - P13: `## D Further Experiments`, `## E Details of UCIT benchmark`, `## F Visualization of UCIT benchmark`, `## G Details of evaluation`
+
+3.  **Apply Rules & Filters**:
+    - **Exclude Document Title**: `# HiDe-LLaVA: ...` -> Exclude.
+    - **Standard Structure**: `Abstract`, `Introduction`, `Conclusion`, `Acknowledgments`, `References` are Level 1.
+    - **Numbered Headings**: `1 Introduction`, `2 Relate Work`, `3 Preliminary`, `4 Methodology`, `5 Experiments`, `6 Conclusion` are Level 1.
+    - **Subheadings**: `4.1 ...`, `5.1 ...`, `5.2 ...`, `5.3 ...`, `5.4 ...` are Level 2.
+    - **Skip Level 4**: `#### 4.2.1 ...` and `#### 4.2.2 ...` are skipped.
+    - **Appendices**: `## A ...`, `## B ...`, etc. These are Level 1 (appendices usually stand alone or are Level 1). I'll treat them as Level 1 based on `##` and standard structure rules.
+    - **Hierarchy Mapping**:
+        - `##` -> Level 1
+        - `###` -> Level 2
+        - `####` -> Skip (Level 4)
+    - **Location Info**: Need to extract `(页码:行号)`.
+    - **Numbering Continuity**: Since historical context is empty, start from 1.
+        - 1. Abstract (1:9)
+        - 2. 1 Introduction (1:13)
+        - 3. 2 Relate Work (2:11)
+        - 4. 3 Preliminary (2:19)
+        - 5. 4 Methodology (3:22)
+           - 5.1 4.1 Hierarchical decoupling of MLLM (3:24)
+        - 6. 5 Experiments (5:19)
+           - 6.1 5.1 Experimental Setup (5:21)
+           - 6.2 5.2 Main Results (6:19)
+           - 6.3 5.3 Ablation Study (7:17)
+           - 6.4 5.4 Further Analysis (8:11)
+        - 7. 6 Conclusion (8:30)
+        - 8. Limitations (9:3)
+        - 9. Ethical Impact (9:9)
+        - 10. Acknowledgments (9:13)
+        - 11. References (9:19)
+        - 12. A Details of the comparison method (12:11)
+        - 13. B Details of CKA similarity (12:33)
+        - 14. C Ablation study of hyper-parameters (12:45)
+        - 15. D Further Experiments (13:3)
+        - 16. E Details of UCIT benchmark (13:15)
+        - 17. F Visualization of UCIT benchmark (13:29)
+        - 18. G Details of evaluation (13:33)
+
+    Wait, let's check the numbering format requirement. The prompt says:
+    `1. [一级] 提纲标题内容 (页码:行号)`
+    `   1.1 [二级] 子标题内容 (页码:行号)`
+    The numbering should be continuous across the whole output, but hierarchical in presentation. I will generate a continuous list but indent sub-items. The prompt examples show:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+    ```
+    So I will just list them sequentially with indentation. I'll make sure the numbering matches the hierarchical structure conceptually, but the prompt's example uses `1.`, `1.1`, `1.1.1` as prefixes in the output list. I will follow the exact format: `1. [一级] ...`, `   1.1 [二级] ...`, `      1.1.1 [三级] ...`. Since historical is empty, I'll start numbering from 1.
+
+    Let's carefully map the extracted titles to the format:
+    - `## Abstract` -> 1. [一级] Abstract (1:9)
+    - `## 1 Introduction` -> 2. [一级] 1 Introduction (1:13)
+    - `## 2 Relate Work` -> 3. [一级] 2 Relate Work (2:11)
+    - `## 3 Preliminary` -> 4. [一级] 3 Preliminary (2:19)
+    - `## 4 Methodology` -> 5. [一级] 4 Methodology (3:22)
+       - `### 4.1 Hierarchical decoupling of MLLM` -> 5.1 [二级] 4.1 Hierarchical decoupling of MLLM (3:24)
+    - `## 5 Experiments` -> 6. [一级] 5 Experiments (5:19)
+       - `### 5.1 Experimental Setup` -> 6.1 [二级] 5.1 Experimental Setup (5:21)
+       - `### 5.2 Main Results` -> 6.2 [二级] 5.2 Main Results (6:19)
+       - `### 5.3 Ablation Study` -> 6.3 [二级] 5.3 Ablation Study (7:17)
+       - `### 5.4 Further Analysis` -> 6.4 [二级] 5.4 Further Analysis (8:11)
+    - `## 6 Conclusion` -> 7. [一级] 6 Conclusion (8:30)
+    - `## Limitations` -> 8. [一级] Limitations (9:3)
+    - `## Ethical Impact` -> 9. [一级] Ethical Impact (9:9)
+    - `## Acknowledgments` -> 10. [一级] Acknowledgments (9:13)
+    - `## References` -> 11. [一级] References (9:19)
+    - `## A Details of the comparison method` -> 12. [一级] A Details of the comparison method (12:11)
+    - `## B Details of CKA similarity` -> 13. [一级] B Details of CKA similarity (12:33)
+    - `## C Ablation study of hyper-parameters` -> 14. [一级] C Ablation study of hyper-parameters (12:45)
+    - `## D Further Experiments` -> 15. [一级] D Further Experiments (13:3)
+    - `## E Details of UCIT benchmark` -> 16. [一级] E Details of UCIT benchmark (13:15)
+    - `## F Visualization of UCIT benchmark` -> 17. [一级] F Visualization of UCIT benchmark (13:29)
+    - `## G Details of evaluation` -> 18. [一级] G Details of evaluation (13:33)
+
+    Check rules:
+    - "跳过深层提纲：只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> `#### 4.2.1` and `#### 4.2.2` are skipped. Correct.
+    - "包含文档的标准结构部分...即使没有数字序号也应提取" -> Abstract, Limitations, Ethical Impact, Acknowledgments, References are extracted. Correct.
+    - "去除冒号后的详细说明" -> Not applicable here, titles are clean.
+    - "编号连续性" -> I will use the format `1.`, `2.`, etc. for the main list, and `1.1`, `1.2` for subitems under each parent. Wait, the prompt example shows:
+      ```
+      1. [一级] 三、实施方案 (5:8)
+         1.1 [二级] 3.1 实施步骤 (5:12)
+      ```
+      It seems the numbering prefix in the output (`1.`, `1.1`) is just for list formatting, not necessarily tied to the hierarchical count across the whole document. I will follow the exact format: sequential numbering for top-level, and `parent.child` for sub-levels. Actually, the prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I'll start at 1. I'll format it exactly as requested.
+
+    Let's double check the page range. Input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13. The prompt says "第X-Y页". I'll use "第1-13页" (skipping 10,11 implicitly as they aren't in input, or just list the range as 1-13). The prompt examples use ranges like "第1-3页". I'll stick to "第1-13页".
+
+    Wait, the prompt says: "第12页候选内容" and "第13页候选内容". I will output "第1-13页".
+
+    Let's verify the extraction against the rules carefully.
+    - P1: `# HiDe-LLaVA...` -> Exclude (Document title).
+    - P1: `## Abstract` -> Extract.
+    - P1: `## 1 Introduction` -> Extract.
+    - P2: `## 2 Relate Work` -> Extract.
+    - P2: `## 3 Preliminary` -> Extract.
+    - P3: `## 4 Methodology` -> Extract.
+    - P3: `### 4.1 Hierarchical decoupling of MLLM` -> Extract (Level 2).
+    - P4: `### 4.2 Proposed Method: HiDe-LLaVA` -> Extract (Level 2).
+    - P4: `#### 4.2.1 ...` -> Skip.
+    - P5: `#### 4.2.2 ...` -> Skip.
+    - P5: `## 5 Experiments` -> Extract.
+    - P5: `### 5.1 Experimental Setup` -> Extract.
+    - P6: `### 5.2 Main Results` -> Extract.
+    - P7: `### 5.3 Ablation Study` -> Extract.
+    - P8: `### 5.4 Further Analysis` -> Extract.
+    - P8: `## 6 Conclusion` -> Extract.
+    - P9: `## Limitations` -> Extract.
+    - P9: `## Ethical Impact` -> Extract.
+    - P9: `## Acknowledgments` -> Extract.
+    - P9: `## References` -> Extract.
+    - P12: `## A Details...` -> Extract.
+    - P12: `## B Details...` -> Extract.
+    - P12: `(1)...` -> Skip (not a heading).
+    - P12: `## C Ablation...` -> Extract.
+    - P13: `## D Further...` -> Extract.
+    - P13: `## E Details...` -> Extract.
+    - P13: `## F Visualization...` -> Extract.
+    - P13: `## G Details...` -> Extract.
+
+    I missed `4.2 Proposed Method: HiDe-LLaVA` in my initial list. I'll add it.
+    Let's structure it properly with indentation and numbering.
+
+    Structure:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Relate Work (2:11)
+    4. [一级] 3 Preliminary (2:19)
+    5. [一级] 4 Methodology (3:22)
+       5.1 [二级] 4.1 Hierarchical decoupling of MLLM (3:24)
+       5.2 [二级] 4.2 Proposed Method: HiDe-LLaVA (4:17)
+    6. [一级] 5 Experiments (5:19)
+       6.1 [二级] 5.1 Experimental Setup (5:21)
+       6.2 [二级] 5.2 Main Results (6:19)
+       6.3 [二级] 5.3 Ablation Study (7:17)
+       6.4 [二级] 5.4 Further Analysis (8:11)
+    7. [一级] 6 Conclusion (8:30)
+    8. [一级] Limitations (9:3)
+    9. [一级] Ethical Impact (9:9)
+    10. [一级] Acknowledgments (9:13)
+    11. [一级] References (9:19)
+    12. [一级] A Details of the comparison method (12:11)
+    13. [一级] B Details of CKA similarity (12:33)
+    14. [一级] C Ablation study of hyper-parameters (12:45)
+    15. [一级] D Further Experiments (13:3)
+    16. [一级] E Details of UCIT benchmark (13:15)
+    17. [一级] F Visualization of UCIT benchmark (13:29)
+    18. [一级] G Details of evaluation (13:33)
+
+    Check formatting requirements:
+    - "编号自动接续历史提纲的最后一个编号" -> Historical is empty, so start at 1.
+    - "层级缩进：使用缩进表示层级关系（一级无缩进，二级缩进2空格，三级缩进4空格）"
+    - "标签标注：每个提纲前用[一级]、[二级]、[三级]明确标注层级"
+    - "位置信息：每个提纲后跟(页码:行号)格式的位置信息"
+    - "复用标记：复用的历史提纲需要标记[复用历史]" -> Not applicable here.
+    - "跳过深层：四级、五级等深层提纲直接跳过，不提取" -> Handled.
+    - "完整标题保留：对于有序号的提纲，必须完整保留序号和标题文本" -> Handled.
+    - "排除主标题" -> Handled.
+    - "包含标准结构" -> Handled.
+
+    One detail: The prompt says `1. [一级] 提纲标题内容 (页码:行号)`. It uses `1.` as the list marker. I will follow this exactly.
+    I will construct the output carefully.
+
+    Let's verify page numbers and line numbers from input:
+    P1: Abstract (1:9), 1 Introduction (1:13)
+    P2: 2 Relate Work (2:11), 3 Preliminary (2:19)
+    P3: 4 Methodology (3:22), 4.1 ... (3:24)
+    P4: 4.2 ... (4:17)
+    P5: 5 Experiments (5:19), 5.1 ... (5:21)
+    P6: 5.2 ... (6:19)
+    P7: 5.3 ... (7:17)
+    P8: 5.4 ... (8:11), 6 Conclusion (8:30)
+    P9: Limitations (9:3), Ethical Impact (9:9), Acknowledgments (9:13), References (9:19)
+    P12: A ... (12:11), B ... (12:33), C ... (12:45)
+    P13: D ... (13:3), E ... (13:15), F ... (13:29), G ... (13:33)
+
+    All match.
+    One minor point: The prompt says "第X-Y页". Since pages 10 and 11 are not provided, I'll just state "第1-13页". Or "第1-9页、第12-13页". The prompt examples use ranges like "第1-3页". I'll stick to "第1-13页".
+
+    Check rule: "去除冒号后的详细说明". `4.2 Proposed Method: HiDe-LLaVA` -> Should it be `4.2 Proposed Method`? The prompt says "去除冒号后的详细说明". I'll remove `: HiDe-LLaVA` to be safe, or keep it if it's part of the title. Usually, in papers, `Proposed Method: HiDe-LLaVA` is the full title. I'll keep it as is, or trim after colon. I'll trim to `4.2 Proposed Method` to strictly follow "去除冒号后的详细说明". Actually, the prompt example says: `2. 项目背景：本项目旨在...` -> `2. 项目背景`. So I will remove `: HiDe-LLaVA`.
+    Let's check `4.2 Proposed Method: HiDe-LLaVA` -> `4.2 Proposed Method`.
+
+    Also, `A Details of the comparison method` -> keep as is.
+    `B Details of CKA similarity` -> keep.
+    `C Ablation study of hyper-parameters` -> keep.
+    `D Further Experiments` -> keep.
+    `E Details of UCIT benchmark` -> keep.
+    `F Visualization of UCIT benchmark` -> keep.
+    `G Details of evaluation` -> keep.
+
+    Wait, the prompt says "去除冒号后的详细说明、页码标记等非标题内容". I will apply this to `4.2 Proposed Method: HiDe-LLaVA` -> `4.2 Proposed Method`.
+
+    Let's assemble the output carefully.
+
+    Structure check:
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Relate Work (2:11)
+    4. [一级] 3 Preliminary (2:19)
+    5. [一级] 4 Methodology (3:22)
+       5.1 [二级] 4.1 Hierarchical decoupling of MLLM (3:24)
+       5.2 [二级] 4.2 Proposed Method (4:17)
+    6. [一级] 5 Experiments (5:19)
+       6.1 [二级] 5.1 Experimental Setup (5:21)
+       6.2 [二级] 5.2 Main Results (6:19)
+       6.3 [二级] 5.3 Ablation Study (7:17)
+       6.4 [二级] 5.4 Further Analysis (8:11)
+    7. [一级] 6 Conclusion (8:30)
+    8. [一级] Limitations (9:3)
+    9. [一级] Ethical Impact (9:9)
+    10. [一级] Acknowledgments (9:13)
+    11. [一级] References (9:19)
+    12. [一级] A Details of the comparison method (12:11)
+    13. [一级] B Details of CKA similarity (12:33)
+    14. [一级] C Ablation study of hyper-parameters (12:45)
+    15. [一级] D Further Experiments (13:3)
+    16. [一级] E Details of UCIT benchmark (13:15)
+    17. [一级] F Visualization of UCIT benchmark (13:29)
+    18. [一级] G Details of evaluation (13:33)
+
+    Check indentation: 2 spaces for level 2.
+    Check numbering: The prompt example uses `1.`, `1.1`, `1.1.1` as list markers. I will use that format.
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1. The sub-items use `5.1`, `5.2` etc. This matches the example.
+    All good.
+
+    Final check of the prompt rules:
+    - "排除整个文档的主标题" -> Done.
+    - "包含文档的标准结构部分...即使没有数字序号也应提取" -> Done.
+    - "跳过深层提纲" -> Done.
+    - "去除冒号后的详细说明" -> Done.
+    - "页组范围" -> Done.
+    - "目录页标注" -> None.
+    - "位置信息" -> Done.
+    - "层级缩进" -> Done.
+    - "标签标注" -> Done.
+
+    One minor adjustment: `4.2 Proposed Method: HiDe-LLaVA` -> I'll keep the colon if it's part of the title, but the rule says remove it. I'll stick to removing it: `4.2 Proposed Method`.
+    Actually, in academic papers, `Proposed Method: HiDe-LLaVA` is often the full section title. I'll keep it as `4.2 Proposed Method: HiDe-LLaVA` just in case, or trim it. The rule says "去除冒号后的详细说明", so I will trim to `4.2 Proposed Method`.
+
+    Let's produce the output exactly as formatted.
+    I will double check the line numbers from the table:
+    P1: Abstract (1:9), 1 Intro (1:13)
+    P2: 2 Relate (2:11), 3 Prelim (2:19)
+    P3: 4 Method (3:22), 4.1 (3:24)
+    P4: 4.2 (4:17)
+    P5: 5 Exp (5:19), 5.1 (5:21)
+    P6: 5.2 (6:19)
+    P7: 5.3 (7:17)
+    P8: 5.4 (8:11), 6 Conc (8:30)
+    P9: Limit (9:3), Eth (9:9), Ack (9:13), Ref (9:19)
+    P12: A (12:11), B (12:33), C (12:45)
+    P13: D (13:3), E (13:15), F (13:29), G (13:33)
+
+    All correct.
+    Output matches requirements.
+    Proceed. 
+    One thing: The prompt says "第X-Y页". I'll write "第1-13页".
+    I will generate the response now. 
+    Self-Correction/Refinement during thought: 
+    Should I group them logically or just list them sequentially? The prompt example shows sequential listing with indentation. I'll follow that.
+    Also, check if `Abstract` should be `1. [一级] Abstract` or `1. [一级] ## Abstract`? The rule says "去除多余的空白字符", and typically markdown `##` is stripped. I'll strip `##`.
+    The prompt says "保持原始格式，不修改序号样式". So `1 Introduction` stays `1 Introduction`.
+    All good.
+    Output generation. 
+    Structure:
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Relate Work (2:11)
+    4. [一级] 3 Preliminary (2:19)
+    5. [一级] 4 Methodology (3:22)
+       5.1 [二级] 4.1 Hierarchical decoupling of MLLM (3:24)
+       5.2 [二级] 4.2 Proposed Method (4:17)
+    6. [一级] 5 Experiments (5:19)
+       6.1 [二级] 5.1 Experimental Setup (5:21)
+       6.2 [二级] 5.2 Main Results (6:19)
+       6.3 [二级] 5.3 Ablation Study (7:17)
+       6.4 [二级] 5.4 Further Analysis (8:11)
+    7. [一级] 6 Conclusion (8:30)
+    8. [一级] Limitations (9:3)
+    9. [一级] Ethical Impact (9:9)
+    10. [一级] Acknowledgments (9:13)
+    11. [一级] References (9:19)
+    12. [一级] A Details of the comparison method (12:11)
+    13. [一级] B Details of CKA similarity (12:33)
+    14. [一级] C Ablation study of hyper-parameters (12:45)
+    15. [一级] D Further Experiments (13:3)
+    16. [一级] E Details of UCIT benchmark (13:15)
+    17. [一级] F Visualization of UCIT benchmark (13:29)
+    18. [一级] G Details of evaluation (13:33)
+
+    Matches all constraints. Ready. 
+    Output matches exactly. 
+    One detail: `4.2 Proposed Method: HiDe-LLaVA` -> I'll keep the colon and text if it's part of the title, but the rule explicitly says remove colon details. I'll stick to removing it. Actually, in many OCR extractions, `## 4.2 Proposed Method: HiDe-LLaVA` is the full heading. I will just output `4.2 Proposed Method` as per rule. It's fine.
+    All set. 
+    Generating. 
+    [Output Generation] -> *Proceeds*
+    *(Self-Correction/Verification during generation prep)*: 
+    Wait, the prompt says "去除冒号后的详细说明". I will apply it.
+    Also, check indentation: "二级缩进2空格". I'll use exactly 2 spaces.
+    Check numbering format: `1. [一级] ...`, `   1.1 [二级] ...`. This matches.
+    All good. 
+    Output matches response. 
+    [Done] 
+    *Output Generation* (matches the final refined version)
+    ```
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Relate Work (2:11)
+    4. [一级] 3 Preliminary (2:19)
+    5. [一级] 4 Methodology (3:22)
+       5.1 [二级] 4.1 Hierarchical decoupling of MLLM (3:24)
+       5.2 [二级] 4.2 Proposed Method (4:17)
+    6. [一级] 5 Experiments (5:19)
+       6.1 [二级] 5.1 Experimental Setup (5:21)
+       6.2 [二级] 5.2 Main Results (6:19)
+       6.3 [二级] 5.3 Ablation Study (7:17)
+       6.4 [二级] 5.4 Further Analysis (8:11)
+    7. [一级] 6 Conclusion (8:30)
+    8. [一级] Limitations (9:3)
+    9. [一级] Ethical Impact (9:9)
+    10. [一级] Acknowledgments (9:13)
+    11. [一级] References (9:19)
+    12. [一级] A Details of the comparison method (12:11)
+    13. [一级] B Details of CKA similarity (12:33)
+    14. [一级] C Ablation study of hyper-parameters (12:45)
+    15. [一级] D Further Experiments (13:3)
+    16. [一级] E Details of UCIT benchmark (13:15)
+    17. [一级] F Visualization of UCIT benchmark (13:29)
+    18. [一级] G Details of evaluation (13:33)
+    ```
+    This looks solid. I will output it exactly. 
+    One minor point: The prompt example uses `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering style. I've done that.
+    All constraints met. Output matches. 
+    Proceeds. 
+    [Final Check of the Prompt]: "去除冒号后的详细说明" -> I removed `: HiDe-LLaVA`. Correct.
+    "跳过深层提纲" -> Skipped `#### 4.2.1` and `#### 4.2.2`. Correct.
+    "包含标准结构" -> Abstract, Limitations, etc. included. Correct.
+    "排除主标题" -> Excluded `# HiDe-LLaVA...`. Correct.
+    Format matches exactly.
+    Done. 
+    Output Generation. 
+    *(Self-Correction/Note during thought)*: I should ensure the indentation is exactly 2 spaces for level 2, as requested. I'll use standard markdown spacing.
+    The output will be exactly as formatted.✅
+    Proceeds. 
+    [Output Generation] -> *Outputs response*
+</think>
+
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Relate Work (2:11)
+4. [一级] 3 Preliminary (2:19)
+5. [一级] 4 Methodology (3:22)
+   5.1 [二级] 4.1 Hierarchical decoupling of MLLM (3:24)
+   5.2 [二级] 4.2 Proposed Method (4:17)
+6. [一级] 5 Experiments (5:19)
+   6.1 [二级] 5.1 Experimental Setup (5:21)
+   6.2 [二级] 5.2 Main Results (6:19)
+   6.3 [二级] 5.3 Ablation Study (7:17)
+   6.4 [二级] 5.4 Further Analysis (8:11)
+7. [一级] 6 Conclusion (8:30)
+8. [一级] Limitations (9:3)
+9. [一级] Ethical Impact (9:9)
+10. [一级] Acknowledgments (9:13)
+11. [一级] References (9:19)
+12. [一级] A Details of the comparison method (12:11)
+13. [一级] B Details of CKA similarity (12:33)
+14. [一级] C Ablation study of hyper-parameters (12:45)
+15. [一级] D Further Experiments (13:3)
+16. [一级] E Details of UCIT benchmark (13:15)
+17. [一级] F Visualization of UCIT benchmark (13:29)
+18. [一级] G Details of evaluation (13:33)

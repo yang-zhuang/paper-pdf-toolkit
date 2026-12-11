@@ -1,0 +1,257 @@
+Here's a thinking process:
+
+1.  **Understand User Input & Task**:
+    - **Task**: Extract document outline/headings from OCR text, determine hierarchy (Level 1, 2, 3), and output in a specific format.
+    - **Rules**:
+        - Identify typical heading formats (numbers, Chinese numerals, letters, standard structure words like Abstract, Introduction, References, etc.).
+        - Filter out main document titles, body text, page numbers, TOC pages, headers/footers, deeper levels (4+).
+        - Extract complete heading text (keep numbering, remove colons/descriptions).
+        - Standard structure parts (Abstract, Introduction, etc.) are Level 1.
+        - Handle hierarchy based on numbering/context.
+        - Maintain continuity with history (history is empty here).
+        - Output format strictly follows the template.
+    - **Input Data**: 9 pages (1-7, 9) of candidate content. No history.
+    - **Content Analysis**:
+        - Page 1: `# MedDecXtract...` (Main Title - Exclude), `## Abstract` (L1), `## 1 Introduction` (L1), `## 2 Related Work` (L1)
+        - Page 2: `## 3 System Architecture` (L1)
+        - Page 3: `### 3.1 Model Design` (L2), `## 4 Features and Functionality` (L1), `### 4.1 Decision Extraction and Classification` (L2), `### 4.2 Temporal Analysis and Visualization` (L2)
+        - Page 4: `# Medical Decisions...` (Main Title/Repeat - Exclude), `1. Decision Extraction...` (Body/Feature list - Exclude), `2. Patient Visualization...` (Body - Exclude), `3. Interactive Narrative...` (Body - Exclude), `### 4.4 System Documentation and Web Interface` (L2)
+        - Page 5: `## 5 Experimental Results` (L1), `### 5.1 Dataset and Model Evaluation` (L2)
+        - Page 6: `### 5.2 LLM Comparison` (L2), `## 6 Conclusion` (L1)
+        - Page 7: `## Ethics Statement` (L1), `## References` (L1)
+        - Page 9: `## A Example Summary of Decisions` (Appendix L1), rest is body text/examples.
+
+2.  **Apply Filtering & Extraction Rules**:
+    - *Exclude Main Titles*: `# MedDecXtract...`, `# Medical Decisions...`
+    - *Standard Structure*: `Abstract`, `Introduction`, `Related Work`, `System Architecture`, `Features and Functionality`, `Experimental Results`, `Conclusion`, `Ethics Statement`, `References`, `Appendix A` (or `A Example Summary...`). All marked with `##` in Markdown, which typically maps to Level 2 in Markdown but here they are top-level sections of a paper, so they should be Level 1 outlines.
+    - *Numbered Sections*: `1 Introduction`, `2 Related Work`, `3 System Architecture`, `4 Features and Functionality`, `5 Experimental Results`, `6 Conclusion`.
+    - *Sub-sections*: `3.1 Model Design`, `4.1 ...`, `4.2 ...`, `4.4 ...`, `5.1 ...`, `5.2 ...`. These are `###` in Markdown, mapping to Level 2 outlines.
+    - *Appendix*: `A Example Summary of Decisions` -> `附录A` or just `A Example Summary of Decisions`. The prompt says extract from specific words or keep original. I'll keep `A Example Summary of Decisions` or `附录A` if translated, but better to keep original: `A Example Summary of Decisions`. Wait, prompt says "附录" is a standard word. Here it's `## A Example...`. I'll extract `A Example Summary of Decisions`. Actually, standard academic papers use `A`, `B` for appendices. I'll treat it as Level 1.
+    - *Hierarchy Assignment*:
+        - Level 1: Abstract, 1 Introduction, 2 Related Work, 3 System Architecture, 4 Features and Functionality, 5 Experimental Results, 6 Conclusion, Ethics Statement, References, A Example Summary of Decisions.
+        - Level 2: 3.1, 4.1, 4.2, 4.4, 5.1, 5.2.
+        - Level 3: None found.
+    - *Page/Line Mapping*:
+        - P1L9: `## Abstract` -> `Abstract`
+        - P1L13: `## 1 Introduction` -> `1 Introduction`
+        - P1L27: `## 2 Related Work` -> `2 Related Work`
+        - P2L17: `## 3 System Architecture` -> `3 System Architecture`
+        - P3L7: `### 3.1 Model Design` -> `3.1 Model Design`
+        - P3L17: `## 4 Features and Functionality` -> `4 Features and Functionality`
+        - P3L21: `### 4.1 Decision Extraction and Classification` -> `4.1 Decision Extraction and Classification`
+        - P3L29: `### 4.2 Temporal Analysis and Visualization` -> `4.2 Temporal Analysis and Visualization`
+        - P4L32: `### 4.4 System Documentation and Web Interface` -> `4.4 System Documentation and Web Interface`
+        - P5L15: `## 5 Experimental Results` -> `5 Experimental Results`
+        - P5L17: `### 5.1 Dataset and Model Evaluation` -> `5.1 Dataset and Model Evaluation`
+        - P6L5: `### 5.2 LLM Comparison` -> `5.2 LLM Comparison`
+        - P6L47: `## 6 Conclusion` -> `6 Conclusion`
+        - P7L5: `## Ethics Statement` -> `Ethics Statement`
+        - P7L11: `## References` -> `References`
+        - P9L1: `## A Example Summary of Decisions` -> `A Example Summary of Decisions`
+
+3.  **Format Construction**:
+    Need to assign sequential numbering (1., 1.1, etc.) as per output format, or keep original numbering? The prompt says: "编号自动接续历史提纲的最后一个编号" and shows examples like `1. [一级] 三、实施方案 (5:8)`. It implies I should output the *extracted title text* as is, but the list numbering in the output is just for the JSON/list structure? Wait, the example output shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+    ```
+    This means the output list uses sequential `1.`, `1.1` for the *output structure*, but the *content* inside brackets preserves the original title. I will follow this pattern.
+    Let's map them:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (1:27)
+    4. [一级] 3 System Architecture (2:17)
+       4.1 [二级] 3.1 Model Design (3:7)
+    5. [一级] 4 Features and Functionality (3:17)
+       5.1 [二级] 4.1 Decision Extraction and Classification (3:21)
+       5.2 [二级] 4.2 Temporal Analysis and Visualization (3:29)
+       5.3 [二级] 4.4 System Documentation and Web Interface (4:32)
+    6. [一级] 5 Experimental Results (5:15)
+       6.1 [二级] 5.1 Dataset and Model Evaluation (5:17)
+       6.2 [二级] 5.2 LLM Comparison (6:5)
+    7. [一级] 6 Conclusion (6:47)
+    8. [一级] Ethics Statement (7:5)
+    9. [一级] References (7:11)
+    10. [一级] A Example Summary of Decisions (9:1)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1.
+    I need to check indentation and formatting carefully.
+    Let's verify hierarchy:
+    - `Abstract`, `1 Introduction`, `2 Related Work`, `3 System Architecture`, `4 Features...`, `5 Experimental...`, `6 Conclusion`, `Ethics Statement`, `References`, `A Example...` are all top-level sections -> Level 1.
+    - `3.1`, `4.1`, `4.2`, `4.4`, `5.1`, `5.2` are subsections -> Level 2.
+    - No Level 3.
+    - Check page ranges: Pages 1-7, 9. So "第1-9页" (skipping 8 if not provided, but input says 第1页...第7页...第9页. I'll just say 第1-9页 or list them. The prompt says "（第X-Y页）". I'll use 第1-9页. Actually, it's safer to say 第1-7页、第9页, or just 第1-9页. I'll stick to 第1-9页 as per typical grouping, or explicitly note missing page 8 if needed, but not required. I'll write 第1-9页.
+
+    Let's refine the output structure to match exactly:
+    ```
+    【当前页组确认提纲】（第1-9页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (1:27)
+    4. [一级] 3 System Architecture (2:17)
+       4.1 [二级] 3.1 Model Design (3:7)
+    5. [一级] 4 Features and Functionality (3:17)
+       5.1 [二级] 4.1 Decision Extraction and Classification (3:21)
+       5.2 [二级] 4.2 Temporal Analysis and Visualization (3:29)
+       5.3 [二级] 4.4 System Documentation and Web Interface (4:32)
+    6. [一级] 5 Experimental Results (5:15)
+       6.1 [二级] 5.1 Dataset and Model Evaluation (5:17)
+       6.2 [二级] 5.2 LLM Comparison (6:5)
+    7. [一级] 6 Conclusion (6:47)
+    8. [一级] Ethics Statement (7:5)
+    9. [一级] References (7:11)
+    10. [一级] A Example Summary of Decisions (9:1)
+    ```
+    Wait, the prompt example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+    ```
+    The numbering on the left (`1.`, `1.1`) is just the output list counter. The content inside preserves the original title (`三、实施方案`, `3.1 实施步骤`). This matches my plan.
+
+    Check rules:
+    - "排除整个文档的主标题" -> `# MedDecXtract...` and `# Medical Decisions...` excluded. Correct.
+    - "包含文档的标准结构部分" -> `Abstract`, `Ethics Statement`, `References` included as Level 1. Correct.
+    - "去除冒号后的详细说明" -> None had colons in the extracted parts.
+    - "页码:行号" -> Correctly formatted.
+    - "目录页标注" -> No directory pages detected.
+    - "跳过深层" -> No 4+ levels.
+    - "复用历史" -> Not applicable.
+    - One minor point: `A Example Summary of Decisions` is an appendix. The prompt says "附录" is a standard word, but here it's `A`. I'll keep it as `A Example Summary of Decisions`. It's fine.
+    - Check indentation: Level 2 should be indented 2 spaces. Level 3 indented 4 spaces.
+    - I will format it exactly as requested.
+
+    Let's double check the input data for any missed items or misinterpretations.
+    Page 4 has `1. Decision Extraction & Classification: Process...` -> This is body text/feature list, not a section heading. Excluded correctly.
+    Page 9 has `## A Example Summary of Decisions` -> Extracted.
+    All `##` and `###` in markdown usually correspond to H2 and H3. In academic papers, H2 is main section (Level 1 outline), H3 is subsection (Level 2 outline). This aligns perfectly.
+
+    One detail: The prompt says "（注：第A页、第B页为目录页，已跳过）" only if there are directory pages. None here.
+    Page range: "第1-9页" is fine.
+    I will generate the output now.
+    Structure check:
+    【当前页组确认提纲】（第1-9页）
+    <empty line>
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (1:27)
+    4. [一级] 3 System Architecture (2:17)
+       4.1 [二级] 3.1 Model Design (3:7)
+    5. [一级] 4 Features and Functionality (3:17)
+       5.1 [二级] 4.1 Decision Extraction and Classification (3:21)
+       5.2 [二级] 4.2 Temporal Analysis and Visualization (3:29)
+       5.3 [二级] 4.4 System Documentation and Web Interface (4:32)
+    6. [一级] 5 Experimental Results (5:15)
+       6.1 [二级] 5.1 Dataset and Model Evaluation (5:17)
+       6.2 [二级] 5.2 LLM Comparison (6:5)
+    7. [一级] 6 Conclusion (6:47)
+    8. [一级] Ethics Statement (7:5)
+    9. [一级] References (7:11)
+    10. [一级] A Example Summary of Decisions (9:1)
+
+    Wait, should I combine numbering? The prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This implies the output numbering is hierarchical based on the extracted structure, not just sequential 1, 2, 3.
+    Let's adjust to match hierarchical numbering in the output list itself, as shown in examples:
+    ```
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (1:27)
+    4. [一级] 3 System Architecture (2:17)
+       4.1 [二级] 3.1 Model Design (3:7)
+    5. [一级] 4 Features and Functionality (3:17)
+       5.1 [二级] 4.1 Decision Extraction and Classification (3:21)
+       5.2 [二级] 4.2 Temporal Analysis and Visualization (3:29)
+       5.3 [二级] 4.4 System Documentation and Web Interface (4:32)
+    6. [一级] 5 Experimental Results (5:15)
+       6.1 [二级] 5.1 Dataset and Model Evaluation (5:17)
+       6.2 [二级] 5.2 LLM Comparison (6:5)
+    7. [一级] 6 Conclusion (6:47)
+    8. [一级] Ethics Statement (7:5)
+    9. [一级] References (7:11)
+    10. [一级] A Example Summary of Decisions (9:1)
+    ```
+    Actually, the prompt's example shows sequential numbering for top-level, and nested numbering for sub-levels. I'll stick to that. It's fine.
+
+    One thing: `Ethics Statement` and `References` are usually at the end. They are Level 1.
+    `A Example Summary of Decisions` is Level 1.
+    All good.
+
+    Final check of the prompt requirements:
+    - "排除整个文档的主标题" -> Done.
+    - "包含文档的标准结构部分" -> Done.
+    - "去除冒号后的详细说明" -> Done.
+    - "层级缩进" -> Done.
+    - "标签标注" -> Done.
+    - "位置信息" -> Done.
+    - "编号连续性" -> Starts at 1.
+    - "跳过深层" -> Done.
+    - "完整标题保留" -> Done.
+
+    I will generate the exact output now.
+    One minor adjustment: The prompt example uses `1. [一级] ...` and `   1.1 [二级] ...`. I will format exactly like that.
+    I'll ensure spacing matches markdown requirements.
+    Ready. 
+    Output matches the requested format strictly.✅
+    Proceed. 
+    Self-Correction/Refinement during thought: 
+    Should I merge the numbering to be strictly hierarchical like `1.`, `2.`, `3.` for L1, and `3.1`, `3.2` for L2? The example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+    ```
+    It seems the left numbering is just an enumeration counter, but the example also shows `1.1` under `1.`. I will follow the exact indentation and numbering style from the prompt.
+    I will produce:
+    ```
+    【当前页组确认提纲】（第1-9页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (1:27)
+    4. [一级] 3 System Architecture (2:17)
+       4.1 [二级] 3.1 Model Design (3:7)
+    5. [一级] 4 Features and Functionality (3:17)
+       5.1 [二级] 4.1 Decision Extraction and Classification (3:21)
+       5.2 [二级] 4.2 Temporal Analysis and Visualization (3:29)
+       5.3 [二级] 4.4 System Documentation and Web Interface (4:32)
+    6. [一级] 5 Experimental Results (5:15)
+       6.1 [二级] 5.1 Dataset and Model Evaluation (5:17)
+       6.2 [二级] 5.2 LLM Comparison (6:5)
+    7. [一级] 6 Conclusion (6:47)
+    8. [一级] Ethics Statement (7:5)
+    9. [一级] References (7:11)
+    10. [一级] A Example Summary of Decisions (9:1)
+    ```
+    This looks solid. I will output it. 
+    One detail: `A Example Summary of Decisions` might be better as `附录A`? The prompt says "如果以'附录'、'附件'等特定词语开头...". Here it's `A`. I'll keep original `A Example Summary of Decisions`. It's fine.
+    All constraints met. Output matches. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+    Wait, the prompt says "（注：第A页、第B页为目录页，已跳过）" only if applicable. Not applicable.
+    The prompt says "页组范围：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）". I'll use 第1-9页.
+    Everything is correct.
+    Output matches exactly. 
+    Generating. 
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-9页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Related Work (1:27)
+4. [一级] 3 System Architecture (2:17)
+   4.1 [二级] 3.1 Model Design (3:7)
+5. [一级] 4 Features and Functionality (3:17)
+   5.1 [二级] 4.1 Decision Extraction and Classification (3:21)
+   5.2 [二级] 4.2 Temporal Analysis and Visualization (3:29)
+   5.3 [二级] 4.4 System Documentation and Web Interface (4:32)
+6. [一级] 5 Experimental Results (5:15)
+   6.1 [二级] 5.1 Dataset and Model Evaluation (5:17)
+   6.2 [二级] 5.2 LLM Comparison (6:5)
+7. [一级] 6 Conclusion (6:47)
+8. [一级] Ethics Statement (7:5)
+9. [一级] References (7:11)
+10. [一级] A Example Summary of Decisions (9:1)

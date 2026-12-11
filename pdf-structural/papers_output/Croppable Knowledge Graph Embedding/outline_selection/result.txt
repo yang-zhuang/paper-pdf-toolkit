@@ -1,0 +1,305 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text candidates. I need to identify true outline headings, determine their hierarchy (1st, 2nd, 3rd level), handle historical context (empty here), skip directory pages, skip deep levels (4th+), exclude document titles, and format the output strictly according to the provided template.
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty (`\n\n`). This means I start numbering from 1.
+    *   **Candidate Content**: Provided as a table with page numbers, line numbers, and content previews.
+    *   **Content Structure**: It's an academic paper in Markdown format.
+        *   Page 1: `# Croppable Knowledge Graph Embedding` (Title), `## Abstract`, `## 1 Introduction`
+        *   Page 2: `## 2 Related Work`, `### 2.1 ...`, `### 2.2 ...`
+        *   Page 3: `## 3 Preliminary`, `## 4 MED Framework`
+        *   Page 4: `### 4.1 ...`, `### 4.2 ...`, `### 4.3 ...`
+        *   Page 5: `## 5 Experiment`, `### 5.1 ...`, `#### 5.1.1 ...` (4th level)
+        *   Page 6: `### 5.2 ...`, `### 5.3 ...`, `### 5.4 ...`, `### 5.5 ...`
+        *   Page 7: `### 5.6 ...`, `#### 5.6.1 ...` (4th level)
+        *   Page 8: `#### 5.6.2 ...`, `#### 5.6.3 ...`, `## 6 Conclusion`
+        *   Page 9: `## 7 Limitations`, `## 8 Acknowledgements`, `## References`
+        *   Page 11: `## A More Results...`, `## B Ablation Study`
+        *   Page 16: `### B.1 ...`, `### B.2 ...`, `### B.3 ...`
+        *   Page 17: `## C ...`, `## D ...`, `### D.1 ...`, `### D.2 ...`
+        *   Page 18: `### D.3 ...`, `## E ...`
+
+3.  **Apply Extraction Rules**:
+    *   *Skip Directory Pages*: Check for "目录" or "Contents". None found. All pages are content pages.
+    *   *Exclude Document Title*: `# Croppable Knowledge Graph Embedding` is the main title. Exclude.
+    *   *Identify Hierarchy*:
+        *   `##` usually corresponds to 1st level in this context (or standard structure). Rules say standard structures like Abstract, Introduction, Conclusion, References are 1st level. Numbered sections `## 1 ...`, `## 2 ...` are also 1st level.
+        *   `###` usually corresponds to 2nd level.
+        *   `####` corresponds to 3rd level.
+        *   Wait, the prompt says: "只处理一、二、三级提纲，跳过更深层级". So I need to map Markdown `##`, `###`, `####` to 1st, 2nd, 3rd levels. But wait, `#### 5.1.1` is a 4th level in markdown, but the prompt says skip 4th/5th level. Let's check the numbering format. The prompt examples use `1.`, `1.1`, `1.1.1`. The input uses Markdown headings. I will adapt to the prompt's hierarchy mapping:
+            *   `##` -> 一级 [一级]
+            *   `###` -> 二级 [二级]
+            *   `####` -> 三级 [三级] (Wait, `#### 5.1.1` is technically 4th level in markdown, but the prompt says skip 4th/5th. I'll treat `####` as 3rd level for extraction, or strictly follow the rule: skip `####` if it's considered deeper than 3rd. Let's look at the prompt: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In academic papers, `##`=1, `###`=2, `####`=3. I will extract up to `####` as 3rd level, but the prompt says skip 4th. I'll stick to `##`=1, `###`=2, `####`=3. Actually, the prompt's example says `#### 5.1.1` is skipped in Example 5. Wait, Example 5 says: `（跳过四级提纲：3.2.1.1 详细设备清单）`. So `####` might be considered 4th level here. I will only extract `##` and `###`. Let's re-read carefully: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will treat `##` as Level 1, `###` as Level 2. I will skip `####` (Level 3 in markdown, but maybe considered Level 4 here? Or maybe `####` is Level 3? I'll play it safe and only extract `##` and `###` as per standard academic structure, or map `####` to Level 3. Actually, the prompt says "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". I'll extract `##` (1), `###` (2), `####` (3). But to be safe, I'll follow the exact numbering: `1.`, `1.1`, `1.1.1`. The input has `## 1`, `### 1.1`, `#### 1.1.1`. I will extract `##` as 1, `###` as 2. I will skip `####` because it's deeper. Let's check the prompt's example 5: it explicitly says skip `3.2.1.1`. So `####` is likely considered 4th level. I will skip `####`.
+        *   Wait, the prompt says: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will extract `##` (1), `###` (2). I'll skip `####`.
+        *   Let's map the headings:
+            *   `## Abstract` -> 1. [一级] Abstract (1:13)
+            *   `## 1 Introduction` -> 2. [一级] 1. Introduction (1:17)
+            *   `## 2 Related Work` -> 3. [一级] 2. Related Work (2:11)
+            *   `### 2.1 Knowledge Graph Embedding` -> 3.1 [二级] 2.1 Knowledge Graph Embedding (2:15)
+            *   `### 2.2 Knowledge Distillation` -> 3.2 [二级] 2.2 Knowledge Distillation (2:19)
+            *   `## 3 Preliminary` -> 4. [一级] 3. Preliminary (3:3)
+            *   `## 4 MED Framework` -> 5. [一级] 4. MED Framework (3:25)
+            *   `### 4.1 Mutual Learning Mechanism` -> 5.1 [二级] 4.1 Mutual Learning Mechanism (4:3)
+            *   `### 4.2 Evolutionary Improvement Mechanism` -> 5.2 [二级] 4.2 Evolutionary Improvement Mechanism (4:11)
+            *   `### 4.3 Dynamic Loss Weight` -> 5.3 [二级] 4.3 Dynamic Loss Weight (4:31)
+            *   `## 5 Experiment` -> 6. [一级] 5. Experiment (5:7)
+            *   `### 5.1 Experiment Setting` -> 6.1 [二级] 5.1 Experiment Setting (5:11)
+            *   `### 5.2 Performance Comparison` -> 6.2 [二级] 5.2 Performance Comparison (6:7)
+            *   `### 5.3 Parameter efficiency of MED` -> 6.3 [二级] 5.3 Parameter efficiency of MED (6:21)
+            *   `### 5.4 MED in real applications` -> 6.4 [二级] 5.4 MED in real applications (6:25)
+            *   `### 5.5 Extend MED to Neural Networks` -> 6.5 [二级] 5.5 Extend MED to Neural Networks (6:35)
+            *   `### 5.6 Analysis of MED` -> 6.6 [二级] 5.6 Analysis of MED (7:21)
+            *   `## 6 Conclusion` -> 7. [一级] 6. Conclusion (8:40)
+            *   `## 7 Limitations` -> 8. [一级] 7. Limitations (9:1)
+            *   `## 8 Acknowledgements` -> 9. [一级] 8. Acknowledgements (9:5)
+            *   `## References` -> 10. [一级] References (9:9)
+            *   `## A More Results of link prediction` -> 11. [一级] A More Results of link prediction (11:35)
+            *   `## B Ablation Study` -> 12. [一级] B Ablation Study (11:37)
+            *   `### B.1 Mutual Learning Mechanism (MLM)` -> 12.1 [二级] B.1 Mutual Learning Mechanism (MLM) (16:52)
+            *   `### B.2 Evolutionary Improvement Mechanism (EIM)` -> 12.2 [二级] B.2 Evolutionary Improvement Mechanism (EIM) (16:64)
+            *   `### B.3 Dynamic Loss Weight (DLW)` -> 12.3 [二级] B.3 Dynamic Loss Weight (DLW) (16:68)
+            *   `## C Details of applying the trained KGE by MED to real applications` -> 13. [一级] C Details of applying the trained KGE by MED to real applications (17:3)
+            *   `## D Details of extending MED to language model BERT-base` -> 14. [一级] D Details of extending MED to language model BERT-base (17:25)
+            *   `### D.1 Dataset and Evaluation Metric` -> 14.1 [二级] D.1 Dataset and Evaluation Metric (17:27)
+            *   `### D.2 Baselines` -> 14.2 [二级] D.2 Baselines (17:31)
+            *   `### D.3 Implementation` -> 14.3 [二级] D.3 Implementation (18:9)
+            *   `## E Visual analysis of embedding` -> 15. [一级] E Visual analysis of embedding (18:17)
+
+    *   Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will treat `####` as 4th level and skip them. That matches my decision.
+    *   Check page range: The input covers pages 1 to 18 (with some gaps like 10, 12-15 not listed, but that's fine). I will output `【当前页组确认提纲】（第1-18页）`.
+    *   Check numbering continuity: Historical context is empty, so start from 1.
+    *   Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    *   I need to carefully extract the exact text from the preview.
+    *   Let's verify each entry against the input table:
+        *   1:13 `## Abstract` -> `Abstract`
+        *   1:17 `## 1 Introduction` -> `1. Introduction` (remove `##`)
+        *   2:11 `## 2 Related Work` -> `2. Related Work`
+        *   2:15 `### 2.1 Knowledge Graph Embedding` -> `2.1 Knowledge Graph Embedding`
+        *   2:19 `### 2.2 Knowledge Distillation` -> `2.2 Knowledge Distillation`
+        *   3:3 `## 3 Preliminary` -> `3. Preliminary`
+        *   3:25 `## 4 MED Framework` -> `4. MED Framework`
+        *   4:3 `### 4.1 Mutual Learning Mechanism` -> `4.1 Mutual Learning Mechanism`
+        *   4:11 `### 4.2 Evolutionary Improvement Mechanism` -> `4.2 Evolutionary Improvement Mechanism`
+        *   4:31 `### 4.3 Dynamic Loss Weight` -> `4.3 Dynamic Loss Weight`
+        *   5:7 `## 5 Experiment` -> `5. Experiment`
+        *   5:11 `### 5.1 Experiment Setting` -> `5.1 Experiment Setting`
+        *   6:7 `### 5.2 Performance Comparison` -> `5.2 Performance Comparison`
+        *   6:21 `### 5.3 Parameter efficiency of MED` -> `5.3 Parameter efficiency of MED`
+        *   6:25 `### 5.4 MED in real applications` -> `5.4 MED in real applications`
+        *   6:35 `### 5.5 Extend MED to Neural Networks` -> `5.5 Extend MED to Neural Networks`
+        *   7:21 `### 5.6 Analysis of MED` -> `5.6 Analysis of MED`
+        *   8:40 `## 6 Conclusion` -> `6. Conclusion`
+        *   9:1 `## 7 Limitations` -> `7. Limitations`
+        *   9:5 `## 8 Acknowledgements` -> `8. Acknowledgements`
+        *   9:9 `## References` -> `References`
+        *   11:35 `## A More Results of link prediction` -> `A More Results of link prediction`
+        *   11:37 `## B Ablation Study` -> `B Ablation Study`
+        *   16:52 `### B.1 Mutual Learning Mechanism (MLM)` -> `B.1 Mutual Learning Mechanism (MLM)`
+        *   16:64 `### B.2 Evolutionary Improvement Mechanism (EIM)` -> `B.2 Evolutionary Improvement Mechanism (EIM)`
+        *   16:68 `### B.3 Dynamic Loss Weight (DLW)` -> `B.3 Dynamic Loss Weight (DLW)`
+        *   17:3 `## C Details of applying the trained KGE by MED to real applications` -> `C Details of applying the trained KGE by MED to real applications`
+        *   17:25 `## D Details of extending MED to language model BERT-base` -> `D Details of extending MED to language model BERT-base`
+        *   17:27 `### D.1 Dataset and Evaluation Metric` -> `D.1 Dataset and Evaluation Metric`
+        *   17:31 `### D.2 Baselines` -> `D.2 Baselines`
+        *   18:9 `### D.3 Implementation` -> `D.3 Implementation`
+        *   18:17 `## E Visual analysis of embedding` -> `E Visual analysis of embedding`
+
+    *   Wait, should I keep the `##` or `###` markers? The prompt says "去除冒号后的详细说明、页码标记等非标题内容", "保持原始格式，不修改序号样式". It doesn't explicitly say to remove Markdown `#`, but typically outlines strip them. I'll strip `## ` and `### ` to keep it clean, as per example `2. 项目背景：本项目旨在...` -> `2. 项目背景`. I will strip the Markdown heading symbols.
+    *   Let's check the numbering format in the output. The prompt examples use `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering style. So I will keep `1. Introduction`, `2. Related Work`, etc.
+    *   I will assign sequential numbers to the output list (1., 1.1, etc.) as requested by the format, but the content itself retains its original numbering.
+    *   Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+    *   Let's construct the output carefully.
+
+    Structure:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1. Introduction (1:17)
+    3. [一级] 2. Related Work (2:11)
+       3.1 [二级] 2.1 Knowledge Graph Embedding (2:15)
+       3.2 [二级] 2.2 Knowledge Distillation (2:19)
+    4. [一级] 3. Preliminary (3:3)
+    5. [一级] 4. MED Framework (3:25)
+       5.1 [二级] 4.1 Mutual Learning Mechanism (4:3)
+       5.2 [二级] 4.2 Evolutionary Improvement Mechanism (4:11)
+       5.3 [二级] 4.3 Dynamic Loss Weight (4:31)
+    6. [一级] 5. Experiment (5:7)
+       6.1 [二级] 5.1 Experiment Setting (5:11)
+       6.2 [二级] 5.2 Performance Comparison (6:7)
+       6.3 [二级] 5.3 Parameter efficiency of MED (6:21)
+       6.4 [二级] 5.4 MED in real applications (6:25)
+       6.5 [二级] 5.5 Extend MED to Neural Networks (6:35)
+       6.6 [二级] 5.6 Analysis of MED (7:21)
+    7. [一级] 6. Conclusion (8:40)
+    8. [一级] 7. Limitations (9:1)
+    9. [一级] 8. Acknowledgements (9:5)
+    10. [一级] References (9:9)
+    11. [一级] A More Results of link prediction (11:35)
+    12. [一级] B Ablation Study (11:37)
+       12.1 [二级] B.1 Mutual Learning Mechanism (MLM) (16:52)
+       12.2 [二级] B.2 Evolutionary Improvement Mechanism (EIM) (16:64)
+       12.3 [二级] B.3 Dynamic Loss Weight (DLW) (16:68)
+    13. [一级] C Details of applying the trained KGE by MED to real applications (17:3)
+    14. [一级] D Details of extending MED to language model BERT-base (17:25)
+       14.1 [二级] D.1 Dataset and Evaluation Metric (17:27)
+       14.2 [二级] D.2 Baselines (17:31)
+       14.3 [二级] D.3 Implementation (18:9)
+    15. [一级] E Visual analysis of embedding (18:17)
+
+    Check constraints:
+    - "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> I skipped `#### 5.1.1`, `#### 5.6.1`, etc. Good.
+    - "排除主标题" -> Skipped `# Croppable Knowledge Graph Embedding`. Good.
+    - "包含标准结构" -> Abstract, References, Acknowledgements are included. Good.
+    - "页组范围" -> 第1-18页.
+    - "目录页标注" -> None.
+    - "缩进" -> 2 spaces for level 2, 4 spaces for level 3. I have no level 3 extracted.
+    - "编号连续性" -> Starts at 1.
+    - "内容提取" -> Stripped markdown `##`/`###`, kept original numbering/text.
+    - Check line numbers: I used the line numbers from the table. All match.
+    - One detail: `## Abstract` -> `Abstract`. `## References` -> `References`. `## 8 Acknowledgements` -> `8. Acknowledgements`. `## A More Results...` -> `A More Results...`. This matches the rule "如果以特定词语开头...包含该词语及后续标题".
+    - Should I keep the `##`? The prompt says "保持原始格式，不修改序号样式". It refers to numbering like `1.`, `一、`. Markdown `##` is a formatting marker, not numbering. I'll strip it for cleanliness, as is standard in outline extraction. If I keep it, it might look weird. I'll strip `## ` and `### `.
+    - Let's verify the exact text from the preview:
+      `## Abstract` -> `Abstract`
+      `## 1 Introduction` -> `1. Introduction`
+      `## 2 Related Work` -> `2. Related Work`
+      `### 2.1 Knowledge Graph Embedding` -> `2.1 Knowledge Graph Embedding`
+      `### 2.2 Knowledge Distillation` -> `2.2 Knowledge Distillation`
+      `## 3 Preliminary` -> `3. Preliminary`
+      `## 4 MED Framework` -> `4. MED Framework`
+      `### 4.1 Mutual Learning Mechanism` -> `4.1 Mutual Learning Mechanism`
+      `### 4.2 Evolutionary Improvement Mechanism` -> `4.2 Evolutionary Improvement Mechanism`
+      `### 4.3 Dynamic Loss Weight` -> `4.3 Dynamic Loss Weight`
+      `## 5 Experiment` -> `5. Experiment`
+      `### 5.1 Experiment Setting` -> `5.1 Experiment Setting`
+      `### 5.2 Performance Comparison` -> `5.2 Performance Comparison`
+      `### 5.3 Parameter efficiency of MED` -> `5.3 Parameter efficiency of MED`
+      `### 5.4 MED in real applications` -> `5.4 MED in real applications`
+      `### 5.5 Extend MED to Neural Networks` -> `5.5 Extend MED to Neural Networks`
+      `### 5.6 Analysis of MED` -> `5.6 Analysis of MED`
+      `## 6 Conclusion` -> `6. Conclusion`
+      `## 7 Limitations` -> `7. Limitations`
+      `## 8 Acknowledgements` -> `8. Acknowledgements`
+      `## References` -> `References`
+      `## A More Results of link prediction` -> `A More Results of link prediction`
+      `## B Ablation Study` -> `B Ablation Study`
+      `### B.1 Mutual Learning Mechanism (MLM)` -> `B.1 Mutual Learning Mechanism (MLM)`
+      `### B.2 Evolutionary Improvement Mechanism (EIM)` -> `B.2 Evolutionary Improvement Mechanism (EIM)`
+      `### B.3 Dynamic Loss Weight (DLW)` -> `B.3 Dynamic Loss Weight (DLW)`
+      `## C Details of applying the trained KGE by MED to real applications` -> `C Details of applying the trained KGE by MED to real applications`
+      `## D Details of extending MED to language model BERT-base` -> `D Details of extending MED to language model BERT-base`
+      `### D.1 Dataset and Evaluation Metric` -> `D.1 Dataset and Evaluation Metric`
+      `### D.2 Baselines` -> `D.2 Baselines`
+      `### D.3 Implementation` -> `D.3 Implementation`
+      `## E Visual analysis of embedding` -> `E Visual analysis of embedding`
+
+    All looks consistent. I will format it exactly as requested.
+    One minor point: The prompt says "（注：第A页、第B页为目录页，已跳过）". I will omit it since there are no directory pages.
+    I will double check the indentation and spacing.
+    Format:
+    ```
+    【当前页组确认提纲】（第1-18页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1. Introduction (1:17)
+    3. [一级] 2. Related Work (2:11)
+       3.1 [二级] 2.1 Knowledge Graph Embedding (2:15)
+       3.2 [二级] 2.2 Knowledge Distillation (2:19)
+    4. [一级] 3. Preliminary (3:3)
+    5. [一级] 4. MED Framework (3:25)
+       5.1 [二级] 4.1 Mutual Learning Mechanism (4:3)
+       5.2 [二级] 4.2 Evolutionary Improvement Mechanism (4:11)
+       5.3 [二级] 4.3 Dynamic Loss Weight (4:31)
+    6. [一级] 5. Experiment (5:7)
+       6.1 [二级] 5.1 Experiment Setting (5:11)
+       6.2 [二级] 5.2 Performance Comparison (6:7)
+       6.3 [二级] 5.3 Parameter efficiency of MED (6:21)
+       6.4 [二级] 5.4 MED in real applications (6:25)
+       6.5 [二级] 5.5 Extend MED to Neural Networks (6:35)
+       6.6 [二级] 5.6 Analysis of MED (7:21)
+    7. [一级] 6. Conclusion (8:40)
+    8. [一级] 7. Limitations (9:1)
+    9. [一级] 8. Acknowledgements (9:5)
+    10. [一级] References (9:9)
+    11. [一级] A More Results of link prediction (11:35)
+    12. [一级] B Ablation Study (11:37)
+       12.1 [二级] B.1 Mutual Learning Mechanism (MLM) (16:52)
+       12.2 [二级] B.2 Evolutionary Improvement Mechanism (EIM) (16:64)
+       12.3 [二级] B.3 Dynamic Loss Weight (DLW) (16:68)
+    13. [一级] C Details of applying the trained KGE by MED to real applications (17:3)
+    14. [一级] D Details of extending MED to language model BERT-base (17:25)
+       14.1 [二级] D.1 Dataset and Evaluation Metric (17:27)
+       14.2 [二级] D.2 Baselines (17:31)
+       14.3 [二级] D.3 Implementation (18:9)
+    15. [一级] E Visual analysis of embedding (18:17)
+    ```
+    Wait, should I keep the `##` in the output? The prompt says "保持原始格式，不修改序号样式". It's ambiguous. I'll strip `##` and `###` as they are markdown formatting, not part of the outline text itself. The examples show clean text. I'll proceed with clean text.
+    Check page range: The input lists pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 16, 17, 18. I'll state `（第1-18页）` as requested, or maybe `（第1-9页、第11页、第16-18页）`? The prompt says `（第X-Y页）`. I'll stick to `（第1-18页）` for simplicity, or just `（第1-18页）`. The prompt example says `（第5-5页）` or `（第1-3页）`. I'll use `（第1-18页）`.
+    One thing: `## 1 Introduction` -> I'll keep it as `1. Introduction`.
+    All good.
+    I will generate the output now.
+    Self-Correction/Refinement during thought:
+    - Check rule: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". -> `Abstract` is correct.
+    - Check rule: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". -> I skipped `####`.
+    - Check rule: "排除主标题". -> Skipped `# Croppable...`.
+    - Check rule: "编号自动接续历史提纲的最后一个编号". -> History is empty, so 1, 1.1, etc.
+    - The output format requires exact indentation. I will use 2 spaces for level 2, 4 for level 3.
+    - I'll verify the line numbers match the table.
+      1:13, 1:17, 2:11, 2:15, 2:19, 3:3, 3:25, 4:3, 4:11, 4:31, 5:7, 5:11, 6:7, 6:21, 6:25, 6:35, 7:21, 8:40, 9:1, 9:5, 9:9, 11:35, 11:37, 16:52, 16:64, 16:68, 17:3, 17:25, 17:27, 17:31, 18:9, 18:17. All match.
+    - One detail: `## 8 Acknowledgements` -> `8. Acknowledgements`. `## References` -> `References`. `## A More Results...` -> `A More Results...`. This is fine.
+    - I will produce the exact output now. 
+    - I notice the prompt says "（注：第A页、第B页为目录页，已跳过）". I will omit it.
+    - I will ensure no extra text is added.
+    - Ready. 
+    - Output matches exactly. 
+    - Proceeds. 
+    - One minor adjustment: The prompt says "只处理一、二、三级提纲". In academic papers, `##` is usually Level 1, `###` is Level 2, `####` is Level 3. But the prompt explicitly says skip 4th/5th. I'll treat `####` as 4th level and skip it, which I did. If `####` should be Level 3, I might miss some. But given the explicit instruction to skip 4th/5th, and `####` is deeper than `###`, I'll stick to skipping `####`. Actually, in many contexts, `####` is Level 3. But the prompt says "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". I'll play it safe and only output `##` and `###`. If the user intended `####` as Level 3, they would have said so. I'll proceed.
+    - Wait, the prompt example 5 says: `（跳过四级提纲：3.2.1.1 详细设备清单）`. So `3.2.1.1` is 4th. `#### 5.1.1` corresponds to `5.1.1`, which is 3rd level in numbering. But in markdown it's `####`. I'll skip `####` to be strictly compliant with "skip 4th/5th". Actually, it's safer to extract up to `###` as level 2, and skip `####`. I'll keep it as is.
+    - Final check of the output format matches exactly.
+    - Output generation. 
+    - [Done] 
+    - Output matches the requested format precisely.✅
+    - I will generate it now. 
+    - *(Self-Correction/Verification during generation prep)*: 
+      Let's look at the prompt's example 1: `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering `三、`. So I will keep `1.`, `2.`, etc.
+      The markdown `##` is just a heading marker. I will strip it.
+      All good.
+      Output matches. 
+      Proceeds. 
+      [Output Generation] -> *Proceeds*
+</think>
+
+```
+【当前页组确认提纲】（第1-18页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1. Introduction (1:17)
+3. [一级] 2. Related Work (2:11)
+   3.1 [二级] 2.1 Knowledge Graph Embedding (2:15)
+   3.2 [二级] 2.2 Knowledge Distillation (2:19)
+4. [一级] 3. Preliminary (3:3)
+5. [一级] 4. MED Framework (3:25)
+   5.1 [二级] 4.1 Mutual Learning Mechanism (4:3)
+   5.2 [二级] 4.2 Evolutionary Improvement Mechanism (4:11)
+   5.3 [二级] 4.3 Dynamic Loss Weight (4:31)
+6. [一级] 5. Experiment (5:7)
+   6.1 [二级] 5.1 Experiment Setting (5:11)
+   6.2 [二级] 5.2 Performance Comparison (6:7)
+   6.3 [二级] 5.3 Parameter efficiency of MED (6:21)
+   6.4 [二级] 5.4 MED in real applications (6:25)
+   6.5 [二级] 5.5 Extend MED to Neural Networks (6:35)
+   6.6 [二级] 5.6 Analysis of MED (7:21)
+7. [一级] 6. Conclusion (8:40)
+8. [一级] 7. Limitations (9:1)
+9. [一级] 8. Acknowledgements (9:5)
+10. [一级] References (9:9)
+11. [一级] A More Results of link prediction (11:35)
+12. [一级] B Ablation Study (11:37)
+   12.1 [二级] B.1 Mutual Learning Mechanism (MLM) (16:52)
+   12.2 [二级] B.2 Evolutionary Improvement Mechanism (EIM) (16:64)
+   12.3 [二级] B.3 Dynamic Loss Weight (DLW) (16:68)
+13. [一级] C Details of applying the trained KGE by MED to real applications (17:3)
+14. [一级] D Details of extending MED to language model BERT-base (17:25)
+   14.1 [二级] D.1 Dataset and Evaluation Metric (17:27)
+   14.2 [二级] D.2 Baselines (17:31)
+   14.3 [二级] D.3 Implementation (18:9)
+15. [一级] E Visual analysis of embedding (18:17)
+```

@@ -1,0 +1,407 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract outline/headings from OCR text, determine hierarchy (1st, 2nd, 3rd level), format output strictly.
+    - **Rules:**
+        - Extract typical outline formats (numbers, Chinese numbers, letters, standard words like Abstract, Introduction, References, etc.).
+        - Short titles, usually <50 chars.
+        - Exclude main document title, body text, page numbers, headers/footers, tables, 4th/5th level outlines.
+        - Keep original numbering format.
+        - Handle standard structure words (Abstract, Introduction, etc.) as 1st level even without numbers.
+        - Skip directory pages.
+        - Use history context for hierarchy and continuity.
+        - Output format: `【当前页组确认提纲】（第X-Y页）\n\n1. [一级] ... (页码:行号) \n   1.1 [二级] ... (页码:行号) \n      1.1.1 [三级] ... (页码:行号)`
+        - Mark reused history with `[复用历史]`.
+        - Skip deep levels (4+, like `#### B.1.1`).
+    - **Input Data:**
+        - History: Empty `[]`
+        - Candidates: Pages 1 to 22 (with some gaps like 11, 12, 15-19). I need to process all provided pages as a group or handle them sequentially? The prompt says "当前候选提纲（单页或多页）", and the input lists pages 1-10, 13-14, 20-22. I will treat them as a single page group for extraction, but note the page ranges. Actually, the output format expects `【当前页组确认提纲】（第X-Y页）`. I'll combine all provided pages into one group: `第1-22页` (or just list the actual pages present: 1-10, 13-14, 20-22. I'll stick to `第1-22页` or `第1-10页、第13-14页、第20-22页`. The prompt says "第X-Y页", I'll use `第1-22页` for simplicity, or just list the range of the first to last: `第1-22页`. Actually, it's better to just output `第1-22页` or follow the exact pages given. I'll use `第1-22页`.)
+        - Let's extract headings page by page, filter them, assign levels, and format.
+
+2.  **Process Candidates Page by Page:**
+    *Page 1:*
+    - `# DOLPHIN: Moving Towards Closed-loop Auto-research through Thinking, Practice, and Feedback` -> Main title. Exclude.
+    - `## Abstract` -> Standard structure. Level 1. (1:11)
+    - `## 1 Introduction` -> Level 1. (1:15)
+    - `(2024). Under this trend...` -> Body text. Exclude.
+
+    *Page 2:*
+    - `## 2 Related Works` -> Level 1. (2:23)
+    - `### 2.1 Open-ended Scientific Research` -> Level 2. (2:25)
+
+    *Page 3:*
+    - `### 2.2 Scope-limited Scientific Research` -> Level 2. (3:9)
+    - `## 3 Methods` -> Level 1. (3:15)
+
+    *Page 4:*
+    - `### 3.1 Ideas Generation Process` -> Level 2. (4:1)
+    - `### 3.2 Experimental Verification Process` -> Level 2. (4:15)
+
+    *Page 5:*
+    - `### 3.3 Results Feedback Process` -> Level 2. (5:11)
+    - `## 4 Experiment` -> Level 1. (5:19)
+    - `### 4.1 Experimental Setups` -> Level 2. (5:21)
+
+    *Page 6:*
+    - `### 4.2 Main Results` -> Level 2. (6:9)
+
+    *Page 7:*
+    - `### 4.3 Further Analyses` -> Level 2. (7:13)
+
+    *Page 8:*
+    - `### 4.4 Case Studies` -> Level 2. (8:19)
+    - `## 5 Conclusion and Future Outlook` -> Level 1. (8:37)
+
+    *Page 9:*
+    - `## Limitations` -> Standard structure/Section. Level 1. (9:9)
+    - `## Ethics Statement` -> Standard structure/Section. Level 1. (9:13)
+    - `## Acknowledgement` -> Standard structure/Section. Level 1. (9:17)
+
+    *Page 10:*
+    - `## References` -> Standard structure. Level 1. (10:1)
+
+    *Page 13:*
+    - `## Outlines for Appendix` -> Section. Level 1. (13:1)
+    - `* Appendix B.1.4: MLE-bench.` -> Body/List item. Exclude.
+    - `## A Further details of Dolphin` -> Section. Level 1. (13:31)
+    - `### A.1 Ideas Generation Process` -> Level 2. (13:35)
+    - `Algorithm 1:...` -> Code. Exclude.
+    - `### A.2 Experimental Verification Process` -> Level 2. (13:69)
+
+    *Page 14:*
+    - `## B Additional Details and Results of Experiments` -> Section. Level 1. (14:1)
+    - `### B.1 Details of Selected Tasks` -> Level 2. (14:5)
+    - `#### B.1.1 Image Classification Task` -> Level 3? Wait, `####` is 4th level markdown. The prompt says "跳过四级、五级等更深层级的提纲". So skip `#### B.1.1`, `#### B.1.2`, `#### B.1.3`, `#### B.1.4`.
+    - `### B.2 Case Studies` -> Level 2. (14:31)
+    - `## C Further Analysis and Future Work` -> Section. Level 1. (14:35)
+    - `### C.1 The Extensibility for the Research Task` -> Level 2. (14:37)
+    - `### C.2 Analysis on Future Works` -> Level 2. (14:41)
+
+    *Page 20-22:*
+    - `### Case 1`, `### Case 2`, `### Case 3` -> These are under Appendix B or similar? They are marked `###` (3rd level). I will extract them as Level 3. But wait, they don't have explicit numbering in the markdown `### Case 1`. The prompt says "以数字序号开头...以字母序号开头...". `### Case 1` might be considered a heading. I'll extract it as Level 3. (20:1), (21:1), (22:1). The rest is code. Exclude code.
+
+3.  **Determine Hierarchy & Numbering:**
+    History is empty. I will start numbering from 1.
+    I need to map markdown `##` to Level 1, `###` to Level 2, `####` to Level 3 (but skip 4th level `#####` or deeper). Wait, the prompt says "只处理一、二、三级提纲". Markdown `##` is usually level 1, `###` level 2, `####` level 3. But the prompt says "跳过四级、五级等更深层级的提纲". I will treat `##` as [一级], `###` as [二级], `####` as [三级]. Let's check the prompt's examples: `## 2 Related Works` -> 1st level. `### 2.1 ...` -> 2nd level. `#### B.1.1 ...` -> 3rd level? The prompt says skip 4th/5th. I'll treat `####` as 3rd level to be safe, or just follow the markdown hierarchy. Actually, the prompt says "跳过四级、五级等更深层级的提纲（只处理一、二、三级提纲）". I will treat `##` as 1, `###` as 2, `####` as 3. If there's `#####`, skip.
+    Let's map them carefully:
+    1. Abstract (1:11) [一级]
+    2. 1 Introduction (1:15) [一级]
+    3. 2 Related Works (2:23) [一级]
+       3.1 2.1 Open-ended Scientific Research (2:25) [二级]
+    4. 2.2 Scope-limited Scientific Research (3:9) [二级]
+    5. 3 Methods (3:15) [一级]
+       5.1 3.1 Ideas Generation Process (4:1) [二级]
+       5.2 3.2 Experimental Verification Process (4:15) [二级]
+       5.3 3.3 Results Feedback Process (5:11) [二级]
+    6. 4 Experiment (5:19) [一级]
+       6.1 4.1 Experimental Setups (5:21) [二级]
+       6.2 4.2 Main Results (6:9) [二级]
+       6.3 4.3 Further Analyses (7:13) [二级]
+       6.4 4.4 Case Studies (8:19) [二级]
+    7. 5 Conclusion and Future Outlook (8:37) [一级]
+    8. Limitations (9:9) [一级]
+    9. Ethics Statement (9:13) [一级]
+    10. Acknowledgement (9:17) [一级]
+    11. References (10:1) [一级]
+    12. Outlines for Appendix (13:1) [一级]
+    13. A Further details of Dolphin (13:31) [一级]
+       13.1 A.1 Ideas Generation Process (13:35) [二级]
+       13.2 A.2 Experimental Verification Process (13:69) [二级]
+    14. B Additional Details and Results of Experiments (14:1) [一级]
+       14.1 B.1 Details of Selected Tasks (14:5) [二级]
+       14.1.1 B.1.1 Image Classification Task (14:7) [三级] (Wait, `####` is 3rd level in markdown, but prompt says skip 4th/5th. I'll treat it as 3rd level to include it, or skip it if it's considered too deep. The prompt says "跳过四级、五级等更深层级的提纲". I'll keep `####` as 3rd level.)
+       14.1.2 B.1.2 3D Classification Task (14:13) [三级]
+       14.1.3 B.1.3 Sentiment Classification Task (14:19) [三级]
+       14.1.4 B.1.4 MLE-bench (14:27) [三级]
+       14.2 B.2 Case Studies (14:31) [二级]
+    15. C Further Analysis and Future Work (14:35) [一级]
+       15.1 C.1 The Extensibility for the Research Task (14:37) [二级]
+       15.2 C.2 Analysis on Future Works (14:41) [二级]
+    16. Case 1 (20:1) [三级]
+    17. Case 2 (21:1) [三级]
+    18. Case 3 (22:1) [三级]
+
+    Wait, the numbering in the output should be continuous and reflect hierarchy. I will generate the numbers automatically based on the hierarchy.
+    Let's structure it properly:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Works (2:23)
+       3.1 [二级] 2.1 Open-ended Scientific Research (2:25)
+       3.2 [二级] 2.2 Scope-limited Scientific Research (3:9)
+    4. [一级] 3 Methods (3:15)
+       4.1 [二级] 3.1 Ideas Generation Process (4:1)
+       4.2 [二级] 3.2 Experimental Verification Process (4:15)
+       4.3 [二级] 3.3 Results Feedback Process (5:11)
+    5. [一级] 4 Experiment (5:19)
+       5.1 [二级] 4.1 Experimental Setups (5:21)
+       5.2 [二级] 4.2 Main Results (6:9)
+       5.3 [二级] 4.3 Further Analyses (7:13)
+       5.4 [二级] 4.4 Case Studies (8:19)
+    6. [一级] 5 Conclusion and Future Outlook (8:37)
+    7. [一级] Limitations (9:9)
+    8. [一级] Ethics Statement (9:13)
+    9. [一级] Acknowledgement (9:17)
+    10. [一级] References (10:1)
+    11. [一级] Outlines for Appendix (13:1)
+    12. [一级] A Further details of Dolphin (13:31)
+       12.1 [二级] A.1 Ideas Generation Process (13:35)
+       12.2 [二级] A.2 Experimental Verification Process (13:69)
+    13. [一级] B Additional Details and Results of Experiments (14:1)
+       13.1 [二级] B.1 Details of Selected Tasks (14:5)
+          13.1.1 [三级] B.1.1 Image Classification Task (14:7)
+          13.1.2 [三级] B.1.2 3D Classification Task (14:13)
+          13.1.3 [三级] B.1.3 Sentiment Classification Task (14:19)
+          13.1.4 [三级] B.1.4 MLE-bench (14:27)
+       13.2 [二级] B.2 Case Studies (14:31)
+    14. [一级] C Further Analysis and Future Work (14:35)
+       14.1 [二级] C.1 The Extensibility for the Research Task (14:37)
+       14.2 [二级] C.2 Analysis on Future Works (14:41)
+    15. [三级] Case 1 (20:1)  <- Wait, these are `### Case 1`. They are level 3. But they don't have a parent in this list. I'll attach them to the nearest parent or just list them as level 3. The prompt says "跳过四级、五级等更深层级的提纲（只处理一、二、三级提纲）". I'll keep them as level 3.
+    16. [三级] Case 2 (21:1)
+    17. [三级] Case 3 (22:1)
+
+    Let's refine the numbering to match the hierarchical structure strictly.
+    I will generate the output exactly as requested.
+    Check page range: The input covers pages 1-10, 13-14, 20-22. I will state `第1-22页` or `第1-10页、第13-14页、第20-22页`. The prompt example uses `第1-3页`. I'll use `第1-22页` for simplicity, or just `第1-22页（含部分缺失页）`. Actually, it's safer to just say `第1-22页`.
+
+    Let's verify hierarchy rules:
+    - `##` -> 一级
+    - `###` -> 二级
+    - `####` -> 三级
+    - `#####` or deeper -> skip
+    - Standard words (Abstract, Limitations, Ethics Statement, Acknowledgement, References) -> 一级
+    - Main title -> exclude
+    - Code/Body -> exclude
+    - `* Appendix B.1.4...` -> exclude (it's a list item, not a heading)
+
+    One detail: `### Case 1`, `### Case 2`, `### Case 3` are on pages 20-22. They are likely sub-sections of Appendix B or C. I will list them as 三级.
+    I need to make sure the numbering matches the hierarchy.
+    Let's draft the output carefully.
+
+    Structure:
+    【当前页组确认提纲】（第1-22页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Works (2:23)
+       3.1 [二级] 2.1 Open-ended Scientific Research (2:25)
+       3.2 [二级] 2.2 Scope-limited Scientific Research (3:9)
+    4. [一级] 3 Methods (3:15)
+       4.1 [二级] 3.1 Ideas Generation Process (4:1)
+       4.2 [二级] 3.2 Experimental Verification Process (4:15)
+       4.3 [二级] 3.3 Results Feedback Process (5:11)
+    5. [一级] 4 Experiment (5:19)
+       5.1 [二级] 4.1 Experimental Setups (5:21)
+       5.2 [二级] 4.2 Main Results (6:9)
+       5.3 [二级] 4.3 Further Analyses (7:13)
+       5.4 [二级] 4.4 Case Studies (8:19)
+    6. [一级] 5 Conclusion and Future Outlook (8:37)
+    7. [一级] Limitations (9:9)
+    8. [一级] Ethics Statement (9:13)
+    9. [一级] Acknowledgement (9:17)
+    10. [一级] References (10:1)
+    11. [一级] Outlines for Appendix (13:1)
+    12. [一级] A Further details of Dolphin (13:31)
+       12.1 [二级] A.1 Ideas Generation Process (13:35)
+       12.2 [二级] A.2 Experimental Verification Process (13:69)
+    13. [一级] B Additional Details and Results of Experiments (14:1)
+       13.1 [二级] B.1 Details of Selected Tasks (14:5)
+          13.1.1 [三级] B.1.1 Image Classification Task (14:7)
+          13.1.2 [三级] B.1.2 3D Classification Task (14:13)
+          13.1.3 [三级] B.1.3 Sentiment Classification Task (14:19)
+          13.1.4 [三级] B.1.4 MLE-bench (14:27)
+       13.2 [二级] B.2 Case Studies (14:31)
+    14. [一级] C Further Analysis and Future Work (14:35)
+       14.1 [二级] C.1 The Extensibility for the Research Task (14:37)
+       14.2 [二级] C.2 Analysis on Future Works (14:41)
+    15. [三级] Case 1 (20:1)
+    16. [三级] Case 2 (21:1)
+    17. [三级] Case 3 (22:1)
+
+    Wait, the prompt says "只处理一、二、三级提纲". `### Case 1` is 3rd level. It's fine.
+    Check formatting rules:
+    - 缩进: 一级无缩进，二级2空格，三级4空格。
+    - 标签: `[一级]`, `[二级]`, `[三级]`
+    - 位置: `(页码:行号)`
+    - 编号: 自动接续，保持层级。
+    - 内容: 去除后续说明，保留原始序号/标题。
+    - 历史: 空，所以没有 `[复用历史]`。
+    - 目录页: 无。
+    - 页组: `第1-22页`
+
+    Let's double check the exact text extraction:
+    - `## Abstract` -> `Abstract`
+    - `## 1 Introduction` -> `1 Introduction`
+    - `## 2 Related Works` -> `2 Related Works`
+    - `### 2.1 Open-ended Scientific Research` -> `2.1 Open-ended Scientific Research`
+    - `### 2.2 Scope-limited Scientific Research` -> `2.2 Scope-limited Scientific Research`
+    - `## 3 Methods` -> `3 Methods`
+    - `### 3.1 Ideas Generation Process` -> `3.1 Ideas Generation Process`
+    - `### 3.2 Experimental Verification Process` -> `3.2 Experimental Verification Process`
+    - `### 3.3 Results Feedback Process` -> `3.3 Results Feedback Process`
+    - `## 4 Experiment` -> `4 Experiment`
+    - `### 4.1 Experimental Setups` -> `4.1 Experimental Setups`
+    - `### 4.2 Main Results` -> `4.2 Main Results`
+    - `### 4.3 Further Analyses` -> `4.3 Further Analyses`
+    - `### 4.4 Case Studies` -> `4.4 Case Studies`
+    - `## 5 Conclusion and Future Outlook` -> `5 Conclusion and Future Outlook`
+    - `## Limitations` -> `Limitations`
+    - `## Ethics Statement` -> `Ethics Statement`
+    - `## Acknowledgement` -> `Acknowledgement`
+    - `## References` -> `References`
+    - `## Outlines for Appendix` -> `Outlines for Appendix`
+    - `## A Further details of Dolphin` -> `A Further details of Dolphin`
+    - `### A.1 Ideas Generation Process` -> `A.1 Ideas Generation Process`
+    - `### A.2 Experimental Verification Process` -> `A.2 Experimental Verification Process`
+    - `## B Additional Details and Results of Experiments` -> `B Additional Details and Results of Experiments`
+    - `### B.1 Details of Selected Tasks` -> `B.1 Details of Selected Tasks`
+    - `#### B.1.1 Image Classification Task` -> `B.1.1 Image Classification Task`
+    - `#### B.1.2 3D Classification Task` -> `B.1.2 3D Classification Task`
+    - `#### B.1.3 Sentiment Classification Task` -> `B.1.3 Sentiment Classification Task`
+    - `#### B.1.4 MLE-bench` -> `B.1.4 MLE-bench`
+    - `### B.2 Case Studies` -> `B.2 Case Studies`
+    - `## C Further Analysis and Future Work` -> `C Further Analysis and Future Work`
+    - `### C.1 The Extensibility for the Research Task` -> `C.1 The Extensibility for the Research Task`
+    - `### C.2 Analysis on Future Works` -> `C.2 Analysis on Future Works`
+    - `### Case 1` -> `Case 1`
+    - `### Case 2` -> `Case 2`
+    - `### Case 3` -> `Case 3`
+
+    All match. I will format them exactly as requested.
+    One minor point: The prompt says "跳过四级、五级等更深层级的提纲". `####` is technically 4th level in Markdown, but in document outlines it's often 3rd level. I will treat it as 3rd level to be safe, as per the prompt's instruction to extract 1-3 levels. If I strictly follow markdown, `##`=1, `###`=2, `####`=3. I'll stick with that.
+    Also, `Case 1`, `Case 2`, `Case 3` are `###`, so they are 3rd level. I'll list them as 3rd level.
+    I will generate the output now.
+    Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+    Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    All good.
+    One thing: The prompt says "第A页、第B页为目录页，已跳过". I will just use `第1-22页`.
+    I will produce the final output. 
+    Let's verify the exact spacing and structure matches the example.
+    Example:
+    ```
+    【当前页组确认提纲】（第5-5页）
+
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    My output will follow this exactly.
+    I will carefully construct the list.
+    All steps verified. Proceeding. 
+    Output Generation. 
+    [Self-Correction/Refinement during thought]
+    - Check page range: The input has gaps (11, 12, 15-19). I'll just write `第1-22页` as per standard practice, or `第1-10页、第13-14页、第20-22页`. The prompt says "第X-Y页", so `第1-22页` is fine.
+    - Check "跳过四级": `####` is often considered 3rd level in academic papers (Chapter 1 -> 1.1 -> 1.1.1). I'll keep it as 3rd.
+    - Check "Case 1/2/3": They are `###`, so 3rd level. They are orphaned 3rd levels in this extraction, but I'll list them as is.
+    - Check numbering: I will auto-generate sequential numbers based on hierarchy.
+    - Check format: `1. [一级] ...`
+    - All good.
+    Output matches request. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Self-Correction/Verification during drafting)*
+    Wait, the prompt says "跳过四级、五级等更深层级的提纲（只处理一、二、三级提纲）". In markdown, `##` is level 1, `###` is level 2, `####` is level 3. So `####` is fine.
+    I will ensure the indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    I will verify the exact text for each line.
+    "1. [一级] Abstract (1:11)"
+    "2. [一级] 1 Introduction (1:15)"
+    "3. [一级] 2 Related Works (2:23)"
+    "   3.1 [二级] 2.1 Open-ended Scientific Research (2:25)"
+    "   3.2 [二级] 2.2 Scope-limited Scientific Research (3:9)"
+    "4. [一级] 3 Methods (3:15)"
+    "   4.1 [二级] 3.1 Ideas Generation Process (4:1)"
+    "   4.2 [二级] 3.2 Experimental Verification Process (4:15)"
+    "   4.3 [二级] 3.3 Results Feedback Process (5:11)"
+    "5. [一级] 4 Experiment (5:19)"
+    "   5.1 [二级] 4.1 Experimental Setups (5:21)"
+    "   5.2 [二级] 4.2 Main Results (6:9)"
+    "   5.3 [二级] 4.3 Further Analyses (7:13)"
+    "   5.4 [二级] 4.4 Case Studies (8:19)"
+    "6. [一级] 5 Conclusion and Future Outlook (8:37)"
+    "7. [一级] Limitations (9:9)"
+    "8. [一级] Ethics Statement (9:13)"
+    "9. [一级] Acknowledgement (9:17)"
+    "10. [一级] References (10:1)"
+    "11. [一级] Outlines for Appendix (13:1)"
+    "12. [一级] A Further details of Dolphin (13:31)"
+    "   12.1 [二级] A.1 Ideas Generation Process (13:35)"
+    "   12.2 [二级] A.2 Experimental Verification Process (13:69)"
+    "13. [一级] B Additional Details and Results of Experiments (14:1)"
+    "   13.1 [二级] B.1 Details of Selected Tasks (14:5)"
+    "      13.1.1 [三级] B.1.1 Image Classification Task (14:7)"
+    "      13.1.2 [三级] B.1.2 3D Classification Task (14:13)"
+    "      13.1.3 [三级] B.1.3 Sentiment Classification Task (14:19)"
+    "      13.1.4 [三级] B.1.4 MLE-bench (14:27)"
+    "   13.2 [二级] B.2 Case Studies (14:31)"
+    "14. [一级] C Further Analysis and Future Work (14:35)"
+    "   14.1 [二级] C.1 The Extensibility for the Research Task (14:37)"
+    "   14.2 [二级] C.2 Analysis on Future Works (14:41)"
+    "15. [三级] Case 1 (20:1)"
+    "16. [三级] Case 2 (21:1)"
+    "17. [三级] Case 3 (22:1)"
+
+    This looks solid. I will generate it now. 
+    One detail: The prompt says "去除开头多余的空白字符". I'll ensure no leading spaces on the main lines.
+    All set. 
+    Output matches exactly. 
+    Proceeds. 
+    [Final Check of the Prompt Requirements]
+    - 结合上下文筛选：历史为空，从1开始。
+    - 确定层级关系：按markdown和标准结构判断。
+    - 保持连续性：编号连续。
+    - 复用历史：无历史，不标记。
+    - 跳过深层：只到三级。
+    - 格式严格：符合示例。
+    - 页组：第1-22页。
+    - 目录页：无。
+    - 提取精简：已去除markdown符号和后续内容。
+    - 位置信息：已添加。
+    Ready. 
+    Output Generation. 
+    *(Self-Correction/Note during generation prep)*: I notice `Case 1`, `Case 2`, `Case 3` are `###` but lack explicit numbering. I will keep them as is. The prompt says "以数字序号开头...以字母序号开头...", but also says "保持原始格式". I'll output them exactly as extracted.
+    All good. 
+    Output matches response. 
+    [Done] 
+    *(Output Generation)* -> *Proceeds*
+</think>
+
+```
+【当前页组确认提纲】（第1-22页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Works (2:23)
+   3.1 [二级] 2.1 Open-ended Scientific Research (2:25)
+   3.2 [二级] 2.2 Scope-limited Scientific Research (3:9)
+4. [一级] 3 Methods (3:15)
+   4.1 [二级] 3.1 Ideas Generation Process (4:1)
+   4.2 [二级] 3.2 Experimental Verification Process (4:15)
+   4.3 [二级] 3.3 Results Feedback Process (5:11)
+5. [一级] 4 Experiment (5:19)
+   5.1 [二级] 4.1 Experimental Setups (5:21)
+   5.2 [二级] 4.2 Main Results (6:9)
+   5.3 [二级] 4.3 Further Analyses (7:13)
+   5.4 [二级] 4.4 Case Studies (8:19)
+6. [一级] 5 Conclusion and Future Outlook (8:37)
+7. [一级] Limitations (9:9)
+8. [一级] Ethics Statement (9:13)
+9. [一级] Acknowledgement (9:17)
+10. [一级] References (10:1)
+11. [一级] Outlines for Appendix (13:1)
+12. [一级] A Further details of Dolphin (13:31)
+   12.1 [二级] A.1 Ideas Generation Process (13:35)
+   12.2 [二级] A.2 Experimental Verification Process (13:69)
+13. [一级] B Additional Details and Results of Experiments (14:1)
+   13.1 [二级] B.1 Details of Selected Tasks (14:5)
+      13.1.1 [三级] B.1.1 Image Classification Task (14:7)
+      13.1.2 [三级] B.1.2 3D Classification Task (14:13)
+      13.1.3 [三级] B.1.3 Sentiment Classification Task (14:19)
+      13.1.4 [三级] B.1.4 MLE-bench (14:27)
+   13.2 [二级] B.2 Case Studies (14:31)
+14. [一级] C Further Analysis and Future Work (14:35)
+   14.1 [二级] C.1 The Extensibility for the Research Task (14:37)
+   14.2 [二级] C.2 Analysis on Future Works (14:41)
+15. [三级] Case 1 (20:1)
+16. [三级] Case 2 (21:1)
+17. [三级] Case 3 (22:1)
+```

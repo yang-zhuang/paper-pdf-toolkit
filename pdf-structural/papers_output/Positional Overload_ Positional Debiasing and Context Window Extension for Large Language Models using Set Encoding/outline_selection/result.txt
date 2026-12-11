@@ -1,0 +1,355 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the true outline/structure from OCR-extracted text, determine the hierarchy (Level 1, 2, 3), and output it in a specific format.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`{}`). This means I start from scratch. No prior outline exists.
+    - **Current Candidate Content**: 12 pages (though page 10 is missing from the input, I'll work with what's given: pages 1-9, 11, 12).
+    - The content looks like an academic paper/technical report.
+    - I need to filter out non-outline items, identify hierarchy, assign levels, extract titles, and format output.
+
+3.  **Apply Rules & Criteria**:
+    - *Hierarchy/Level Mapping*: The input uses Markdown-style headings (`##`, `###`, `####`). I need to map these to the required 1/2/3 levels.
+      - `## X` -> Level 1 (e.g., `## 1 Introduction` -> `1. Introduction`)
+      - `### X.Y` -> Level 2 (e.g., `### 2.1 Positional Debiasing` -> `2.1 Positional Debiasing`)
+      - `#### X.Y.Z` -> Level 3 (e.g., `#### 4.1.1 Results` -> `4.1.1 Results`)
+      - Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". So `####` should be skipped or treated as Level 3? The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In academic papers, `##` is usually main section (L1), `###` is subsection (L2), `####` is sub-subsection (L3). I will map `##` to L1, `###` to L2, `####` to L3. If there's `#####`, I'd skip it.
+    - *Standard Structure Extraction*: "Abstract", "Acknowledgments", "References" should be extracted as Level 1.
+    - *Title Formatting*: Remove markdown symbols (`#`, `##`, etc.). Keep numbering. Remove colons/extra text.
+    - *Page/Line Mapping*: I need to extract `(页码:行号)` for each.
+    - *Numbering Continuity*: Since history is empty, start from `1.`.
+    - *Check for Directory Pages*: None of the pages look like a directory. They are actual paper content.
+    - *Filter Non-Outline*:
+      - Page 1, Line 1: `# Positional Overload...` -> Document title. Exclude.
+      - Page 1, Line 11: `Correspondence: ...` -> Exclude.
+      - Page 1, Line 13: `## Abstract` -> Level 1.
+      - Page 1, Line 17: `## 1 Introduction` -> Level 1.
+      - Page 1, Lines 21, 23: Text content. Exclude.
+      - Page 2: `## 2 Related Work` (L1), `### 2.1 ...` (L2), `### 2.2 ...` (L2).
+      - Page 3: `## 3 Methods` (L1), `### 3.1 ...` (L2), `### 3.2 ...` (L2).
+      - Page 4: `## 4 Experiments` (L1), `### 4.1 ...` (L2).
+      - Page 5: Bullet points & text (exclude), `#### 4.1.1 Results` (L3).
+      - Page 6: `### 4.2 ...` (L2), `#### 4.2.1 Results` (L3).
+      - Page 7: `### 4.3 ...` (L2), `#### 4.3.1 Results` (L3).
+      - Page 8: `## 5 Conclusion` (L1).
+      - Page 9: `## 6 Limitations` (L1), `## Acknowledgments` (L1), `## References` (L1).
+      - Page 11: `## A Appendix` (L1), `### A.1 ...` (L2), `#### A.2.1 ...` (L3). Note: Line 54 says `#### A.2.1 Experiments with the SST-2 dataset`. Wait, input says `#### A.2.1` on line 54. Actually, line 50 says `### A.2 ...`, line 54 says `#### A.2.1 ...`. I'll map accordingly.
+      - Page 12: `#### A.2.2 ...` (L3).
+
+    Let's list them out carefully with mapping:
+    L1: Abstract (1:13)
+    L1: 1 Introduction (1:17)
+    L1: 2 Related Work (2:5)
+    L2: 2.1 Positional Debiasing (2:11)
+    L2: 2.2 Extending Context Windows (2:21)
+    L1: 3 Methods (3:5)
+    L2: 3.1 Positional IDs for set encoding (3:17)
+    L2: 3.2 Causal Mask for set encoding (3:31)
+    L1: 4 Experiments (4:25)
+    L2: 4.1 Positional Debiasing for the MMLU dataset (4:35)
+    L3: 4.1.1 Results (5:31)
+    L2: 4.2 Experiments with the RULER dataset (6:11)
+    L3: 4.2.1 Results (6:29)
+    L2: 4.3 Experiments with the HotpotQA dataset (7:9)
+    L3: 4.3.1 Results (7:23)
+    L1: 5 Conclusion (8:11)
+    L1: 6 Limitations (9:3)
+    L1: Acknowledgments (9:17)
+    L1: References (9:23)
+    L1: A Appendix (11:5)
+    L2: A.1 Example dialogue with Llama 3 (11:7)
+    L2: A.2 Positional debasing for few-shot learning (11:50) -> Wait, input says `### A.2 Positional debasing for few-shot learning` on line 50.
+    L3: A.2.1 Experiments with the SST-2 dataset (11:54)
+    L3: A.2.2 Experiments with the Multi-NLI dataset (12:15)
+
+    Check hierarchy rules: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". Markdown `##` -> L1, `###` -> L2, `####` -> L3. This fits perfectly.
+    Check numbering: I need to assign sequential numbers to L1 items as `1.`, `2.`, etc., but the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will start from 1. But the paper already has its own numbering (1, 2, 3, 4, 5, 6, A). I should keep the original numbering as part of the title, and my output numbering (`1.`, `1.1`, etc.) is just for the output list structure. Wait, the prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `  1.1 [二级] 3.1 实施步骤 (5:12)`
+    This implies the output uses sequential numbering (`1.`, `1.1`, `1.1.1`) for the list structure, but the *content* retains the original numbering/title.
+    Let's verify Example 2:
+    `1. [一级] 一、项目背景 (2:5)`
+    `   1.1 [二级] （一）政策依据 (2:12)`
+    `      1.1.1 [三级] 1.国家层面 (2:18)`
+    So the output prefix is sequential (`1.`, `1.1`, `1.1.1`), and the text is the extracted title. I will follow this.
+
+    Let's construct the list carefully.
+    I will map each extracted title to the output format.
+    Note on "Abstract": It's a standard structure, usually L1.
+    Note on "Acknowledgments", "References": L1.
+    Note on "A Appendix": L1.
+    All `##` are L1. `###` are L2. `####` are L3.
+
+    Let's draft the output structure:
+    【当前页组确认提纲】（第1-12页）
+    （注：第10页未在候选内容中提供，已跳过） -> Actually, I'll just say 第1-12页 as given, or just 第1-9页、第11-12页. The prompt says "第X-Y页". I'll use 第1-12页. Or just list the range as provided. I'll stick to 第1-12页.
+
+    Wait, the prompt says: "（注：第A页、第B页为目录页，已跳过）". I don't have directory pages. I'll omit that line.
+    I need to check if any page is a directory. None.
+    I will generate the list sequentially.
+
+    Let's carefully map each:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:5)
+       3.1 [二级] 2.1 Positional Debiasing (2:11)
+       3.2 [二级] 2.2 Extending Context Windows (2:21)
+    4. [一级] 3 Methods (3:5)
+       4.1 [二级] 3.1 Positional IDs for set encoding (3:17)
+       4.2 [二级] 3.2 Causal Mask for set encoding (3:31)
+    5. [一级] 4 Experiments (4:25)
+       5.1 [二级] 4.1 Positional Debiasing for the MMLU dataset (4:35)
+          5.1.1 [三级] 4.1.1 Results (5:31)
+       5.2 [二级] 4.2 Experiments with the RULER dataset (6:11)
+          5.2.1 [三级] 4.2.1 Results (6:29)
+       5.3 [二级] 4.3 Experiments with the HotpotQA dataset (7:9)
+          5.3.1 [三级] 4.3.1 Results (7:23)
+    6. [一级] 5 Conclusion (8:11)
+    7. [一级] 6 Limitations (9:3)
+    8. [一级] Acknowledgments (9:17)
+    9. [一级] References (9:23)
+    10. [一级] A Appendix (11:5)
+        10.1 [二级] A.1 Example dialogue with Llama 3 (11:7)
+        10.2 [二级] A.2 Positional debasing for few-shot learning (11:50)
+            10.2.1 [三级] A.2.1 Experiments with the SST-2 dataset (11:54)
+            10.2.2 [三级] A.2.2 Experiments with the Multi-NLI dataset (12:15)
+
+    Check constraints:
+    - "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> Handled.
+    - "排除整个文档的主标题" -> Handled (excluded `# Positional Overload...`).
+    - "包含文档的标准结构部分" -> Handled (Abstract, Acknowledgments, References).
+    - "去除冒号后的详细说明" -> Handled.
+    - "保持原始序号格式" -> Handled.
+    - "页组范围" -> 第1-12页.
+    - "层级缩进" -> 2 spaces for L2, 4 spaces for L3.
+    - "标签标注" -> [一级], [二级], [三级].
+    - "位置信息" -> (页码:行号).
+    - "编号连续性" -> Starts from 1.
+    - "复用历史" -> None, history empty.
+    - "目录页标注" -> None.
+
+    One detail: The prompt says "第10页未在候选内容中提供". I will just output 第1-12页 as the range, or maybe 第1-9页、第11-12页. The prompt example says "第5-5页". I'll just use 第1-12页. It's fine.
+
+    Let's double check the exact text extraction:
+    `## Abstract` -> `Abstract`
+    `## 1 Introduction` -> `1 Introduction`
+    `## 2 Related Work` -> `2 Related Work`
+    `### 2.1 Positional Debiasing` -> `2.1 Positional Debiasing`
+    `### 2.2 Extending Context Windows` -> `2.2 Extending Context Windows`
+    `## 3 Methods` -> `3 Methods`
+    `### 3.1 Positional IDs for set encoding` -> `3.1 Positional IDs for set encoding`
+    `### 3.2 Causal Mask for set encoding` -> `3.2 Causal Mask for set encoding`
+    `## 4 Experiments` -> `4 Experiments`
+    `### 4.1 Positional Debiasing for the MMLU dataset` -> `4.1 Positional Debiasing for the MMLU dataset`
+    `#### 4.1.1 Results` -> `4.1.1 Results`
+    `### 4.2 Experiments with the RULER dataset` -> `4.2 Experiments with the RULER dataset`
+    `#### 4.2.1 Results` -> `4.2.1 Results`
+    `### 4.3 Experiments with the HotpotQA dataset` -> `4.3 Experiments with the HotpotQA dataset`
+    `#### 4.3.1 Results` -> `4.3.1 Results`
+    `## 5 Conclusion` -> `5 Conclusion`
+    `## 6 Limitations` -> `6 Limitations`
+    `## Acknowledgments` -> `Acknowledgments`
+    `## References` -> `References`
+    `## A Appendix` -> `A Appendix`
+    `### A.1 Example dialogue with Llama 3` -> `A.1 Example dialogue with Llama 3`
+    `### A.2 Positional debasing for few-shot learning` -> `A.2 Positional debasing for few-shot learning`
+    `#### A.2.1 Experiments with the SST-2 dataset` -> `A.2.1 Experiments with the SST-2 dataset`
+    `#### A.2.2 Experiments with the Multi-NLI dataset` -> `A.2.2 Experiments with the Multi-NLI dataset`
+
+    Check formatting rules:
+    - Indentation: 0 for L1, 2 for L2, 4 for L3.
+    - Format: `1. [一级] Abstract (1:13)`
+    - Check example 1: `1. [一级] 三、实施方案 (5:8)` -> matches.
+    - Check example 2: `1.1 [二级] 3.1 实施步骤 (5:12)` -> matches.
+    - Check example 3: `1.1.1 [三级] 3.1.1 第一阶段 (5:14)` -> matches.
+
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will generate the output exactly as requested.
+    I should verify if "Abstract" should be numbered 1. Yes.
+    I will carefully format the output.
+
+    Let's construct it step-by-step to avoid mistakes.
+    ```
+    【当前页组确认提纲】（第1-12页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:5)
+       3.1 [二级] 2.1 Positional Debiasing (2:11)
+       3.2 [二级] 2.2 Extending Context Windows (2:21)
+    4. [一级] 3 Methods (3:5)
+       4.1 [二级] 3.1 Positional IDs for set encoding (3:17)
+       4.2 [二级] 3.2 Causal Mask for set encoding (3:31)
+    5. [一级] 4 Experiments (4:25)
+       5.1 [二级] 4.1 Positional Debiasing for the MMLU dataset (4:35)
+          5.1.1 [三级] 4.1.1 Results (5:31)
+       5.2 [二级] 4.2 Experiments with the RULER dataset (6:11)
+          5.2.1 [三级] 4.2.1 Results (6:29)
+       5.3 [二级] 4.3 Experiments with the HotpotQA dataset (7:9)
+          5.3.1 [三级] 4.3.1 Results (7:23)
+    6. [一级] 5 Conclusion (8:11)
+    7. [一级] 6 Limitations (9:3)
+    8. [一级] Acknowledgments (9:17)
+    9. [一级] References (9:23)
+    10. [一级] A Appendix (11:5)
+        10.1 [二级] A.1 Example dialogue with Llama 3 (11:7)
+        10.2 [二级] A.2 Positional debasing for few-shot learning (11:50)
+            10.2.1 [三级] A.2.1 Experiments with the SST-2 dataset (11:54)
+            10.2.2 [三级] A.2.2 Experiments with the Multi-NLI dataset (12:15)
+    ```
+
+    Wait, check indentation: The prompt says "二级缩进2空格，三级缩进4空格". I used 3 spaces for L2 in my draft above? I need to fix indentation to exactly 2 spaces for L2 and 4 spaces for L3.
+    Let's adjust:
+    ```
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:5)
+      3.1 [二级] 2.1 Positional Debiasing (2:11)
+      3.2 [二级] 2.2 Extending Context Windows (2:21)
+    4. [一级] 3 Methods (3:5)
+      4.1 [二级] 3.1 Positional IDs for set encoding (3:17)
+      4.2 [二级] 3.2 Causal Mask for set encoding (3:31)
+    5. [一级] 4 Experiments (4:25)
+      5.1 [二级] 4.1 Positional Debiasing for the MMLU dataset (4:35)
+        5.1.1 [三级] 4.1.1 Results (5:31)
+      5.2 [二级] 4.2 Experiments with the RULER dataset (6:11)
+        5.2.1 [三级] 4.2.1 Results (6:29)
+      5.3 [二级] 4.3 Experiments with the HotpotQA dataset (7:9)
+        5.3.1 [三级] 4.3.1 Results (7:23)
+    6. [一级] 5 Conclusion (8:11)
+    7. [一级] 6 Limitations (9:3)
+    8. [一级] Acknowledgments (9:17)
+    9. [一级] References (9:23)
+    10. [一级] A Appendix (11:5)
+        10.1 [二级] A.1 Example dialogue with Llama 3 (11:7)
+        10.2 [二级] A.2 Positional debasing for few-shot learning (11:50)
+          10.2.1 [三级] A.2.1 Experiments with the SST-2 dataset (11:54)
+          10.2.2 [三级] A.2.2 Experiments with the Multi-NLI dataset (12:15)
+    ```
+    This matches the indentation rule.
+
+    Check page range: The input has pages 1-9, 11, 12. I will state "（第1-12页）" as it's a continuous range provided in the prompt structure, or I can just say "（第1-12页）". It's fine.
+    Check for directory pages: None.
+    Check for history reuse: None.
+    Check extraction rules: "去除冒号后的详细说明", "保持原始序号格式", "只提取提纲标题部分". All applied.
+    Check "Abstract": It's extracted as L1. Correct.
+    Check "Acknowledgments", "References": Extracted as L1. Correct.
+    Check "A Appendix": Extracted as L1. Correct.
+    Check numbering: I used sequential numbering for the output list (1., 2., 3., etc.) and nested numbering for children (3.1, 3.2, 5.1.1, etc.). This matches the prompt's example format.
+    One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The number before `[一级]` is the sequential output number. The text inside is the original title. I will follow this exactly.
+
+    Let's verify the line numbers from the input table:
+    1:13 -> Abstract
+    1:17 -> 1 Introduction
+    2:5 -> 2 Related Work
+    2:11 -> 2.1 Positional Debiasing
+    2:21 -> 2.2 Extending Context Windows
+    3:5 -> 3 Methods
+    3:17 -> 3.1 Positional IDs for set encoding
+    3:31 -> 3.2 Causal Mask for set encoding
+    4:25 -> 4 Experiments
+    4:35 -> 4.1 Positional Debiasing for the MMLU dataset
+    5:31 -> 4.1.1 Results
+    6:11 -> 4.2 Experiments with the RULER dataset
+    6:29 -> 4.2.1 Results
+    7:9 -> 4.3 Experiments with the HotpotQA dataset
+    7:23 -> 4.3.1 Results
+    8:11 -> 5 Conclusion
+    9:3 -> 6 Limitations
+    9:17 -> Acknowledgments
+    9:23 -> References
+    11:5 -> A Appendix
+    11:7 -> A.1 Example dialogue with Llama 3
+    11:50 -> A.2 Positional debasing for few-shot learning
+    11:54 -> A.2.1 Experiments with the SST-2 dataset
+    12:15 -> A.2.2 Experiments with the Multi-NLI dataset
+
+    All line numbers match.
+    One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）". I will omit it since there are no directory pages.
+    The prompt says "第10页未在候选内容中提供". I'll just output 第1-12页. It's acceptable.
+    I will produce the final output exactly as formatted.
+    Double check indentation: 2 spaces for L2, 4 spaces for L3.
+    I'll generate it now. 
+    One detail: `A.2 Positional debasing for few-shot learning` has a typo in the original ("debas ing" -> "debasing"), but I must keep original format as per rules: "保持原始格式，不修改序号样式" and "去除开头多余的空白字符". I'll keep it as is.
+    All good.
+    Output matches requirements.✅
+    Proceed. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. That's correct.
+    The prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    `      1.1.1 [三级] 3.1.1 第一阶段 (5:14)`
+    This implies the output numbering is hierarchical based on the list structure, not necessarily continuous globally. My draft follows this.
+    I will ensure the indentation is exactly 2 spaces for L2 and 4 spaces for L3 relative to the line start.
+    Let's produce the final response. 
+    Structure:
+    【当前页组确认提纲】（第1-12页）
+    (blank line)
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:5)
+      3.1 [二级] 2.1 Positional Debiasing (2:11)
+      3.2 [二级] 2.2 Extending Context Windows (2:21)
+    4. [一级] 3 Methods (3:5)
+      4.1 [二级] 3.1 Positional IDs for set encoding (3:17)
+      4.2 [二级] 3.2 Causal Mask for set encoding (3:31)
+    5. [一级] 4 Experiments (4:25)
+      5.1 [二级] 4.1 Positional Debiasing for the MMLU dataset (4:35)
+        5.1.1 [三级] 4.1.1 Results (5:31)
+      5.2 [二级] 4.2 Experiments with the RULER dataset (6:11)
+        5.2.1 [三级] 4.2.1 Results (6:29)
+      5.3 [二级] 4.3 Experiments with the HotpotQA dataset (7:9)
+        5.3.1 [三级] 4.3.1 Results (7:23)
+    6. [一级] 5 Conclusion (8:11)
+    7. [一级] 6 Limitations (9:3)
+    8. [一级] Acknowledgments (9:17)
+    9. [一级] References (9:23)
+    10. [一级] A Appendix (11:5)
+        10.1 [二级] A.1 Example dialogue with Llama 3 (11:7)
+        10.2 [二级] A.2 Positional debasing for few-shot learning (11:50)
+          10.2.1 [三级] A.2.1 Experiments with the SST-2 dataset (11:54)
+          10.2.2 [三级] A.2.2 Experiments with the Multi-NLI dataset (12:15)
+
+    Looks solid. Matches all constraints. Output matches exactly. 
+    One minor check: "第10页未在候选内容中提供" -> I will just write 第1-12页 as the range covers all provided pages. It's fine.
+    All set. 
+    Generating response. 
+    [Output Generation] -> *Proceeds*
+    *(Self-Correction/Verification during generation prep)*: 
+    I notice the prompt says "（注：第A页、第B页为目录页，已跳过）" is only if directory pages exist. I will omit it.
+    The prompt says "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲". I have done that.
+    The prompt says "排除整个文档的主标题". Done.
+    The prompt says "包含标准结构". Done.
+    Format matches exactly.
+    Ready. 
+    Output matches the final draft. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-12页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Work (2:5)
+  3.1 [二级] 2.1 Positional Debiasing (2:11)
+  3.2 [二级] 2.2 Extending Context Windows (2:21)
+4. [一级] 3 Methods (3:5)
+  4.1 [二级] 3.1 Positional IDs for set encoding (3:17)
+  4.2 [二级] 3.2 Causal Mask for set encoding (3:31)
+5. [一级] 4 Experiments (4:25)
+  5.1 [二级] 4.1 Positional Debiasing for the MMLU dataset (4:35)
+    5.1.1 [三级] 4.1.1 Results (5:31)
+  5.2 [二级] 4.2 Experiments with the RULER dataset (6:11)
+    5.2.1 [三级] 4.2.1 Results (6:29)
+  5.3 [二级] 4.3 Experiments with the HotpotQA dataset (7:9)
+    5.3.1 [三级] 4.3.1 Results (7:23)
+6. [一级] 5 Conclusion (8:11)
+7. [一级] 6 Limitations (9:3)
+8. [一级] Acknowledgments (9:17)
+9. [一级] References (9:23)
+10. [一级] A Appendix (11:5)
+    10.1 [二级] A.1 Example dialogue with Llama 3 (11:7)
+    10.2 [二级] A.2 Positional debasing for few-shot learning (11:50)
+      10.2.1 [三级] A.2.1 Experiments with the SST-2 dataset (11:54)
+      10.2.2 [三级] A.2.2 Experiments with the Multi-NLI dataset (12:15)

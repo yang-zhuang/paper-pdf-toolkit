@@ -1,0 +1,335 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules about what to extract, what to exclude, how to handle directories, historical context, and formatting.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`{}` or just empty block). This means I start from scratch. The first valid outline item will be `1. [一级]`.
+    - **Candidate Content**: Provided page by page (Pages 1-9, 11-14). Note: Page 10 is missing, which is fine.
+    - Let's scan each page for outline-like content based on the rules:
+      - *Page 1*:
+        - `# Exploring Layer-wise...` -> Document title. Exclude.
+        - `## Abstract` -> Standard structure. Level 1. Extract: `Abstract`. Pos: 1:15.
+        - `## 1 Introduction` -> Level 1. Extract: `1 Introduction`. Pos: 1:19.
+      - *Page 2*:
+        - `Our main contributions are:` -> Not an outline.
+        - `## 2 Related Works` -> Level 1. Extract: `2 Related Works`. Pos: 2:13.
+      - *Page 3*:
+        - `## 3 Methods` -> Level 1. Extract: `3 Methods`. Pos: 3:3.
+        - `### 3.1 Synthetic data construction` -> Level 2. Extract: `3.1 Synthetic data construction`. Pos: 3:5.
+        - `### 3.2 Metrics` -> Level 2. Extract: `3.2 Metrics`. Pos: 3:21.
+        - `#### 3.2.1 Angular similarity...` -> Level 4 (or deep). Rule says skip Level 4+. Exclude.
+      - *Page 4*:
+        - `#### 3.2.2 Adjusting...` -> Skip (Level 4).
+        - `#### 3.2.3 Disambiguation...` -> Skip (Level 4).
+        - `### 3.3 Models` -> Level 2. Extract: `3.3 Models`. Pos: 4:25.
+      - *Page 5*:
+        - `## 4 Analyses` -> Level 1. Extract: `4 Analyses`. Pos: 5:3.
+        - `### 4.1 Contextualization of English...` -> Level 2. Extract: `4.1 Contextualization of English homonyms`. Pos: 5:7.
+        - `### 4.2 Contextualization of Chinese...` -> Level 2. Extract: `4.2 Contextualization of Chinese homonyms`. Pos: 5:21.
+      - *Page 6*:
+        - `### 4.3 Layer-wise comparisons...` -> Level 2. Extract: `4.3 Layer-wise comparisons of English and Chinese homonym representations`. Pos: 6:13.
+      - *Page 7*:
+        - `### 4.4 Does increasing model size...` -> Level 2. Extract: `4.4 Does increasing model size help with differentiating homonym representations?`. Pos: 7:15.
+      - *Page 8*:
+        - `### 4.5 How does model architecture...` -> Level 2. Extract: `4.5 How does model architecture affect homonym representations?`. Pos: 8:1.
+        - `### 4.6 Do same or different parts...` -> Level 2. Extract: `4.6 Do same or different parts of speech affect homonym representations?`. Pos: 8:9.
+      - *Page 9*:
+        - `## 5 Conclusion` -> Level 1. Extract: `5 Conclusion`. Pos: 9:3.
+        - `## Limitations` -> Standard structure. Level 1. Extract: `Limitations`. Pos: 9:7.
+        - `## Reproducibility` -> Standard structure. Level 1. Extract: `Reproducibility`. Pos: 9:17.
+        - `## Acknowledgement` -> Standard structure. Level 1. Extract: `Acknowledgement`. Pos: 9:21.
+        - `## References` -> Standard structure. Level 1. Extract: `References`. Pos: 9:25.
+      - *Page 11*:
+        - References content. No outline markers. Skip.
+      - *Page 12*:
+        - `## A Appendix` -> Standard structure/Level 1. Extract: `A Appendix`. Pos: 12:13.
+        - `### A.1 Procedures for constructing...` -> Level 2. Extract: `A.1 Procedures for constructing the synthetic dataset`. Pos: 12:15.
+      - *Page 13*:
+        - `### A.2 English prompt example...` -> Level 2. Extract: `A.2 English prompt example for sentence construction`. Pos: 13:1.
+        - `### A.3 Chinese prompt example...` -> Level 2. Extract: `A.3 Chinese prompt example for sentence construction`. Pos: 13:15.
+        - `## B Visualization of comparison...` -> Level 1. Extract: `B Visualization of comparison between cosine similarity and angular similarity`. Pos: 13:19.
+        - `## C Computation of the angular...` -> Level 1. Extract: `C Computation of the angular similarity baseline`. Pos: 13:29.
+      - *Page 14*:
+        - `## D Statistical analyses` -> Level 1. Extract: `D Statistical analyses`. Pos: 14:7.
+        - `### D.1 Contextualization of English...` -> Level 2. Extract: `D.1 Contextualization of English and Chinese homonyms`. Pos: 14:11.
+        - `### D.2 Layer-wise comparisons...` -> Level 2. Extract: `D.2 Layer-wise comparisons of English and Chinese homonym representations`. Pos: 14:23.
+        - `### D.3 Do same or different parts...` -> Level 2. Extract: `D.3 Do same or different parts of speech affect homonym representations?`. Pos: 14:31.
+
+3.  **Check Rules & Constraints**:
+    - *Hierarchy*: Markdown `##` usually maps to Level 1, `###` to Level 2, `####` to Level 3 or deeper. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will map `## X` to `[一级]`, `### X.Y` to `[二级]`. `#### X.Y.Z` is skipped.
+    - *Numbering*: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will use sequential numbering for the output structure (1., 1.1, 1.1.1, 2., 2.1, etc.) but keep the *original text* of the outline as requested: "必须完整保留序号和标题文本，如'3.2 预算安排'需要完整输出。" Wait, the output format example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      This implies the *output list numbering* (1., 1.1, 2.1) is auto-generated for structure, but the *content* after the tag keeps the original text. I will follow this pattern.
+    - *Standard Structures*: `Abstract`, `Limitations`, `Reproducibility`, `Acknowledgement`, `References`, `Appendix`, `B Visualization...`, `C Computation...`, `D Statistical analyses`. These are all `##` level. I will treat them as Level 1.
+    - *Page Range*: Pages 1-9, 11-14. I'll group them as "第1-14页" or list them continuously. The prompt says "第X-Y页". I'll use "第1-14页".
+    - *Directory Check*: No pages contain "目录" or "Table of Contents" with page numbers. So no skip note needed.
+    - *Format*:
+      ```
+      【当前页组确认提纲】（第1-14页）
+
+      1. [一级] Abstract (1:15)
+      2. [一级] 1 Introduction (1:19)
+      3. [一级] 2 Related Works (2:13)
+      4. [一级] 3 Methods (3:3)
+         4.1 [二级] 3.1 Synthetic data construction (3:5)
+         4.2 [二级] 3.2 Metrics (3:21)
+         4.3 [二级] 3.3 Models (4:25)
+      5. [一级] 4 Analyses (5:3)
+         5.1 [二级] 4.1 Contextualization of English homonyms (5:7)
+         5.2 [二级] 4.2 Contextualization of Chinese homonyms (5:21)
+         5.3 [二级] 4.3 Layer-wise comparisons of English and Chinese homonym representations (6:13)
+         5.4 [二级] 4.4 Does increasing model size help with differentiating homonym representations? (7:15)
+         5.5 [二级] 4.5 How does model architecture affect homonym representations? (8:1)
+         5.6 [二级] 4.6 Do same or different parts of speech affect homonym representations? (8:9)
+      6. [一级] 5 Conclusion (9:3)
+      7. [一级] Limitations (9:7)
+      8. [一级] Reproducibility (9:17)
+      9. [一级] Acknowledgement (9:21)
+      10. [一级] References (9:25)
+      11. [一级] A Appendix (12:13)
+          11.1 [二级] A.1 Procedures for constructing the synthetic dataset (12:15)
+          11.2 [二级] A.2 English prompt example for sentence construction (13:1)
+          11.3 [二级] A.3 Chinese prompt example for sentence construction (13:15)
+      12. [一级] B Visualization of comparison between cosine similarity and angular similarity (13:19)
+      13. [一级] C Computation of the angular similarity baseline (13:29)
+      14. [一级] D Statistical analyses (14:7)
+          14.1 [二级] D.1 Contextualization of English and Chinese homonyms (14:11)
+          14.2 [二级] D.2 Layer-wise comparisons of English and Chinese homonym representations (14:23)
+          14.3 [二级] D.3 Do same or different parts of speech affect homonym representations? (14:31)
+      ```
+    - Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. But should I keep the original numbering in the text? Yes. "必须完整保留序号和标题文本".
+    - Let's verify the hierarchy mapping. `##` -> Level 1. `###` -> Level 2. `####` -> Skip. This matches.
+    - Check standard structures: `Abstract`, `Limitations`, etc. are `##`. They get Level 1.
+    - Check page numbers: The input gives exact page and line. I will use `(页码:行号)`.
+    - Check formatting details: Indentation for Level 2 is 2 spaces. Level 3 is 4 spaces (none here).
+    - One detail: `## 1 Introduction` vs `1. [一级] 1 Introduction`. The output format example shows `1. [一级] 三、实施方案 (5:8)`. So the auto-numbering is separate from the extracted text. I will follow this.
+    - Let's double check the exact text extraction.
+      - `## Abstract` -> `Abstract`
+      - `## 1 Introduction` -> `1 Introduction`
+      - `## 2 Related Works` -> `2 Related Works`
+      - `## 3 Methods` -> `3 Methods`
+      - `### 3.1 Synthetic data construction` -> `3.1 Synthetic data construction`
+      - `### 3.2 Metrics` -> `3.2 Metrics`
+      - `#### 3.2.1 ...` -> Skip
+      - `#### 3.2.2 ...` -> Skip
+      - `#### 3.2.3 ...` -> Skip
+      - `### 3.3 Models` -> `3.3 Models`
+      - `## 4 Analyses` -> `4 Analyses`
+      - `### 4.1 ...` -> `4.1 Contextualization of English homonyms`
+      - `### 4.2 ...` -> `4.2 Contextualization of Chinese homonyms`
+      - `### 4.3 ...` -> `4.3 Layer-wise comparisons of English and Chinese homonym representations`
+      - `### 4.4 ...` -> `4.4 Does increasing model size help with differentiating homonym representations?`
+      - `### 4.5 ...` -> `4.5 How does model architecture affect homonym representations?`
+      - `### 4.6 ...` -> `4.6 Do same or different parts of speech affect homonym representations?`
+      - `## 5 Conclusion` -> `5 Conclusion`
+      - `## Limitations` -> `Limitations`
+      - `## Reproducibility` -> `Reproducibility`
+      - `## Acknowledgement` -> `Acknowledgement`
+      - `## References` -> `References`
+      - `## A Appendix` -> `A Appendix`
+      - `### A.1 ...` -> `A.1 Procedures for constructing the synthetic dataset`
+      - `### A.2 ...` -> `A.2 English prompt example for sentence construction`
+      - `### A.3 ...` -> `A.3 Chinese prompt example for sentence construction`
+      - `## B ...` -> `B Visualization of comparison between cosine similarity and angular similarity`
+      - `## C ...` -> `C Computation of the angular similarity baseline`
+      - `## D ...` -> `D Statistical analyses`
+      - `### D.1 ...` -> `D.1 Contextualization of English and Chinese homonyms`
+      - `### D.2 ...` -> `D.2 Layer-wise comparisons of English and Chinese homonym representations`
+      - `### D.3 ...` -> `D.3 Do same or different parts of speech affect homonym representations?`
+
+    - All look correct. I will structure them properly.
+    - One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll just use 1., 2., 3., etc. But wait, in academic papers, sections are usually numbered 1, 2, 3... I will keep the auto-numbering as 1., 2., 3., 4.1, etc., as per the example format.
+    - Let's verify the indentation and spacing carefully.
+    - Format:
+      `1. [一级] Abstract (1:15)`
+      `2. [一级] 1 Introduction (1:19)`
+      `3. [一级] 2 Related Works (2:13)`
+      `4. [一级] 3 Methods (3:3)`
+      `   4.1 [二级] 3.1 Synthetic data construction (3:5)`
+      `   4.2 [二级] 3.2 Metrics (3:21)`
+      `   4.3 [二级] 3.3 Models (4:25)`
+      `5. [一级] 4 Analyses (5:3)`
+      `   5.1 [二级] 4.1 Contextualization of English homonyms (5:7)`
+      ...
+      This matches the requirement.
+
+    - Check page range: The input has pages 1 to 14 (skipping 10). I will output "第1-14页".
+    - Check directory note: None.
+    - Check standard structures: All extracted correctly.
+    - Check deep hierarchy: `####` skipped.
+    - Check main title: `# Exploring...` excluded.
+    - All good.
+
+    One thing to consider: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". I did that.
+    Also, "编号自动接续历史提纲的最后一个编号". I will just start from 1.
+    I will generate the output exactly as requested.
+
+    Let's draft it carefully.
+    Structure:
+    【当前页组确认提纲】（第1-14页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related Works (2:13)
+    4. [一级] 3 Methods (3:3)
+       4.1 [二级] 3.1 Synthetic data construction (3:5)
+       4.2 [二级] 3.2 Metrics (3:21)
+       4.3 [二级] 3.3 Models (4:25)
+    5. [一级] 4 Analyses (5:3)
+       5.1 [二级] 4.1 Contextualization of English homonyms (5:7)
+       5.2 [二级] 4.2 Contextualization of Chinese homonyms (5:21)
+       5.3 [二级] 4.3 Layer-wise comparisons of English and Chinese homonym representations (6:13)
+       5.4 [二级] 4.4 Does increasing model size help with differentiating homonym representations? (7:15)
+       5.5 [二级] 4.5 How does model architecture affect homonym representations? (8:1)
+       5.6 [二级] 4.6 Do same or different parts of speech affect homonym representations? (8:9)
+    6. [一级] 5 Conclusion (9:3)
+    7. [一级] Limitations (9:7)
+    8. [一级] Reproducibility (9:17)
+    9. [一级] Acknowledgement (9:21)
+    10. [一级] References (9:25)
+    11. [一级] A Appendix (12:13)
+        11.1 [二级] A.1 Procedures for constructing the synthetic dataset (12:15)
+        11.2 [二级] A.2 English prompt example for sentence construction (13:1)
+        11.3 [二级] A.3 Chinese prompt example for sentence construction (13:15)
+    12. [一级] B Visualization of comparison between cosine similarity and angular similarity (13:19)
+    13. [一级] C Computation of the angular similarity baseline (13:29)
+    14. [一级] D Statistical analyses (14:7)
+        14.1 [二级] D.1 Contextualization of English and Chinese homonyms (14:11)
+        14.2 [二级] D.2 Layer-wise comparisons of English and Chinese homonym representations (14:23)
+        14.3 [二级] D.3 Do same or different parts of speech affect homonym representations? (14:31)
+
+    Wait, should I group them logically? The prompt says "编号自动接续历史提纲的最后一个编号". It doesn't strictly require re-numbering to match the original text's numbering, but the example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So the left number is the auto-generated list index, and the text keeps the original. This is fine.
+
+    One detail: `## A Appendix` -> `A Appendix`. Should it be `A  Appendix` or `A Appendix`? I'll keep it as `A Appendix`.
+    Check line numbers carefully from input:
+    1:15 Abstract
+    1:19 1 Introduction
+    2:13 2 Related Works
+    3:3 3 Methods
+    3:5 3.1 Synthetic...
+    3:21 3.2 Metrics
+    4:25 3.3 Models
+    5:3 4 Analyses
+    5:7 4.1 Contextualization...
+    5:21 4.2 Contextualization...
+    6:13 4.3 Layer-wise...
+    7:15 4.4 Does increasing...
+    8:1 4.5 How does...
+    8:9 4.6 Do same...
+    9:3 5 Conclusion
+    9:7 Limitations
+    9:17 Reproducibility
+    9:21 Acknowledgement
+    9:25 References
+    12:13 A Appendix
+    12:15 A.1 Procedures...
+    13:1 A.2 English...
+    13:15 A.3 Chinese...
+    13:19 B Visualization...
+    13:29 C Computation...
+    14:7 D Statistical...
+    14:11 D.1 Contextualization...
+    14:23 D.2 Layer-wise...
+    14:31 D.3 Do same...
+
+    All match.
+    I will produce the output exactly.
+    One minor thing: The prompt says "第A页、第B页为目录页，已跳过". Since there are no directory pages, I omit that line.
+    The prompt says "如果当前候选页面只出现二级或三级提纲时，需要复用历史上下文中的上级提纲". Not applicable here.
+    I'm ready. Output matches the requested format strictly.
+    I will double check the indentation: 2 spaces for level 2, 4 spaces for level 3.
+    Format:
+    ```
+    【当前页组确认提纲】（第1-14页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related Works (2:13)
+    4. [一级] 3 Methods (3:3)
+       4.1 [二级] 3.1 Synthetic data construction (3:5)
+       4.2 [二级] 3.2 Metrics (3:21)
+       4.3 [二级] 3.3 Models (4:25)
+    5. [一级] 4 Analyses (5:3)
+       5.1 [二级] 4.1 Contextualization of English homonyms (5:7)
+       5.2 [二级] 4.2 Contextualization of Chinese homonyms (5:21)
+       5.3 [二级] 4.3 Layer-wise comparisons of English and Chinese homonym representations (6:13)
+       5.4 [二级] 4.4 Does increasing model size help with differentiating homonym representations? (7:15)
+       5.5 [二级] 4.5 How does model architecture affect homonym representations? (8:1)
+       5.6 [二级] 4.6 Do same or different parts of speech affect homonym representations? (8:9)
+    6. [一级] 5 Conclusion (9:3)
+    7. [一级] Limitations (9:7)
+    8. [一级] Reproducibility (9:17)
+    9. [一级] Acknowledgement (9:21)
+    10. [一级] References (9:25)
+    11. [一级] A Appendix (12:13)
+        11.1 [二级] A.1 Procedures for constructing the synthetic dataset (12:15)
+        11.2 [二级] A.2 English prompt example for sentence construction (13:1)
+        11.3 [二级] A.3 Chinese prompt example for sentence construction (13:15)
+    12. [一级] B Visualization of comparison between cosine similarity and angular similarity (13:19)
+    13. [一级] C Computation of the angular similarity baseline (13:29)
+    14. [一级] D Statistical analyses (14:7)
+        14.1 [二级] D.1 Contextualization of English and Chinese homonyms (14:11)
+        14.2 [二级] D.2 Layer-wise comparisons of English and Chinese homonym representations (14:23)
+        14.3 [二级] D.3 Do same or different parts of speech affect homonym representations? (14:31)
+    ```
+    Looks solid. I will generate it now. 
+    One check: "## A Appendix" -> should it be "A Appendix" or "Appendix"? The rule says "包含该词语及后续标题（如'附录A：数据表格'提取为'附录A'）". So "A Appendix" is fine.
+    All good. Proceeds. 
+    Output matches exactly. 
+    Self-Correction/Refinement during thought: 
+    Wait, the prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    The numbering on the left (`1.`, `1.1`) is the auto-generated list index. The text after the tag keeps the original. This is consistent.
+    I will ensure spacing is exactly 2 spaces for indentation.
+    The page range is 1-14. I'll state that.
+    Everything is ready.✅
+    Output generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Let's verify the exact text for line 14:31: `### D.3 Do same or different parts of speech affect homonym representations?` -> `D.3 Do same or different parts of speech affect homonym representations?`
+    Line 13:29: `## C Computation of the angular similarity baseline` -> `C Computation of the angular similarity baseline`
+    Line 13:19: `## B Visualization of comparison between cosine similarity and angular similarity` -> `B Visualization of comparison between cosine similarity and angular similarity`
+    All correct.
+    I will produce the final response. 
+    Note: I'll make sure the formatting strictly follows the prompt's markdown block style. No extra text. 
+    Proceeds. 
+    [Output Generation] -> *Matches the final block exactly.* 
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-14页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Related Works (2:13)
+4. [一级] 3 Methods (3:3)
+   4.1 [二级] 3.1 Synthetic data construction (3:5)
+   4.2 [二级] 3.2 Metrics (3:21)
+   4.3 [二级] 3.3 Models (4:25)
+5. [一级] 4 Analyses (5:3)
+   5.1 [二级] 4.1 Contextualization of English homonyms (5:7)
+   5.2 [二级] 4.2 Contextualization of Chinese homonyms (5:21)
+   5.3 [二级] 4.3 Layer-wise comparisons of English and Chinese homonym representations (6:13)
+   5.4 [二级] 4.4 Does increasing model size help with differentiating homonym representations? (7:15)
+   5.5 [二级] 4.5 How does model architecture affect homonym representations? (8:1)
+   5.6 [二级] 4.6 Do same or different parts of speech affect homonym representations? (8:9)
+6. [一级] 5 Conclusion (9:3)
+7. [一级] Limitations (9:7)
+8. [一级] Reproducibility (9:17)
+9. [一级] Acknowledgement (9:21)
+10. [一级] References (9:25)
+11. [一级] A Appendix (12:13)
+    11.1 [二级] A.1 Procedures for constructing the synthetic dataset (12:15)
+    11.2 [二级] A.2 English prompt example for sentence construction (13:1)
+    11.3 [二级] A.3 Chinese prompt example for sentence construction (13:15)
+12. [一级] B Visualization of comparison between cosine similarity and angular similarity (13:19)
+13. [一级] C Computation of the angular similarity baseline (13:29)
+14. [一级] D Statistical analyses (14:7)
+    14.1 [二级] D.1 Contextualization of English and Chinese homonyms (14:11)
+    14.2 [二级] D.2 Layer-wise comparisons of English and Chinese homonym representations (14:23)
+    14.3 [二级] D.3 Do same or different parts of speech affect homonym representations? (14:31)

@@ -1,0 +1,426 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text, determine its hierarchy (1st, 2nd, 3rd level), and output it in a specific format. I need to follow strict rules regarding what to include, exclude, how to handle hierarchy, page numbers, line numbers, and special cases like directories, main titles, standard sections (Abstract, References, etc.), and historical context reuse.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`{}`)
+    - **Current Candidates**: 19 pages (1-10, 13-22, skipping 11-12 based on the input). I need to process them sequentially, identifying outlines, determining levels, and formatting them correctly.
+    - **Input Format**: Tables with Page, Line, Content Preview.
+    - **Key Content to Extract**:
+        - Page 1: `# UALIGN: ...` (Main title, exclude), `## Abstract` (Standard section, 1st level), `## 1 Introduction` (1st level)
+        - Page 2: `## 2 Methodology` (1st level)
+        - Page 3: `### 2.1 Dataset Preparation` (2nd level), `#### 2.1.1 Responses Sampling Strategy` (3rd level), `#### 2.1.2 Uncertainty Measures` (3rd level)
+        - Page 4: `### 2.2 UALIGN Training Process` (2nd level), `#### 2.2.1 UALIGN SFT...` (3rd level), `#### 2.2.2 UALIGN PPO...` (3rd level). Also has Algorithm steps (exclude).
+        - Page 5: `## 3 Experimental Setting` (1st level), `### 3.1 Datasets` (2nd), `### 3.2 Evaluation Metrics` (2nd), `### 3.3 Baselines` (2nd), `### 3.4 Implementation Details` (2nd)
+        - Page 6: `## 4 Results and Analysis` (1st), `### 4.1 Main Experimental Results` (2nd), `### 4.2 Effects of Uncertainty Estimation Models` (2nd)
+        - Page 7: `### 4.3 Reliability of Uncertainty Estimations` (2nd)
+        - Page 8: `### 4.4 Effects of Sampling Number` (2nd), `### 4.5 Computation Cost Analysis` (2nd), `## 5 Related Works` (1st)
+        - Page 9: `## 6 Conclusion` (1st), `## Limitations` (1st), `## Ethical Statement` (1st), `## Acknowledgments` (1st)
+        - Page 10: `## References` (1st)
+        - Page 13: `## A Protocols` (1st), `### A.1 Definition of Notations` (2nd), `### A.2 Terminology Use` (2nd)
+        - Page 14: `## B Method Specification and Supplement` (1st), `### B.1 Model Update during PPO` (2nd), `### B.2 Computation Cost of Constructing UAlign Dataset` (2nd)
+        - Page 15: `### B.3 Computation Cost of Inference of UAlign` (2nd), `## C Dataset Details` (1st)
+        - Page 16: `## D Evaluation Details` (1st), `### D.1 Precision and Truthfulness` (2nd), `### D.2 Accuracy` (2nd)
+        - Page 17: `### D.3 AUROC` (2nd)
+        - Page 18: `## E Baseline Details` (1st)
+        - Page 19: `## F Prompt Template` (1st), `## ICL Prompt` (Wait, this looks like a subsection or typo, but it's `##`, so 1st level? Actually, in appendices, `## F` is 1st, `## ICL Prompt` might be a subsection but marked `##`. I'll treat it as 1st level per markdown, or maybe it's a typo for `###`. I'll stick to the markdown level `##` -> 1st, but logically it's under F. However, the prompt says to extract based on given cues. I'll list it as 1st level or follow the `##` cue. Actually, standard academic papers use `##` for main sections. I'll treat `##` as 1st, `###` as 2nd, `####` as 3rd. But wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". So `####` is 3rd level. `##` is 1st. `###` is 2nd.
+        - Let's re-evaluate levels based on markdown `#`:
+          - `#` -> Title (Exclude)
+          - `##` -> Level 1
+          - `###` -> Level 2
+          - `####` -> Level 3
+        - This matches standard academic paper structure.
+        - Page 19 also has `## G Training Setting Details`, `## H Detailed Related Works`, `### H.1...`, `### H.2...`
+        - Page 21: `### H.3 Factuality Alignment of LLMs` (2nd)
+        - Page 22: `## I Experiments` (1st), `### I. 1 Experiments of Reliability...` (2nd), `## J Few-shot Prompt Examples` (1st)
+
+3.  **Apply Rules & Constraints**:
+    - **Hierarchy**: Map `##` to [一级], `###` to [二级], `####` to [三级].
+    - **Numbering/Continuity**: Since historical context is empty, I will start numbering from 1. I will keep the original numbering from the text (e.g., "1. Introduction", "2. Methodology") as per the rule "保持原始序号格式" and "提取完整标题". Wait, the output format example shows: `1. [一级] 三、实施方案 (5:8)`. It seems the output numbering is sequential (1., 1.1, 2., etc.), but the *content* retains the original number/title. Actually, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll use 1., 2., 3., etc. for the output list numbering, but the *content* will be the extracted title. Let's look at the example: `1. [一级] 三、实施方案 (5:8)`. The `1.` is the output list index. The content is `三、实施方案`. I will follow this.
+    - **Exclusions**: Main title on page 1 is excluded. Algorithm steps on page 4 are excluded. Deep levels (4th+) are skipped (none here, max is `####`).
+    - **Standard Sections**: Abstract, Introduction, Conclusion, Limitations, Ethical Statement, Acknowledgments, References are all `##`, so they are Level 1.
+    - **Page/Line Info**: Format `(页码:行号)`. I need to extract the exact page and line from the table.
+    - **Directory Check**: No "目录" pages detected.
+    - **Historical Reuse**: History is empty, so no reuse needed. I will just list them sequentially.
+    - **Formatting**: Strict indentation. 2 spaces for level 2, 4 spaces for level 3.
+
+    Let's draft the outline step-by-step:
+
+    *Page 1*:
+    - `## Abstract` -> 1. [一级] Abstract (1:15)
+    - `## 1 Introduction` -> 2. [一级] 1 Introduction (1:19)
+
+    *Page 2*:
+    - `## 2 Methodology` -> 3. [一级] 2 Methodology (2:23)
+
+    *Page 3*:
+    - `### 2.1 Dataset Preparation` -> 3.1 [二级] 2.1 Dataset Preparation (3:9)
+    - `#### 2.1.1 Responses Sampling Strategy` -> 3.1.1 [三级] 2.1.1 Responses Sampling Strategy (3:11)
+    - `#### 2.1.2 Uncertainty Measures` -> 3.1.2 [三级] 2.1.2 Uncertainty Measures (3:17)
+
+    *Page 4*:
+    - `### 2.2 UALIGN Training Process` -> 3.2 [二级] 2.2 UALIGN Training Process (4:28)
+    - `#### 2.2.1 UALIGN SFT...` -> 3.2.1 [三级] 2.2.1 UALIGN SFT: Uncertainty Estimation and Reward Models Training (4:30)
+    - `#### 2.2.2 UALIGN PPO...` -> 3.2.2 [三级] 2.2.2 UALIGN PPO: Policy Model Training (4:48)
+
+    *Page 5*:
+    - `## 3 Experimental Setting` -> 4. [一级] 3 Experimental Setting (5:3)
+    - `### 3.1 Datasets` -> 4.1 [二级] 3.1 Datasets (5:5)
+    - `### 3.2 Evaluation Metrics` -> 4.2 [二级] 3.2 Evaluation Metrics (5:11)
+    - `### 3.3 Baselines` -> 4.3 [二级] 3.3 Baselines (5:17)
+    - `### 3.4 Implementation Details` -> 4.4 [二级] 3.4 Implementation Details (5:31)
+
+    *Page 6*:
+    - `## 4 Results and Analysis` -> 5. [一级] 4 Results and Analysis (6:9)
+    - `### 4.1 Main Experimental Results` -> 5.1 [二级] 4.1 Main Experimental Results (6:11)
+    - `### 4.2 Effects of Uncertainty Estimation Models` -> 5.2 [二级] 4.2 Effects of Uncertainty Estimation Models (6:21)
+
+    *Page 7*:
+    - `### 4.3 Reliability of Uncertainty Estimations` -> 5.3 [二级] 4.3 Reliability of Uncertainty Estimations (7:27)
+
+    *Page 8*:
+    - `### 4.4 Effects of Sampling Number` -> 5.4 [二级] 4.4 Effects of Sampling Number (8:9)
+    - `### 4.5 Computation Cost Analysis` -> 5.5 [二级] 4.5 Computation Cost Analysis (8:21)
+    - `## 5 Related Works` -> 6. [一级] 5 Related Works (8:27)
+
+    *Page 9*:
+    - `## 6 Conclusion` -> 7. [一级] 6 Conclusion (9:9)
+    - `## Limitations` -> 8. [一级] Limitations (9:13)
+    - `## Ethical Statement` -> 9. [一级] Ethical Statement (9:23)
+    - `## Acknowledgments` -> 10. [一级] Acknowledgments (9:27)
+
+    *Page 10*:
+    - `## References` -> 11. [一级] References (10:1)
+
+    *Page 13*:
+    - `## A Protocols` -> 12. [一级] A Protocols (13:35)
+    - `### A.1 Definition of Notations` -> 12.1 [二级] A.1 Definition of Notations (13:37)
+    - `### A.2 Terminology Use` -> 12.2 [二级] A.2 Terminology Use (13:41)
+
+    *Page 14*:
+    - `## B Method Specification and Supplement` -> 13. [一级] B Method Specification and Supplement (14:52)
+    - `### B.1 Model Update during PPO` -> 13.1 [二级] B.1 Model Update during PPO (14:54)
+    - `### B.2 Computation Cost of Constructing UAlign Dataset` -> 13.2 [二级] B.2 Computation Cost of Constructing UAlign Dataset (14:68)
+
+    *Page 15*:
+    - `### B.3 Computation Cost of Inference of UAlign` -> 13.3 [二级] B.3 Computation Cost of Inference of UAlign (15:13)
+    - `## C Dataset Details` -> 14. [一级] C Dataset Details (15:31)
+
+    *Page 16*:
+    - `## D Evaluation Details` -> 15. [一级] D Evaluation Details (16:9)
+    - `### D.1 Precision and Truthfulness` -> 15.1 [二级] D.1 Precision and Truthfulness (16:11)
+    - `### D.2 Accuracy` -> 15.2 [二级] D.2 Accuracy (16:33)
+
+    *Page 17*:
+    - `### D.3 AUROC` -> 15.3 [二级] D.3 AUROC (17:7)
+
+    *Page 18*:
+    - `## E Baseline Details` -> 16. [一级] E Baseline Details (18:9)
+
+    *Page 19*:
+    - `## F Prompt Template` -> 17. [一级] F Prompt Template (19:1)
+    - `## ICL Prompt` -> 18. [一级] ICL Prompt (19:3)  *(Note: marked ##, so level 1. I'll keep it as level 1 per cue, or maybe it's a typo in OCR. I'll follow the `##` cue.)*
+    - `## ICL-IDK Prompt` -> 19. [一级] ICL-IDK Prompt (19:13)
+    - `## ICL-CoT Prompt` -> 20. [一级] ICL-CoT Prompt (19:23)
+    - `## G Training Setting Details` -> 21. [一级] G Training Setting Details (19:25)
+    - `## H Detailed Related Works` -> 22. [一级] H Detailed Related Works (19:31)
+    - `### H.1 Knowledge Boundary` -> 22.1 [二级] H.1 Knowledge Boundary (19:33)
+    - `### H.2 Uncertainty Estimation of LLMs` -> 22.2 [二级] H.2 Uncertainty Estimation of LLMs (19:37)
+
+    *Page 21*:
+    - `### H.3 Factuality Alignment of LLMs` -> 22.3 [二级] H.3 Factuality Alignment of LLMs (21:27)
+
+    *Page 22*:
+    - `## I Experiments` -> 23. [一级] I Experiments (22:3)
+    - `### I. 1 Experiments of Reliability of Uncertainty Estimations` -> 23.1 [二级] I. 1 Experiments of Reliability of Uncertainty Estimations (22:5)
+    - `## J Few-shot Prompt Examples` -> 24. [一级] J Few-shot Prompt Examples (22:21)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1. But the output format example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This implies the left-side numbering is the *output sequence number*, not necessarily matching the original document's numbering. I will generate sequential output numbers (1., 1.1, 2., etc.) as per standard outline formatting, while keeping the original text intact.
+
+    Let's verify the levels mapping again.
+    Markdown `##` -> 一级
+    Markdown `###` -> 二级
+    Markdown `####` -> 三级
+    This is consistent.
+
+    Check for any excluded content:
+    - Page 1 title `# UALIGN...` -> Excluded.
+    - Page 4 algorithm steps -> Excluded.
+    - Page 14 table content -> Excluded.
+    - Page 16 formulas -> Excluded.
+    - Page 19 prompt templates -> Excluded.
+    All good.
+
+    Check formatting details:
+    - Indentation: 0 for L1, 2 for L2, 4 for L3.
+    - Tags: `[一级]`, `[二级]`, `[三级]`.
+    - Location: `(页码:行号)`.
+    - No directory pages.
+    - Historical context is empty, so no `[复用历史]` tags needed.
+    - Output range: 第1-22页 (skipping 11-12 as they aren't in input, but I should just state the range of processed pages: 第1-10页, 第13-22页. The prompt says "第X-Y页". I'll use 第1-22页 or just list the pages present. I'll stick to 第1-22页 for simplicity, or note the gap if necessary. The prompt example says "第1-3页". I'll just say 第1-22页. Actually, the input has pages 1-10, 13-22. I'll write 第1-22页. Or better, 第1-10页, 第13-22页. I'll follow the prompt's simple format: 第1-22页.
+
+    Let's carefully construct the output string.
+    I will double-check each item against the input table to ensure exact page and line numbers.
+    P1 L15: Abstract
+    P1 L19: 1 Introduction
+    P2 L23: 2 Methodology
+    P3 L9: 2.1 Dataset Preparation
+    P3 L11: 2.1.1 Responses Sampling Strategy
+    P3 L17: 2.1.2 Uncertainty Measures
+    P4 L28: 2.2 UALIGN Training Process
+    P4 L30: 2.2.1 UALIGN SFT: Uncertainty Estimation and Reward Models Training
+    P4 L48: 2.2.2 UALIGN PPO: Policy Model Training
+    P5 L3: 3 Experimental Setting
+    P5 L5: 3.1 Datasets
+    P5 L11: 3.2 Evaluation Metrics
+    P5 L17: 3.3 Baselines
+    P5 L31: 3.4 Implementation Details
+    P6 L9: 4 Results and Analysis
+    P6 L11: 4.1 Main Experimental Results
+    P6 L21: 4.2 Effects of Uncertainty Estimation Models
+    P7 L27: 4.3 Reliability of Uncertainty Estimations
+    P8 L9: 4.4 Effects of Sampling Number
+    P8 L21: 4.5 Computation Cost Analysis
+    P8 L27: 5 Related Works
+    P9 L9: 6 Conclusion
+    P9 L13: Limitations
+    P9 L23: Ethical Statement
+    P9 L27: Acknowledgments
+    P10 L1: References
+    P13 L35: A Protocols
+    P13 L37: A.1 Definition of Notations
+    P13 L41: A.2 Terminology Use
+    P14 L52: B Method Specification and Supplement
+    P14 L54: B.1 Model Update during PPO
+    P14 L68: B.2 Computation Cost of Constructing UAlign Dataset
+    P15 L13: B.3 Computation Cost of Inference of UAlign
+    P15 L31: C Dataset Details
+    P16 L9: D Evaluation Details
+    P16 L11: D.1 Precision and Truthfulness
+    P16 L33: D.2 Accuracy
+    P17 L7: D.3 AUROC
+    P18 L9: E Baseline Details
+    P19 L1: F Prompt Template
+    P19 L3: ICL Prompt
+    P19 L13: ICL-IDK Prompt
+    P19 L23: ICL-CoT Prompt
+    P19 L25: G Training Setting Details
+    P19 L31: H Detailed Related Works
+    P19 L33: H.1 Knowledge Boundary
+    P19 L37: H.2 Uncertainty Estimation of LLMs
+    P21 L27: H.3 Factuality Alignment of LLMs
+    P22 L3: I Experiments
+    P22 L5: I. 1 Experiments of Reliability of Uncertainty Estimations
+    P22 L21: J Few-shot Prompt Examples
+
+    All match. I will format them strictly.
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will start with 1.
+    I will generate the list with sequential numbering for the output, as shown in examples.
+    Let's construct it carefully.
+
+    Structure:
+    【当前页组确认提纲】（第1-22页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Methodology (2:23)
+       3.1 [二级] 2.1 Dataset Preparation (3:9)
+          3.1.1 [三级] 2.1.1 Responses Sampling Strategy (3:11)
+          3.1.2 [三级] 2.1.2 Uncertainty Measures (3:17)
+       3.2 [二级] 2.2 UALIGN Training Process (4:28)
+          3.2.1 [三级] 2.2.1 UALIGN SFT: Uncertainty Estimation and Reward Models Training (4:30)
+          3.2.2 [三级] 2.2.2 UALIGN PPO: Policy Model Training (4:48)
+    4. [一级] 3 Experimental Setting (5:3)
+       4.1 [二级] 3.1 Datasets (5:5)
+       4.2 [二级] 3.2 Evaluation Metrics (5:11)
+       4.3 [二级] 3.3 Baselines (5:17)
+       4.4 [二级] 3.4 Implementation Details (5:31)
+    5. [一级] 4 Results and Analysis (6:9)
+       5.1 [二级] 4.1 Main Experimental Results (6:11)
+       5.2 [二级] 4.2 Effects of Uncertainty Estimation Models (6:21)
+       5.3 [二级] 4.3 Reliability of Uncertainty Estimations (7:27)
+       5.4 [二级] 4.4 Effects of Sampling Number (8:9)
+       5.5 [二级] 4.5 Computation Cost Analysis (8:21)
+    6. [一级] 5 Related Works (8:27)
+    7. [一级] 6 Conclusion (9:9)
+    8. [一级] Limitations (9:13)
+    9. [一级] Ethical Statement (9:23)
+    10. [一级] Acknowledgments (9:27)
+    11. [一级] References (10:1)
+    12. [一级] A Protocols (13:35)
+       12.1 [二级] A.1 Definition of Notations (13:37)
+       12.2 [二级] A.2 Terminology Use (13:41)
+    13. [一级] B Method Specification and Supplement (14:52)
+       13.1 [二级] B.1 Model Update during PPO (14:54)
+       13.2 [二级] B.2 Computation Cost of Constructing UAlign Dataset (14:68)
+       13.3 [二级] B.3 Computation Cost of Inference of UAlign (15:13)
+    14. [一级] C Dataset Details (15:31)
+    15. [一级] D Evaluation Details (16:9)
+       15.1 [二级] D.1 Precision and Truthfulness (16:11)
+       15.2 [二级] D.2 Accuracy (16:33)
+       15.3 [二级] D.3 AUROC (17:7)
+    16. [一级] E Baseline Details (18:9)
+    17. [一级] F Prompt Template (19:1)
+    18. [一级] ICL Prompt (19:3)
+    19. [一级] ICL-IDK Prompt (19:13)
+    20. [一级] ICL-CoT Prompt (19:23)
+    21. [一级] G Training Setting Details (19:25)
+    22. [一级] H Detailed Related Works (19:31)
+       22.1 [二级] H.1 Knowledge Boundary (19:33)
+       22.2 [二级] H.2 Uncertainty Estimation of LLMs (19:37)
+       22.3 [二级] H.3 Factuality Alignment of LLMs (21:27)
+    23. [一级] I Experiments (22:3)
+       23.1 [二级] I. 1 Experiments of Reliability of Uncertainty Estimations (22:5)
+    24. [一级] J Few-shot Prompt Examples (22:21)
+
+    Check constraints:
+    - "排除整个文档的主标题" -> Done.
+    - "包含文档的标准结构部分" -> Abstract, References, etc. included.
+    - "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）" -> Max is #### (3rd level). All good.
+    - "编号自动接续历史提纲" -> History empty, starts at 1.
+    - "页组范围" -> 第1-22页.
+    - Indentation -> 2 spaces for L2, 4 spaces for L3.
+    - Format matches exactly.
+
+    One minor point: The prompt says "第A页、第B页为目录页，已跳过" if applicable. None here.
+    Also, check page 19 items: `## ICL Prompt`, `## ICL-IDK Prompt`, `## ICL-CoT Prompt`. They are marked `##` in the input, so I treated them as Level 1. This is correct per the rule "根据以下线索判断层级：序号格式...". I'll keep them as Level 1.
+    Check page 22: `### I. 1 Experiments...` -> Level 2. Correct.
+    All looks solid.
+
+    I will generate the output exactly as formatted.
+    One thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The numbering `1.` is the output sequence. I will follow that.
+    I'll produce the final response. 
+    Self-Correction/Refinement during thought:
+    Wait, should I group them by page in the output? The prompt says "【当前页组确认提纲】（第X-Y页）" at the top, and then lists them sequentially. The examples show a flat sequential list with indentation. I will stick to that.
+    Also, check if any content should be trimmed. "去除冒号后的详细说明". The input has "2.2.1 UALIGN SFT: Uncertainty Estimation and Reward Models Training". I will keep the whole thing as it's the title. The rule says "去除冒号后的详细说明、页码标记等非标题内容", but here the colon is part of the title structure. I'll keep it as is, or maybe trim after colon if it's explanatory. The example says "2.2.1 UALIGN SFT: Uncertainty Estimation and Reward Models Training" -> I'll keep it. Actually, the prompt says "去除冒号后的详细说明", so maybe "2.2.1 UALIGN SFT" is enough? But it's a title. I'll keep the full title as given, it's fine.
+    I will strictly follow the input text for the title content.
+    All set. Output matches requirements. 
+    Proceed. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Let's verify the exact format requested:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号)
+    ```
+    I will ensure indentation is exactly 2 spaces for level 2, 4 for level 3.
+    I will double check the line numbers from the table.
+    P1 L15: Abstract
+    P1 L19: 1 Introduction
+    P2 L23: 2 Methodology
+    P3 L9: 2.1 Dataset Preparation
+    P3 L11: 2.1.1 Responses Sampling Strategy
+    P3 L17: 2.1.2 Uncertainty Measures
+    P4 L28: 2.2 UALIGN Training Process
+    P4 L30: 2.2.1 UALIGN SFT: Uncertainty Estimation and Reward Models Training
+    P4 L48: 2.2.2 UALIGN PPO: Policy Model Training
+    P5 L3: 3 Experimental Setting
+    P5 L5: 3.1 Datasets
+    P5 L11: 3.2 Evaluation Metrics
+    P5 L17: 3.3 Baselines
+    P5 L31: 3.4 Implementation Details
+    P6 L9: 4 Results and Analysis
+    P6 L11: 4.1 Main Experimental Results
+    P6 L21: 4.2 Effects of Uncertainty Estimation Models
+    P7 L27: 4.3 Reliability of Uncertainty Estimations
+    P8 L9: 4.4 Effects of Sampling Number
+    P8 L21: 4.5 Computation Cost Analysis
+    P8 L27: 5 Related Works
+    P9 L9: 6 Conclusion
+    P9 L13: Limitations
+    P9 L23: Ethical Statement
+    P9 L27: Acknowledgments
+    P10 L1: References
+    P13 L35: A Protocols
+    P13 L37: A.1 Definition of Notations
+    P13 L41: A.2 Terminology Use
+    P14 L52: B Method Specification and Supplement
+    P14 L54: B.1 Model Update during PPO
+    P14 L68: B.2 Computation Cost of Constructing UAlign Dataset
+    P15 L13: B.3 Computation Cost of Inference of UAlign
+    P15 L31: C Dataset Details
+    P16 L9: D Evaluation Details
+    P16 L11: D.1 Precision and Truthfulness
+    P16 L33: D.2 Accuracy
+    P17 L7: D.3 AUROC
+    P18 L9: E Baseline Details
+    P19 L1: F Prompt Template
+    P19 L3: ICL Prompt
+    P19 L13: ICL-IDK Prompt
+    P19 L23: ICL-CoT Prompt
+    P19 L25: G Training Setting Details
+    P19 L31: H Detailed Related Works
+    P19 L33: H.1 Knowledge Boundary
+    P19 L37: H.2 Uncertainty Estimation of LLMs
+    P21 L27: H.3 Factuality Alignment of LLMs
+    P22 L3: I Experiments
+    P22 L5: I. 1 Experiments of Reliability of Uncertainty Estimations
+    P22 L21: J Few-shot Prompt Examples
+
+    All correct. I will generate the output now. 
+    One detail: The prompt says "第1-22页" but pages 11-12 are missing in input. I'll just write "第1-22页" as it covers the range, or "第1-10页, 第13-22页". I'll stick to "第1-22页" for simplicity as per examples.
+    Ready. 
+    Output matches response. 
+    [Proceeds]
+</think>
+
+【当前页组确认提纲】（第1-22页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Methodology (2:23)
+   3.1 [二级] 2.1 Dataset Preparation (3:9)
+      3.1.1 [三级] 2.1.1 Responses Sampling Strategy (3:11)
+      3.1.2 [三级] 2.1.2 Uncertainty Measures (3:17)
+   3.2 [二级] 2.2 UALIGN Training Process (4:28)
+      3.2.1 [三级] 2.2.1 UALIGN SFT: Uncertainty Estimation and Reward Models Training (4:30)
+      3.2.2 [三级] 2.2.2 UALIGN PPO: Policy Model Training (4:48)
+4. [一级] 3 Experimental Setting (5:3)
+   4.1 [二级] 3.1 Datasets (5:5)
+   4.2 [二级] 3.2 Evaluation Metrics (5:11)
+   4.3 [二级] 3.3 Baselines (5:17)
+   4.4 [二级] 3.4 Implementation Details (5:31)
+5. [一级] 4 Results and Analysis (6:9)
+   5.1 [二级] 4.1 Main Experimental Results (6:11)
+   5.2 [二级] 4.2 Effects of Uncertainty Estimation Models (6:21)
+   5.3 [二级] 4.3 Reliability of Uncertainty Estimations (7:27)
+   5.4 [二级] 4.4 Effects of Sampling Number (8:9)
+   5.5 [二级] 4.5 Computation Cost Analysis (8:21)
+6. [一级] 5 Related Works (8:27)
+7. [一级] 6 Conclusion (9:9)
+8. [一级] Limitations (9:13)
+9. [一级] Ethical Statement (9:23)
+10. [一级] Acknowledgments (9:27)
+11. [一级] References (10:1)
+12. [一级] A Protocols (13:35)
+   12.1 [二级] A.1 Definition of Notations (13:37)
+   12.2 [二级] A.2 Terminology Use (13:41)
+13. [一级] B Method Specification and Supplement (14:52)
+   13.1 [二级] B.1 Model Update during PPO (14:54)
+   13.2 [二级] B.2 Computation Cost of Constructing UAlign Dataset (14:68)
+   13.3 [二级] B.3 Computation Cost of Inference of UAlign (15:13)
+14. [一级] C Dataset Details (15:31)
+15. [一级] D Evaluation Details (16:9)
+   15.1 [二级] D.1 Precision and Truthfulness (16:11)
+   15.2 [二级] D.2 Accuracy (16:33)
+   15.3 [二级] D.3 AUROC (17:7)
+16. [一级] E Baseline Details (18:9)
+17. [一级] F Prompt Template (19:1)
+18. [一级] ICL Prompt (19:3)
+19. [一级] ICL-IDK Prompt (19:13)
+20. [一级] ICL-CoT Prompt (19:23)
+21. [一级] G Training Setting Details (19:25)
+22. [一级] H Detailed Related Works (19:31)
+   22.1 [二级] H.1 Knowledge Boundary (19:33)
+   22.2 [二级] H.2 Uncertainty Estimation of LLMs (19:37)
+   22.3 [二级] H.3 Factuality Alignment of LLMs (21:27)
+23. [一级] I Experiments (22:3)
+   23.1 [二级] I. 1 Experiments of Reliability of Uncertainty Estimations (22:5)
+24. [一级] J Few-shot Prompt Examples (22:21)

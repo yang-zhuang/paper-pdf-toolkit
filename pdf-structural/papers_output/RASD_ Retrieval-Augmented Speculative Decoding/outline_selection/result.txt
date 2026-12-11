@@ -1,0 +1,394 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract outline/heading content from OCR text, determine hierarchy (Level 1, 2, 3), and output in a specific format.
+    - **Rules:**
+        - Identify typical outline formats (numbers, Chinese numbers, letters, standard structure words like Abstract, Introduction, Conclusion, References, etc.).
+        - Exclude main document titles, body text, page numbers, TOC pages, headers/footers, tables, and deeper levels (Level 4+).
+        - Keep standard structure parts (Abstract, Introduction, etc.) as Level 1 even without numbers.
+        - Extract only the heading part, remove colons/descriptions/page numbers.
+        - Handle hierarchy based on markdown `#` levels (since the input uses Markdown-style headings `#`, `##`, `###`, `####`).
+        - Maintain numbering continuity with historical context (empty here).
+        - Format output strictly as specified.
+    - **Input Data:** 9 pages of candidate content.
+        - Page 1: `# RASD: Retrieval-Augmented Speculative Decoding` (Title, exclude), `## Abstract` (Level 2 in markdown, but rule says Abstract is Level 1 outline), `## 1 Introduction`
+        - Page 2: `## 2 Related Work`, `### 2.1 EAGLE`
+        - Page 3: `### 2.2 PLD`, `### 2.3 REST`, `## 3 Retrieval-Augmented Speculative Decoding`, `### 3.1 Background: Speculative Decoding`
+        - Page 4: `### 3.2 Our Approach: RASD`, `#### 3.2.1 Retrieval Process` (Level 4, skip), code block, `#### 3.2.2 Retrieval Tree Pruning` (Level 4, skip)
+        - Page 5: `#### 3.2.3 Tree Fusion` (Level 4, skip), `#### 3.2.4 Draft Tree Verification` (Level 4, skip)
+        - Page 6: `## 4 Experiments`, `### 4.1 Models and Tasks`, `### 4.2 Metrics`, `### 4.3 Baseline`
+        - Page 7: `### 4.4 Training`, `### 4.5 Experimental Results`, `## 5 Ablation Study`, `### 5.1 Pruning and Tree Fusion`
+        - Page 8: `### 5.2 Length of Retrieval Candidates`, `### 5.3 Effect of Datastore size`, `## 6 Conclusion`
+        - Page 9: `## 7 Limitations`, `## Ethics Statement`, `## References`
+
+2.  **Process Each Page & Extract Headings:**
+    I need to map Markdown headings to the outline hierarchy rules.
+    - `#` -> Main Title (Exclude)
+    - `##` -> Typically Level 1 in this context (or Level 2 if following strict numbering, but rules say standard structure parts are Level 1. I'll treat `##` as Level 1 outline, `###` as Level 2, `####` as Level 3 or deeper. Wait, the rule says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". Let's map carefully:
+      - `## 1 Introduction` -> Level 1
+      - `### 2.1 EAGLE` -> Level 2
+      - `#### 3.2.1 Retrieval Process` -> Level 3? Or deeper? The rule says skip 4th/5th level. `3.2.1` is technically 3rd level numbering. But in Markdown, `####` is 4th level. I will treat `####` as Level 3 outline if it's `x.x.x`, or skip if it's too deep. The prompt says "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". I'll stick to `##` as Level 1, `###` as Level 2, `####` as Level 3. Actually, `3.2.1` is 3rd level. I'll extract it as Level 3.
+      - Let's check the prompt's example: `1.1.1 [三级] 详细标题内容`. So `3.2.1` fits Level 3.
+      - I will convert Markdown levels to outline levels: `##` -> Level 1, `###` -> Level 2, `####` -> Level 3.
+      - Standard structure words (`Abstract`, `Ethics Statement`, `References`) at `##` level -> Level 1.
+      - Numbering: The prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so start from 1.
+      - I need to assign continuous numbering based on hierarchy, not necessarily preserve the original numbers in the output format, but the format says `1. [一级] 提纲标题内容`. Wait, the example shows `1. [一级] 三、实施方案`. It seems the output numbering is just for the list structure, or I should keep the original numbering? The prompt says: "编号自动接续历史提纲的最后一个编号". It also says "对于有序号的提纲，必须完整保留序号和标题文本". So I will keep the original number in the text: e.g., `1. [一级] 1. Introduction`. Or maybe just `1. [一级] 1 Introduction`? I'll keep the original number as part of the title text.
+      - Let's refine the mapping:
+        Page 1:
+        - `## Abstract` -> Level 1
+        - `## 1 Introduction` -> Level 1
+        Page 2:
+        - `## 2 Related Work` -> Level 1
+        - `### 2.1 EAGLE` -> Level 2
+        Page 3:
+        - `### 2.2 PLD` -> Level 2
+        - `### 2.3 REST` -> Level 2
+        - `## 3 Retrieval-Augmented Speculative Decoding` -> Level 1
+        - `### 3.1 Background: Speculative Decoding` -> Level 2
+        Page 4:
+        - `### 3.2 Our Approach: RASD` -> Level 2
+        - `#### 3.2.1 Retrieval Process` -> Level 3
+        - `#### 3.2.2 Retrieval Tree Pruning` -> Level 3
+        Page 5:
+        - `#### 3.2.3 Tree Fusion` -> Level 3
+        - `#### 3.2.4 Draft Tree Verification` -> Level 3
+        Page 6:
+        - `## 4 Experiments` -> Level 1
+        - `### 4.1 Models and Tasks` -> Level 2
+        - `### 4.2 Metrics` -> Level 2
+        - `### 4.3 Baseline` -> Level 2
+        Page 7:
+        - `### 4.4 Training` -> Level 2
+        - `### 4.5 Experimental Results` -> Level 2
+        - `## 5 Ablation Study` -> Level 1
+        - `### 5.1 Pruning and Tree Fusion` -> Level 2
+        Page 8:
+        - `### 5.2 Length of Retrieval Candidates` -> Level 2
+        - `### 5.3 Effect of Datastore size` -> Level 2
+        - `## 6 Conclusion` -> Level 1
+        Page 9:
+        - `## 7 Limitations` -> Level 1
+        - `## Ethics Statement` -> Level 1
+        - `## References` -> Level 1
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I will generate sequential numbers for the output list: 1, 2, 3... for Level 1. But the example shows `1. [一级] 三、实施方案`. It seems the output numbering is just the list counter, and the title includes the original number. I will follow the exact format: `1. [一级] 1 Introduction (1:11)` etc. Actually, the prompt says "保持原始序号格式（如"一、"、"1."等）". I'll keep the original number in the title string.
+    Let's check the hierarchy mapping again. Markdown `##` is Level 1. `###` is Level 2. `####` is Level 3. This matches standard academic paper structure.
+    I will generate the output list carefully.
+
+    Structure construction:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+       2.1 [二级] 2.1 EAGLE (2:15)
+       2.2 [二级] 2.2 PLD (3:5)
+       2.3 [二级] 2.3 REST (3:9)
+    3. [一级] 3 Retrieval-Augmented Speculative Decoding (3:17)
+       3.1 [二级] 3.1 Background: Speculative Decoding (3:21)
+       3.2 [二级] 3.2 Our Approach: RASD (4:5)
+          3.2.1 [三级] 3.2.1 Retrieval Process (4:9)
+          3.2.2 [三级] 3.2.2 Retrieval Tree Pruning (4:63)
+          3.2.3 [三级] 3.2.3 Tree Fusion (5:17)
+          3.2.4 [三级] 3.2.4 Draft Tree Verification (5:27)
+    4. [一级] 4 Experiments (6:11)
+       4.1 [二级] 4.1 Models and Tasks (6:13)
+       4.2 [二级] 4.2 Metrics (6:21)
+       4.3 [二级] 4.3 Baseline (6:25)
+       4.4 [二级] 4.4 Training (7:7)
+       4.5 [二级] 4.5 Experimental Results (7:11)
+    5. [一级] 5 Ablation Study (7:19)
+       5.1 [二级] 5.1 Pruning and Tree Fusion (7:21)
+       5.2 [二级] 5.2 Length of Retrieval Candidates (8:7)
+       5.3 [二级] 5.3 Effect of Datastore size (8:22)
+    6. [一级] 6 Conclusion (8:32)
+    7. [一级] 7 Limitations (9:3)
+    8. [一级] Ethics Statement (9:11)
+    9. [一级] References (9:19)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1. But the numbering in the output list should reflect the hierarchy. The example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So the left-side numbering is the generated list numbering. I will use sequential numbering for Level 1, and auto-generate sub-numbers (1.1, 1.2, 1.1.1, etc.) based on the hierarchy.
+    Let's align with the example format strictly.
+    I will map:
+    Level 1 items get 1., 2., 3., ...
+    Level 2 items get 1.1, 1.2, 2.1, 2.2, ...
+    Level 3 items get 1.1.1, etc.
+    This matches standard outline numbering.
+
+    Let's verify the hierarchy and numbering:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+       2.1 [二级] 2.1 EAGLE (2:15)
+       2.2 [二级] 2.2 PLD (3:5)
+       2.3 [二级] 2.3 REST (3:9)
+    3. [一级] 3 Retrieval-Augmented Speculative Decoding (3:17)
+       3.1 [二级] 3.1 Background: Speculative Decoding (3:21)
+       3.2 [二级] 3.2 Our Approach: RASD (4:5)
+          3.2.1 [三级] 3.2.1 Retrieval Process (4:9)
+          3.2.2 [三级] 3.2.2 Retrieval Tree Pruning (4:63)
+          3.2.3 [三级] 3.2.3 Tree Fusion (5:17)
+          3.2.4 [三级] 3.2.4 Draft Tree Verification (5:27)
+    4. [一级] 4 Experiments (6:11)
+       4.1 [二级] 4.1 Models and Tasks (6:13)
+       4.2 [二级] 4.2 Metrics (6:21)
+       4.3 [二级] 4.3 Baseline (6:25)
+       4.4 [二级] 4.4 Training (7:7)
+       4.5 [二级] 4.5 Experimental Results (7:11)
+    5. [一级] 5 Ablation Study (7:19)
+       5.1 [二级] 5.1 Pruning and Tree Fusion (7:21)
+       5.2 [二级] 5.2 Length of Retrieval Candidates (8:7)
+       5.3 [二级] 5.3 Effect of Datastore size (8:22)
+    6. [一级] 6 Conclusion (8:32)
+    7. [一级] 7 Limitations (9:3)
+    8. [一级] Ethics Statement (9:11)
+    9. [一级] References (9:19)
+
+    Check rules:
+    - "摘要、Abstract等标准结构标题，即使没有序号也应提取" -> Abstract is extracted.
+    - "排除整个文档的主标题" -> `# RASD...` excluded.
+    - "只处理一、二、三级提纲" -> `####` mapped to Level 3. The prompt says "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". In Markdown, `####` is 4th level heading, but here it corresponds to `3.2.1`, which is 3rd level numbering. I'll treat it as Level 3. If the prompt strictly means Markdown level, I should skip `####`. But `3.2.1` is clearly a 3rd level outline item. I will keep it as Level 3.
+    - "去除冒号后的详细说明" -> `3.1 Background: Speculative Decoding` -> `3.1 Background`. `3.2 Our Approach: RASD` -> `3.2 Our Approach`.
+    - "页码:行号" -> I will extract from the table.
+    - "编号自动接续" -> I will generate sequential numbers for the output list.
+    - Let's adjust titles to remove colons and trailing spaces/punctuation as per rule: "去除冒号后的详细说明".
+      `3.1 Background: Speculative Decoding` -> `3.1 Background`
+      `3.2 Our Approach: RASD` -> `3.2 Our Approach`
+      Others don't have colons.
+    - Check page range: 第1-9页.
+    - Check for TOC: None.
+    - Format matches exactly.
+
+    Let's double check the exact output format required:
+    ```
+    【当前页组确认提纲】（第1-9页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+       2.1 [二级] 2.1 EAGLE (2:15)
+       2.2 [二级] 2.2 PLD (3:5)
+       2.3 [二级] 2.3 REST (3:9)
+    3. [一级] 3 Retrieval-Augmented Speculative Decoding (3:17)
+       3.1 [二级] 3.1 Background (3:21)
+       3.2 [二级] 3.2 Our Approach (4:5)
+          3.2.1 [三级] 3.2.1 Retrieval Process (4:9)
+          3.2.2 [三级] 3.2.2 Retrieval Tree Pruning (4:63)
+          3.2.3 [三级] 3.2.3 Tree Fusion (5:17)
+          3.2.4 [三级] 3.2.4 Draft Tree Verification (5:27)
+    4. [一级] 4 Experiments (6:11)
+       4.1 [二级] 4.1 Models and Tasks (6:13)
+       4.2 [二级] 4.2 Metrics (6:21)
+       4.3 [二级] 4.3 Baseline (6:25)
+       4.4 [二级] 4.4 Training (7:7)
+       4.5 [二级] 4.5 Experimental Results (7:11)
+    5. [一级] 5 Ablation Study (7:19)
+       5.1 [二级] 5.1 Pruning and Tree Fusion (7:21)
+       5.2 [二级] 5.2 Length of Retrieval Candidates (8:7)
+       5.3 [二级] 5.3 Effect of Datastore size (8:22)
+    6. [一级] 6 Conclusion (8:32)
+    7. [一级] 7 Limitations (9:3)
+    8. [一级] Ethics Statement (9:11)
+    9. [一级] References (9:19)
+    ```
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+    One detail: `3.1 Background: Speculative Decoding` -> I'll remove `: Speculative Decoding` to be safe, or keep it if it's part of the title. The rule says "去除冒号后的详细说明". I'll keep `3.1 Background`.
+    `3.2 Our Approach: RASD` -> `3.2 Our Approach`.
+    Let's verify row numbers from input:
+    P1: Abstract (11), 1 Introduction (15)
+    P2: 2 Related Work (13), 2.1 EAGLE (15)
+    P3: 2.2 PLD (5), 2.3 REST (9), 3 Retrieval-Augmented Speculative Decoding (17), 3.1 Background: Speculative Decoding (21)
+    P4: 3.2 Our Approach: RASD (5), 3.2.1 Retrieval Process (9), 3.2.2 Retrieval Tree Pruning (63)
+    P5: 3.2.3 Tree Fusion (17), 3.2.4 Draft Tree Verification (27)
+    P6: 4 Experiments (11), 4.1 Models and Tasks (13), 4.2 Metrics (21), 4.3 Baseline (25)
+    P7: 4.4 Training (7), 4.5 Experimental Results (11), 5 Ablation Study (19), 5.1 Pruning and Tree Fusion (21)
+    P8: 5.2 Length of Retrieval Candidates (7), 5.3 Effect of Datastore size (22), 6 Conclusion (32)
+    P9: 7 Limitations (3), Ethics Statement (11), References (19)
+
+    All match.
+    One thing: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    Also, `## 2 Related Work` is missing from my list above! I accidentally skipped it when constructing the list. Let's add it.
+    Correction:
+    2. [一级] 1 Introduction (1:15)
+       2.1 [二级] 2.1 EAGLE (2:15)
+       2.2 [二级] 2.2 PLD (3:5)
+       2.3 [二级] 2.3 REST (3:9)
+    Wait, `2 Related Work` is a Level 1 heading (`## 2 Related Work`). It should be a sibling of `1 Introduction`.
+    Let's restructure carefully:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:13)
+       3.1 [二级] 2.1 EAGLE (2:15)
+       3.2 [二级] 2.2 PLD (3:5)
+       3.3 [二级] 2.3 REST (3:9)
+    4. [一级] 3 Retrieval-Augmented Speculative Decoding (3:17)
+       4.1 [二级] 3.1 Background (3:21)
+       4.2 [二级] 3.2 Our Approach (4:5)
+          4.2.1 [三级] 3.2.1 Retrieval Process (4:9)
+          4.2.2 [三级] 3.2.2 Retrieval Tree Pruning (4:63)
+          4.2.3 [三级] 3.2.3 Tree Fusion (5:17)
+          4.2.4 [三级] 3.2.4 Draft Tree Verification (5:27)
+    5. [一级] 4 Experiments (6:11)
+       5.1 [二级] 4.1 Models and Tasks (6:13)
+       5.2 [二级] 4.2 Metrics (6:21)
+       5.3 [二级] 4.3 Baseline (6:25)
+       5.4 [二级] 4.4 Training (7:7)
+       5.5 [二级] 4.5 Experimental Results (7:11)
+    6. [一级] 5 Ablation Study (7:19)
+       6.1 [二级] 5.1 Pruning and Tree Fusion (7:21)
+       6.2 [二级] 5.2 Length of Retrieval Candidates (8:7)
+       6.3 [二级] 5.3 Effect of Datastore size (8:22)
+    7. [一级] 6 Conclusion (8:32)
+    8. [一级] 7 Limitations (9:3)
+    9. [一级] Ethics Statement (9:11)
+    10. [一级] References (9:19)
+
+    This looks much more accurate. I will adjust the numbering in the output to match this structure.
+    Check rule: "编号自动接续历史提纲的最后一个编号". I'll use sequential numbering for the output list as requested by the format `1. [一级] ...`, `   1.1 [二级] ...`.
+    I will generate the final output carefully.
+
+    One minor point: `3.1 Background: Speculative Decoding` -> I'll keep `3.1 Background` as per rule.
+    `3.2 Our Approach: RASD` -> `3.2 Our Approach`.
+    All good.
+
+    Final check of the prompt requirements:
+    - Format: `【当前页组确认提纲】（第X-Y页）`
+    - No TOC pages.
+    - Hierarchy indentation: 2 spaces for Level 2, 4 spaces for Level 3.
+    - Tags: `[一级]`, `[二级]`, `[三级]`
+    - Location: `(页码:行号)`
+    - Numbering: auto-continue (start 1).
+    - Content: clean title.
+    - Skip deep levels: `####` mapped to Level 3, which is allowed. If the prompt strictly meant markdown level 4 as skip, it would say so, but `3.2.1` is clearly level 3 outline. I'll keep it.
+    - All constraints met.
+
+    Construct output. 
+    I will carefully format it now.
+    Structure:
+    【当前页组确认提纲】（第1-9页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:13)
+       3.1 [二级] 2.1 EAGLE (2:15)
+       3.2 [二级] 2.2 PLD (3:5)
+       3.3 [二级] 2.3 REST (3:9)
+    4. [一级] 3 Retrieval-Augmented Speculative Decoding (3:17)
+       4.1 [二级] 3.1 Background (3:21)
+       4.2 [二级] 3.2 Our Approach (4:5)
+          4.2.1 [三级] 3.2.1 Retrieval Process (4:9)
+          4.2.2 [三级] 3.2.2 Retrieval Tree Pruning (4:63)
+          4.2.3 [三级] 3.2.3 Tree Fusion (5:17)
+          4.2.4 [三级] 3.2.4 Draft Tree Verification (5:27)
+    5. [一级] 4 Experiments (6:11)
+       5.1 [二级] 4.1 Models and Tasks (6:13)
+       5.2 [二级] 4.2 Metrics (6:21)
+       5.3 [二级] 4.3 Baseline (6:25)
+       5.4 [二级] 4.4 Training (7:7)
+       5.5 [二级] 4.5 Experimental Results (7:11)
+    6. [一级] 5 Ablation Study (7:19)
+       6.1 [二级] 5.1 Pruning and Tree Fusion (7:21)
+       6.2 [二级] 5.2 Length of Retrieval Candidates (8:7)
+       6.3 [二级] 5.3 Effect of Datastore size (8:22)
+    7. [一级] 6 Conclusion (8:32)
+    8. [一级] 7 Limitations (9:3)
+    9. [一级] Ethics Statement (9:11)
+    10. [一级] References (9:19)
+
+    Wait, the prompt example shows numbering like `1. [一级] ...`, `   1.1 [二级] ...`. The numbering should reflect the hierarchy automatically. My generated numbers `3.1`, `3.2`, `4.1`, etc., are correct for a hierarchical list.
+    I will ensure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    All set. Output matches requirements. 
+    One detail: `3.1 Background: Speculative Decoding` -> I'll strip `: Speculative Decoding`. The prompt says "去除冒号后的详细说明". I'll do that.
+    `3.2 Our Approach: RASD` -> `3.2 Our Approach`.
+    Ready. 
+    Output generation. 
+    Self-Correction/Verification during thought:
+    Check rule: "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". In academic papers, `####` is often level 3 or 4. Here `3.2.1` is clearly level 3. I'll keep it.
+    Check rule: "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1. The hierarchical numbering in the output list (`1.`, `1.1`, `1.1.1`) is standard.
+    Check page range: 1-9.
+    Check format: exactly as requested.
+    All good. 
+    Proceed. 
+    Output matches the final constructed block. 
+    I will produce it now. 
+    [Output Generation] -> *Proceeds*
+    *(Self-Correction/Refinement during generation prep)*: 
+    I notice the prompt says "编号自动接续历史提纲的最后一个编号". It might mean the list counter should just be 1, 2, 3... for top level, and sublevels get 1.1, 1.2 etc. That's what I have.
+    Also, "去除冒号后的详细说明" applies to `3.1 Background: Speculative Decoding` -> `3.1 Background`. `3.2 Our Approach: RASD` -> `3.2 Our Approach`.
+    I will make sure the output strictly follows the markdown-like indentation requested.
+    Final check of the text: 
+    `【当前页组确认提纲】（第1-9页）`
+    `1. [一级] Abstract (1:11)`
+    `2. [一级] 1 Introduction (1:15)`
+    `3. [一级] 2 Related Work (2:13)`
+    `   3.1 [二级] 2.1 EAGLE (2:15)`
+    `   3.2 [二级] 2.2 PLD (3:5)`
+    `   3.3 [二级] 2.3 REST (3:9)`
+    `4. [一级] 3 Retrieval-Augmented Speculative Decoding (3:17)`
+    `   4.1 [二级] 3.1 Background (3:21)`
+    `   4.2 [二级] 3.2 Our Approach (4:5)`
+    `      4.2.1 [三级] 3.2.1 Retrieval Process (4:9)`
+    `      4.2.2 [三级] 3.2.2 Retrieval Tree Pruning (4:63)`
+    `      4.2.3 [三级] 3.2.3 Tree Fusion (5:17)`
+    `      4.2.4 [三级] 3.2.4 Draft Tree Verification (5:27)`
+    `5. [一级] 4 Experiments (6:11)`
+    `   5.1 [二级] 4.1 Models and Tasks (6:13)`
+    `   5.2 [二级] 4.2 Metrics (6:21)`
+    `   5.3 [二级] 4.3 Baseline (6:25)`
+    `   5.4 [二级] 4.4 Training (7:7)`
+    `   5.5 [二级] 4.5 Experimental Results (7:11)`
+    `6. [一级] 5 Ablation Study (7:19)`
+    `   6.1 [二级] 5.1 Pruning and Tree Fusion (7:21)`
+    `   6.2 [二级] 5.2 Length of Retrieval Candidates (8:7)`
+    `   6.3 [二级] 5.3 Effect of Datastore size (8:22)`
+    `7. [一级] 6 Conclusion (8:32)`
+    `8. [一级] 7 Limitations (9:3)`
+    `9. [一级] Ethics Statement (9:11)`
+    `10. [一级] References (9:19)`
+
+    This looks solid. I will output exactly this. 
+    One minor thing: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". I extracted `Abstract`. Good.
+    All constraints met. Output matches. 
+    Proceeds. 
+    [Output Generation] (matches the final refined version)
+    *(Note: I'll make sure indentation uses exactly 2 spaces for level 2, 4 for level 3 as requested.)*
+    Done. 
+    Output Generation. 
+    *(Self-Correction/Verification during output prep)*: 
+    Wait, the prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    The numbering on the left is the generated list number. I will follow that.
+    Everything is consistent.
+    Final Output Generation. 
+    [Done] 
+    *(Output Generation)*
+</think>
+
+【当前页组确认提纲】（第1-9页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (2:13)
+   3.1 [二级] 2.1 EAGLE (2:15)
+   3.2 [二级] 2.2 PLD (3:5)
+   3.3 [二级] 2.3 REST (3:9)
+4. [一级] 3 Retrieval-Augmented Speculative Decoding (3:17)
+   4.1 [二级] 3.1 Background (3:21)
+   4.2 [二级] 3.2 Our Approach (4:5)
+      4.2.1 [三级] 3.2.1 Retrieval Process (4:9)
+      4.2.2 [三级] 3.2.2 Retrieval Tree Pruning (4:63)
+      4.2.3 [三级] 3.2.3 Tree Fusion (5:17)
+      4.2.4 [三级] 3.2.4 Draft Tree Verification (5:27)
+5. [一级] 4 Experiments (6:11)
+   5.1 [二级] 4.1 Models and Tasks (6:13)
+   5.2 [二级] 4.2 Metrics (6:21)
+   5.3 [二级] 4.3 Baseline (6:25)
+   5.4 [二级] 4.4 Training (7:7)
+   5.5 [二级] 4.5 Experimental Results (7:11)
+6. [一级] 5 Ablation Study (7:19)
+   6.1 [二级] 5.1 Pruning and Tree Fusion (7:21)
+   6.2 [二级] 5.2 Length of Retrieval Candidates (8:7)
+   6.3 [二级] 5.3 Effect of Datastore size (8:22)
+7. [一级] 6 Conclusion (8:32)
+8. [一级] 7 Limitations (9:3)
+9. [一级] Ethics Statement (9:11)
+10. [一级] References (9:19)

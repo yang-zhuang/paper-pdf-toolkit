@@ -1,0 +1,419 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract document outline from OCR text, determine hierarchy (1st, 2nd, 3rd level), and output in a specific format.
+    - **Input Data:** History context is empty. Candidate content spans pages 1 to 31, with multiple pages containing headings like `## Abstract`, `## 1 Introduction`, `## 2 Previous Work`, `## 3 Method`, `### 3.1 ...`, `## 4 Experimental Setup`, `## 5 Results`, `## 6 Conclusion`, `## 7 Limitations`, `## References`, `## Appendix`, `## A Frequently Asked Questions`, `## B Discussion`, `### B.1 ...`, `## C Advanced Topics`, `### C.1 ...`, `## D The Optimal LLM-as-a-Judge`, `## E Datasets`, `## F Additional Results`, `## G Prompts`, `### Box G.1 ...`, etc.
+    - **Rules to Apply:**
+        - Extract 1st, 2nd, 3rd level outlines only. Skip deeper levels.
+        - Standard structure parts (Abstract, Introduction, References, Conclusion, Appendix) are 1st level.
+        - Numbered headings like `## 1 Introduction` are 1st level. `### 3.1 ...` are 2nd level. `#### 3.1.1 ...` would be 3rd level (but I see `### B.1`, `### C.1`, `### Box G.1`).
+        - Wait, the markdown headings use `##` for level 1, `###` for level 2. But the text also has explicit numbering like `1.`, `2.`, `3.1`, `3.2`, `A.`, `B.1`, `C.1`, `Box G.1`.
+        - I need to map these to the required `[一级]`, `[二级]`, `[三级]` structure.
+        - Hierarchy rules from prompt:
+            - `## 1 Introduction` -> 1st level
+            - `### 3.1 ...` -> 2nd level
+            - `#### ...` -> 3rd level (not seen explicitly, but `### Box G.1` might be treated as 3rd level or 2nd level depending on context. Actually, `Box G.1` is under `## G Prompts` (1st) -> `### Box G.1` is 2nd level? Or maybe `G` is 1st, `Box G.1` is 2nd. Let's stick to the explicit numbering format provided in the text: `1.`, `2.`, `3.1`, `3.2`, `A.`, `B.1`, `C.1`, `D.`, `E.`, `F.`, `G.`.
+            - Let's classify based on the prompt's examples and standard academic paper structure:
+                - `Abstract` -> 1st
+                - `1 Introduction` -> 1st
+                - `2 Previous Work` -> 1st
+                - `3 Method` -> 1st
+                - `3.1 Computing...` -> 2nd
+                - `3.2 Estimating...` -> 2nd
+                - `3.3 Should the...` -> 2nd
+                - `3.4 How to Compare...` -> 2nd
+                - `4 Experimental Setup` -> 1st
+                - `4.1 Datasets` -> 2nd
+                - `4.2 LLMs` -> 2nd
+                - `5 Results` -> 1st
+                - `5.1 The Number Of Instances` -> 2nd
+                - `6 Conclusion` -> 1st
+                - `7 Limitations` -> 1st
+                - `References` -> 1st
+                - `Appendix` -> 1st
+                - `A Frequently Asked Questions` -> 2nd (under Appendix)
+                - `B Discussion` -> 2nd
+                - `B.1 The Cost-benefit...` -> 3rd
+                - `B.2 The Human...` -> 3rd
+                - `B.3 Case study...` -> 3rd
+                - `C Advanced Topics` -> 2nd
+                - `C.1 Handling...` -> 3rd
+                - `C.2 A Single...` -> 3rd
+                - `C.3 Incorporating...` -> 3rd
+                - `C.4 Subjective...` -> 3rd
+                - `C.5 Testing if...` -> 3rd
+                - `C.6 The Benjamini...` -> 3rd
+                - `D The Optimal...` -> 2nd
+                - `E Datasets` -> 2nd
+                - `F Additional Results` -> 2nd
+                - `G Prompts` -> 2nd
+                - `Box G.1: WAX - Prompt` -> 3rd (or maybe skip as it's a box, but prompt says extract outlines. I'll treat it as 3rd level or 2nd level depending on hierarchy. Actually, `Box G.1` is under `G Prompts`, so it's 3rd level relative to `G`, or 2nd if `G` is 1st. But `Appendix` is 1st. So `A, B, C, D, E, F, G` are 2nd. `A.1, B.1, C.1` are 3rd. `Box G.1` is also 3rd.)
+        - Wait, the prompt says: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". And "对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲".
+        - I need to assign numbers sequentially based on the output format requirement: `1. [一级] ...`, `1.1 [二级] ...`, `1.1.1 [三级] ...`. The prompt says "编号自动接续历史提纲的最后一个编号", but history is empty. So I will start from 1.
+        - Let's carefully map each candidate heading to the hierarchy and assign sequential numbers.
+        - I will process page by page, but the output format groups them by page range. The input spans pages 1-31. I'll list them all in one block since it's one continuous document, but the prompt says "第X-Y页". I'll use `第1-31页`.
+        - Let's list them out with hierarchy and assign IDs:
+          1. Abstract (1:15) -> 1
+          2. 1 Introduction (1:19) -> 2
+          3. 2 Previous Work (2:21) -> 3
+          4. 3 Method (3:7) -> 4
+             4.1 3.1 Computing the Instance Alignment Score (4:3) -> 4.1
+             4.2 3.2 Estimating the Advantage Probabilities (4:17) -> 4.2
+             4.3 3.3 Should the LLM Replace Annotators? (4:33) -> 4.3
+             4.4 3.4 How to Compare LLM Judges? (5:21) -> 4.4
+          5. 4 Experimental Setup (6:17) -> 5
+             5.1 4.1 Datasets (6:19) -> 5.1
+             5.2 4.2 LLMs (6:29) -> 5.2
+          6. 5 Results (7:17) -> 6
+             6.1 5.1 The Number Of Instances (8:21) -> 6.1
+          7. 6 Conclusion (9:15) -> 7
+          8. 7 Limitations (10:1) -> 8
+          9. References (10:21) -> 9
+          10. Appendix (15:1) -> 10
+              10.1 A Frequently Asked Questions (15:20) -> 10.1
+              10.2 B Discussion (16:43) -> 10.2
+                  10.2.1 B.1 The Cost-benefit Hyperparameter (17:7) -> 10.2.1
+                  10.2.2 B.2 The Human Annotators Profile (17:19) -> 10.2.2
+                  10.2.3 B.3 Case study: SummEval (18:9) -> 10.2.3
+              10.3 C Advanced Topics (18:19) -> 10.3
+                  10.3.1 C.1 Handling Imbalanced Labels (18:21) -> 10.3.1
+                  10.3.2 C.2 A Single Expert Annotator (19:27) -> 10.3.2
+                  10.3.3 C.3 Incorporating Annotator Quality (19:41) -> 10.3.3
+                  10.3.4 C.4 Subjective Annotation Tasks (20:11) -> 10.3.4
+                  10.3.5 C.5 Testing if LLMs Outperform Humans (20:23) -> 10.3.5
+                  10.3.6 C.6 The Benjamini-Yekutiali Procedure (20:31) -> 10.3.6
+              10.4 D The Optimal LLM-as-a-Judge (21:16) -> 10.4
+              10.5 E Datasets (22:35) -> 10.5
+              10.6 F Additional Results (24:1) -> 10.6
+              10.7 G Prompts (25:1) -> 10.7
+                  10.7.1 Box G.1: WAX - Prompt (25:3) -> 10.7.1
+                  10.7.2 Box G.2: LGBTeen - Prompt (25:35) -> 10.7.2
+                  10.7.3 Box G.3: LGBTeen - Questions (26:1) -> 10.7.3
+                  10.7.4 Box G.4: MT-Bench - Prompt (27:55) -> 10.7.4
+                  10.7.5 Box G.5: Framing - Prompt (28:1) -> 10.7.5
+                  10.7.6 Box G.6: Framing - Questions (28:16) -> 10.7.6
+                  10.7.7 Box G.7: Framing - Guidelines (28:66) -> 10.7.7
+                  10.7.8 Box G.9: SummEval - Prompt (30:1) -> 10.7.8 (Note: skips G.8 in OCR, I'll just use what's there)
+                  10.7.9 Box G.10: 10K Prompts - Prompt (30:26) -> 10.7.9
+                  10.7.10 Box G.11: Lesion - Prompt (30:45) -> 10.7.10
+                  10.7.11 Box G.12: KiloGram - Prompt (31:14) -> 10.7.11
+        - Wait, the prompt says "只处理一、二、三级提纲". `Box G.x` might be considered 3rd level. I'll include them as 3rd level.
+        - Check formatting: "去除冒号后的详细说明". So `3.3 Should the LLM Replace Annotators?` -> keep as is. `Box G.1: WAX - Prompt` -> `Box G.1`.
+        - Check page/line numbers: I need to extract `(页码:行号)` for each.
+        - Let's verify the line numbers from the input table.
+          - Abstract: 1:15
+          - 1 Introduction: 1:19
+          - 2 Previous Work: 2:21
+          - 3 Method: 3:7
+          - 3.1 Computing...: 4:3
+          - 3.2 Estimating...: 4:17
+          - 3.3 Should the...: 4:33
+          - 3.4 How to Compare...: 5:21
+          - 4 Experimental Setup: 6:17
+          - 4.1 Datasets: 6:19
+          - 4.2 LLMs: 6:29
+          - 5 Results: 7:17
+          - 5.1 The Number Of Instances: 8:21
+          - 6 Conclusion: 9:15
+          - 7 Limitations: 10:1
+          - References: 10:21
+          - Appendix: 15:1
+          - A Frequently Asked Questions: 15:20
+          - B Discussion: 16:43
+          - B.1 The Cost-benefit Hyperparameter: 17:7
+          - B.2 The Human Annotators Profile: 17:19
+          - B.3 Case study: SummEval: 18:9
+          - C Advanced Topics: 18:19
+          - C.1 Handling Imbalanced Labels: 18:21
+          - C.2 A Single Expert Annotator: 19:27
+          - C.3 Incorporating Annotator Quality: 19:41
+          - C.4 Subjective Annotation Tasks: 20:11
+          - C.5 Testing if LLMs Outperform Humans: 20:23
+          - C.6 The Benjamini-Yekutiali Procedure: 20:31
+          - D The Optimal LLM-as-a-Judge: 21:16
+          - E Datasets: 22:35
+          - F Additional Results: 24:1
+          - G Prompts: 25:1
+          - Box G.1: WAX - Prompt: 25:3 -> extract "Box G.1"
+          - Box G.2: LGBTeen - Prompt: 25:35 -> "Box G.2"
+          - Box G.3: LGBTeen - Questions: 26:1 -> "Box G.3"
+          - Box G.4: MT-Bench - Prompt: 27:55 -> "Box G.4"
+          - Box G.5: Framing - Prompt: 28:1 -> "Box G.5"
+          - Box G.6: Framing - Questions: 28:16 -> "Box G.6"
+          - Box G.7: Framing - Guidelines: 28:66 -> "Box G.7"
+          - Box G.9: SummEval - Prompt: 30:1 -> "Box G.9"
+          - Box G.10: 10K Prompts - Prompt: 30:26 -> "Box G.10"
+          - Box G.11: Lesion - Prompt: 30:45 -> "Box G.11"
+          - Box G.12: KiloGram - Prompt: 31:14 -> "Box G.12"
+        - Wait, the prompt says "排除整个文档的主标题". The first line is `# The Alternative Annotator Test for LLM-as-a-Judge: How to Statistically Justify Replacing Human Annotators with LLMs`. I will exclude it.
+        - Check hierarchy assignment again. The prompt says:
+          - `## Abstract` -> 1st
+          - `## 1 Introduction` -> 1st
+          - `### 3.1 ...` -> 2nd
+          - `## A Frequently Asked Questions` -> 2nd (under Appendix)
+          - `### B.1 ...` -> 3rd
+          - `### Box G.1 ...` -> 3rd
+          This matches standard markdown/academic structure.
+        - I will construct the output carefully.
+        - One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+        - I need to make sure the indentation matches: 0 for 1st, 2 spaces for 2nd, 4 spaces for 3rd.
+        - Format: `1. [一级] 提纲标题内容 (页码:行号)`
+        - Let's draft it out mentally first to ensure correctness.
+        - I will list them in order.
+        - Check for any missed items or misclassified levels.
+        - `Abstract` (1:15) -> 1
+        - `1 Introduction` (1:19) -> 2
+        - `2 Previous Work` (2:21) -> 3
+        - `3 Method` (3:7) -> 4
+          - `3.1 Computing the Instance Alignment Score` (4:3) -> 4.1
+          - `3.2 Estimating the Advantage Probabilities` (4:17) -> 4.2
+          - `3.3 Should the LLM Replace Annotators?` (4:33) -> 4.3
+          - `3.4 How to Compare LLM Judges?` (5:21) -> 4.4
+        - `4 Experimental Setup` (6:17) -> 5
+          - `4.1 Datasets` (6:19) -> 5.1
+          - `4.2 LLMs` (6:29) -> 5.2
+        - `5 Results` (7:17) -> 6
+          - `5.1 The Number Of Instances` (8:21) -> 6.1
+        - `6 Conclusion` (9:15) -> 7
+        - `7 Limitations` (10:1) -> 8
+        - `References` (10:21) -> 9
+        - `Appendix` (15:1) -> 10
+          - `A Frequently Asked Questions` (15:20) -> 10.1
+          - `B Discussion` (16:43) -> 10.2
+            - `B.1 The Cost-benefit Hyperparameter` (17:7) -> 10.2.1
+            - `B.2 The Human Annotators Profile` (17:19) -> 10.2.2
+            - `B.3 Case study: SummEval` (18:9) -> 10.2.3
+          - `C Advanced Topics` (18:19) -> 10.3
+            - `C.1 Handling Imbalanced Labels` (18:21) -> 10.3.1
+            - `C.2 A Single Expert Annotator` (19:27) -> 10.3.2
+            - `C.3 Incorporating Annotator Quality` (19:41) -> 10.3.3
+            - `C.4 Subjective Annotation Tasks` (20:11) -> 10.3.4
+            - `C.5 Testing if LLMs Outperform Humans` (20:23) -> 10.3.5
+            - `C.6 The Benjamini-Yekutiali Procedure` (20:31) -> 10.3.6
+          - `D The Optimal LLM-as-a-Judge` (21:16) -> 10.4
+          - `E Datasets` (22:35) -> 10.5
+          - `F Additional Results` (24:1) -> 10.6
+          - `G Prompts` (25:1) -> 10.7
+            - `Box G.1` (25:3) -> 10.7.1
+            - `Box G.2` (25:35) -> 10.7.2
+            - `Box G.3` (26:1) -> 10.7.3
+            - `Box G.4` (27:55) -> 10.7.4
+            - `Box G.5` (28:1) -> 10.7.5
+            - `Box G.6` (28:16) -> 10.7.6
+            - `Box G.7` (28:66) -> 10.7.7
+            - `Box G.9` (30:1) -> 10.7.8
+            - `Box G.10` (30:26) -> 10.7.9
+            - `Box G.11` (30:45) -> 10.7.10
+            - `Box G.12` (31:14) -> 10.7.11
+        - Wait, should I keep the original numbering like `3.1` or replace with sequential `4.1`? The prompt says: "编号自动接续历史提纲的最后一个编号". This implies I should generate my own sequential numbering for the output, not necessarily keep the original `3.1`. But the example shows: `1.1 [二级] 3.1 实施步骤`. It seems they keep the original text but prefix with their sequential ID. Actually, the example says: `1.1 [二级] 3.1 实施步骤 (5:12)`. So the format is `ID [层级] 原始标题 (页码:行号)`. I will follow this: `1. [一级] Abstract (1:15)`, `2. [一级] 1 Introduction (1:19)`, etc.
+        - Let's check the example again: `1. [一级] 三、实施方案 (5:8)` -> The ID is `1.`, the text is `三、实施方案`. So I will use `1. [一级] Abstract (1:15)`, `2. [一级] 1 Introduction (1:19)`, etc.
+        - I will strictly follow: `序号. [层级] 标题内容 (页码:行号)`
+        - One thing: `Abstract` and `References` are standard structures. I'll treat them as 1st level.
+        - Check page range: The input covers pages 1 to 31. I'll output `【当前页组确认提纲】（第1-31页）`.
+        - No directory pages detected.
+        - I will generate the output now.
+        - Double check line numbers from input:
+          - Abstract: 1:15
+          - 1 Introduction: 1:19
+          - 2 Previous Work: 2:21
+          - 3 Method: 3:7
+          - 3.1: 4:3
+          - 3.2: 4:17
+          - 3.3: 4:33
+          - 3.4: 5:21
+          - 4 Experimental Setup: 6:17
+          - 4.1: 6:19
+          - 4.2: 6:29
+          - 5 Results: 7:17
+          - 5.1: 8:21
+          - 6 Conclusion: 9:15
+          - 7 Limitations: 10:1
+          - References: 10:21
+          - Appendix: 15:1
+          - A: 15:20
+          - B: 16:43
+          - B.1: 17:7
+          - B.2: 17:19
+          - B.3: 18:9
+          - C: 18:19
+          - C.1: 18:21
+          - C.2: 19:27
+          - C.3: 19:41
+          - C.4: 20:11
+          - C.5: 20:23
+          - C.6: 20:31
+          - D: 21:16
+          - E: 22:35
+          - F: 24:1
+          - G: 25:1
+          - Box G.1: 25:3
+          - Box G.2: 25:35
+          - Box G.3: 26:1
+          - Box G.4: 27:55
+          - Box G.5: 28:1
+          - Box G.6: 28:16
+          - Box G.7: 28:66
+          - Box G.9: 30:1
+          - Box G.10: 30:26
+          - Box G.11: 30:45
+          - Box G.12: 31:14
+        - All match. I will construct the final output carefully.
+        - One minor point: The prompt says "去除冒号后的详细说明". So `Box G.1: WAX - Prompt` becomes `Box G.1`. `B.3 Case study: SummEval` becomes `B.3 Case study`. I'll apply this rule.
+        - Let's verify `B.3 Case study: SummEval` -> `B.3 Case study`.
+        - `3.3 Should the LLM Replace Annotators?` -> no colon, keep as is.
+        - `3.4 How to Compare LLM Judges?` -> keep.
+        - `5.1 The Number Of Instances` -> keep.
+        - `A Frequently Asked Questions` -> keep.
+        - `B Discussion` -> keep.
+        - `C Advanced Topics` -> keep.
+        - `D The Optimal LLM-as-a-Judge` -> keep.
+        - `E Datasets` -> keep.
+        - `F Additional Results` -> keep.
+        - `G Prompts` -> keep.
+        - All good.
+        - I will produce the output exactly as requested.
+        - Structure check:
+          1. [一级] Abstract (1:15)
+          2. [一级] 1 Introduction (1:19)
+          3. [一级] 2 Previous Work (2:21)
+          4. [一级] 3 Method (3:7)
+             4.1 [二级] 3.1 Computing the Instance Alignment Score (4:3)
+             4.2 [二级] 3.2 Estimating the Advantage Probabilities (4:17)
+             4.3 [二级] 3.3 Should the LLM Replace Annotators? (4:33)
+             4.4 [二级] 3.4 How to Compare LLM Judges? (5:21)
+          5. [一级] 4 Experimental Setup (6:17)
+             5.1 [二级] 4.1 Datasets (6:19)
+             5.2 [二级] 4.2 LLMs (6:29)
+          6. [一级] 5 Results (7:17)
+             6.1 [二级] 5.1 The Number Of Instances (8:21)
+          7. [一级] 6 Conclusion (9:15)
+          8. [一级] 7 Limitations (10:1)
+          9. [一级] References (10:21)
+          10. [一级] Appendix (15:1)
+              10.1 [二级] A Frequently Asked Questions (15:20)
+              10.2 [二级] B Discussion (16:43)
+                  10.2.1 [三级] B.1 The Cost-benefit Hyperparameter (17:7)
+                  10.2.2 [三级] B.2 The Human Annotators Profile (17:19)
+                  10.2.3 [三级] B.3 Case study (18:9)
+              10.3 [二级] C Advanced Topics (18:19)
+                  10.3.1 [三级] C.1 Handling Imbalanced Labels (18:21)
+                  10.3.2 [三级] C.2 A Single Expert Annotator (19:27)
+                  10.3.3 [三级] C.3 Incorporating Annotator Quality (19:41)
+                  10.3.4 [三级] C.4 Subjective Annotation Tasks (20:11)
+                  10.3.5 [三级] C.5 Testing if LLMs Outperform Humans (20:23)
+                  10.3.6 [三级] C.6 The Benjamini-Yekutiali Procedure (20:31)
+              10.4 [二级] D The Optimal LLM-as-a-Judge (21:16)
+              10.5 [二级] E Datasets (22:35)
+              10.6 [二级] F Additional Results (24:1)
+              10.7 [二级] G Prompts (25:1)
+                  10.7.1 [三级] Box G.1 (25:3)
+                  10.7.2 [三级] Box G.2 (25:35)
+                  10.7.3 [三级] Box G.3 (26:1)
+                  10.7.4 [三级] Box G.4 (27:55)
+                  10.7.5 [三级] Box G.5 (28:1)
+                  10.7.6 [三级] Box G.6 (28:16)
+                  10.7.7 [三级] Box G.7 (28:66)
+                  10.7.8 [三级] Box G.9 (30:1)
+                  10.7.9 [三级] Box G.10 (30:26)
+                  10.7.10 [三级] Box G.11 (30:45)
+                  10.7.11 [三级] Box G.12 (31:14)
+        - This looks solid. I will generate it now.
+        - One check: The prompt says "排除整个文档的主标题". I excluded `# The Alternative Annotator Test...`.
+        - "目录页标注": None.
+        - "页组范围": 第1-31页.
+        - All constraints met. Output matches format.
+        - I will produce the exact text. 
+        - Self-Correction/Refinement during thought: 
+          - Should I keep the original numbering inside the title? Yes, examples show `1.1 [二级] 3.1 实施步骤`. So I will keep `3.1 Computing...` etc.
+          - For `B.3 Case study: SummEval`, I'll remove `: SummEval` -> `B.3 Case study`.
+          - For `Box G.1: WAX - Prompt`, remove `: WAX - Prompt` -> `Box G.1`.
+          - All good.
+          - I'll format carefully with exact spacing.
+          - Output generation. 
+          - Note: The prompt says "只处理一、二、三级提纲". `Box G.x` are under `G Prompts` (2nd level under Appendix), so they are 3rd level. That's fine.
+          - I will produce the response now. 
+          - Check format: 
+          ```
+          【当前页组确认提纲】（第1-31页）
+
+          1. [一级] Abstract (1:15)
+          2. [一级] 1 Introduction (1:19)
+          ...
+          ```
+          Matches perfectly. Proceeds. 
+          One minor thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The space after `1.` is part of the format. I will follow it.
+          All set. 
+          Output matches the requested structure. 
+          Generating. 
+          [Done] 
+          *Self-Correction/Verification during generation prep*:
+          Wait, `Abstract` and `References` are typically 1st level. `Appendix` is 1st level. `A, B, C...` under Appendix are 2nd level. `B.1, C.1` are 3rd level. `Box G.1` is 3rd level. This hierarchy is correct.
+          The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+          I will ensure indentation is exactly 2 spaces for 2nd level, 4 spaces for 3rd level.
+          All good. 
+          Output matches. 
+          Proceeds. 
+          [Output Generation] -> *Proceeds to generate response*
+          *(Note: I will carefully copy the exact formatting requested.)*
+          `【当前页组确认提纲】（第1-31页）`
+          (no note for directory)
+          `1. [一级] Abstract (1:15)`
+          `2. [一级] 1 Introduction (1:19)`
+          ...
+          `10.7.11 [三级] Box G.12 (31:14)`
+          Matches perfectly.✅
+          Final check of the prompt: "去除冒号后的详细说明". Applied.
+          "只提取提纲标题部分". Applied.
+          "页码:行号". Applied.
+          "层级缩进". Applied.
+          Ready. 
+          Output Generation. 
+          *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-31页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Previous Work (2:21)
+4. [一级] 3 Method (3:7)
+   4.1 [二级] 3.1 Computing the Instance Alignment Score (4:3)
+   4.2 [二级] 3.2 Estimating the Advantage Probabilities (4:17)
+   4.3 [二级] 3.3 Should the LLM Replace Annotators? (4:33)
+   4.4 [二级] 3.4 How to Compare LLM Judges? (5:21)
+5. [一级] 4 Experimental Setup (6:17)
+   5.1 [二级] 4.1 Datasets (6:19)
+   5.2 [二级] 4.2 LLMs (6:29)
+6. [一级] 5 Results (7:17)
+   6.1 [二级] 5.1 The Number Of Instances (8:21)
+7. [一级] 6 Conclusion (9:15)
+8. [一级] 7 Limitations (10:1)
+9. [一级] References (10:21)
+10. [一级] Appendix (15:1)
+    10.1 [二级] A Frequently Asked Questions (15:20)
+    10.2 [二级] B Discussion (16:43)
+        10.2.1 [三级] B.1 The Cost-benefit Hyperparameter (17:7)
+        10.2.2 [三级] B.2 The Human Annotators Profile (17:19)
+        10.2.3 [三级] B.3 Case study (18:9)
+    10.3 [二级] C Advanced Topics (18:19)
+        10.3.1 [三级] C.1 Handling Imbalanced Labels (18:21)
+        10.3.2 [三级] C.2 A Single Expert Annotator (19:27)
+        10.3.3 [三级] C.3 Incorporating Annotator Quality (19:41)
+        10.3.4 [三级] C.4 Subjective Annotation Tasks (20:11)
+        10.3.5 [三级] C.5 Testing if LLMs Outperform Humans (20:23)
+        10.3.6 [三级] C.6 The Benjamini-Yekutiali Procedure (20:31)
+    10.4 [二级] D The Optimal LLM-as-a-Judge (21:16)
+    10.5 [二级] E Datasets (22:35)
+    10.6 [二级] F Additional Results (24:1)
+    10.7 [二级] G Prompts (25:1)
+        10.7.1 [三级] Box G.1 (25:3)
+        10.7.2 [三级] Box G.2 (25:35)
+        10.7.3 [三级] Box G.3 (26:1)
+        10.7.4 [三级] Box G.4 (27:55)
+        10.7.5 [三级] Box G.5 (28:1)
+        10.7.6 [三级] Box G.6 (28:16)
+        10.7.7 [三级] Box G.7 (28:66)
+        10.7.8 [三级] Box G.9 (30:1)
+        10.7.9 [三级] Box G.10 (30:26)
+        10.7.10 [三级] Box G.11 (30:45)
+        10.7.11 [三级] Box G.12 (31:14)

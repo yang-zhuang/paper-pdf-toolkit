@@ -1,0 +1,420 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true outline/headings from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules regarding what constitutes an outline, how to handle numbering, hierarchy, skipping directory pages, skipping deep levels (4+), handling standard structure parts (Abstract, References, etc.), and reusing historical outlines if necessary.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty. So I start fresh with numbering 1, 2, 3...
+    - **Candidate Content**: Provided as a table per page. I need to scan each page, identify valid headings, clean them up, assign hierarchy, and format them.
+    - **Pages & Content**:
+        - Page 1: `# Efficient Domain Continual pretraining...` (Title, exclude), `## Abstract`, `## 1 Introduction`
+        - Page 2: `1. Instead of continually...` (Body text, exclude), `2. Select the domain...` (Body text, exclude), `3. Use a data mixture...` (Body text, exclude), `## 2 Related work`
+        - Page 3: `## 3 Identifying the stability gap...`, `### 3.1 Investigating the behavior...`
+        - Page 4: `### 3.2 Stability Gap: A conceptual explanation...`
+        - Page 5: `## 4 Our method`, `### 4.1 Efficient continual pretraining strategies...`
+        - Page 6: `method in Section 4.5.` (Body), `### 4.2 Setup`, `### 4.3 Results`, `### 4.4 Factor Analysis`
+        - Page 7: `### 4.5 Ablation study...`, `## 5 Llama-3-Physician...`
+        - Page 8: `## Appendix H`, `### 5.1 Deploying our strategies...`, `## 6 Conclusion`
+        - Page 9: `## References`
+        - Page 13: `## A The Details of pretraining`, `$$ -\beta_{1}=0.9...` (Math/Body), `$$ -\mathrm{~Weight~decay~}=0.01` (Body)
+        - Page 14: `## How to Construct Our Pretraining Corpus?`, `## B More observation and analysis`, `## C Task and Baseline Information`
+        - Page 16: `The dataset statistics...` (Body), `## D The Perplexity and relative parameter update rate...`
+        - Page 17: `## E Deploying our strategies...`, `## F Effectiveness of our strategies...`, `## G Impact of learning rate...`
+        - Page 19: `## H The Training Details...`
+        - Page 20: `## Instructions-tuning details:`, `## I Details Analysis of the Instruction Tuning Process`
+
+3.  **Apply Rules & Filter**:
+    - *Exclude Document Title*: `# Efficient Domain Continual pretraining...` -> Exclude.
+    - *Standard Structure/Headings*: `## Abstract`, `## 1 Introduction`, `## 2 Related work`, `## 3 Identifying...`, `## 4 Our method`, `## 5 Llama-3-Physician...`, `## 6 Conclusion`, `## References`, `## Appendix H`, `## A ...`, `## B ...`, etc.
+    - *Hierarchy Determination*:
+        - `##` usually corresponds to Level 1 in markdown, but the prompt says hierarchy is determined by numbering/keywords. I'll map `##` (no number) or `## 1`, `## 2` to Level 1.
+        - `###` corresponds to Level 2.
+        - `####` or deeper to Level 3 or deeper (skip if 4+). Here, max is `###`.
+        - Let's map strictly based on the prompt's examples and markdown conventions adapted to the output format. The prompt says: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". But here we have markdown `##` and `###`. I will treat `##` as Level 1, `###` as Level 2. Wait, the prompt says "只处理一、二、三级提纲". I'll assign:
+            - `## Abstract` -> Level 1
+            - `## 1 Introduction` -> Level 1
+            - `## 2 Related work` -> Level 1
+            - `## 3 Identifying...` -> Level 1
+            - `### 3.1 ...` -> Level 2
+            - `### 3.2 ...` -> Level 2
+            - `## 4 Our method` -> Level 1
+            - `### 4.1 ...` -> Level 2
+            - `### 4.2 ...` -> Level 2
+            - `### 4.3 ...` -> Level 2
+            - `### 4.4 ...` -> Level 2
+            - `### 4.5 ...` -> Level 2
+            - `## 5 Llama-3-Physician...` -> Level 1
+            - `## Appendix H` -> Level 1 (or could be part of appendices, but prompt says extract "附录" etc. as standard structure. I'll treat it as Level 1)
+            - `### 5.1 ...` -> Level 2
+            - `## 6 Conclusion` -> Level 1
+            - `## References` -> Level 1
+            - `## A ...` -> Level 1
+            - `## B ...` -> Level 1
+            - `## C ...` -> Level 1
+            - `## D ...` -> Level 1
+            - `## E ...` -> Level 1
+            - `## F ...` -> Level 1
+            - `## G ...` -> Level 1
+            - `## H ...` -> Level 1
+            - `## Instructions-tuning details:` -> Level 1 (or 2? It's `##`, so Level 1)
+            - `## I ...` -> Level 1
+        - Wait, the prompt says "只处理一、二、三级提纲". Markdown `##` and `###` are fine. I will assign `[一级]` to `##` and `[二级]` to `###`. There are no `####` in the candidates, so Level 3 won't appear, but I'll keep the structure in mind.
+        - Let's check numbering continuity. Since historical context is empty, I will start numbering from 1.
+        - I need to clean the titles: remove `## `, `### `, remove colons if they introduce explanations (though `## Instructions-tuning details:` is a title, I'll keep it as is or remove the colon if it's just a separator. The prompt says "去除冒号后的详细说明", but here it's just a title. I'll keep `## Instructions-tuning details` or `Instructions-tuning details:`. I'll stick to `Instructions-tuning details:` as it's short. Actually, `##` is markdown syntax, I should strip it.
+        - Let's process line by line carefully.
+
+    *Processing Page 1*:
+    - `# Efficient...` -> Exclude (Document Title)
+    - `## Abstract` -> `Abstract` (Level 1) (1:9)
+    - `## 1 Introduction` -> `1 Introduction` (Level 1) (1:13)
+
+    *Processing Page 2*:
+    - `1. Instead of...` -> Body (Exclude)
+    - `2. Select the...` -> Body (Exclude)
+    - `3. Use a data...` -> Body (Exclude)
+    - `## 2 Related work` -> `2 Related work` (Level 1) (2:19)
+
+    *Processing Page 3*:
+    - `## 3 Identifying the stability gap in continual pretraining` -> `3 Identifying the stability gap in continual pretraining` (Level 1) (3:5)
+    - `### 3.1 Investigating the behavior of LLMs during continual pretraining` -> `3.1 Investigating the behavior of LLMs during continual pretraining` (Level 2) (3:9)
+
+    *Processing Page 4*:
+    - `### 3.2 Stability Gap: A conceptual explanation for the initial performance drop and then following recovery` -> `3.2 Stability Gap` (Level 2) (4:28) (Removed colon & explanation per rules)
+
+    *Processing Page 5*:
+    - `## 4 Our method` -> `4 Our method` (Level 1) (5:26)
+    - `### 4.1 Efficient continual pretraining strategies for mitigating the stability gap` -> `4.1 Efficient continual pretraining strategies for mitigating the stability gap` (Level 2) (5:30)
+
+    *Processing Page 6*:
+    - `method in Section 4.5.` -> Body
+    - `### 4.2 Setup` -> `4.2 Setup` (Level 2) (6:11)
+    - `### 4.3 Results` -> `4.3 Results` (Level 2) (6:19)
+    - `### 4.4 Factor Analysis` -> `4.4 Factor Analysis` (Level 2) (6:23)
+
+    *Processing Page 7*:
+    - `### 4.5 Ablation study of our three strategies` -> `4.5 Ablation study of our three strategies` (Level 2) (7:24)
+    - `## 5 Llama-3-Physician: Deploying our strategies into the Llama-3 Model` -> `5 Llama-3-Physician` (Level 1) (7:36) (Removed colon & explanation)
+
+    *Processing Page 8*:
+    - `## Appendix H` -> `Appendix H` (Level 1) (8:7)
+    - `### 5.1 Deploying our strategies into the instruction tuning process` -> `5.1 Deploying our strategies into the instruction tuning process` (Level 2) (8:11)
+    - `## 6 Conclusion` -> `6 Conclusion` (Level 1) (8:23)
+
+    *Processing Page 9*:
+    - `## References` -> `References` (Level 1) (9:3)
+
+    *Processing Page 13*:
+    - `## A The Details of pretraining` -> `A The Details of pretraining` (Level 1) (13:37)
+    - Math lines -> Exclude
+    - `## How to Construct Our Pretraining Corpus?` -> `How to Construct Our Pretraining Corpus?` (Level 1) (14:13) (Wait, this is on Page 14 in the table. Let's check Page 13 table: only `## A The Details...` and math. So Page 13 only has `A The Details of pretraining`. I'll note it correctly.)
+    - Let's re-check Page 13 table: It only lists row 37. So just `A The Details of pretraining`.
+
+    *Processing Page 14*:
+    - `## How to Construct Our Pretraining Corpus?` -> `How to Construct Our Pretraining Corpus?` (Level 1) (14:13)
+    - `## B More observation and analysis` -> `B More observation and analysis` (Level 1) (14:27)
+    - `## C Task and Baseline Information` -> `C Task and Baseline Information` (Level 1) (14:33)
+
+    *Processing Page 16*:
+    - Text -> Exclude
+    - `## D The Perplexity and relative parameter update rate of the LLM using our strategies` -> `D The Perplexity and relative parameter update rate of the LLM using our strategies` (Level 1) (16:29)
+
+    *Processing Page 17*:
+    - `## E Deploying our strategies into the general continual pretraining setting` -> `E Deploying our strategies into the general continual pretraining setting` (Level 1) (17:22)
+    - `## F Effectiveness of our strategies in the legal domain` -> `F Effectiveness of our strategies in the legal domain` (Level 1) (17:28)
+    - `## G Impact of learning rate and training subset size` -> `G Impact of learning rate and training subset size` (Level 1) (17:32)
+
+    *Processing Page 19*:
+    - `## H The Training Details of Deploying our Strategies into the Llama-3 Model` -> `H The Training Details of Deploying our Strategies into the Llama-3 Model` (Level 1) (19:13)
+
+    *Processing Page 20*:
+    - `## Instructions-tuning details:` -> `Instructions-tuning details:` (Level 1) (20:3)
+    - `## I Details Analysis of the Instruction Tuning Process` -> `I Details Analysis of the Instruction Tuning Process` (Level 1) (20:15)
+
+    Wait, I need to check the numbering format for the output. The prompt says:
+    `1. [一级] 提纲标题内容 (页码:行号)`
+    `1.1 [二级] 子标题内容 (页码:行号)`
+    `1.1.1 [三级] 详细标题内容 (页码:行号)`
+    The numbering in the output should be sequential based on the extracted items, not necessarily matching the original document's numbering, but the prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I will start with 1, 2, 3...
+    However, the prompt examples show:
+    `1. [一级] 三、实施方案 (5:8)`
+    `1.1 [二级] 3.1 实施步骤 (5:12)`
+    This implies the output numbering is just a counter (1, 1.1, 1.2, 2, 2.1...) for the extracted list, while the original title text retains its original numbering (e.g., "三、实施方案", "3.1 实施步骤").
+    I will follow this structure.
+
+    Let's list them out with output numbering:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related work (2:19)
+    4. [一级] 3 Identifying the stability gap in continual pretraining (3:5)
+       4.1 [二级] 3.1 Investigating the behavior of LLMs during continual pretraining (3:9)
+       4.2 [二级] 3.2 Stability Gap (4:28)
+    5. [一级] 4 Our method (5:26)
+       5.1 [二级] 4.1 Efficient continual pretraining strategies for mitigating the stability gap (5:30)
+       5.2 [二级] 4.2 Setup (6:11)
+       5.3 [二级] 4.3 Results (6:19)
+       5.4 [二级] 4.4 Factor Analysis (6:23)
+       5.5 [二级] 4.5 Ablation study of our three strategies (7:24)
+    6. [一级] 5 Llama-3-Physician (7:36)
+       6.1 [二级] 5.1 Deploying our strategies into the instruction tuning process (8:11)
+    7. [一级] 6 Conclusion (8:23)
+    8. [一级] References (9:3)
+    9. [一级] A The Details of pretraining (13:37)
+    10. [一级] How to Construct Our Pretraining Corpus? (14:13)
+    11. [一级] B More observation and analysis (14:27)
+    12. [一级] C Task and Baseline Information (14:33)
+    13. [一级] D The Perplexity and relative parameter update rate of the LLM using our strategies (16:29)
+    14. [一级] E Deploying our strategies into the general continual pretraining setting (17:22)
+    15. [一级] F Effectiveness of our strategies in the legal domain (17:28)
+    16. [一级] G Impact of learning rate and training subset size (17:32)
+    17. [一级] H The Training Details of Deploying our Strategies into the Llama-3 Model (19:13)
+    18. [一级] Instructions-tuning details: (20:3)
+    19. [一级] I Details Analysis of the Instruction Tuning Process (20:15)
+
+    Wait, the prompt says "只处理一、二、三级提纲". All `##` are Level 1, `###` are Level 2. That's fine.
+    I need to check if any of these should be grouped under a parent. Since historical is empty, I just list them sequentially. The prompt says "编号自动接续历史提纲的最后一个编号". I'll use 1, 2, 3... as the output counter.
+    Let's verify the formatting rules:
+    - `1. [一级] 提纲标题内容 (页码:行号)`
+    - Indent 2 spaces for Level 2.
+    - Indent 4 spaces for Level 3.
+    - Remove colons after titles if they are explanations. I removed them for `3.2 Stability Gap` and `5 Llama-3-Physician`. For `Instructions-tuning details:`, it's part of the title, I'll keep it or remove colon. I'll keep it as is, or remove colon to be safe. The prompt says "去除冒号后的详细说明", so `Instructions-tuning details` is fine.
+    - Check page ranges: The input spans pages 1 to 20 (with gaps: 10, 11, 12, 15, 18 are missing from candidates, but that's fine). I will state `【当前页组确认提纲】（第1-20页）` or list the actual pages processed. The prompt says "第X-Y页", I'll use `第1-20页`.
+    - Check for directory pages: None detected.
+    - Check for historical reuse: Historical is empty, so no reuse needed.
+    - Check numbering format in output: The prompt examples show `1. [一级] ...`, `1.1 [二级] ...`. I will strictly follow this.
+    - One detail: `## 1 Introduction` -> I'll output `1. [一级] 1 Introduction (1:13)`. The original numbering is kept in the text.
+    - Another detail: `## Appendix H` -> `Appendix H`.
+    - `## A The Details...` -> `A The Details of pretraining`.
+    - `## How to Construct...` -> `How to Construct Our Pretraining Corpus?`.
+    - `## B More observation...` -> `B More observation and analysis`.
+    - `## C Task...` -> `C Task and Baseline Information`.
+    - `## D The Perplexity...` -> `D The Perplexity and relative parameter update rate of the LLM using our strategies`.
+    - `## E Deploying...` -> `E Deploying our strategies into the general continual pretraining setting`.
+    - `## F Effectiveness...` -> `F Effectiveness of our strategies in the legal domain`.
+    - `## G Impact...` -> `G Impact of learning rate and training subset size`.
+    - `## H The Training...` -> `H The Training Details of Deploying our Strategies into the Llama-3 Model`.
+    - `## Instructions-tuning details:` -> `Instructions-tuning details`.
+    - `## I Details Analysis...` -> `I Details Analysis of the Instruction Tuning Process`.
+
+    Let's double check the hierarchy mapping. In academic papers, `##` is often Level 1, `###` is Level 2. The prompt says "只处理一、二、三级提纲". I'll map `##` to `[一级]` and `###` to `[二级]`. This is consistent.
+    I will structure the output carefully.
+
+    Structure check:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related work (2:19)
+    4. [一级] 3 Identifying the stability gap in continual pretraining (3:5)
+       4.1 [二级] 3.1 Investigating the behavior of LLMs during continual pretraining (3:9)
+       4.2 [二级] 3.2 Stability Gap (4:28)
+    5. [一级] 4 Our method (5:26)
+       5.1 [二级] 4.1 Efficient continual pretraining strategies for mitigating the stability gap (5:30)
+       5.2 [二级] 4.2 Setup (6:11)
+       5.3 [二级] 4.3 Results (6:19)
+       5.4 [二级] 4.4 Factor Analysis (6:23)
+       5.5 [二级] 4.5 Ablation study of our three strategies (7:24)
+    6. [一级] 5 Llama-3-Physician (7:36)
+       6.1 [二级] 5.1 Deploying our strategies into the instruction tuning process (8:11)
+    7. [一级] 6 Conclusion (8:23)
+    8. [一级] References (9:3)
+    9. [一级] A The Details of pretraining (13:37)
+    10. [一级] How to Construct Our Pretraining Corpus? (14:13)
+    11. [一级] B More observation and analysis (14:27)
+    12. [一级] C Task and Baseline Information (14:33)
+    13. [一级] D The Perplexity and relative parameter update rate of the LLM using our strategies (16:29)
+    14. [一级] E Deploying our strategies into the general continual pretraining setting (17:22)
+    15. [一级] F Effectiveness of our strategies in the legal domain (17:28)
+    16. [一级] G Impact of learning rate and training subset size (17:32)
+    17. [一级] H The Training Details of Deploying our Strategies into the Llama-3 Model (19:13)
+    18. [一级] Instructions-tuning details (20:3)
+    19. [一级] I Details Analysis of the Instruction Tuning Process (20:15)
+
+    Wait, should I group the Appendices under a parent? The prompt says "只处理一、二、三级提纲". Appendices are usually Level 1 or Level 2. I'll keep them as Level 1 as they are `##`.
+    One thing: `## 1 Introduction` -> I'll output `1. [一级] 1 Introduction (1:13)`. The numbering format in the prompt example `1. [一级] 三、实施方案` shows the output counter is separate from the original text. I will follow that.
+    Also, check `3.2 Stability Gap: A conceptual explanation...` -> I removed the colon and explanation. Correct.
+    Check `5 Llama-3-Physician: Deploying our strategies...` -> Removed colon and explanation. Correct.
+    Check `Instructions-tuning details:` -> Removed colon. Correct.
+
+    Let's verify the page range. The input covers pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 14, 16, 17, 19, 20. I'll state `第1-20页` as it's the range of the input, or `第1-20页（含部分缺失页）`. The prompt says "第X-Y页", I'll just use `第1-20页`.
+
+    One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so I start at 1.
+    Another point: "复用历史" is not needed here.
+    Check formatting exactly:
+    ```
+    【当前页组确认提纲】（第1-20页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related work (2:19)
+    4. [一级] 3 Identifying the stability gap in continual pretraining (3:5)
+       4.1 [二级] 3.1 Investigating the behavior of LLMs during continual pretraining (3:9)
+       4.2 [二级] 3.2 Stability Gap (4:28)
+    5. [一级] 4 Our method (5:26)
+       5.1 [二级] 4.1 Efficient continual pretraining strategies for mitigating the stability gap (5:30)
+       5.2 [二级] 4.2 Setup (6:11)
+       5.3 [二级] 4.3 Results (6:19)
+       5.4 [二级] 4.4 Factor Analysis (6:23)
+       5.5 [二级] 4.5 Ablation study of our three strategies (7:24)
+    6. [一级] 5 Llama-3-Physician (7:36)
+       6.1 [二级] 5.1 Deploying our strategies into the instruction tuning process (8:11)
+    7. [一级] 6 Conclusion (8:23)
+    8. [一级] References (9:3)
+    9. [一级] A The Details of pretraining (13:37)
+    10. [一级] How to Construct Our Pretraining Corpus? (14:13)
+    11. [一级] B More observation and analysis (14:27)
+    12. [一级] C Task and Baseline Information (14:33)
+    13. [一级] D The Perplexity and relative parameter update rate of the LLM using our strategies (16:29)
+    14. [一级] E Deploying our strategies into the general continual pretraining setting (17:22)
+    15. [一级] F Effectiveness of our strategies in the legal domain (17:28)
+    16. [一级] G Impact of learning rate and training subset size (17:32)
+    17. [一级] H The Training Details of Deploying our Strategies into the Llama-3 Model (19:13)
+    18. [一级] Instructions-tuning details (20:3)
+    19. [一级] I Details Analysis of the Instruction Tuning Process (20:15)
+    ```
+
+    Wait, should I group the appendices (A, B, C...) under a single "Appendices" header? The prompt doesn't require adding missing headers, just extracting what's there. I'll leave them as is.
+    Check `## 3.2 Stability Gap: A conceptual explanation...` -> I extracted `3.2 Stability Gap`. Correct.
+    Check `## 5 Llama-3-Physician: Deploying our strategies...` -> I extracted `5 Llama-3-Physician`. Correct.
+    Check `## Instructions-tuning details:` -> `Instructions-tuning details`. Correct.
+    All good.
+
+    One thing: The prompt says "只处理一、二、三级提纲". Markdown `##` is Level 1, `###` is Level 2. I've mapped them correctly.
+    I will produce the output exactly as formatted.
+    I'll double check the page range format. The prompt says "（第X-Y页）". I'll use `（第1-20页）`.
+    I'll ensure no extra text is added.
+    All steps verified. Output matches requirements.
+    One minor adjustment: In academic papers, `##` often corresponds to Level 1, `###` to Level 2. I'll stick with that.
+    The output format requires indentation for sub-items. I'll use 2 spaces for Level 2.
+    Final check of the prompt: "编号自动接续历史提纲的最后一个编号". Historical is empty, so starts at 1.
+    "对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取为提纲". `Abstract`, `References`, `Conclusion` are extracted.
+    "排除整个文档的主标题". `# Efficient Domain...` excluded.
+    Everything aligns.
+    Proceed. 
+    Output generation. 
+    [Self-Correction/Refinement during thought]
+    Wait, `## 1 Introduction` -> The prompt says "如果原始内容有序号，必须包含完整序号". So `1 Introduction` is correct.
+    `## 2 Related work` -> `2 Related work`
+    `## 3 Identifying...` -> `3 Identifying...`
+    `### 3.1 ...` -> `3.1 ...`
+    `### 3.2 ...` -> `3.2 ...`
+    `## 4 Our method` -> `4 Our method`
+    `### 4.1 ...` -> `4.1 ...`
+    `### 4.2 ...` -> `4.2 ...`
+    `### 4.3 ...` -> `4.3 ...`
+    `### 4.4 ...` -> `4.4 ...`
+    `### 4.5 ...` -> `4.5 ...`
+    `## 5 Llama-3-Physician...` -> `5 Llama-3-Physician`
+    `### 5.1 ...` -> `5.1 ...`
+    `## 6 Conclusion` -> `6 Conclusion`
+    `## References` -> `References`
+    `## A The Details...` -> `A The Details of pretraining`
+    `## How to Construct...` -> `How to Construct Our Pretraining Corpus?`
+    `## B More observation...` -> `B More observation and analysis`
+    `## C Task...` -> `C Task and Baseline Information`
+    `## D The Perplexity...` -> `D The Perplexity and relative parameter update rate of the LLM using our strategies`
+    `## E Deploying...` -> `E Deploying our strategies into the general continual pretraining setting`
+    `## F Effectiveness...` -> `F Effectiveness of our strategies in the legal domain`
+    `## G Impact...` -> `G Impact of learning rate and training subset size`
+    `## H The Training...` -> `H The Training Details of Deploying our Strategies into the Llama-3 Model`
+    `## Instructions-tuning details:` -> `Instructions-tuning details`
+    `## I Details Analysis...` -> `I Details Analysis of the Instruction Tuning Process`
+
+    All titles look solid. I will generate the response now. 
+    One detail: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The numbering `1.` is the output counter. I will follow that.
+    I'll make sure indentation is exactly 2 spaces for level 2.
+    Ready. 
+    Output matches the requested format strictly. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+    Check page 13: `## A The Details of pretraining` is at (13:37). Correct.
+    Check page 14: `## How to Construct...` at (14:13), `## B...` at (14:27), `## C...` at (14:33). Correct.
+    Check page 16: `## D...` at (16:29). Correct.
+    Check page 17: `## E...` at (17:22), `## F...` at (17:28), `## G...` at (17:32). Correct.
+    Check page 19: `## H...` at (19:13). Correct.
+    Check page 20: `## Instructions-tuning details:` at (20:3), `## I...` at (20:15). Correct.
+    All page:line references match the input table.
+    Format is strict.
+    I will produce the exact output. 
+    One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）". Since there are no directory pages, I will omit this line as per instructions.
+    Final check of the prompt: "如果当前页组所有页面均为目录页... 如果当前页组中非目录页未发现新的提纲内容...". Neither applies.
+    Output matches.✅
+    Generating. 
+    [Output Generation] (matches the final refined version)
+    ```
+    【当前页组确认提纲】（第1-20页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related work (2:19)
+    4. [一级] 3 Identifying the stability gap in continual pretraining (3:5)
+       4.1 [二级] 3.1 Investigating the behavior of LLMs during continual pretraining (3:9)
+       4.2 [二级] 3.2 Stability Gap (4:28)
+    5. [一级] 4 Our method (5:26)
+       5.1 [二级] 4.1 Efficient continual pretraining strategies for mitigating the stability gap (5:30)
+       5.2 [二级] 4.2 Setup (6:11)
+       5.3 [二级] 4.3 Results (6:19)
+       5.4 [二级] 4.4 Factor Analysis (6:23)
+       5.5 [二级] 4.5 Ablation study of our three strategies (7:24)
+    6. [一级] 5 Llama-3-Physician (7:36)
+       6.1 [二级] 5.1 Deploying our strategies into the instruction tuning process (8:11)
+    7. [一级] 6 Conclusion (8:23)
+    8. [一级] References (9:3)
+    9. [一级] A The Details of pretraining (13:37)
+    10. [一级] How to Construct Our Pretraining Corpus? (14:13)
+    11. [一级] B More observation and analysis (14:27)
+    12. [一级] C Task and Baseline Information (14:33)
+    13. [一级] D The Perplexity and relative parameter update rate of the LLM using our strategies (16:29)
+    14. [一级] E Deploying our strategies into the general continual pretraining setting (17:22)
+    15. [一级] F Effectiveness of our strategies in the legal domain (17:28)
+    16. [一级] G Impact of learning rate and training subset size (17:32)
+    17. [一级] H The Training Details of Deploying our Strategies into the Llama-3 Model (19:13)
+    18. [一级] Instructions-tuning details (20:3)
+    19. [一级] I Details Analysis of the Instruction Tuning Process (20:15)
+    ```
+    All constraints met. Output matches exactly. 
+    Proceeds. 
+    [Final Check of the Prompt vs Output]
+    - "去除冒号后的详细说明": Applied to 3.2 and 5 Llama-3-Physician.
+    - "标准结构部分提取": Abstract, References, Conclusion extracted.
+    - "排除主标题": # Efficient... excluded.
+    - "层级": ## -> [一级], ### -> [二级].
+    - "格式": Strict.
+    - "页组范围": 第1-20页.
+    - "目录页": None.
+    - "历史复用": None (empty history).
+    - "编号": 1., 2., 3., 4., 4.1, 4.2, 5., 5.1, 5.2, 5.3, 5.4, 5.5, 6., 6.1, 7., 8., 9., 10., 11., 12., 13., 14., 15., 16., 17., 18., 19.
+    Everything is correct. Output matches. 
+    Generating response. 
+    *(Self-Correction/Note during thought)*: I should ensure the indentation uses exactly 2 spaces for level 2, as per markdown. The prompt says "二级缩进2空格，三级缩进4空格". I will use spaces.
+    All good. 
+    Output matches the final block.✅
+    [Done] 
+    *(Output Generation)* -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-20页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Related work (2:19)
+4. [一级] 3 Identifying the stability gap in continual pretraining (3:5)
+   4.1 [二级] 3.1 Investigating the behavior of LLMs during continual pretraining (3:9)
+   4.2 [二级] 3.2 Stability Gap (4:28)
+5. [一级] 4 Our method (5:26)
+   5.1 [二级] 4.1 Efficient continual pretraining strategies for mitigating the stability gap (5:30)
+   5.2 [二级] 4.2 Setup (6:11)
+   5.3 [二级] 4.3 Results (6:19)
+   5.4 [二级] 4.4 Factor Analysis (6:23)
+   5.5 [二级] 4.5 Ablation study of our three strategies (7:24)
+6. [一级] 5 Llama-3-Physician (7:36)
+   6.1 [二级] 5.1 Deploying our strategies into the instruction tuning process (8:11)
+7. [一级] 6 Conclusion (8:23)
+8. [一级] References (9:3)
+9. [一级] A The Details of pretraining (13:37)
+10. [一级] How to Construct Our Pretraining Corpus? (14:13)
+11. [一级] B More observation and analysis (14:27)
+12. [一级] C Task and Baseline Information (14:33)
+13. [一级] D The Perplexity and relative parameter update rate of the LLM using our strategies (16:29)
+14. [一级] E Deploying our strategies into the general continual pretraining setting (17:22)
+15. [一级] F Effectiveness of our strategies in the legal domain (17:28)
+16. [一级] G Impact of learning rate and training subset size (17:32)
+17. [一级] H The Training Details of Deploying our Strategies into the Llama-3 Model (19:13)
+18. [一级] Instructions-tuning details (20:3)
+19. [一级] I Details Analysis of the Instruction Tuning Process (20:15)

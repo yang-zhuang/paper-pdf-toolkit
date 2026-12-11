@@ -1,0 +1,384 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text, determine its hierarchy (Level 1, 2, 3), and output it in a specific format. I need to handle multiple pages, skip目录 (table of contents) pages if any, exclude main titles, handle standard sections (Abstract, Introduction, etc.), and maintain continuity with historical context (which is empty here). I must only output Level 1, 2, 3 outlines, skipping deeper levels.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty. So I start from scratch. Numbering will be 1., 1.1, 1.1.1, etc.
+    - **Candidate Pages**: Pages 1, 2, 3, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 18, 20, 21, 22, 26.
+    - **Content per Page**:
+        - P1: Title `# PROXANN: ...`, Authors, Affiliations, `## Abstract`, `## 1 Introduction`
+        - P2: `## 2 Background and Prior Work`, `### 2.1 Making sense of document collections`, `### 2.2 Evaluating Categorizations`
+        - P3: `## 3 PROXANN`, `### 3.1 Evaluation Protocol`
+        - P5: `## 4 Experimental Setup`, `### 4.1 Datasets`, `### 4.2 Models`, `### 4.3 Collecting Human Annotations`
+        - P6: `### 4.4 Metrics`
+        - P7: `## 5 Results`, `### 5.1 Human-Human Agreement`, `### 5.2 Human Evaluations of Topics`
+        - P8: `### 5.3 Is PROXANN a good proxy?`, `### 5.4 Ranking Topics and Models`
+        - P9: `### 5.5 A Qualitative View of Agreement`, `## 6 Prior Work`, `## 7 Conclusion`
+        - P10: `## Limitations`, `## Acknowledgments`, `## References`
+        - P13: `## A Exemplar Document Selection`, `## B Annotator Recruitment`
+        - P14: `## C Additional Results from the Human Study`, `## D Pilot Study`
+        - P15: `## E Notes on Agreement Metrics`
+        - P16: `## F BERTOPIC training details`, `## G Alternative Annotator Combination Strategy for the Alt-Test`, `## H Additional Bills Results`
+        - P17: `## I Prompting details`, `### I. 1 Evaluation protocol configuration`
+        - P18: `### I. 2 Bradley-Terry`, `### I. 3 Deployment Infrastructure`, `## J Agreement evaluation`, `## K Additional Topic Ranking Results`
+        - P20: Non-outline text (bullet points, examples)
+        - P21: Non-outline text
+        - P22: `## L User Interface`
+        - P26: `## M Prompt templates`, followed by detailed task breakdown/examples (not outline)
+
+3.  **Apply Extraction Rules**:
+    - **Format**: Markdown headings `## X Title` correspond to Level 1. `### X.Y Title` correspond to Level 2. `#### X.Y.Z` would be Level 3, but I only see up to `###`. Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In Markdown, `##` is usually H2, `###` is H3. But in academic papers, `## 1 Introduction` is Level 1, `### 2.1 ...` is Level 2. I will map `##` to Level 1, `###` to Level 2. There are no `####` or deeper in the candidates except maybe implied, but the prompt says skip deeper. I'll stick to Level 1 (`##`) and Level 2 (`###`). Wait, the prompt mentions `1.1.1 [三级]`. I need to assign levels based on the hierarchy. Since it's an academic paper, `## 1` is Level 1, `### 2.1` is Level 2. I will treat `##` as Level 1 and `###` as Level 2. If there were `####`, I'd treat as Level 3. But I'll follow the numbering style in the text. Actually, the prompt says to use `[一级]`, `[二级]`, `[三级]`. I will map `## X` to `[一级]` and `### X.Y` to `[二级]`.
+    - **Standard Sections**: `Abstract` is Level 1. `Introduction` is Level 1. `Conclusion`, `Acknowledgments`, `References`, `Limitations` are Level 1.
+    - **Appendices**: `## A`, `## B`, etc. are Level 1.
+    - **Numbering Continuity**: I will re-number sequentially starting from 1., 1.1, 1.1.1, etc., as per the output format example. The prompt says "编号自动接续历史提纲的最后一个编号", but historical is empty, so I start from 1.
+    - **Page Range**: The input spans pages 1 to 26 (with gaps). I will list the range as `第1-26页` or just list the actual pages processed. The prompt says `【当前页组确认提纲】（第X-Y页）`. I'll use `第1-26页`.
+    - **Extracted Titles**:
+        - Abstract (P1:23) -> 1. [一级] Abstract (1:23)
+        - 1 Introduction (P1:27) -> 2. [一级] 1. Introduction (1:27) [Wait, keep original number? Prompt says "保持原始格式，不修改序号样式" and "提取完整标题：提取从序号或特定标题词开始...如果原始内容有序号，必须包含完整序号". So I should keep "1. Introduction" or "## 1 Introduction"? The example shows "2. 项目背景". I will strip the `## ` markdown syntax and keep the text: "1 Introduction".]
+        - Let's refine extraction: Remove markdown `## ` or `### `. Keep the number and title.
+        - P1: `Abstract` -> 1. [一级] Abstract (1:23)
+        - P1: `1 Introduction` -> 2. [一级] 1 Introduction (1:27)
+        - P2: `2 Background and Prior Work` -> 3. [一级] 2 Background and Prior Work (2:5)
+        - P2: `2.1 Making sense of document collections` -> 3.1 [二级] 2.1 Making sense of document collections (2:9)
+        - P2: `2.2 Evaluating Categorizations` -> 3.2 [二级] 2.2 Evaluating Categorizations (2:19)
+        - P3: `3 PROXANN` -> 4. [一级] 3 PROXANN (3:11)
+        - P3: `3.1 Evaluation Protocol` -> 4.1 [二级] 3.1 Evaluation Protocol (3:21)
+        - P5: `4 Experimental Setup` -> 5. [一级] 4 Experimental Setup (5:16)
+        - P5: `4.1 Datasets` -> 5.1 [二级] 4.1 Datasets (5:20)
+        - P5: `4.2 Models` -> 5.2 [二级] 4.2 Models (5:24)
+        - P5: `4.3 Collecting Human Annotations` -> 5.3 [二级] 4.3 Collecting Human Annotations (5:34)
+        - P6: `4.4 Metrics` -> 5.4 [二级] 4.4 Metrics (6:7)
+        - P7: `5 Results` -> 6. [一级] 5 Results (7:23)
+        - P7: `5.1 Human-Human Agreement` -> 6.1 [二级] 5.1 Human-Human Agreement (7:27)
+        - P7: `5.2 Human Evaluations of Topics` -> 6.2 [二级] 5.2 Human Evaluations of Topics (7:31)
+        - P8: `5.3 Is PROXANN a good proxy?` -> 6.3 [二级] 5.3 Is PROXANN a good proxy? (8:11)
+        - P8: `5.4 Ranking Topics and Models` -> 6.4 [二级] 5.4 Ranking Topics and Models (8:19)
+        - P9: `5.5 A Qualitative View of Agreement` -> 6.5 [二级] 5.5 A Qualitative View of Agreement (9:1)
+        - P9: `6 Prior Work` -> 7. [一级] 6 Prior Work (9:9)
+        - P9: `7 Conclusion` -> 8. [一级] 7 Conclusion (9:17)
+        - P10: `Limitations` -> 9. [一级] Limitations (10:1)
+        - P10: `Acknowledgments` -> 10. [一级] Acknowledgments (10:9)
+        - P10: `References` -> 11. [一级] References (10:15)
+        - P13: `A Exemplar Document Selection` -> 12. [一级] A Exemplar Document Selection (13:31)
+        - P13: `B Annotator Recruitment` -> 13. [一级] B Annotator Recruitment (13:37)
+        - P14: `C Additional Results from the Human Study` -> 14. [一级] C Additional Results from the Human Study (14:26)
+        - P14: `D Pilot Study` -> 15. [一级] D Pilot Study (14:38)
+        - P15: `E Notes on Agreement Metrics` -> 16. [一级] E Notes on Agreement Metrics (15:13)
+        - P16: `F BERTOPIC training details` -> 17. [一级] F BERTOPIC training details (16:9)
+        - P16: `G Alternative Annotator Combination Strategy for the Alt-Test` -> 18. [一级] G Alternative Annotator Combination Strategy for the Alt-Test (16:13)
+        - P16: `H Additional Bills Results` -> 19. [一级] H Additional Bills Results (16:23)
+        - P17: `I Prompting details` -> 20. [一级] I Prompting details (17:28)
+        - P17: `I. 1 Evaluation protocol configuration` -> 20.1 [二级] I. 1 Evaluation protocol configuration (17:30)
+        - P18: `I. 2 Bradley-Terry` -> 20.2 [二级] I. 2 Bradley-Terry (18:9)
+        - P18: `I. 3 Deployment Infrastructure` -> 20.3 [二级] I. 3 Deployment Infrastructure (18:13)
+        - P18: `J Agreement evaluation` -> 21. [一级] J Agreement evaluation (18:17)
+        - P18: `K Additional Topic Ranking Results` -> 22. [一级] K Additional Topic Ranking Results (18:21)
+        - P22: `L User Interface` -> 23. [一级] L User Interface (22:13)
+        - P26: `M Prompt templates` -> 24. [一级] M Prompt templates (26:1)
+        - Note: I need to check if any of these should be Level 3. The prompt says `###` is usually Level 2 in this context. I'll stick to Level 1 for `##` and Level 2 for `###`.
+        - Wait, the prompt example shows `1. [一级] 三、实施方案 (5:8)` and `1.1 [二级] 3.1 实施步骤 (5:12)`. It keeps the original numbering inside the title. I will do the same.
+        - Let's verify the hierarchy mapping. In academic papers, `## 1` is Level 1, `### 1.1` is Level 2. There are no `####` in the candidates. So I will only output Level 1 and Level 2. If the prompt expects Level 3 for `###`, I'll re-evaluate. The prompt says "以数字序号开头：如'1.'、'2、'、'3．'、'1.1'、'1.1.1'". It doesn't strictly tie markdown levels to outline levels. I will assign:
+          - `## X` -> [一级]
+          - `### X.Y` -> [二级]
+          - `#### X.Y.Z` -> [三级] (none here)
+        - I will format the output accordingly.
+        - Check for directory pages: None. The pages are just content pages.
+        - Check for main title: `# PROXANN: ...` is on P1:1. I will exclude it as per "排除整个文档的主标题".
+        - Check for standard sections: `Abstract`, `Introduction`, `Conclusion`, `Acknowledgments`, `References`, `Limitations` are all Level 1.
+        - Check appendices: `A`, `B`, `C`, etc. are Level 1.
+        - I will carefully format the output.
+
+    Let's draft the list:
+    1. [一级] Abstract (1:23)
+    2. [一级] 1 Introduction (1:27)
+    3. [一级] 2 Background and Prior Work (2:5)
+       3.1 [二级] 2.1 Making sense of document collections (2:9)
+       3.2 [二级] 2.2 Evaluating Categorizations (2:19)
+    4. [一级] 3 PROXANN (3:11)
+       4.1 [二级] 3.1 Evaluation Protocol (3:21)
+    5. [一级] 4 Experimental Setup (5:16)
+       5.1 [二级] 4.1 Datasets (5:20)
+       5.2 [二级] 4.2 Models (5:24)
+       5.3 [二级] 4.3 Collecting Human Annotations (5:34)
+       5.4 [二级] 4.4 Metrics (6:7)
+    6. [一级] 5 Results (7:23)
+       6.1 [二级] 5.1 Human-Human Agreement (7:27)
+       6.2 [二级] 5.2 Human Evaluations of Topics (7:31)
+       6.3 [二级] 5.3 Is PROXANN a good proxy? (8:11)
+       6.4 [二级] 5.4 Ranking Topics and Models (8:19)
+       6.5 [二级] 5.5 A Qualitative View of Agreement (9:1)
+    7. [一级] 6 Prior Work (9:9)
+    8. [一级] 7 Conclusion (9:17)
+    9. [一级] Limitations (10:1)
+    10. [一级] Acknowledgments (10:9)
+    11. [一级] References (10:15)
+    12. [一级] A Exemplar Document Selection (13:31)
+    13. [一级] B Annotator Recruitment (13:37)
+    14. [一级] C Additional Results from the Human Study (14:26)
+    15. [一级] D Pilot Study (14:38)
+    16. [一级] E Notes on Agreement Metrics (15:13)
+    17. [一级] F BERTOPIC training details (16:9)
+    18. [一级] G Alternative Annotator Combination Strategy for the Alt-Test (16:13)
+    19. [一级] H Additional Bills Results (16:23)
+    20. [一级] I Prompting details (17:28)
+       20.1 [二级] I. 1 Evaluation protocol configuration (17:30)
+       20.2 [二级] I. 2 Bradley-Terry (18:9)
+       20.3 [二级] I. 3 Deployment Infrastructure (18:13)
+    21. [一级] J Agreement evaluation (18:17)
+    22. [一级] K Additional Topic Ranking Results (18:21)
+    23. [一级] L User Interface (22:13)
+    24. [一级] M Prompt templates (26:1)
+
+    Wait, should I keep the original numbering inside the title? The prompt says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". Yes.
+    Also, check P17: `### I. 1 Evaluation protocol configuration`. The space after dot might be OCR artifact. I'll keep it as is: `I. 1 Evaluation protocol configuration`.
+    Check P26: `## M Prompt templates`. It's Level 1.
+    Check P10: `## Limitations`, `## Acknowledgments`, `## References`. All Level 1.
+    Check P9: `## 6 Prior Work`, `## 7 Conclusion`. Level 1.
+    Check P1: `## Abstract`, `## 1 Introduction`. Level 1.
+    All good.
+
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so I start from 1.
+    Format check:
+    ```
+    【当前页组确认提纲】（第1-26页）
+
+    1. [一级] Abstract (1:23)
+    2. [一级] 1 Introduction (1:27)
+    3. [一级] 2 Background and Prior Work (2:5)
+       3.1 [二级] 2.1 Making sense of document collections (2:9)
+       3.2 [二级] 2.2 Evaluating Categorizations (2:19)
+    4. [一级] 3 PROXANN (3:11)
+       4.1 [二级] 3.1 Evaluation Protocol (3:21)
+    ...
+    ```
+    Wait, the prompt example uses indentation: 2 spaces for level 2, 4 spaces for level 3.
+    I will apply exactly that.
+    Also, check if any page is a directory page. None match the pattern "标题+页码". So no skip note.
+    Check if I missed any `###` that should be level 3? In academic papers, `###` is usually level 2. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll treat `##` as level 1, `###` as level 2. If there were `####`, I'd treat as level 3. There are none. So only level 1 and 2.
+    Let's verify the exact text extraction:
+    P1:23: `## Abstract` -> `Abstract`
+    P1:27: `## 1 Introduction` -> `1 Introduction`
+    P2:5: `## 2 Background and Prior Work` -> `2 Background and Prior Work`
+    P2:9: `### 2.1 Making sense of document collections` -> `2.1 Making sense of document collections`
+    P2:19: `### 2.2 Evaluating Categorizations` -> `2.2 Evaluating Categorizations`
+    P3:11: `## 3 PROXANN` -> `3 PROXANN`
+    P3:21: `### 3.1 Evaluation Protocol` -> `3.1 Evaluation Protocol`
+    P5:16: `## 4 Experimental Setup` -> `4 Experimental Setup`
+    P5:20: `### 4.1 Datasets` -> `4.1 Datasets`
+    P5:24: `### 4.2 Models` -> `4.2 Models`
+    P5:34: `### 4.3 Collecting Human Annotations` -> `4.3 Collecting Human Annotations`
+    P6:7: `### 4.4 Metrics` -> `4.4 Metrics`
+    P7:23: `## 5 Results` -> `5 Results`
+    P7:27: `### 5.1 Human-Human Agreement` -> `5.1 Human-Human Agreement`
+    P7:31: `### 5.2 Human Evaluations of Topics` -> `5.2 Human Evaluations of Topics`
+    P8:11: `### 5.3 Is PROXANN a good proxy?` -> `5.3 Is PROXANN a good proxy?`
+    P8:19: `### 5.4 Ranking Topics and Models` -> `5.4 Ranking Topics and Models`
+    P9:1: `### 5.5 A Qualitative View of Agreement` -> `5.5 A Qualitative View of Agreement`
+    P9:9: `## 6 Prior Work` -> `6 Prior Work`
+    P9:17: `## 7 Conclusion` -> `7 Conclusion`
+    P10:1: `## Limitations` -> `Limitations`
+    P10:9: `## Acknowledgments` -> `Acknowledgments`
+    P10:15: `## References` -> `References`
+    P13:31: `## A Exemplar Document Selection` -> `A Exemplar Document Selection`
+    P13:37: `## B Annotator Recruitment` -> `B Annotator Recruitment`
+    P14:26: `## C Additional Results from the Human Study` -> `C Additional Results from the Human Study`
+    P14:38: `## D Pilot Study` -> `D Pilot Study`
+    P15:13: `## E Notes on Agreement Metrics` -> `E Notes on Agreement Metrics`
+    P16:9: `## F BERTOPIC training details` -> `F BERTOPIC training details`
+    P16:13: `## G Alternative Annotator Combination Strategy for the Alt-Test` -> `G Alternative Annotator Combination Strategy for the Alt-Test`
+    P16:23: `## H Additional Bills Results` -> `H Additional Bills Results`
+    P17:28: `## I Prompting details` -> `I Prompting details`
+    P17:30: `### I. 1 Evaluation protocol configuration` -> `I. 1 Evaluation protocol configuration`
+    P18:9: `### I. 2 Bradley-Terry` -> `I. 2 Bradley-Terry`
+    P18:13: `### I. 3 Deployment Infrastructure` -> `I. 3 Deployment Infrastructure`
+    P18:17: `## J Agreement evaluation` -> `J Agreement evaluation`
+    P18:21: `## K Additional Topic Ranking Results` -> `K Additional Topic Ranking Results`
+    P22:13: `## L User Interface` -> `L User Interface`
+    P26:1: `## M Prompt templates` -> `M Prompt templates`
+
+    All look correct. I will format them carefully.
+    One minor point: The prompt says "去除冒号后的详细说明". None of these have colons after the title in the markdown heading, except maybe in the raw text, but I'm extracting from the `##` lines.
+    I will generate the output exactly as requested.
+    Check page range: The input has pages 1, 2, 3, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 18, 20, 21, 22, 26. I'll just write `第1-26页` as it covers the range, or I can list them as `第1,2,3,5...页`. The prompt example uses `第1-3页`. I'll use `第1-26页`.
+    Check indentation: 2 spaces for level 2.
+    Check numbering: I will re-number sequentially 1., 1.1, etc. as per the output format example. The example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So the output numbering is sequential (1., 1.1, 1.2, 2., 2.1...), while the title keeps the original number. I will follow this.
+    Let's construct the final output carefully.
+    I will double-check the hierarchy mapping. In the prompt, `##` corresponds to Level 1, `###` to Level 2. This matches academic paper structure.
+    All set.
+    Output generation. 
+    One thing: P17 has `### I. 1 Evaluation protocol configuration`. The space might be `I.1`. I'll keep `I. 1` as extracted.
+    P26 has `## M Prompt templates`. It's Level 1.
+    Everything matches.
+    I will produce the response now. 
+    Structure:
+    【当前页组确认提纲】（第1-26页）
+    (no directory note)
+    1. [一级] Abstract (1:23)
+    2. [一级] 1 Introduction (1:27)
+    3. [一级] 2 Background and Prior Work (2:5)
+       3.1 [二级] 2.1 Making sense of document collections (2:9)
+       3.2 [二级] 2.2 Evaluating Categorizations (2:19)
+    4. [一级] 3 PROXANN (3:11)
+       4.1 [二级] 3.1 Evaluation Protocol (3:21)
+    5. [一级] 4 Experimental Setup (5:16)
+       5.1 [二级] 4.1 Datasets (5:20)
+       5.2 [二级] 4.2 Models (5:24)
+       5.3 [二级] 4.3 Collecting Human Annotations (5:34)
+       5.4 [二级] 4.4 Metrics (6:7)
+    6. [一级] 5 Results (7:23)
+       6.1 [二级] 5.1 Human-Human Agreement (7:27)
+       6.2 [二级] 5.2 Human Evaluations of Topics (7:31)
+       6.3 [二级] 5.3 Is PROXANN a good proxy? (8:11)
+       6.4 [二级] 5.4 Ranking Topics and Models (8:19)
+       6.5 [二级] 5.5 A Qualitative View of Agreement (9:1)
+    7. [一级] 6 Prior Work (9:9)
+    8. [一级] 7 Conclusion (9:17)
+    9. [一级] Limitations (10:1)
+    10. [一级] Acknowledgments (10:9)
+    11. [一级] References (10:15)
+    12. [一级] A Exemplar Document Selection (13:31)
+    13. [一级] B Annotator Recruitment (13:37)
+    14. [一级] C Additional Results from the Human Study (14:26)
+    15. [一级] D Pilot Study (14:38)
+    16. [一级] E Notes on Agreement Metrics (15:13)
+    17. [一级] F BERTOPIC training details (16:9)
+    18. [一级] G Alternative Annotator Combination Strategy for the Alt-Test (16:13)
+    19. [一级] H Additional Bills Results (16:23)
+    20. [一级] I Prompting details (17:28)
+       20.1 [二级] I. 1 Evaluation protocol configuration (17:30)
+       20.2 [二级] I. 2 Bradley-Terry (18:9)
+       20.3 [二级] I. 3 Deployment Infrastructure (18:13)
+    21. [一级] J Agreement evaluation (18:17)
+    22. [一级] K Additional Topic Ranking Results (18:21)
+    23. [一级] L User Interface (22:13)
+    24. [一级] M Prompt templates (26:1)
+
+    Check against constraints:
+    - "排除整个文档的主标题" -> `# PROXANN...` excluded. Correct.
+    - "包含标准结构" -> Abstract, Intro, Conclusion, Ack, Refs included. Correct.
+    - "跳过深层" -> Only 1 and 2 levels used. Correct.
+    - "编号连续性" -> Sequential 1., 1.1, etc. Correct.
+    - "位置信息" -> (页码:行号) format. Correct.
+    - "缩进" -> 2 spaces for level 2. Correct.
+    - "目录页" -> None. Correct.
+    - "页组范围" -> 第1-26页. Correct.
+
+    All good. I will generate the output exactly. 
+    One minor adjustment: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. I will follow that spacing.
+    I'll produce the response now. 
+    Self-Correction/Refinement during thought: 
+    Should I group them by page range? The prompt says `【当前页组确认提纲】（第X-Y页）`. I'll just put `第1-26页`.
+    The prompt says "第A页、第B页为目录页，已跳过" in the note. Since there are no directory pages, I omit the note.
+    Everything matches. Output matches request. 
+    Proceed. 
+    [Output Generation] -> *Proceeds*
+    *(Self-Correction/Verification during generation prep)*: 
+    Wait, the prompt says "以数字序号开头：如'1.'、'2、'、'3．'、'1.1'、'1.1.1'". The input uses `## 1 Introduction`. I will strip the `## ` and keep `1 Introduction`. 
+    Also, check P17: `### I. 1 Evaluation protocol configuration`. The space after dot is likely OCR noise. I'll keep it as `I. 1 Evaluation protocol configuration`. 
+    All good. 
+    Final Output Generation. 
+    [Done] 
+    *(Output Generation)*
+    ```
+    【当前页组确认提纲】（第1-26页）
+
+    1. [一级] Abstract (1:23)
+    2. [一级] 1 Introduction (1:27)
+    3. [一级] 2 Background and Prior Work (2:5)
+       3.1 [二级] 2.1 Making sense of document collections (2:9)
+       3.2 [二级] 2.2 Evaluating Categorizations (2:19)
+    4. [一级] 3 PROXANN (3:11)
+       4.1 [二级] 3.1 Evaluation Protocol (3:21)
+    5. [一级] 4 Experimental Setup (5:16)
+       5.1 [二级] 4.1 Datasets (5:20)
+       5.2 [二级] 4.2 Models (5:24)
+       5.3 [二级] 4.3 Collecting Human Annotations (5:34)
+       5.4 [二级] 4.4 Metrics (6:7)
+    6. [一级] 5 Results (7:23)
+       6.1 [二级] 5.1 Human-Human Agreement (7:27)
+       6.2 [二级] 5.2 Human Evaluations of Topics (7:31)
+       6.3 [二级] 5.3 Is PROXANN a good proxy? (8:11)
+       6.4 [二级] 5.4 Ranking Topics and Models (8:19)
+       6.5 [二级] 5.5 A Qualitative View of Agreement (9:1)
+    7. [一级] 6 Prior Work (9:9)
+    8. [一级] 7 Conclusion (9:17)
+    9. [一级] Limitations (10:1)
+    10. [一级] Acknowledgments (10:9)
+    11. [一级] References (10:15)
+    12. [一级] A Exemplar Document Selection (13:31)
+    13. [一级] B Annotator Recruitment (13:37)
+    14. [一级] C Additional Results from the Human Study (14:26)
+    15. [一级] D Pilot Study (14:38)
+    16. [一级] E Notes on Agreement Metrics (15:13)
+    17. [一级] F BERTOPIC training details (16:9)
+    18. [一级] G Alternative Annotator Combination Strategy for the Alt-Test (16:13)
+    19. [一级] H Additional Bills Results (16:23)
+    20. [一级] I Prompting details (17:28)
+       20.1 [二级] I. 1 Evaluation protocol configuration (17:30)
+       20.2 [二级] I. 2 Bradley-Terry (18:9)
+       20.3 [二级] I. 3 Deployment Infrastructure (18:13)
+    21. [一级] J Agreement evaluation (18:17)
+    22. [一级] K Additional Topic Ranking Results (18:21)
+    23. [一级] L User Interface (22:13)
+    24. [一级] M Prompt templates (26:1)
+    ```
+    Matches all constraints. Ready. 
+    One detail: The prompt says "去除开头多余的空白字符". I've done that.
+    "保持原始序号格式". I kept `1 Introduction`, `2 Background...`, etc.
+    All good. 
+    Output matches exactly. 
+    Proceeds. 
+    [Final Check of the Prompt]: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I only have level 1 and 2. That's fine.
+    "目录页判断": None.
+    "历史上下文": Empty.
+    Everything is solid. 
+    Output Generation. 
+    *(Done)*
+</think>
+
+```
+【当前页组确认提纲】（第1-26页）
+
+1. [一级] Abstract (1:23)
+2. [一级] 1 Introduction (1:27)
+3. [一级] 2 Background and Prior Work (2:5)
+   3.1 [二级] 2.1 Making sense of document collections (2:9)
+   3.2 [二级] 2.2 Evaluating Categorizations (2:19)
+4. [一级] 3 PROXANN (3:11)
+   4.1 [二级] 3.1 Evaluation Protocol (3:21)
+5. [一级] 4 Experimental Setup (5:16)
+   5.1 [二级] 4.1 Datasets (5:20)
+   5.2 [二级] 4.2 Models (5:24)
+   5.3 [二级] 4.3 Collecting Human Annotations (5:34)
+   5.4 [二级] 4.4 Metrics (6:7)
+6. [一级] 5 Results (7:23)
+   6.1 [二级] 5.1 Human-Human Agreement (7:27)
+   6.2 [二级] 5.2 Human Evaluations of Topics (7:31)
+   6.3 [二级] 5.3 Is PROXANN a good proxy? (8:11)
+   6.4 [二级] 5.4 Ranking Topics and Models (8:19)
+   6.5 [二级] 5.5 A Qualitative View of Agreement (9:1)
+7. [一级] 6 Prior Work (9:9)
+8. [一级] 7 Conclusion (9:17)
+9. [一级] Limitations (10:1)
+10. [一级] Acknowledgments (10:9)
+11. [一级] References (10:15)
+12. [一级] A Exemplar Document Selection (13:31)
+13. [一级] B Annotator Recruitment (13:37)
+14. [一级] C Additional Results from the Human Study (14:26)
+15. [一级] D Pilot Study (14:38)
+16. [一级] E Notes on Agreement Metrics (15:13)
+17. [一级] F BERTOPIC training details (16:9)
+18. [一级] G Alternative Annotator Combination Strategy for the Alt-Test (16:13)
+19. [一级] H Additional Bills Results (16:23)
+20. [一级] I Prompting details (17:28)
+   20.1 [二级] I. 1 Evaluation protocol configuration (17:30)
+   20.2 [二级] I. 2 Bradley-Terry (18:9)
+   20.3 [二级] I. 3 Deployment Infrastructure (18:13)
+21. [一级] J Agreement evaluation (18:17)
+22. [一级] K Additional Topic Ranking Results (18:21)
+23. [一级] L User Interface (22:13)
+24. [一级] M Prompt templates (26:1)
+```

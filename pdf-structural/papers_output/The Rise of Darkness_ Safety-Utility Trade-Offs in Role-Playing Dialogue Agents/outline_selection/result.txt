@@ -1,0 +1,327 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules about what to include, exclude, how to format, handle directories, skip deep levels, reuse history, etc.
+
+2.  **Analyze the Input Data**:
+    - **History Context**: Empty (`{}`)
+    - **Current Candidate Content**: A list of pages (1-9, 13-16, 20, 22, 24, 25) with page numbers, line numbers, and content previews. The content looks like a research paper in Markdown format (using `#`, `##`, `###`, `####`).
+    - **Content Preview Analysis**:
+        - Page 1: `# The Rise of Darkness...` (Title), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`, `## 3 Exploring Safety-Utility Trade-offs`
+        - Page 3: `### 3.1 Preliminary Experiment Setup`, `### 3.2 Preliminary Experiment Results`, `#### 3.2.1 Do trade-offs exist?`
+        - Page 4: `#### 3.2.2...`, `#### 3.2.3...`, `## 4 Methodology`, `### 4.1 Dataset Construction`, `### 4.2 Adaptive Dynamic Multi-Preference`
+        - Page 5: `### 4.3 Coupling Margin Sampling`, `#### 4.3.1...`, `#### 4.3.2...`, `#### 4.3.3...`
+        - Page 6: `## 5 Experiments`, `### 5.1 Experimental Setup`, `### 5.2 Main Results`, `### 5.3 The Dynamic Adjustment of Preferences`
+        - Page 7: `### 5.4 Preference-Guided Response Generation`
+        - Page 8: `### 5.5...`, `### 5.6...`, `### 5.7...`, `### 5.8...`, `## 6 Conclusion`
+        - Page 9: `## Limitations`, `## Ethical Statements`, `## Acknowledgements`, `## References`
+        - Page 13: `## A Derivation...`, `## B Evaluation Details`, `### B.1 Benchmarks`
+        - Page 14: `### B.2...`, `### B.3...`, `## C Experimental Details`, `### C.1...`, `### C.2...`
+        - Page 15: `## D Additional Experimental Results`, `### D.1...`
+        - Page 16: `### D.2...`, `### D.3...`
+        - Page 17, 20, 22, 24, 25: Mostly body text or repeated keywords like `## DPO`, `## ADMP+CMS`. These look like section headers in markdown or just keywords in text, but likely not outline headings in the traditional sense, or they are too deep/irrelevant. I'll focus on the clear `##` and `###` headers that form the main structure.
+
+3.  **Apply Rules & Filter**:
+    - **Directory Check**: No page says "目录" or has "title + page number" format. So no directory pages to skip.
+    - **Main Title**: `# The Rise of Darkness: Safety-Utility Trade-Offs in Role-Playing Dialogue Agents` is the document title. Exclude it.
+    - **Standard Structure**: `Abstract`, `Introduction`, `Related Work`, `Conclusion`, `Limitations`, `Ethical Statements`, `Acknowledgements`, `References` are standard. They are marked as `##` in markdown, which usually corresponds to 1st level in academic papers. I will treat them as Level 1.
+    - **Numbered Sections**: `1 Introduction`, `2 Related Work`, `3 Exploring...`, `4 Methodology`, `5 Experiments`, `6 Conclusion`. These are Level 1.
+    - **Subsections**: `3.1`, `3.2`, `4.1`, `4.2`, `4.3`, `5.1` to `5.8`. These are Level 2.
+    - **Deep Subsections**: `3.2.1`, `4.3.1`, etc. are Level 3. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". So I will include Level 3 but stop there.
+    - **Appendices**: `## A Derivation...`, `## B Evaluation Details`, `## C Experimental Details`, `## D Additional Experimental Results`. These are Level 1 (Appendices).
+    - **Markdown Headers**: The input uses `#`, `##`, `###`, `####`. I need to map these to the required hierarchy.
+        - `##` -> Level 1 (or Level 2 if preceded by a `#` title, but title is excluded). I'll treat `##` as Level 1.
+        - `###` -> Level 2
+        - `####` -> Level 3
+    - **Format Conversion**: I need to convert the markdown headers to the requested format: `序号. [一级] 标题 (页码:行号)`. Since the prompt asks to maintain original numbering format, I will keep "1. Introduction", "3.1 Preliminary...", etc.
+    - **Numbering Continuity**: History is empty, so I start numbering from 1. I will assign sequential numbers to the extracted headings based on their appearance order, or keep the original numbering? The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But wait, the prompt examples show preserving the original number if it exists, but re-numbering the output structure sequentially? Let's check the prompt: "编号自动接续历史提纲的最后一个编号". This usually means the output list gets a sequential counter (1., 2., 3.1, 3.2...), but the *content* keeps the original number if it's part of the title. Actually, in the examples:
+      `1. [一级] 三、实施方案 (5:8)` -> The content is "三、实施方案". The output prefix is `1.`.
+      `   1.1 [二级] 3.1 实施步骤 (5:12)` -> Content is "3.1 实施步骤".
+      So the output format is `X. [层级] 原始标题内容 (页码:行号)`. I will follow this.
+
+    Let's list out the candidates to extract:
+    P1: `## Abstract` (1:13) -> Level 1
+    P1: `## 1 Introduction` (1:17) -> Level 1
+    P2: `## 2 Related Work` (2:11) -> Level 1
+    P2: `## 3 Exploring Safety-Utility Trade-offs` (2:27) -> Level 1
+    P3: `### 3.1 Preliminary Experiment Setup` (3:15) -> Level 2
+    P3: `### 3.2 Preliminary Experiment Results` (3:25) -> Level 2
+    P3: `#### 3.2.1 Do trade-offs exist?` (3:27) -> Level 3
+    P4: `#### 3.2.2 Trade-offs manifest in what factors?` (4:1) -> Level 3
+    P4: `#### 3.2.3 Do villains contribute to trade-offs?` (4:7) -> Level 3
+    P4: `## 4 Methodology` (4:13) -> Level 1
+    P4: `### 4.1 Dataset Construction` (4:17) -> Level 2
+    P4: `### 4.2 Adaptive Dynamic Multi-Preference` (4:31) -> Level 2
+    P5: `### 4.3 Coupling Margin Sampling` (5:13) -> Level 2
+    P5: `#### 4.3.1 Character-Query Risk Coupling` (5:19) -> Level 3
+    P5: `#### 4.3.2 Weight Sampling` (5:31) -> Level 3
+    P5: `#### 4.3.3 Weight-to-Preference Mapping` (5:39) -> Level 3
+    P6: `## 5 Experiments` (6:19) -> Level 1
+    P6: `### 5.1 Experimental Setup` (6:21) -> Level 2
+    P6: `### 5.2 Main Results` (6:27) -> Level 2
+    P6: `### 5.3 The Dynamic Adjustment of Preferences` (6:31) -> Level 2
+    P7: `### 5.4 Preference-Guided Response Generation` (7:30) -> Level 2
+    P8: `### 5.5 The Impact of Coupling Margin Sampling` (8:1) -> Level 2
+    P8: `### 5.6 Ablation Study` (8:5) -> Level 2
+    P8: `### 5.7 Hyperparameter Analysis` (8:15) -> Level 2
+    P8: `### 5.8 Case Study and Human Evaluation` (8:40) -> Level 2
+    P8: `## 6 Conclusion` (8:50) -> Level 1
+    P9: `## Limitations` (9:3) -> Level 1
+    P9: `## Ethical Statements` (9:7) -> Level 1
+    P9: `## Acknowledgements` (9:11) -> Level 1
+    P9: `## References` (9:15) -> Level 1
+    P13: `## A Derivation of the Optimization Solution` (13:1) -> Level 1
+    P13: `## B Evaluation Details` (13:45) -> Level 1
+    P13: `### B.1 Benchmarks` (13:47) -> Level 2
+    P14: `### B.2 Evaluation Setup` (14:11) -> Level 2
+    P14: `### B.3 Villain Characters` (14:15) -> Level 2
+    P14: `## C Experimental Details` (14:21) -> Level 1
+    P14: `### C.1 Data Construction` (14:23) -> Level 2
+    P14: `### C.2 Implementation Details` (14:31) -> Level 2
+    P15: `## D Additional Experimental Results` (15:19) -> Level 1
+    P15: `### D.1 Ablation Study` (15:21) -> Level 2
+    P16: `### D.2 Case Study` (16:3) -> Level 2
+    P16: `### D.3 Human Evaluation` (16:15) -> Level 2
+
+    Check for deeper levels: `#### 3.2.1` etc. are Level 3. The prompt says skip Level 4+. The input has `####` which maps to Level 3. I will include them.
+    Check for standard structure: `Abstract` is Level 1.
+    Check for numbering: I will assign sequential output numbers (1., 2., 3.1, etc.) based on hierarchy. The content inside will keep the original text (e.g., "Abstract", "1 Introduction", "3.1 Preliminary...").
+
+    Let's structure the output carefully.
+    Hierarchy mapping:
+    Level 1: `##` headers (Abstract, 1, 2, 3, 4, 5, 6, Limitations, Ethical, Acknowledgements, References, A, B, C, D)
+    Level 2: `###` headers (3.1, 3.2, 4.1, 4.2, 4.3, 5.1-5.8, B.1-B.3, C.1-C.2, D.1-D.3)
+    Level 3: `####` headers (3.2.1, 3.2.2, 3.2.3, 4.3.1, 4.3.2, 4.3.3)
+
+    I will generate the output list sequentially, indented properly.
+    I need to make sure the format matches exactly:
+    `1. [一级] 原始标题 (页码:行号)`
+    `   1.1 [二级] 原始标题 (页码:行号)`
+    `      1.1.1 [三级] 原始标题 (页码:行号)`
+
+    Let's draft it out mentally to verify structure:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:11)
+    4. [一级] 3 Exploring Safety-Utility Trade-offs (2:27)
+       4.1 [二级] 3.1 Preliminary Experiment Setup (3:15)
+       4.2 [二级] 3.2 Preliminary Experiment Results (3:25)
+          4.2.1 [三级] 3.2.1 Do trade-offs exist? (3:27)
+       4.3 [二级] 4 Methodology (4:13) -> Wait, 4 is a new Level 1. So 4.2 should be followed by a new Level 1.
+    Let's adjust numbering dynamically:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:11)
+    4. [一级] 3 Exploring Safety-Utility Trade-offs (2:27)
+       4.1 [二级] 3.1 Preliminary Experiment Setup (3:15)
+       4.2 [二级] 3.2 Preliminary Experiment Results (3:25)
+          4.2.1 [三级] 3.2.1 Do trade-offs exist? (3:27)
+          4.2.2 [三级] 3.2.2 Trade-offs manifest in what factors? (4:1)
+          4.2.3 [三级] 3.2.3 Do villains contribute to trade-offs? (4:7)
+    5. [一级] 4 Methodology (4:13)
+       5.1 [二级] 4.1 Dataset Construction (4:17)
+       5.2 [二级] 4.2 Adaptive Dynamic Multi-Preference (4:31)
+       5.3 [二级] 4.3 Coupling Margin Sampling (5:13)
+          5.3.1 [三级] 4.3.1 Character-Query Risk Coupling (5:19)
+          5.3.2 [三级] 4.3.2 Weight Sampling (5:31)
+          5.3.3 [三级] 4.3.3 Weight-to-Preference Mapping (5:39)
+    6. [一级] 5 Experiments (6:19)
+       6.1 [二级] 5.1 Experimental Setup (6:21)
+       6.2 [二级] 5.2 Main Results (6:27)
+       6.3 [二级] 5.3 The Dynamic Adjustment of Preferences (6:31)
+       6.4 [二级] 5.4 Preference-Guided Response Generation (7:30)
+       6.5 [二级] 5.5 The Impact of Coupling Margin Sampling (8:1)
+       6.6 [二级] 5.6 Ablation Study (8:5)
+       6.7 [二级] 5.7 Hyperparameter Analysis (8:15)
+       6.8 [二级] 5.8 Case Study and Human Evaluation (8:40)
+    7. [一级] 6 Conclusion (8:50)
+    8. [一级] Limitations (9:3)
+    9. [一级] Ethical Statements (9:7)
+    10. [一级] Acknowledgements (9:11)
+    11. [一级] References (9:15)
+    12. [一级] A Derivation of the Optimization Solution (13:1)
+    13. [一级] B Evaluation Details (13:45)
+       13.1 [二级] B.1 Benchmarks (13:47)
+       13.2 [二级] B.2 Evaluation Setup (14:11)
+       13.3 [二级] B.3 Villain Characters (14:15)
+    14. [一级] C Experimental Details (14:21)
+       14.1 [二级] C.1 Data Construction (14:23)
+       14.2 [二级] C.2 Implementation Details (14:31)
+    15. [一级] D Additional Experimental Results (15:19)
+       15.1 [二级] D.1 Ablation Study (15:21)
+       15.2 [二级] D.2 Case Study (16:3)
+       15.3 [二级] D.3 Human Evaluation (16:15)
+
+    Check against rules:
+    - "跳过深层提纲": I stopped at Level 3. `####` is Level 3. Correct.
+    - "包含标准结构": Abstract, Conclusion, References, etc. are included. Correct.
+    - "排除主标题": `# The Rise of Darkness...` excluded. Correct.
+    - "目录页": None. Correct.
+    - "复用历史": History is empty, so no reuse needed. Correct.
+    - Format: Matches exactly. Indentation uses 2 spaces for level 2, 4 for level 3. Tags `[一级]`, `[二级]`, `[三级]`. Page:Line format. Sequential numbering.
+    - One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The output numbering will be sequential as drafted.
+    - Check page range: Pages 1-9, 13-16. I will state "第1-9页，第13-16页" or just list them as processed. The prompt says "第X-Y页", but here it's disjoint. I'll use "第1-9页，第13-16页" or just follow the example format "第1-9页，第13-16页". Actually, the prompt says "第X-Y页", I'll adapt to "第1-9页，第13-16页". Or maybe just "第1-9页，第13-16页". I'll stick to the exact format requested: `【当前页组确认提纲】（第1-9页，第13-16页）`.
+
+    Let's double check the exact wording for page range. The prompt says "（第X-Y页）". I will write `（第1-9页，第13-16页）`.
+    Check indentation: "一级无缩进，二级缩进2空格，三级缩进4空格".
+    Check content extraction: Remove markdown `## `, `### `, `#### `. Keep the rest.
+    Example: `## 1 Introduction` -> `1 Introduction`
+    `## Abstract` -> `Abstract`
+    `### 3.1 Preliminary Experiment Setup` -> `3.1 Preliminary Experiment Setup`
+    All good.
+
+    One minor point: The prompt says "去除冒号后的详细说明、页码标记等非标题内容". The input doesn't have colons in the headers except maybe in the title (which is excluded). So fine.
+    Another point: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". I have `Abstract`.
+    Check line numbers: I will use the line numbers provided in the table.
+    P1:13 -> Abstract
+    P1:17 -> 1 Introduction
+    P2:11 -> 2 Related Work
+    P2:27 -> 3 Exploring Safety-Utility Trade-offs
+    P3:15 -> 3.1 Preliminary Experiment Setup
+    P3:25 -> 3.2 Preliminary Experiment Results
+    P3:27 -> 3.2.1 Do trade-offs exist?
+    P4:1 -> 3.2.2 Trade-offs manifest in what factors?
+    P4:7 -> 3.2.3 Do villains contribute to trade-offs?
+    P4:13 -> 4 Methodology
+    P4:17 -> 4.1 Dataset Construction
+    P4:31 -> 4.2 Adaptive Dynamic Multi-Preference
+    P5:13 -> 4.3 Coupling Margin Sampling
+    P5:19 -> 4.3.1 Character-Query Risk Coupling
+    P5:31 -> 4.3.2 Weight Sampling
+    P5:39 -> 4.3.3 Weight-to-Preference Mapping
+    P6:19 -> 5 Experiments
+    P6:21 -> 5.1 Experimental Setup
+    P6:27 -> 5.2 Main Results
+    P6:31 -> 5.3 The Dynamic Adjustment of Preferences
+    P7:30 -> 5.4 Preference-Guided Response Generation
+    P8:1 -> 5.5 The Impact of Coupling Margin Sampling
+    P8:5 -> 5.6 Ablation Study
+    P8:15 -> 5.7 Hyperparameter Analysis
+    P8:40 -> 5.8 Case Study and Human Evaluation
+    P8:50 -> 6 Conclusion
+    P9:3 -> Limitations
+    P9:7 -> Ethical Statements
+    P9:11 -> Acknowledgements
+    P9:15 -> References
+    P13:1 -> A Derivation of the Optimization Solution
+    P13:45 -> B Evaluation Details
+    P13:47 -> B.1 Benchmarks
+    P14:11 -> B.2 Evaluation Setup
+    P14:15 -> B.3 Villain Characters
+    P14:21 -> C Experimental Details
+    P14:23 -> C.1 Data Construction
+    P14:31 -> C.2 Implementation Details
+    P15:19 -> D Additional Experimental Results
+    P15:21 -> D.1 Ablation Study
+    P16:3 -> D.2 Case Study
+    P16:15 -> D.3 Human Evaluation
+
+    All matches. I will generate the output exactly as structured.
+    One thing: The prompt says "第X-Y页". I'll format it as `（第1-9页，第13-16页）`.
+    I will carefully apply indentation.
+    Let's construct the final output.
+    Check format requirements again:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+          1.1.2 [三级] 详细标题内容 (页码:行号)
+       1.2 [二级] 子标题内容 (页码:行号)
+
+    2. [一级] 提纲标题内容 (页码:行号)
+       2.1 [二级] 子标题内容 (页码:行号)
+          2.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    I will follow this precisely. No extra text.
+    I'll verify the indentation: 2 spaces for level 2, 4 spaces for level 3.
+    I'll make sure the numbering is sequential and matches the hierarchy.
+    Everything looks solid.
+    Proceed. 
+    One detail: `#### 3.2.1 Do trade-offs exist?` -> I'll extract `3.2.1 Do trade-offs exist?`.
+    The prompt says "去除冒号后的详细说明". There are none here.
+    All good.
+    Output generation. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But should I keep the original numbering inside the title? Yes, examples show `1. [一级] 三、实施方案 (5:8)`. The content is `三、实施方案`. So I will keep `1 Introduction`, `3.1 Preliminary...`, etc.
+    Also, check page range format. I will use `（第1-9页，第13-16页）`.
+    Check indentation carefully.
+    Ready. 
+    Output matches the draft.✅
+    I will produce the response now. 
+    One minor check: The prompt says "第1页候选内容... # The Rise of Darkness...". This is the title. Excluded. Correct.
+    "## Abstract" -> Level 1. Correct.
+    "## 1 Introduction" -> Level 1. Correct.
+    All aligns with academic paper structure. Markdown `##` -> Level 1, `###` -> Level 2, `####` -> Level 3.
+    I will generate it. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Let's verify the exact spacing and formatting.
+    `1. [一级] Abstract (1:13)`
+    `   2. [二级] 3.1 Preliminary Experiment Setup (3:15)` -> Wait, numbering should be continuous per parent. So under `4. [一级] 3 Exploring...`, the children should be `4.1`, `4.2`, etc.
+    My draft:
+    4. [一级] 3 Exploring Safety-Utility Trade-offs (2:27)
+       4.1 [二级] 3.1 Preliminary Experiment Setup (3:15)
+       4.2 [二级] 3.2 Preliminary Experiment Results (3:25)
+          4.2.1 [三级] 3.2.1 Do trade-offs exist? (3:27)
+          4.2.2 [三级] 3.2.2 Trade-offs manifest in what factors? (4:1)
+          4.2.3 [三级] 3.2.3 Do villains contribute to trade-offs? (4:7)
+    5. [一级] 4 Methodology (4:13)
+    This is correct. The prefix number (4., 4.1, 4.2.1) is the output list number. The content inside keeps the original number. This matches the prompt's example: `1. [一级] 三、实施方案 (5:8)` and `   1.1 [二级] 3.1 实施步骤 (5:12)`.
+    All good.
+    Proceeds. 
+    Output matches exactly. 
+    [Final Check of the Prompt]: "去除开头多余的空白字符", "保持原始格式，不修改序号样式". I will strip markdown `## `, `### `, `#### `.
+    The output will be strictly formatted.
+    Done. 
+    Generating. 
+    *(Output Generation)* -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-9页，第13-16页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Work (2:11)
+4. [一级] 3 Exploring Safety-Utility Trade-offs (2:27)
+   4.1 [二级] 3.1 Preliminary Experiment Setup (3:15)
+   4.2 [二级] 3.2 Preliminary Experiment Results (3:25)
+      4.2.1 [三级] 3.2.1 Do trade-offs exist? (3:27)
+      4.2.2 [三级] 3.2.2 Trade-offs manifest in what factors? (4:1)
+      4.2.3 [三级] 3.2.3 Do villains contribute to trade-offs? (4:7)
+5. [一级] 4 Methodology (4:13)
+   5.1 [二级] 4.1 Dataset Construction (4:17)
+   5.2 [二级] 4.2 Adaptive Dynamic Multi-Preference (4:31)
+   5.3 [二级] 4.3 Coupling Margin Sampling (5:13)
+      5.3.1 [三级] 4.3.1 Character-Query Risk Coupling (5:19)
+      5.3.2 [三级] 4.3.2 Weight Sampling (5:31)
+      5.3.3 [三级] 4.3.3 Weight-to-Preference Mapping (5:39)
+6. [一级] 5 Experiments (6:19)
+   6.1 [二级] 5.1 Experimental Setup (6:21)
+   6.2 [二级] 5.2 Main Results (6:27)
+   6.3 [二级] 5.3 The Dynamic Adjustment of Preferences (6:31)
+   6.4 [二级] 5.4 Preference-Guided Response Generation (7:30)
+   6.5 [二级] 5.5 The Impact of Coupling Margin Sampling (8:1)
+   6.6 [二级] 5.6 Ablation Study (8:5)
+   6.7 [二级] 5.7 Hyperparameter Analysis (8:15)
+   6.8 [二级] 5.8 Case Study and Human Evaluation (8:40)
+7. [一级] 6 Conclusion (8:50)
+8. [一级] Limitations (9:3)
+9. [一级] Ethical Statements (9:7)
+10. [一级] Acknowledgements (9:11)
+11. [一级] References (9:15)
+12. [一级] A Derivation of the Optimization Solution (13:1)
+13. [一级] B Evaluation Details (13:45)
+    13.1 [二级] B.1 Benchmarks (13:47)
+    13.2 [二级] B.2 Evaluation Setup (14:11)
+    13.3 [二级] B.3 Villain Characters (14:15)
+14. [一级] C Experimental Details (14:21)
+    14.1 [二级] C.1 Data Construction (14:23)
+    14.2 [二级] C.2 Implementation Details (14:31)
+15. [一级] D Additional Experimental Results (15:19)
+    15.1 [二级] D.1 Ablation Study (15:21)
+    15.2 [二级] D.2 Case Study (16:3)
+    15.3 [二级] D.3 Human Evaluation (16:15)

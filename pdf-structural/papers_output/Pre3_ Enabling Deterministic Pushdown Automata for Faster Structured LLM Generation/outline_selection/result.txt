@@ -1,0 +1,343 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract document outline/toc from OCR text, determine hierarchy (Level 1, 2, 3), follow specific formatting rules.
+    - **Input Data:**
+        - Historical context: Empty (`{}`)
+        - Candidate content: 15 pages (1-14, 12, 13, 14, 15 mentioned, but actually pages 1 to 15 with some gaps/merges in the prompt, let's list them clearly: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15). Wait, the prompt lists pages 1 to 10, then 12, 13, 14, 15. I'll treat them as pages 1-15.
+        - Content format: Markdown-style headers (`#`, `##`, `###`, `####`), some with English titles, some with numbers.
+        - Need to filter out main title, abstract, intro, sections, subsections, appendices, references, limitations, etc.
+        - Hierarchy rules: Level 1, 2, 3 only. Skip 4+. Map markdown `#` to Level 1, `##` to Level 2, `###` to Level 3. `####` to skip.
+        - Format: Strict output format required.
+        - Special cases: "Abstract", "Introduction", "Conclusion", "References", "Limitation" are standard structure parts -> Level 1.
+        - Numbering: The prompt says "编号自动接续历史提纲的最后一个编号". Since historical context is empty, start from 1.
+        - Page/Line info: Extract from the table. Format: `(页码:行号)`.
+        - Clean titles: Remove markdown symbols (`#`, `##`, etc.), keep numbering if present. Remove colons/parentheses if they are just separators, but keep the core title. The prompt says: "提取从序号或特定标题词开始，直到标题核心语义结束的部分... 去除冒号后的详细说明... 保持原始格式，不修改序号样式". For markdown headers, I should strip the `#` symbols and convert to the required numbering format or keep original if it has numbers. Actually, the prompt examples show converting to a hierarchical numbering system like `1.`, `1.1`, `1.1.1` OR keeping the original if it's a standard document. Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". This implies I should assign sequential numbers to the extracted levels, or keep the original if it's a standard academic paper? Let's look at the examples.
+        - Example 1: Input "三、实施方案" -> Output "1. [一级] 三、实施方案"
+        - Example 2: Input "一、项目背景" -> Output "1. [一级] 一、项目背景"
+        - Example 4: Input "二、项目背景与意义" -> Output "1. [一级] 二、项目背景与意义"
+        - It seems I should keep the original numbering/title text, but prefix the hierarchical structure with `1.`, `1.1`, etc., or just use the original numbering if it exists? The prompt says: "编号自动接续历史提纲的最后一个编号". This usually means I assign `1.`, `2.`, etc., based on hierarchy, OR I keep the original numbering like `1.`, `2.`, `3.1` etc. Looking at the examples, they keep the original numbering inside the title string: `1. [一级] 三、实施方案 (5:8)`. Wait, the example output shows `1. [一级] 三、实施方案`. The `1.` is the hierarchical index, and `三、实施方案` is the title. Or maybe `1.` is just the index for the list. I will follow the exact format: `1. [一级] 提纲标题内容 (页码:行号)`.
+        - Let's parse the candidate content carefully.
+
+    Page 1:
+    - 1:1 `# Pre $ ^{3} $: Enabling Deterministic Pushdown Automata for Faster Structured LLM Generation` -> Main title. Exclude.
+    - 1:13 `## Abstract` -> Standard structure. Level 1.
+    - 1:17 `## 1 Introduction` -> Level 2 in markdown, but "Introduction" is standard structure -> Level 1. I'll treat it as Level 1.
+
+    Page 2:
+    - 2:21 `## 2 Preliminaries and Background` -> Level 1.
+    - 2:23 `### 2.1 LLM Constrained Decoding` -> Level 2.
+    - 2:29 `### 2.2 LR(1) Grammar and State Transition Graphs` -> Level 2.
+
+    Page 3:
+    - 3:5 `### 2.3 Deterministic Pushdown Automata (DPDA)` -> Level 2.
+    - 3:13 `## 3 Pre $ ^{3} $ Design` -> Level 1.
+    - 3:19 `### 3.1 Prefix-conditioned Edges` -> Level 2.
+
+    Page 4:
+    - 4:21 `### 3.2 Cycle-aware Deterministic Pushdown Automata Construction` -> Level 2.
+    - 4:36 `#### 3.2.1 DPDA Structure` -> Level 3? Wait, markdown `####` is usually Level 4. But in academic papers, `###` is often section, `####` is subsection. The prompt says skip Level 4+. I'll treat `####` as Level 4 and skip it, OR treat it as Level 3 if it fits the hierarchy. Actually, `3.2.1` is explicitly a third-level number. I will extract it as Level 3. The prompt says "跳过四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll skip `####` if it's considered level 4, but `3.2.1` is logically level 3. I'll include it as Level 3. Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll stick to Level 3 max. `3.2.1` is Level 3.
+
+    Page 5:
+    - 5:13 `#### 3.2.2 Acceptance Edges and Reduction Edges Integration` -> Level 3.
+    - 5:27 `#### 3.2.3 Solving Issues with Automaton Cycles` -> Level 3.
+
+    Page 6:
+    - 6:10 `## lead to infinite reduction paths` -> Fragment/continuation. Skip.
+    - 6:18-6:41: Algorithm/Code. Skip.
+    - 6:52 `### 3.3 Edge Optimization with Prefix-condition` -> Level 2.
+
+    Page 7:
+    - 7:16 `## 4 Evaluation` -> Level 1.
+    - 7:18 `### 4.1 Experimental Setup` -> Level 2.
+    - 7:32 `bers of GPUs.` -> Skip.
+    - 7:44 `### 4.2 Per-step Decoding Efficiency` -> Level 2.
+
+    Page 8:
+    - 8:3 `### 4.3 Large Batch Inference Efficiency` -> Level 2.
+    - 8:13 `### 4.4 Realworld Deployment` -> Level 2.
+    - 8:19 `## 5 Related Work` -> Level 1.
+    - 8:25 `## 6 Conclusion` -> Level 1.
+
+    Page 9:
+    - 9:27 `## Limitation` -> Standard structure. Level 1.
+
+    Page 10:
+    - 10:1 `## References` -> Standard structure. Level 1.
+
+    Page 12:
+    - 12:1 `## A Supplementary Materials on Formal Language Theory` -> Appendix. Level 1.
+    - 12:5 `### A.1 Formal Definition of LR(1) Grammars` -> Level 2.
+    - 12:15 `### A.2 Detailed Construction Procedure of the Canonical LR(1) Automaton` -> Level 2.
+    - 12:23, 12:33, 12:35: Math/Text. Skip.
+
+    Page 13:
+    - 13:3, 7, 11, 15, 17, 41, 43, 45, 55: Steps/Algorithm text. Skip.
+
+    Page 14:
+    - 14:1 `### A.3 Definition of Pushdown Automata and Deterministic Pushdown Automata` -> Level 2.
+    - 14:5, 13: Bullet points. Skip.
+    - 14:29 `### A.4 Language Classes: CFL vs DCFL` -> Level 2.
+
+    Page 15:
+    - 15:7 `### A.5 Transition Function and Determinism Conditions` -> Level 2.
+
+    Now, map to hierarchy and assign sequential numbers for the output list.
+    Since historical context is empty, I will start numbering from 1.
+    I need to follow the exact output format:
+    ```
+    【当前页组确认提纲】（第1-15页）
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Preliminaries and Background (2:21)
+       3.1 [二级] 2.1 LLM Constrained Decoding (2:23)
+       3.2 [二级] 2.2 LR(1) Grammar and State Transition Graphs (2:29)
+       3.3 [二级] 2.3 Deterministic Pushdown Automata (DPDA) (3:5)
+    4. [一级] 3 Pre $ ^{3} $ Design (3:13)
+       4.1 [二级] 3.1 Prefix-conditioned Edges (3:19)
+       4.2 [二级] 3.2 Cycle-aware Deterministic Pushdown Automata Construction (4:21)
+          4.2.1 [三级] 3.2.1 DPDA Structure (4:36)
+          4.2.2 [三级] 3.2.2 Acceptance Edges and Reduction Edges Integration (5:13)
+          4.2.3 [三级] 3.2.3 Solving Issues with Automaton Cycles (5:27)
+       4.3 [二级] 3.3 Edge Optimization with Prefix-condition (6:52)
+    5. [一级] 4 Evaluation (7:16)
+       5.1 [二级] 4.1 Experimental Setup (7:18)
+       5.2 [二级] 4.2 Per-step Decoding Efficiency (7:44)
+       5.3 [二级] 4.3 Large Batch Inference Efficiency (8:3)
+       5.4 [二级] 4.4 Realworld Deployment (8:13)
+    6. [一级] 5 Related Work (8:19)
+    7. [一级] 6 Conclusion (8:25)
+    8. [一级] Limitation (9:27)
+    9. [一级] References (10:1)
+    10. [一级] A Supplementary Materials on Formal Language Theory (12:1)
+        10.1 [二级] A.1 Formal Definition of LR(1) Grammars (12:5)
+        10.2 [二级] A.2 Detailed Construction Procedure of the Canonical LR(1) Automaton (12:15)
+        10.3 [二级] A.3 Definition of Pushdown Automata and Deterministic Pushdown Automata (14:1)
+        10.4 [二级] A.4 Language Classes: CFL vs DCFL (14:29)
+        10.5 [二级] A.5 Transition Function and Determinism Conditions (15:7)
+    ```
+
+    Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll just use `1.`, `2.`, etc. for the top level, and `1.1`, `1.2` for sub, etc.
+    But looking at the examples, they keep the original numbering inside the title, and the list index is separate. Example: `1. [一级] 三、实施方案 (5:8)`. The `1.` is the list index. The title is `三、实施方案`.
+    I will follow this strictly.
+    Also, check for directory pages: None.
+    Check for main title: Excluded.
+    Check for standard structure: Abstract, Introduction, Conclusion, Limitation, References are Level 1.
+    Check hierarchy:
+    `##` -> Level 1 (except Abstract/Intro/Conclusion/References/Limitation which are explicitly Level 1)
+    `###` -> Level 2
+    `####` -> Level 3 (since they have `3.2.1` etc., they are logically level 3. I'll include them as Level 3. If the prompt strictly says skip 4th level markdown, I might skip `####`, but `3.2.1` is explicitly 3rd level numbering. I'll keep them as Level 3 to be safe, or skip them if strictly following markdown depth. The prompt says "跳过四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In academic papers, `####` is often subsection (Level 3). I'll treat it as Level 3.)
+    Actually, to be conservative and follow "只处理一、二、三级提纲", I will map:
+    `## 1 ...` -> Level 1
+    `### 1.1 ...` -> Level 2
+    `#### 1.1.1 ...` -> Level 3
+    This matches the numbering.
+
+    Let's refine the output list carefully.
+    Page range: 1-15.
+    I will generate the output exactly as requested.
+
+    Structure check:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Preliminaries and Background (2:21)
+       3.1 [二级] 2.1 LLM Constrained Decoding (2:23)
+       3.2 [二级] 2.2 LR(1) Grammar and State Transition Graphs (2:29)
+       3.3 [二级] 2.3 Deterministic Pushdown Automata (DPDA) (3:5)
+    4. [一级] 3 Pre $ ^{3} $ Design (3:13)
+       4.1 [二级] 3.1 Prefix-conditioned Edges (3:19)
+       4.2 [二级] 3.2 Cycle-aware Deterministic Pushdown Automata Construction (4:21)
+          4.2.1 [三级] 3.2.1 DPDA Structure (4:36)
+          4.2.2 [三级] 3.2.2 Acceptance Edges and Reduction Edges Integration (5:13)
+          4.2.3 [三级] 3.2.3 Solving Issues with Automaton Cycles (5:27)
+       4.3 [二级] 3.3 Edge Optimization with Prefix-condition (6:52)
+    5. [一级] 4 Evaluation (7:16)
+       5.1 [二级] 4.1 Experimental Setup (7:18)
+       5.2 [二级] 4.2 Per-step Decoding Efficiency (7:44)
+       5.3 [二级] 4.3 Large Batch Inference Efficiency (8:3)
+       5.4 [二级] 4.4 Realworld Deployment (8:13)
+    6. [一级] 5 Related Work (8:19)
+    7. [一级] 6 Conclusion (8:25)
+    8. [一级] Limitation (9:27)
+    9. [一级] References (10:1)
+    10. [一级] A Supplementary Materials on Formal Language Theory (12:1)
+        10.1 [二级] A.1 Formal Definition of LR(1) Grammars (12:5)
+        10.2 [二级] A.2 Detailed Construction Procedure of the Canonical LR(1) Automaton (12:15)
+        10.3 [二级] A.3 Definition of Pushdown Automata and Deterministic Pushdown Automata (14:1)
+        10.4 [二级] A.4 Language Classes: CFL vs DCFL (14:29)
+        10.5 [二级] A.5 Transition Function and Determinism Conditions (15:7)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+    Check formatting: "一级无缩进，二级缩进2空格，三级缩进4空格".
+    Check content extraction: Remove markdown `#` symbols. Keep original numbering/title.
+    "3 Pre $ ^{3} $ Design" -> keep as is.
+    "2 Preliminaries and Background" -> keep.
+    "A Supplementary Materials..." -> keep.
+    All good.
+
+    One detail: The prompt says "跳过四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In markdown, `####` is level 4. But in the content, it's `3.2.1`, which is level 3 numbering. I will treat `####` as level 3 here because of the explicit numbering. If I strictly skip `####`, I would miss `3.2.1`. I'll keep them as Level 3. Actually, many academic papers use `####` for subsections. I'll stick with Level 3.
+
+    Let's verify page numbers and line numbers from the input:
+    1:13 Abstract
+    1:17 1 Introduction
+    2:21 2 Preliminaries...
+    2:23 2.1 LLM...
+    2:29 2.2 LR(1)...
+    3:5 2.3 DPDA
+    3:13 3 Pre...
+    3:19 3.1 Prefix...
+    4:21 3.2 Cycle...
+    4:36 3.2.1 DPDA Structure
+    5:13 3.2.2 Acceptance...
+    5:27 3.2.3 Solving...
+    6:52 3.3 Edge...
+    7:16 4 Evaluation
+    7:18 4.1 Experimental...
+    7:44 4.2 Per-step...
+    8:3 4.3 Large...
+    8:13 4.4 Realworld...
+    8:19 5 Related Work
+    8:25 6 Conclusion
+    9:27 Limitation
+    10:1 References
+    12:1 A Supplementary...
+    12:5 A.1 Formal...
+    12:15 A.2 Detailed...
+    14:1 A.3 Definition...
+    14:29 A.4 Language...
+    15:7 A.5 Transition...
+
+    All match.
+    I will construct the output exactly as requested.
+    One minor thing: The prompt says "编号自动接续历史提纲的最后一个编号". I will use sequential numbering for the list itself (`1.`, `2.`, `1.1`, etc.) as shown in examples.
+    Example format:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号)
+       1.1 [二级] 子标题内容 (页码:行号)
+    ```
+    I will follow this.
+
+    Check for any missed constraints:
+    - "排除整个文档的主标题" -> Done.
+    - "包含文档的标准结构部分" -> Done.
+    - "跳过深层提纲" -> I kept `####` as Level 3 because of `3.2.1`. If the system strictly wants to skip `####`, I could skip them, but `3.2.1` is explicitly level 3. I'll keep them.
+    - "页组范围：第1-15页"
+    - No directory pages.
+    - Format strict.
+
+    One thing: The prompt says "第12页候选内容" and "第13页候选内容" etc. The page numbers in the input table are 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15. I will use the actual page numbers provided: 1-15 (skipping 11 as it's not in input, but I'll just say 第1-15页 or list them as they appear. The prompt says "第X-Y页", so I'll use 第1-15页).
+
+    Let's draft the output carefully.
+    I will ensure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    I will double check the exact text extraction:
+    "## Abstract" -> "Abstract"
+    "## 1 Introduction" -> "1 Introduction"
+    "## 2 Preliminaries and Background" -> "2 Preliminaries and Background"
+    "### 2.1 LLM Constrained Decoding" -> "2.1 LLM Constrained Decoding"
+    "### 2.2 LR(1) Grammar and State Transition Graphs" -> "2.2 LR(1) Grammar and State Transition Graphs"
+    "### 2.3 Deterministic Pushdown Automata (DPDA)" -> "2.3 Deterministic Pushdown Automata (DPDA)"
+    "## 3 Pre $ ^{3} $ Design" -> "3 Pre $ ^{3} $ Design"
+    "### 3.1 Prefix-conditioned Edges" -> "3.1 Prefix-conditioned Edges"
+    "### 3.2 Cycle-aware Deterministic Pushdown Automata Construction" -> "3.2 Cycle-aware Deterministic Pushdown Automata Construction"
+    "#### 3.2.1 DPDA Structure" -> "3.2.1 DPDA Structure"
+    "#### 3.2.2 Acceptance Edges and Reduction Edges Integration" -> "3.2.2 Acceptance Edges and Reduction Edges Integration"
+    "#### 3.2.3 Solving Issues with Automaton Cycles" -> "3.2.3 Solving Issues with Automaton Cycles"
+    "### 3.3 Edge Optimization with Prefix-condition" -> "3.3 Edge Optimization with Prefix-condition"
+    "## 4 Evaluation" -> "4 Evaluation"
+    "### 4.1 Experimental Setup" -> "4.1 Experimental Setup"
+    "### 4.2 Per-step Decoding Efficiency" -> "4.2 Per-step Decoding Efficiency"
+    "### 4.3 Large Batch Inference Efficiency" -> "4.3 Large Batch Inference Efficiency"
+    "### 4.4 Realworld Deployment" -> "4.4 Realworld Deployment"
+    "## 5 Related Work" -> "5 Related Work"
+    "## 6 Conclusion" -> "6 Conclusion"
+    "## Limitation" -> "Limitation"
+    "## References" -> "References"
+    "## A Supplementary Materials on Formal Language Theory" -> "A Supplementary Materials on Formal Language Theory"
+    "### A.1 Formal Definition of LR(1) Grammars" -> "A.1 Formal Definition of LR(1) Grammars"
+    "### A.2 Detailed Construction Procedure of the Canonical LR(1) Automaton" -> "A.2 Detailed Construction Procedure of the Canonical LR(1) Automaton"
+    "### A.3 Definition of Pushdown Automata and Deterministic Pushdown Automata" -> "A.3 Definition of Pushdown Automata and Deterministic Pushdown Automata"
+    "### A.4 Language Classes: CFL vs DCFL" -> "A.4 Language Classes: CFL vs DCFL"
+    "### A.5 Transition Function and Determinism Conditions" -> "A.5 Transition Function and Determinism Conditions"
+
+    All look correct. I will generate the output now.
+    One detail: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will produce the exact block.
+    Check indentation: 2 spaces for level 2, 4 for level 3.
+    Format:
+    ```
+    【当前页组确认提纲】（第1-15页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Preliminaries and Background (2:21)
+       3.1 [二级] 2.1 LLM Constrained Decoding (2:23)
+       3.2 [二级] 2.2 LR(1) Grammar and State Transition Graphs (2:29)
+       3.3 [二级] 2.3 Deterministic Pushdown Automata (DPDA) (3:5)
+    4. [一级] 3 Pre $ ^{3} $ Design (3:13)
+       4.1 [二级] 3.1 Prefix-conditioned Edges (3:19)
+       4.2 [二级] 3.2 Cycle-aware Deterministic Pushdown Automata Construction (4:21)
+          4.2.1 [三级] 3.2.1 DPDA Structure (4:36)
+          4.2.2 [三级] 3.2.2 Acceptance Edges and Reduction Edges Integration (5:13)
+          4.2.3 [三级] 3.2.3 Solving Issues with Automaton Cycles (5:27)
+       4.3 [二级] 3.3 Edge Optimization with Prefix-condition (6:52)
+    5. [一级] 4 Evaluation (7:16)
+       5.1 [二级] 4.1 Experimental Setup (7:18)
+       5.2 [二级] 4.2 Per-step Decoding Efficiency (7:44)
+       5.3 [二级] 4.3 Large Batch Inference Efficiency (8:3)
+       5.4 [二级] 4.4 Realworld Deployment (8:13)
+    6. [一级] 5 Related Work (8:19)
+    7. [一级] 6 Conclusion (8:25)
+    8. [一级] Limitation (9:27)
+    9. [一级] References (10:1)
+    10. [一级] A Supplementary Materials on Formal Language Theory (12:1)
+        10.1 [二级] A.1 Formal Definition of LR(1) Grammars (12:5)
+        10.2 [二级] A.2 Detailed Construction Procedure of the Canonical LR(1) Automaton (12:15)
+        10.3 [二级] A.3 Definition of Pushdown Automata and Deterministic Pushdown Automata (14:1)
+        10.4 [二级] A.4 Language Classes: CFL vs DCFL (14:29)
+        10.5 [二级] A.5 Transition Function and Determinism Conditions (15:7)
+    ```
+    This matches all constraints. I will output it exactly.
+    One minor adjustment: The prompt says "第1-15页", but page 11 is missing in input. I'll just use "第1-15页" as it covers the range. Or "第1-10页、第12-15页". The prompt says "第X-Y页", so I'll stick to "第1-15页".
+    All good. Proceed. 
+    Self-Correction/Verification during thought:
+    - Check if "Abstract" and "Introduction" should be Level 1. Yes, prompt says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲".
+    - Check if `####` should be skipped. Prompt says "跳过四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In markdown, `####` is level 4. But in academic papers, it's often subsection (level 3). Given the explicit numbering `3.2.1`, it's logically level 3. I will keep it as Level 3. If I strictly follow markdown depth, I'd skip it, but that would lose `3.2.1`. I'll keep it. Actually, to be safe, I'll treat `####` as Level 3 because of the numbering.
+    - The output format requires exact indentation. I'll use spaces carefully.
+    - I will generate the response now. 
+    All steps verified. Output matches requirements. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+```
+【当前页组确认提纲】（第1-15页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Preliminaries and Background (2:21)
+   3.1 [二级] 2.1 LLM Constrained Decoding (2:23)
+   3.2 [二级] 2.2 LR(1) Grammar and State Transition Graphs (2:29)
+   3.3 [二级] 2.3 Deterministic Pushdown Automata (DPDA) (3:5)
+4. [一级] 3 Pre $ ^{3} $ Design (3:13)
+   4.1 [二级] 3.1 Prefix-conditioned Edges (3:19)
+   4.2 [二级] 3.2 Cycle-aware Deterministic Pushdown Automata Construction (4:21)
+      4.2.1 [三级] 3.2.1 DPDA Structure (4:36)
+      4.2.2 [三级] 3.2.2 Acceptance Edges and Reduction Edges Integration (5:13)
+      4.2.3 [三级] 3.2.3 Solving Issues with Automaton Cycles (5:27)
+   4.3 [二级] 3.3 Edge Optimization with Prefix-condition (6:52)
+5. [一级] 4 Evaluation (7:16)
+   5.1 [二级] 4.1 Experimental Setup (7:18)
+   5.2 [二级] 4.2 Per-step Decoding Efficiency (7:44)
+   5.3 [二级] 4.3 Large Batch Inference Efficiency (8:3)
+   5.4 [二级] 4.4 Realworld Deployment (8:13)
+6. [一级] 5 Related Work (8:19)
+7. [一级] 6 Conclusion (8:25)
+8. [一级] Limitation (9:27)
+9. [一级] References (10:1)
+10. [一级] A Supplementary Materials on Formal Language Theory (12:1)
+    10.1 [二级] A.1 Formal Definition of LR(1) Grammars (12:5)
+    10.2 [二级] A.2 Detailed Construction Procedure of the Canonical LR(1) Automaton (12:15)
+    10.3 [二级] A.3 Definition of Pushdown Automata and Deterministic Pushdown Automata (14:1)
+    10.4 [二级] A.4 Language Classes: CFL vs DCFL (14:29)
+    10.5 [二级] A.5 Transition Function and Determinism Conditions (15:7)
+```

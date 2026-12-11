@@ -1,0 +1,413 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outline titles from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules about what constitutes an outline, how to handle standard sections (Abstract, Introduction, etc.), skip deep levels (4th+), skip main titles, handle directory pages, and reuse historical context if needed.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty. So I start numbering from 1.
+    - **Candidate Content**: Provided for pages 1 to 27. I need to scan through them, identify valid outline entries, clean them up, assign levels, and note page:line.
+    - **Key Patterns in Input**: Markdown-style headings (`## 1 Introduction`, `## 2 Related Work`, `### 3.1 Self-invoking Problem Generation`, `## Abstract`, `## Limitations`, `## Acknowledgement`, `## References`, `## Appendix Contents`, `## A Impact of Data Generating Model`, etc.)
+    - **Rules Application**:
+        - Skip main titles (e.g., `# HumanEval Pro...`).
+        - Extract standard sections: `Abstract`, `Introduction`, `Related Work`, `Benchmark Construction`, `Experiment and Analysis`, `Generalization Study...`, `Conclusion`, `Limitations`, `Acknowledgement`, `References`.
+        - Handle numbered sections: `1.`, `2.`, etc. (or `## 1`, `## 2`). The prompt says to keep original format if numbered. I'll strip the markdown `## ` or `### ` but keep the numbering/text.
+        - Levels:
+            - `## X ...` -> Level 1
+            - `### X.Y ...` -> Level 2
+            - `#### X.Y.Z ...` -> Level 3 (I don't see any `####` in the input, but I'll watch out). Actually, the input uses `##` for main sections and `###` for subsections. I will map `##` to Level 1 and `###` to Level 2. Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll stick to 1, 2, 3.
+            - Standard sections without numbers (`Abstract`, `Limitations`, `Acknowledgement`, `References`) -> Level 1.
+        - Clean titles: Remove markdown markers (`## `, `### `), remove trailing page numbers if any (not present here), remove colons after titles if present.
+        - Check for directory pages: None explicitly marked as directory. Page 12 has `## Appendix Contents` which looks like a table of contents for appendices, but it's part of the paper structure. I'll treat it as a regular page unless it's clearly a TOC page. The prompt says "目录页内容（当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面）". Page 12 has `A Impact... 13`, `B Example... 13`, etc. This is an appendix TOC. I will skip page 12 as it's essentially a directory/contents page for appendices, or just extract the actual appendix sections from pages 13-27. Actually, the prompt says "跳过整个页面" for directory pages. I'll mark page 12 as skipped if it fits, but it's labeled `## Appendix Contents`. I'll just skip page 12 as a directory page per instructions, or extract its main title if it's considered an outline. I'll follow the rule: if it's a TOC page, skip it. Page 12 is clearly an appendix list. I'll skip it.
+        - Let's list out the candidates page by page:
+            - P1: `# HumanEval Pro...` (Skip, main title)
+            - P1: `## Abstract` -> `Abstract` (L1)
+            - P1: `## 1 Introduction` -> `1 Introduction` (L1)
+            - P2: `## 2 Related Work` -> `2 Related Work` (L1)
+            - P3: `## 3 Benchmark Construction` -> `3 Benchmark Construction` (L1)
+            - P3: `### 3.1 Self-invoking Problem Generation` -> `3.1 Self-invoking Problem Generation` (L2)
+            - P3: `### 3.2 Solution Generation` -> `3.2 Solution Generation` (L2)
+            - P4: `### 3.3 Test Cases Generation` -> `3.3 Test Cases Generation` (L2)
+            - P4: `## 4 Experiment and Analysis` -> `4 Experiment and Analysis` (L1)
+            - P4: `### 4.1 Base Model vs Instruct Model` -> `4.1 Base Model vs Instruct Model` (L2)
+            - P5: `### 4.2 Confusion Matrix Correlation for Different Models` -> `4.2 ...` (L2)
+            - P6: `### 4.3 The Impact of Problem Complexity` -> `4.3 ...` (L2)
+            - P7: `### 4.4 Chain-of-Thought Prompting` -> `4.4 ...` (L2)
+            - P8: `### 4.5 Error Analysis` -> `4.5 ...` (L2)
+            - P8: `## 5 Generalization Study of Self-invoking Code Generation` -> `5 Generalization Study of Self-invoking Code Generation` (L1)
+            - P8: `### 5.1 BigCodeBench-Lite Pro Benchmark` -> `5.1 ...` (L2)
+            - P9: `### 5.2 Results Analysis` -> `5.2 ...` (L2)
+            - P9: `## 6 Conclusion` -> `6 Conclusion` (L1)
+            - P9: `## Limitations` -> `Limitations` (L1)
+            - P9: `## Acknowledgement` -> `Acknowledgement` (L1)
+            - P10: `## References` -> `References` (L1)
+            - P12: `## Appendix Contents` -> This is a TOC. I'll skip P12 per rule.
+            - P13: `## A Impact of Data Generating Model` -> `A Impact of Data Generating Model` (L1) (Appendix sections are usually L1 or L2. I'll treat them as L1 since they follow `##`)
+            - P13: `## B Example in Benchmark Construction` -> `B Example in Benchmark Construction` (L1)
+            - P14: `## C Detailed Results` -> `C Detailed Results` (L1)
+            - P14: `## D Fine-tuning Experiments` -> `D Fine-tuning Experiments` (L1)
+            - P15: `## E Model Information` -> `E Model Information` (L1)
+            - P16: `## F Comparison between HumanEval (Pro), MBPP (Pro) and BigCodeBench-Lite (Pro)` -> `F Comparison...` (L1)
+            - P17: `## G Difficulty of Benchmark Samples` -> `G Difficulty...` (L1)
+            - P18: `## H Prompts` -> `H Prompts` (L1)
+            - P18: `### H.1 Prompts for Benchmark Construction` -> `H.1 ...` (L2)
+            - P18: `### H.2 Prompts for Evaluation` -> `H.2 ...` (L2)
+            - P18: `## I Examples of Different Error Types` -> `I Examples of Different Error Types` (L1)
+            - P19: `### I. 1 Examples of AssertionError` -> `I.1 Examples of AssertionError` (L2) (Note: OCR has space "I. 1", I'll fix to "I.1" or keep as is? Prompt says "保持原始格式，不修改序号样式". I'll keep "I. 1" or clean it slightly to "I.1" for consistency, but better to keep exactly as extracted: "I. 1 Examples of AssertionError")
+            - P20: `### I. 3 Examples of ValueError` -> `I.3 Examples of ValueError` (L2)
+            - P22: `### I. 4 Examples of IndexError` -> `I.4 Examples of IndexError` (L2)
+            - P23: `### I. 5 Examples of TypeError` -> `I.5 Examples of TypeError` (L2)
+            - P24: `### I. 6 An Example of BigCodeBench-Lite Pro` -> `I.6 An Example of BigCodeBench-Lite Pro` (L2)
+            - P27: `## J Error Statistics across Different Models` -> `J Error Statistics across Different Models` (L1)
+
+    - Wait, let's verify levels. The prompt says:
+        - 一级: `## X` or standard sections
+        - 二级: `### X.Y`
+        - 三级: `#### X.Y.Z`
+        I will assign levels accordingly.
+        Also, need to handle numbering continuity. Since historical context is empty, I'll start from 1.
+        I will list them in order.
+        Let's carefully map each extracted title to the output format.
+        Format: `1. [一级] 提纲标题内容 (页码:行号)`
+        I need to track the numbering sequence. It should be continuous based on the extracted list.
+        Let's list them sequentially:
+        1. Abstract (1:9)
+        2. 1 Introduction (1:13)
+        3. 2 Related Work (2:11)
+        4. 3 Benchmark Construction (3:9)
+           4.1 3.1 Self-invoking Problem Generation (3:15)
+           4.2 3.2 Solution Generation (3:23)
+        5. 3.3 Test Cases Generation (4:9) -> Wait, numbering should be continuous in output, not necessarily matching original numbers? The prompt says "编号自动接续历史提纲的最后一个编号". So I will assign 1, 2, 3... sequentially, or keep original numbers? The examples show:
+        `1. [一级] 三、实施方案 (5:8)` -> Keeps original "三、"
+        `1.1 [二级] 3.1 实施步骤 (5:12)` -> Keeps original "3.1"
+        So I should keep the original numbering inside the title text, but the output list numbering (1., 1.1, etc.) is for hierarchical display. Actually, the example shows:
+        `1. [一级] 三、实施方案 (5:8)`
+        `   1.1 [二级] 3.1 实施步骤 (5:12)`
+        This implies the output prefix `1.`, `1.1` is just for the list structure, and the title text includes the original marker. I will follow this.
+        Let's construct the list carefully.
+
+        Structure:
+        1. [一级] Abstract (1:9)
+        2. [一级] 1 Introduction (1:13)
+        3. [一级] 2 Related Work (2:11)
+        4. [一级] 3 Benchmark Construction (3:9)
+           4.1 [二级] 3.1 Self-invoking Problem Generation (3:15)
+           4.2 [二级] 3.2 Solution Generation (3:23)
+        5. [一级] 3.3 Test Cases Generation (4:9) -> Wait, 3.3 is a sibling of 3.1 and 3.2. So it should be under 3 Benchmark Construction.
+           Let's fix hierarchy:
+           4. [一级] 3 Benchmark Construction (3:9)
+              4.1 [二级] 3.1 Self-invoking Problem Generation (3:15)
+              4.2 [二级] 3.2 Solution Generation (3:23)
+              4.3 [二级] 3.3 Test Cases Generation (4:9)
+        6. [一级] 4 Experiment and Analysis (4:15)
+           6.1 [二级] 4.1 Base Model vs Instruct Model (4:21)
+           6.2 [二级] 4.2 Confusion Matrix Correlation for Different Models (5:17)
+           6.3 [二级] 4.3 The Impact of Problem Complexity (6:22)
+           6.4 [二级] 4.4 Chain-of-Thought Prompting (7:48)
+           6.5 [二级] 4.5 Error Analysis (8:15)
+        7. [一级] 5 Generalization Study of Self-invoking Code Generation (8:27)
+           7.1 [二级] 5.1 BigCodeBench-Lite Pro Benchmark (8:29)
+           7.2 [二级] 5.2 Results Analysis (9:9)
+        8. [一级] 6 Conclusion (9:15)
+        9. [一级] Limitations (9:19)
+        10. [一级] Acknowledgement (9:23)
+        11. [一级] References (10:1)
+        (Skip P12)
+        12. [一级] A Impact of Data Generating Model (13:1)
+        13. [一级] B Example in Benchmark Construction (13:17)
+        14. [一级] C Detailed Results (14:1)
+        15. [一级] D Fine-tuning Experiments (14:15)
+        16. [一级] E Model Information (15:13)
+        17. [一级] F Comparison between HumanEval (Pro), MBPP (Pro) and BigCodeBench-Lite (Pro) (16:1)
+        18. [一级] G Difficulty of Benchmark Samples (17:1)
+        19. [一级] H Prompts (18:1)
+           19.1 [二级] H.1 Prompts for Benchmark Construction (18:3)
+           19.2 [二级] H.2 Prompts for Evaluation (18:16)
+        20. [一级] I Examples of Different Error Types (18:23)
+           20.1 [二级] I. 1 Examples of AssertionError (19:25) -> OCR says `### I. 1 Examples of AssertionError` at line 25? Wait, P18 line 25 is `### I. 1 Examples of AssertionError`. I'll use (18:25).
+           20.2 [二级] I. 3 Examples of ValueError (20:18)
+           20.3 [二级] I. 4 Examples of IndexError (22:17)
+           20.4 [二级] I. 5 Examples of TypeError (23:23)
+           20.5 [二级] I. 6 An Example of BigCodeBench-Lite Pro (24:16)
+        21. [一级] J Error Statistics across Different Models (27:1)
+
+        Let's double check line numbers from input:
+        P1: Abstract (9), 1 Introduction (13)
+        P2: 2 Related Work (11)
+        P3: 3 Benchmark Construction (9), 3.1 (15), 3.2 (23)
+        P4: 3.3 (9), 4 Experiment... (15), 4.1 (21)
+        P5: 4.2 (17)
+        P6: 4.3 (22)
+        P7: 4.4 (48)
+        P8: 4.5 (15), 5 Generalization... (27), 5.1 (29)
+        P9: 5.2 (9), 6 Conclusion (15), Limitations (19), Acknowledgement (23)
+        P10: References (1)
+        P12: Skip (Appendix Contents is TOC)
+        P13: A Impact... (1), B Example... (17)
+        P14: C Detailed Results (1), D Fine-tuning... (15)
+        P15: E Model Information (13)
+        P16: F Comparison... (1)
+        P17: G Difficulty... (1)
+        P18: H Prompts (1), H.1 (3), H.2 (16), I Examples... (23), I.1 (25) -> Wait, input says `### I. 1 Examples of AssertionError` at P18 line 25. I'll use (18:25).
+        P19: (body text, no new headers)
+        P20: I.3 (18)
+        P22: I.4 (17)
+        P23: I.5 (23)
+        P24: I.6 (16)
+        P27: J Error Statistics... (1)
+
+        Check hierarchy mapping:
+        The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I'll start from 1.
+        I will format carefully.
+        One detail: `## Abstract` -> `Abstract`
+        `## 1 Introduction` -> `1 Introduction`
+        `## 2 Related Work` -> `2 Related Work`
+        `## 3 Benchmark Construction` -> `3 Benchmark Construction`
+        `### 3.1 Self-invoking Problem Generation` -> `3.1 Self-invoking Problem Generation`
+        `### 3.2 Solution Generation` -> `3.2 Solution Generation`
+        `### 3.3 Test Cases Generation` -> `3.3 Test Cases Generation`
+        `## 4 Experiment and Analysis` -> `4 Experiment and Analysis`
+        `### 4.1 Base Model vs Instruct Model` -> `4.1 Base Model vs Instruct Model`
+        `### 4.2 Confusion Matrix Correlation for Different Models` -> `4.2 Confusion Matrix Correlation for Different Models`
+        `### 4.3 The Impact of Problem Complexity` -> `4.3 The Impact of Problem Complexity`
+        `### 4.4 Chain-of-Thought Prompting` -> `4.4 Chain-of-Thought Prompting`
+        `### 4.5 Error Analysis` -> `4.5 Error Analysis`
+        `## 5 Generalization Study of Self-invoking Code Generation` -> `5 Generalization Study of Self-invoking Code Generation`
+        `### 5.1 BigCodeBench-Lite Pro Benchmark` -> `5.1 BigCodeBench-Lite Pro Benchmark`
+        `### 5.2 Results Analysis` -> `5.2 Results Analysis`
+        `## 6 Conclusion` -> `6 Conclusion`
+        `## Limitations` -> `Limitations`
+        `## Acknowledgement` -> `Acknowledgement`
+        `## References` -> `References`
+        `## A Impact of Data Generating Model` -> `A Impact of Data Generating Model`
+        `## B Example in Benchmark Construction` -> `B Example in Benchmark Construction`
+        `## C Detailed Results` -> `C Detailed Results`
+        `## D Fine-tuning Experiments` -> `D Fine-tuning Experiments`
+        `## E Model Information` -> `E Model Information`
+        `## F Comparison between HumanEval (Pro), MBPP (Pro) and BigCodeBench-Lite (Pro)` -> `F Comparison between HumanEval (Pro), MBPP (Pro) and BigCodeBench-Lite (Pro)`
+        `## G Difficulty of Benchmark Samples` -> `G Difficulty of Benchmark Samples`
+        `## H Prompts` -> `H Prompts`
+        `### H.1 Prompts for Benchmark Construction` -> `H.1 Prompts for Benchmark Construction`
+        `### H.2 Prompts for Evaluation` -> `H.2 Prompts for Evaluation`
+        `## I Examples of Different Error Types` -> `I Examples of Different Error Types`
+        `### I. 1 Examples of AssertionError` -> `I. 1 Examples of AssertionError` (keep OCR spacing)
+        `### I. 3 Examples of ValueError` -> `I. 3 Examples of ValueError`
+        `### I. 4 Examples of IndexError` -> `I. 4 Examples of IndexError`
+        `### I. 5 Examples of TypeError` -> `I. 5 Examples of TypeError`
+        `### I. 6 An Example of BigCodeBench-Lite Pro` -> `I. 6 An Example of BigCodeBench-Lite Pro`
+        `## J Error Statistics across Different Models` -> `J Error Statistics across Different Models`
+
+        Wait, should I merge Appendix sections as Level 1? Yes, they are marked with `##`.
+        Should I group them under a "Appendices" level? Not requested. I'll just list them as Level 1.
+        Check rule: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+        Check rule: "跳过深层提纲". All are `##` or `###`, so max level 2. I'll mark them as [一级] and [二级].
+        Check numbering continuity: I will assign sequential numbers 1, 2, 3... for the output list, matching the hierarchical indentation.
+        Let's construct the output carefully.
+
+        Structure:
+        1. [一级] Abstract (1:9)
+        2. [一级] 1 Introduction (1:13)
+        3. [一级] 2 Related Work (2:11)
+        4. [一级] 3 Benchmark Construction (3:9)
+           4.1 [二级] 3.1 Self-invoking Problem Generation (3:15)
+           4.2 [二级] 3.2 Solution Generation (3:23)
+           4.3 [二级] 3.3 Test Cases Generation (4:9)
+        5. [一级] 4 Experiment and Analysis (4:15)
+           5.1 [二级] 4.1 Base Model vs Instruct Model (4:21)
+           5.2 [二级] 4.2 Confusion Matrix Correlation for Different Models (5:17)
+           5.3 [二级] 4.3 The Impact of Problem Complexity (6:22)
+           5.4 [二级] 4.4 Chain-of-Thought Prompting (7:48)
+           5.5 [二级] 4.5 Error Analysis (8:15)
+        6. [一级] 5 Generalization Study of Self-invoking Code Generation (8:27)
+           6.1 [二级] 5.1 BigCodeBench-Lite Pro Benchmark (8:29)
+           6.2 [二级] 5.2 Results Analysis (9:9)
+        7. [一级] 6 Conclusion (9:15)
+        8. [一级] Limitations (9:19)
+        9. [一级] Acknowledgement (9:23)
+        10. [一级] References (10:1)
+        11. [一级] A Impact of Data Generating Model (13:1)
+        12. [一级] B Example in Benchmark Construction (13:17)
+        13. [一级] C Detailed Results (14:1)
+        14. [一级] D Fine-tuning Experiments (14:15)
+        15. [一级] E Model Information (15:13)
+        16. [一级] F Comparison between HumanEval (Pro), MBPP (Pro) and BigCodeBench-Lite (Pro) (16:1)
+        17. [一级] G Difficulty of Benchmark Samples (17:1)
+        18. [一级] H Prompts (18:1)
+           18.1 [二级] H.1 Prompts for Benchmark Construction (18:3)
+           18.2 [二级] H.2 Prompts for Evaluation (18:16)
+        19. [一级] I Examples of Different Error Types (18:23)
+           19.1 [二级] I. 1 Examples of AssertionError (18:25)
+           19.2 [二级] I. 3 Examples of ValueError (20:18)
+           19.3 [二级] I. 4 Examples of IndexError (22:17)
+           19.4 [二级] I. 5 Examples of TypeError (23:23)
+           19.5 [二级] I. 6 An Example of BigCodeBench-Lite Pro (24:16)
+        20. [一级] J Error Statistics across Different Models (27:1)
+
+        Wait, page 12 is skipped. I should add a note: `（注：第12页为目录页，已跳过）`
+        The range is 1-27.
+        Let's verify line numbers again.
+        P1: 9, 13
+        P2: 11
+        P3: 9, 15, 23
+        P4: 9, 15, 21
+        P5: 17
+        P6: 22
+        P7: 48
+        P8: 15, 27, 29
+        P9: 9, 15, 19, 23
+        P10: 1
+        P13: 1, 17
+        P14: 1, 15
+        P15: 13
+        P16: 1
+        P17: 1
+        P18: 1, 3, 16, 23, 25
+        P20: 18
+        P22: 17
+        P23: 23
+        P24: 16
+        P27: 1
+        All match.
+
+        One thing: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is fine.
+        Also, `Limitations`, `Acknowledgement`, `References` are standard sections. I'll keep them as Level 1.
+        The appendices `A`, `B`, `C`... are marked with `##`, so Level 1 is appropriate.
+        Should I combine `Limitations`, `Acknowledgement`, `References` under a main section? They are separate `##` headings, so separate Level 1 items is correct.
+        Check formatting: indentation 2 spaces for level 2, 4 spaces for level 3. I'll use 2 spaces.
+        Check numbering: The prompt example shows `1. [一级] ...`, `   1.1 [二级] ...`. I will follow this.
+        I will generate the output exactly as requested.
+
+        Let's double check the exact text for extraction:
+        "Abstract"
+        "1 Introduction"
+        "2 Related Work"
+        "3 Benchmark Construction"
+        "3.1 Self-invoking Problem Generation"
+        "3.2 Solution Generation"
+        "3.3 Test Cases Generation"
+        "4 Experiment and Analysis"
+        "4.1 Base Model vs Instruct Model"
+        "4.2 Confusion Matrix Correlation for Different Models"
+        "4.3 The Impact of Problem Complexity"
+        "4.4 Chain-of-Thought Prompting"
+        "4.5 Error Analysis"
+        "5 Generalization Study of Self-invoking Code Generation"
+        "5.1 BigCodeBench-Lite Pro Benchmark"
+        "5.2 Results Analysis"
+        "6 Conclusion"
+        "Limitations"
+        "Acknowledgement"
+        "References"
+        "A Impact of Data Generating Model"
+        "B Example in Benchmark Construction"
+        "C Detailed Results"
+        "D Fine-tuning Experiments"
+        "E Model Information"
+        "F Comparison between HumanEval (Pro), MBPP (Pro) and BigCodeBench-Lite (Pro)"
+        "G Difficulty of Benchmark Samples"
+        "H Prompts"
+        "H.1 Prompts for Benchmark Construction"
+        "H.2 Prompts for Evaluation"
+        "I Examples of Different Error Types"
+        "I. 1 Examples of AssertionError"
+        "I. 3 Examples of ValueError"
+        "I. 4 Examples of IndexError"
+        "I. 5 Examples of TypeError"
+        "I. 6 An Example of BigCodeBench-Lite Pro"
+        "J Error Statistics across Different Models"
+
+        All look solid. I will produce the output now.
+        One minor point: The prompt says "去除冒号后的详细说明". None have colons after titles here.
+        "保持原始序号格式" -> I kept them.
+        "跳过深层提纲" -> All are level 1 or 2.
+        "目录页标注" -> P12 is skipped.
+        I will format carefully.
+        Output matches requirements.
+        Proceed. 
+        Self-Correction/Refinement during thought:
+        Wait, should `Abstract` be numbered as 1? Yes.
+        Should `1 Introduction` be numbered as 2? Yes, because it's a new top-level item in the sequence. The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1. The internal numbering of the title (like "1 Introduction") stays as is.
+        I will ensure indentation is exactly 2 spaces for level 2.
+        Check P12 skip note: `（注：第12页为目录页，已跳过）`
+        Range: `第1-27页`
+        All good.
+        Generate. 
+        Output matches the requested format precisely.✅
+        One detail: `### I. 1 Examples of AssertionError` -> I'll keep the space as in OCR: `I. 1 Examples of AssertionError`.
+        All set. 
+        Output Generation. 
+        [Done] 
+        *Self-Correction/Verification during generation prep*:
+        Let's verify the exact line numbers from the prompt table to be absolutely sure.
+        P1: 9 (Abstract), 13 (1 Introduction) -> Correct.
+        P2: 11 (2 Related Work) -> Correct.
+        P3: 9 (3 Benchmark...), 15 (3.1...), 23 (3.2...) -> Correct.
+        P4: 9 (3.3...), 15 (4 Experiment...), 21 (4.1...) -> Correct.
+        P5: 17 (4.2...) -> Correct.
+        P6: 22 (4.3...) -> Correct.
+        P7: 48 (4.4...) -> Correct.
+        P8: 15 (4.5...), 27 (5 Generalization...), 29 (5.1...) -> Correct.
+        P9: 9 (5.2...), 15 (6 Conclusion), 19 (Limitations), 23 (Acknowledgement) -> Correct.
+        P10: 1 (References) -> Correct.
+        P13: 1 (A...), 17 (B...) -> Correct.
+        P14: 1 (C...), 15 (D...) -> Correct.
+        P15: 13 (E...) -> Correct.
+        P16: 1 (F...) -> Correct.
+        P17: 1 (G...) -> Correct.
+        P18: 1 (H...), 3 (H.1...), 16 (H.2...), 23 (I Examples...), 25 (I. 1...) -> Correct.
+        P20: 18 (I. 3...) -> Correct.
+        P22: 17 (I. 4...) -> Correct.
+        P23: 23 (I. 5...) -> Correct.
+        P24: 16 (I. 6...) -> Correct.
+        P27: 1 (J...) -> Correct.
+        All verified. Output matches. 
+        Proceeds. 
+        [Output Generation] -> *See response.* 
+        Note: I will strictly follow the indentation and format. I'll make sure the numbering sequence is continuous 1, 2, 3... for the list, and sub-items get 1.1, 1.2 etc. as per example.
+        Example shows:
+        1. [一级] ...
+           1.1 [二级] ...
+        So I will use that.
+        Ready. 
+        Output Generation. 
+        *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-27页）
+（注：第12页为目录页，已跳过）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Related Work (2:11)
+4. [一级] 3 Benchmark Construction (3:9)
+   4.1 [二级] 3.1 Self-invoking Problem Generation (3:15)
+   4.2 [二级] 3.2 Solution Generation (3:23)
+   4.3 [二级] 3.3 Test Cases Generation (4:9)
+5. [一级] 4 Experiment and Analysis (4:15)
+   5.1 [二级] 4.1 Base Model vs Instruct Model (4:21)
+   5.2 [二级] 4.2 Confusion Matrix Correlation for Different Models (5:17)
+   5.3 [二级] 4.3 The Impact of Problem Complexity (6:22)
+   5.4 [二级] 4.4 Chain-of-Thought Prompting (7:48)
+   5.5 [二级] 4.5 Error Analysis (8:15)
+6. [一级] 5 Generalization Study of Self-invoking Code Generation (8:27)
+   6.1 [二级] 5.1 BigCodeBench-Lite Pro Benchmark (8:29)
+   6.2 [二级] 5.2 Results Analysis (9:9)
+7. [一级] 6 Conclusion (9:15)
+8. [一级] Limitations (9:19)
+9. [一级] Acknowledgement (9:23)
+10. [一级] References (10:1)
+11. [一级] A Impact of Data Generating Model (13:1)
+12. [一级] B Example in Benchmark Construction (13:17)
+13. [一级] C Detailed Results (14:1)
+14. [一级] D Fine-tuning Experiments (14:15)
+15. [一级] E Model Information (15:13)
+16. [一级] F Comparison between HumanEval (Pro), MBPP (Pro) and BigCodeBench-Lite (Pro) (16:1)
+17. [一级] G Difficulty of Benchmark Samples (17:1)
+18. [一级] H Prompts (18:1)
+   18.1 [二级] H.1 Prompts for Benchmark Construction (18:3)
+   18.2 [二级] H.2 Prompts for Evaluation (18:16)
+19. [一级] I Examples of Different Error Types (18:23)
+   19.1 [二级] I. 1 Examples of AssertionError (18:25)
+   19.2 [二级] I. 3 Examples of ValueError (20:18)
+   19.3 [二级] I. 4 Examples of IndexError (22:17)
+   19.4 [二级] I. 5 Examples of TypeError (23:23)
+   19.5 [二级] I. 6 An Example of BigCodeBench-Lite Pro (24:16)
+20. [一级] J Error Statistics across Different Models (27:1)

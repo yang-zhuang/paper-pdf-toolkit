@@ -1,0 +1,7 @@
+## 8 Conclusion
+
+QUEST is an open family of general-purpose deep research agents capable of solving long-horizon tasks that require fact seeking, report synthesis, and citation grounding. The largest model, QUEST-35B, achieves the best overall performance among recent open-weight agents and approaches or even surpasses closed-source agents across eight benchmarks. Beyond the models themselves, the central contribution is an open, reproducible recipe: rubric-tree-based data synthesis, structured context management, efficient training infrastructure, and a staged training pipeline combining mid-training, supervised finetuning, and RL. We hope this work provides a strong open foundation for future deep research agents.
+
+## 9 Acknowledgments
+
+The authors thank colleagues from the OSU NLP group for their constructive feedback. This research was supported in part by NSF CAREER Awards \#1942980 and \#2443149, the Alfred P. Sloan Research Fellowship, and gifts from Amazon, Cisco, and Intuit. We also acknowledge the computational resources provided by the Ohio Supercomputer Center (Ohio Supercomputer Center, 1987). The views and conclusions contained herein are those of the authors and should not be interpreted as representing the official policies, either expressed or implied, of the U.S. Government. The U.S. Government is authorized to reproduce and distribute reprints for Government purposes, notwithstanding any copyright notice herein.

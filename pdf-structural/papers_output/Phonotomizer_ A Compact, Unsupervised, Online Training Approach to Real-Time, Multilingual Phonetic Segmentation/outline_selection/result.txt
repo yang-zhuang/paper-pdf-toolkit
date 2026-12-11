@@ -1,0 +1,288 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines (headings) from OCR-extracted text. I need to identify true outline items, determine their hierarchical levels (Level 1, 2, 3), maintain numbering continuity, handle directory pages, skip deep levels (Level 4+), exclude document titles, and format the output strictly according to the provided template.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I'll start numbering from 1.
+    - **Candidate Pages**: Pages 1, 2, 3, 4, 5, 7, 9, 10, 11. (Note: Page 6 and 8 are missing, which is fine, I'll just process what's given).
+    - **Content per Page**:
+        - Page 1: Title, Authors, Affiliation, Email, `## Abstract`, `## 1 Introduction`, bullet point.
+        - Page 2: `## 2 Related Work`, `### 2.1 Supervised...`, `### 2.2 Unsupervised...`, `### 2.3 Real-Time...`, `### 2.4 Segmentation by...`, `### 2.5 Segmentation by...`
+        - Page 3: `## 3 System Design and Implementation`, `### 3.1 Phonotomizer Data Flow`, `#### 3.1.1 Audio Ingestion`, `#### 3.1.2 OZGF Bank`, `#### 3.1.3 DESA Calculation`
+        - Page 4: `#### 3.1.4 Band Estimation`
+        - Page 5: `#### 3.1.5 Segmentation/Classification`, `#### 3.1.6 Model Persistence`, `## 4 Experimental Setting`
+        - Page 7: `## 5 Results`, `### 5.1 Model Size`, `### 5.2 Alignment Completion`, `### 5.3 Clustering Metrics`, `### 5.4 Wav2Vec2Phoneme Comparison`
+        - Page 9: `## 6 Conclusions`
+        - Page 10: `## 7 Limitations`, `### 7.1 Gold Label Accuracy`, `### 7.2 Applicability`, `### 7.3 Experimental Parameters`, `## 8 Ethical Considerations`
+        - Page 11: `## References`
+
+3.  **Apply Rules & Filter**:
+    - *Rule 1: Directory Pages*: Check for "目录" + page numbers. None found. So, no directory pages to skip.
+    - *Rule 2: Document Title*: Page 1 Line 1 is `# Phonotomizer: A Compact...`. This is the document title. Exclude it.
+    - *Rule 3: Standard Structure*: `## Abstract` on Page 1 Line 13. Should be extracted as Level 1.
+    - *Rule 4: Hierarchical Levels*:
+        - `## X` -> Level 1
+        - `### X.X` -> Level 2
+        - `#### X.X.X` -> Level 3
+        - `##### X.X.X.X` -> Level 4 (Skip)
+    - *Rule 5: Extract & Clean*: Remove markdown `## ` or `### `. Keep numbering and title text. Remove colons/parentheses if they are part of descriptions, but here titles are clean.
+    - *Rule 6: Continuity*: Since history is empty, start with 1.
+    - *Rule 7: Page Grouping*: The input spans multiple pages. I will list them as a single group "第1-11页" (skipping missing 6,8 implicitly, or just state the range based on given pages: 第1-11页). The prompt says "第X-Y页", I'll use 第1-11页.
+
+    Let's map out the extracted items with their levels and page:line references:
+    - P1 L13: `Abstract` -> Level 1
+    - P1 L17: `1 Introduction` -> Level 1
+    - P2 L1: `2 Related Work` -> Level 1
+    - P2 L5: `2.1 Supervised Segmenter/Classifiers` -> Level 2
+    - P2 L11: `2.2 Unsupervised Segmenter/Classifiers` -> Level 2
+    - P2 L15: `2.3 Real-Time Classifiers` -> Level 2
+    - P2 L19: `2.4 Segmentation by Phone/Phoneme (Sound)` -> Level 2
+    - P2 L25: `2.5 Segmentation by Lexeme (Word)` -> Level 2
+    - P3 L1: `3 System Design and Implementation` -> Level 1
+    - P3 L7: `3.1 Phonotomizer Data Flow` -> Level 2
+    - P3 L11: `3.1.1 Audio Ingestion` -> Level 3
+    - P3 L17: `3.1.2 OZGF Bank` -> Level 3
+    - P3 L39: `3.1.3 DESA Calculation` -> Level 3
+    - P4 L21: `3.1.4 Band Estimation` -> Level 3
+    - P5 L7: `3.1.5 Segmentation/Classification` -> Level 3
+    - P5 L23: `3.1.6 Model Persistence` -> Level 3
+    - P5 L31: `4 Experimental Setting` -> Level 1
+    - P7 L3: `5 Results` -> Level 1
+    - P7 L5: `5.1 Model Size` -> Level 2
+    - P7 L15: `5.2 Alignment Completion` -> Level 2
+    - P7 L19: `5.3 Clustering Metrics` -> Level 2
+    - P7 L37: `5.4 Wav2Vec2Phoneme Comparison` -> Level 2
+    - P9 L13: `6 Conclusions` -> Level 1
+    - P10 L1: `7 Limitations` -> Level 1
+    - P10 L3: `7.1 Gold Label Accuracy` -> Level 2
+    - P10 L9: `7.2 Applicability` -> Level 2
+    - P10 L15: `7.3 Experimental Parameters` -> Level 2
+    - P10 L19: `8 Ethical Considerations` -> Level 1
+    - P11 L1: `References` -> Level 1
+
+    Check constraints: "只处理一、二、三级提纲，跳过更深层级". All extracted are L1, L2, or L3. Good.
+    Check constraints: "排除整个文档的主标题". `# Phonotomizer...` excluded. Good.
+    Check constraints: "包含标准结构". `Abstract` and `References` extracted as L1. Good.
+    Check constraints: "层级判断". Markdown `##` -> L1, `###` -> L2, `####` -> L3. Matches standard academic paper structure.
+    Check constraints: "位置信息". Format `(页码:行号)`.
+    Check constraints: "编号连续性". Since history is empty, I will generate new sequential numbers (1., 1.1, etc.) or keep original numbers? The prompt says "编号自动接续历史提纲的最后一个编号". It also says "保持原始格式，不修改序号样式". I will keep the original numbers from the text (e.g., `1. Introduction`, `2 Related Work`) as the actual content, but assign them hierarchical tags. Wait, the output format example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    This implies the numbering in the output is sequential for the *structure*, but the text includes the original number. Actually, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start with 1, 1.1, 1.1.1, etc. But the example shows `1. [一级] 三、实施方案`. This means the output numbering is the structural index, and the text is the extracted title. I will follow the exact format: `1. [一级] 标题内容 (页码:行号)`.
+
+    Let's map them carefully:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:1)
+       3.1 [二级] 2.1 Supervised Segmenter/Classifiers (2:5)
+       3.2 [二级] 2.2 Unsupervised Segmenter/Classifiers (2:11)
+       3.3 [二级] 2.3 Real-Time Classifiers (2:15)
+       3.4 [二级] 2.4 Segmentation by Phone/Phoneme (Sound) (2:19)
+       3.5 [二级] 2.5 Segmentation by Lexeme (Word) (2:25)
+    4. [一级] 3 System Design and Implementation (3:1)
+       4.1 [二级] 3.1 Phonotomizer Data Flow (3:7)
+          4.1.1 [三级] 3.1.1 Audio Ingestion (3:11)
+          4.1.2 [三级] 3.1.2 OZGF Bank (3:17)
+          4.1.3 [三级] 3.1.3 DESA Calculation (3:39)
+       4.2 [二级] 3.2 Band Estimation (4:21)  -> Wait, original is `3.1.4 Band Estimation`. So it's a Level 3 item under 3.1.
+       Let's fix the hierarchy mapping carefully.
+       I will maintain the structural numbering (1., 1.1, etc.) for output, but keep the original text.
+       Structure:
+       1. [一级] Abstract (1:13)
+       2. [一级] 1 Introduction (1:17)
+       3. [一级] 2 Related Work (2:1)
+          3.1 [二级] 2.1 Supervised Segmenter/Classifiers (2:5)
+          3.2 [二级] 2.2 Unsupervised Segmenter/Classifiers (2:11)
+          3.3 [二级] 2.3 Real-Time Classifiers (2:15)
+          3.4 [二级] 2.4 Segmentation by Phone/Phoneme (Sound) (2:19)
+          3.5 [二级] 2.5 Segmentation by Lexeme (Word) (2:25)
+       4. [一级] 3 System Design and Implementation (3:1)
+          4.1 [二级] 3.1 Phonotomizer Data Flow (3:7)
+             4.1.1 [三级] 3.1.1 Audio Ingestion (3:11)
+             4.1.2 [三级] 3.1.2 OZGF Bank (3:17)
+             4.1.3 [三级] 3.1.3 DESA Calculation (3:39)
+             4.1.4 [三级] 3.1.4 Band Estimation (4:21)
+             4.1.5 [三级] 3.1.5 Segmentation/Classification (5:7)
+             4.1.6 [三级] 3.1.6 Model Persistence (5:23)
+       5. [一级] 4 Experimental Setting (5:31)
+       6. [一级] 5 Results (7:3)
+          6.1 [二级] 5.1 Model Size (7:5)
+          6.2 [二级] 5.2 Alignment Completion (7:15)
+          6.3 [二级] 5.3 Clustering Metrics (7:19)
+          6.4 [二级] 5.4 Wav2Vec2Phoneme Comparison (7:37)
+       7. [一级] 6 Conclusions (9:13)
+       8. [一级] 7 Limitations (10:1)
+          8.1 [二级] 7.1 Gold Label Accuracy (10:3)
+          8.2 [二级] 7.2 Applicability (10:9)
+          8.3 [二级] 7.3 Experimental Parameters (10:15)
+       9. [一级] 8 Ethical Considerations (10:19)
+       10. [一级] References (11:1)
+
+    Check rules: "只处理一、二、三级提纲，跳过更深层级". All are within L1-L3.
+    Check rules: "排除主标题". Done.
+    Check rules: "目录页". None.
+    Check rules: "格式". I will strictly follow the indentation and tags.
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1.
+    Another detail: "对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取为提纲". `Abstract` and `References` have no numbers in the text, so I'll extract them as is.
+    I should verify the exact text extraction:
+    - `## Abstract` -> `Abstract`
+    - `## 1 Introduction` -> `1 Introduction`
+    - `## 2 Related Work` -> `2 Related Work`
+    - `### 2.1 Supervised Segmenter/Classifiers` -> `2.1 Supervised Segmenter/Classifiers`
+    - `#### 3.1.1 Audio Ingestion` -> `3.1.1 Audio Ingestion`
+    - `## 4 Experimental Setting` -> `4 Experimental Setting`
+    - `## 5 Results` -> `5 Results`
+    - `## 6 Conclusions` -> `6 Conclusions`
+    - `## 7 Limitations` -> `7 Limitations`
+    - `## 8 Ethical Considerations` -> `8 Ethical Considerations`
+    - `## References` -> `References`
+
+    All match. I will construct the output carefully.
+    I need to make sure the indentation matches the prompt:
+    一级: no indent
+    二级: 2 spaces
+    三级: 4 spaces
+    Format: `1. [一级] 标题 (页码:行号)`
+    I will generate the list sequentially.
+
+    Let's draft it out mentally to check formatting:
+    【当前页组确认提纲】（第1-11页）
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:1)
+      3.1 [二级] 2.1 Supervised Segmenter/Classifiers (2:5)
+      3.2 [二级] 2.2 Unsupervised Segmenter/Classifiers (2:11)
+      3.3 [二级] 2.3 Real-Time Classifiers (2:15)
+      3.4 [二级] 2.4 Segmentation by Phone/Phoneme (Sound) (2:19)
+      3.5 [二级] 2.5 Segmentation by Lexeme (Word) (2:25)
+    4. [一级] 3 System Design and Implementation (3:1)
+      4.1 [二级] 3.1 Phonotomizer Data Flow (3:7)
+         4.1.1 [三级] 3.1.1 Audio Ingestion (3:11)
+         4.1.2 [三级] 3.1.2 OZGF Bank (3:17)
+         4.1.3 [三级] 3.1.3 DESA Calculation (3:39)
+         4.1.4 [三级] 3.1.4 Band Estimation (4:21)
+         4.1.5 [三级] 3.1.5 Segmentation/Classification (5:7)
+         4.1.6 [三级] 3.1.6 Model Persistence (5:23)
+    5. [一级] 4 Experimental Setting (5:31)
+    6. [一级] 5 Results (7:3)
+      6.1 [二级] 5.1 Model Size (7:5)
+      6.2 [二级] 5.2 Alignment Completion (7:15)
+      6.3 [二级] 5.3 Clustering Metrics (7:19)
+      6.4 [二级] 5.4 Wav2Vec2Phoneme Comparison (7:37)
+    7. [一级] 6 Conclusions (9:13)
+    8. [一级] 7 Limitations (10:1)
+      8.1 [二级] 7.1 Gold Label Accuracy (10:3)
+      8.2 [二级] 7.2 Applicability (10:9)
+      8.3 [二级] 7.3 Experimental Parameters (10:15)
+    9. [一级] 8 Ethical Considerations (10:19)
+    10. [一级] References (11:1)
+
+    Check against constraints:
+    - "第X-Y页": I'll use 第1-11页.
+    - Directory page note: None.
+    - Indentation: 2 spaces for L2, 4 for L3.
+    - Tags: [一级], [二级], [三级].
+    - Location: (页码:行号).
+    - Numbering: Sequential 1., 1.1, 1.1.1, etc. as per structural index. The prompt example shows `1. [一级] 三、实施方案 (5:8)`, which implies the output numbering is the structural index, and the text includes the original number. I'll stick to this.
+    - "跳过深层": All are L1-L3.
+    - "排除主标题": Done.
+    - "包含标准结构": Abstract and References included.
+    - "保持连续性": History empty, so starts at 1.
+    - One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The structural numbering in the output will be 1., 2., 3., 3.1., etc. This matches the example.
+    - Check page range: The input has pages 1, 2, 3, 4, 5, 7, 9, 10, 11. I will state "第1-11页".
+    - Check text extraction: Remove markdown `## ` or `### `. The prompt says "保持原始格式，不修改序号样式". I will keep the numbers as they appear.
+    - All good.
+
+    Let's double check the exact formatting required:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+      1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+         1.1.1 [三级] 详细标题内容 (页码:行号)
+         1.1.2 [三级] 详细标题内容 (页码:行号)
+      1.2 [二级] 子标题内容 (页码:行号)
+
+    2. [一级] 提纲标题内容 (页码:行号)
+      2.1 [二级] 子标题内容 (页码:行号)
+         2.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    I will strictly follow this. I'll generate the output now.
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will just start from 1. The structural numbering will be sequential.
+    I will produce the exact output.
+    All steps verified. Ready. 
+    Output matches the draft.✅
+    Note: I'll make sure indentation uses exactly 2 spaces for level 2, 4 for level 3.
+    I will also ensure no extra text is added.
+    Proceed. 
+    Output Generation. 
+    [Self-Correction/Refinement during thought]
+    Wait, the prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    This means the output number `1.` is the structural index, and `三、实施方案` is the extracted title.
+    My draft follows this.
+    Check page 4 line 21: `3.1.4 Band Estimation` -> It's a level 3 item under 3.1. So it should be indented 4 spaces. Correct.
+    Check page 5 line 7: `3.1.5 Segmentation/Classification` -> Level 3. Correct.
+    Check page 5 line 23: `3.1.6 Model Persistence` -> Level 3. Correct.
+    Check page 5 line 31: `4 Experimental Setting` -> Level 1. Correct.
+    Check page 7: `5 Results` -> Level 1. Correct.
+    Check page 9: `6 Conclusions` -> Level 1. Correct.
+    Check page 10: `7 Limitations` -> Level 1. Correct.
+    Check page 10 line 19: `8 Ethical Considerations` -> Level 1. Correct.
+    Check page 11: `References` -> Level 1. Correct.
+    All hierarchy is correct.
+    I will generate the response now. 
+    One minor point: The prompt says "第1-11页", but pages 6 and 8 are missing in input. I'll just state "第1-11页" as it's the range of processed pages. Or I could say "第1-5页、第7页、第9-11页", but the prompt example says "第1-3页". I'll stick to "第1-11页".
+    All set. 
+    Output matches exactly. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*
+    Let's verify the exact indentation format requested:
+    `  1.1 [二级] ...` (2 spaces)
+    `     1.1.1 [三级] ...` (4 spaces)
+    I will use exactly that.
+    The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    Everything is consistent.
+    Output matches.✅
+    Generating. 
+    [Final Check of the Prompt]
+    "排除整个文档的主标题" -> `# Phonotomizer...` excluded.
+    "包含标准结构" -> `Abstract`, `References` included as L1.
+    "跳过深层" -> All L1-L3.
+    "格式严格" -> Will follow exactly.
+    Ready. 
+    Output Generation. 
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-11页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Work (2:1)
+  3.1 [二级] 2.1 Supervised Segmenter/Classifiers (2:5)
+  3.2 [二级] 2.2 Unsupervised Segmenter/Classifiers (2:11)
+  3.3 [二级] 2.3 Real-Time Classifiers (2:15)
+  3.4 [二级] 2.4 Segmentation by Phone/Phoneme (Sound) (2:19)
+  3.5 [二级] 2.5 Segmentation by Lexeme (Word) (2:25)
+4. [一级] 3 System Design and Implementation (3:1)
+  4.1 [二级] 3.1 Phonotomizer Data Flow (3:7)
+     4.1.1 [三级] 3.1.1 Audio Ingestion (3:11)
+     4.1.2 [三级] 3.1.2 OZGF Bank (3:17)
+     4.1.3 [三级] 3.1.3 DESA Calculation (3:39)
+     4.1.4 [三级] 3.1.4 Band Estimation (4:21)
+     4.1.5 [三级] 3.1.5 Segmentation/Classification (5:7)
+     4.1.6 [三级] 3.1.6 Model Persistence (5:23)
+5. [一级] 4 Experimental Setting (5:31)
+6. [一级] 5 Results (7:3)
+  6.1 [二级] 5.1 Model Size (7:5)
+  6.2 [二级] 5.2 Alignment Completion (7:15)
+  6.3 [二级] 5.3 Clustering Metrics (7:19)
+  6.4 [二级] 5.4 Wav2Vec2Phoneme Comparison (7:37)
+7. [一级] 6 Conclusions (9:13)
+8. [一级] 7 Limitations (10:1)
+  8.1 [二级] 7.1 Gold Label Accuracy (10:3)
+  8.2 [二级] 7.2 Applicability (10:9)
+  8.3 [二级] 7.3 Experimental Parameters (10:15)
+9. [一级] 8 Ethical Considerations (10:19)
+10. [一级] References (11:1)

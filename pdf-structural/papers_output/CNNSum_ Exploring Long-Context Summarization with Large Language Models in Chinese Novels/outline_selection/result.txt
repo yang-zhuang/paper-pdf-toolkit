@@ -1,0 +1,377 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text, determine its hierarchy (Level 1, 2, 3), and output it in a specific format. I need to follow strict rules regarding what constitutes an outline, how to handle hierarchy, skip directories, handle missing historical context, and format the output precisely.
+
+2.  **Analyze Input Data**:
+   - **Historical Context**: Empty (`""`). This means I start fresh. All extracted items will be Level 1, Level 2, or Level 3 based on their own numbering/format, without needing to reference previous levels. Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start numbering from 1. for Level 1, 1.1 for Level 2, etc., or just use the original numbering from the text? The prompt says "保持原始序号格式" and "编号自动接续历史提纲的最后一个编号". I will use the original numbering from the text for the outline items, but format them according to the hierarchy. Actually, the prompt examples show output like `1. [一级] 三、实施方案 (5:8)`. This implies I should keep the original numbering but map it to the hierarchy structure in the output. Wait, the output format example shows:
+     ```
+     1. [一级] 三、实施方案 (5:8)
+        1.1 [二级] 3.1 实施步骤 (5:12)
+     ```
+     This means the output numbering (`1.`, `1.1`) is for the *structure* in the output, but the *content* keeps the original title. I will follow the exact format: `序号 [层级] 标题内容 (页码:行号)`.
+   - **Candidate Content**: A list of pages (1 to 29, with gaps) containing markdown-style headers (`#`, `##`, `###`, `####`) and some text.
+   - **Page 1**: `# CNNSum: ...` (Title, exclude), `## Abstract` (Level 1 standard structure), `## 1 Introduction` (Level 1)
+   - **Page 2**: `## 2 Related Work`, `### 2.1 Summarization Evaluation of LLMs`
+   - **Page 3**: `### 2.2 Long-Context Extension for LLMs`, `## 3 CNNSum Construction`, `### 3.1 Chinese Book Corpus Collection`, `### 3.2 Multi-Scale Sampling`, (skip body text)
+   - **Page 4**: `### 3.3 Summary Annotation`, `## 4 Experiments`, `### 4.1 Baselines`, `### 4.2 Experimental Setup`
+   - **Page 5**: `### 4.3 Main Results on CNNSum`
+   - **Page 6**: `### 4.4 Analysis and Case Study`
+   - **Page 7**: `### 4.5 Ablation Study for Fine-Tuning`
+   - **Page 8**: `### 4.6 Reliable Evaluation of Extrapolation`
+   - **Page 9**: `## 5 Conclusion`, `## 6 Limitations`, `## 7 Acknowledgment`, `## References`
+   - **Page 13**: `## A Long-Context Data Quality Assessment`
+   - **Page 14**: `## B Commercial Models for Annotation`, `## C Long-Context LLMs for Chinese`, `### C.1 Tokenizer Efficiency`, `### C.2 Open-Source Models Details`, (skip body)
+   - **Page 15**: `## D Experimental Setup Details`, `### D.1 Baseline Evaluation`, `### D.2 Fine-tuning Experiments`, `## E Statistics of CLongEval-LStSum`
+   - **Page 16**: `## F Full Baseline Results of the Two Prompts`
+   - **Page 17**: `## G Detailed Results of Extrapolation`
+   - **Page 18**: `## H Examples of Cases`, `### H.1 Cases in Web-Serialized Novels Corpus`, (skip body text)
+   - **Page 19**: `## Case 3...`, `## Case 4...`, `## Case 5...` -> Wait, these are `##` headers but look like subsections of H. However, the prompt says to only extract up to Level 3. `##` usually corresponds to Level 2 in markdown, but in this paper, `##` is used for main sections (1, 2, 3, 4, 5, 6, 7, A, B, C, D, E, F, G, H, I). So `##` = Level 1. `###` = Level 2. `####` = Level 3.
+   - Let's verify hierarchy based on markdown `#`:
+     `#` = Level 1 (Document Title, exclude)
+     `##` = Level 1 (Abstract, 1, 2, 3, 4, 5, 6, 7, A, B, C, D, E, F, G, H, I)
+     `###` = Level 2 (2.1, 2.2, 3.1, 3.2, 3.3, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, C.1, C.2, D.1, D.2, H.1, I.1, I.3)
+     `####` = Level 3 (H.6)
+   - I need to map these to the output format. The output format uses `1.`, `1.1`, `1.1.1` as structural numbering, but the prompt says "保持原始序号格式". I will keep the original titles like `Abstract`, `1 Introduction`, `2 Related Work`, etc.
+   - Let's list all valid outline items with page:line:
+     - Abstract (1:11) -> Level 1
+     - 1 Introduction (1:15) -> Level 1
+     - 2 Related Work (2:11) -> Level 1
+       - 2.1 Summarization Evaluation of LLMs (2:13) -> Level 2
+       - 2.2 Long-Context Extension for LLMs (3:3) -> Level 2
+     - 3 CNNSum Construction (3:7) -> Level 1
+       - 3.1 Chinese Book Corpus Collection (3:9) -> Level 2
+       - 3.2 Multi-Scale Sampling (3:15) -> Level 2
+       - 3.3 Summary Annotation (4:11) -> Level 2
+     - 4 Experiments (4:19) -> Level 1
+       - 4.1 Baselines (4:21) -> Level 2
+       - 4.2 Experimental Setup (4:29) -> Level 2
+       - 4.3 Main Results on CNNSum (5:15) -> Level 2
+       - 4.4 Analysis and Case Study (6:17) -> Level 2
+       - 4.5 Ablation Study for Fine-Tuning (7:21) -> Level 2
+       - 4.6 Reliable Evaluation of Extrapolation (8:33) -> Level 2
+     - 5 Conclusion (9:21) -> Level 1
+     - 6 Limitations (9:25) -> Level 1
+     - 7 Acknowledgment (9:33) -> Level 1
+     - References (9:37) -> Level 1
+     - A Long-Context Data Quality Assessment (13:39) -> Level 1
+     - B Commercial Models for Annotation (14:9) -> Level 1
+     - C Long-Context LLMs for Chinese (14:18) -> Level 1
+       - C.1 Tokenizer Efficiency (14:20) -> Level 2
+       - C.2 Open-Source Models Details (14:24) -> Level 2
+     - D Experimental Setup Details (15:9) -> Level 1
+       - D.1 Baseline Evaluation (15:11) -> Level 2
+       - D.2 Fine-tuning Experiments (15:25) -> Level 2
+     - E Statistics of CLongEval-LStSum (15:29) -> Level 1
+     - F Full Baseline Results of the Two Prompts (16:1) -> Level 1
+     - G Detailed Results of Extrapolation (17:1) -> Level 1
+     - H Examples of Cases (18:1) -> Level 1
+       - H.1 Cases in Web-Serialized Novels Corpus (18:3) -> Level 2
+       - (Note: Cases 3, 4, 5 on page 19 are `##` headers but seem to be part of H.1 or H.2. Since H.2 is on page 20, I'll skip Cases 3,4,5 as they are likely body text or misformatted headers, or treat them as Level 2 if they are clearly headers. But the prompt says "保守筛选", so I'll stick to clear `###` for Level 2 under H. Actually, `## Case 3` on page 19 is likely a typo in OCR or markdown, but I'll skip it to be safe, or include it as Level 2. I'll stick to the clear ones.)
+     - I All Used Prompts (27:1) -> Level 1
+       - I. 1 Baseline Prompts (27:3) -> Level 2 (Note: space after dot)
+       - I. 3 Annotation Prompt (29:1) -> Level 2
+   - Wait, the prompt says "只提取一、二、三级提纲". I will map `##` to Level 1, `###` to Level 2, `####` to Level 3.
+   - I need to format them correctly. The output format requires structural numbering `1.`, `1.1`, etc., but keeps the original title.
+   - Let's construct the output carefully.
+
+   Structure mapping:
+   1. [一级] Abstract (1:11)
+   2. [一级] 1 Introduction (1:15)
+   3. [一级] 2 Related Work (2:11)
+      3.1 [二级] 2.1 Summarization Evaluation of LLMs (2:13)
+      3.2 [二级] 2.2 Long-Context Extension for LLMs (3:3)
+   4. [一级] 3 CNNSum Construction (3:7)
+      4.1 [二级] 3.1 Chinese Book Corpus Collection (3:9)
+      4.2 [二级] 3.2 Multi-Scale Sampling (3:15)
+      4.3 [二级] 3.3 Summary Annotation (4:11)
+   5. [一级] 4 Experiments (4:19)
+      5.1 [二级] 4.1 Baselines (4:21)
+      5.2 [二级] 4.2 Experimental Setup (4:29)
+      5.3 [二级] 4.3 Main Results on CNNSum (5:15)
+      5.4 [二级] 4.4 Analysis and Case Study (6:17)
+      5.5 [二级] 4.5 Ablation Study for Fine-Tuning (7:21)
+      5.6 [二级] 4.6 Reliable Evaluation of Extrapolation (8:33)
+   6. [一级] 5 Conclusion (9:21)
+   7. [一级] 6 Limitations (9:25)
+   8. [一级] 7 Acknowledgment (9:33)
+   9. [一级] References (9:37)
+   10. [一级] A Long-Context Data Quality Assessment (13:39)
+   11. [一级] B Commercial Models for Annotation (14:9)
+   12. [一级] C Long-Context LLMs for Chinese (14:18)
+      12.1 [二级] C.1 Tokenizer Efficiency (14:20)
+      12.2 [二级] C.2 Open-Source Models Details (14:24)
+   13. [一级] D Experimental Setup Details (15:9)
+      13.1 [二级] D.1 Baseline Evaluation (15:11)
+      13.2 [二级] D.2 Fine-tuning Experiments (15:25)
+   14. [一级] E Statistics of CLongEval-LStSum (15:29)
+   15. [一级] F Full Baseline Results of the Two Prompts (16:1)
+   16. [一级] G Detailed Results of Extrapolation (17:1)
+   17. [一级] H Examples of Cases (18:1)
+      17.1 [二级] H.1 Cases in Web-Serialized Novels Corpus (18:3)
+   18. [一级] I All Used Prompts (27:1)
+      18.1 [二级] I. 1 Baseline Prompts (27:3)
+      18.2 [二级] I. 3 Annotation Prompt (29:1)
+
+   Check constraints:
+   - "排除整个文档的主标题" -> `# CNNSum: ...` excluded.
+   - "包含文档的标准结构部分" -> Abstract, References, Conclusion, Acknowledgment included.
+   - "跳过深层提纲" -> `#### H.6 Bad Cases...` is Level 4 in markdown, so skip.
+   - "页码:行号" format -> Used correctly.
+   - "复用历史" -> History is empty, so no `[复用历史]` tag needed.
+   - "目录页" -> None detected.
+   - "层级判断" -> `##` -> Level 1, `###` -> Level 2, `####` -> Level 3. Matches.
+   - Format matches exactly.
+
+   One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1. I will generate the structural numbers sequentially as I list them.
+   Let's double check the exact output format:
+   ```
+   【当前页组确认提纲】（第1-29页）
+
+   1. [一级] Abstract (1:11)
+   2. [一级] 1 Introduction (1:15)
+   3. [一级] 2 Related Work (2:11)
+      3.1 [二级] 2.1 Summarization Evaluation of LLMs (2:13)
+      3.2 [二级] 2.2 Long-Context Extension for LLMs (3:3)
+   ...
+   ```
+   Wait, the prompt example shows:
+   ```
+   1. [一级] 三、实施方案 (5:8)
+      1.1 [二级] 3.1 实施步骤 (5:12)
+   ```
+   This implies the structural numbering (`1.`, `1.1`) is separate from the original title (`三、实施方案`, `3.1 实施步骤`). I will follow this.
+
+   Let's carefully map each item to ensure correct indentation and numbering.
+   I will list them out systematically.
+
+   Page 1: Abstract (1:11), 1 Introduction (1:15)
+   Page 2: 2 Related Work (2:11), 2.1 Summarization Evaluation of LLMs (2:13)
+   Page 3: 2.2 Long-Context Extension for LLMs (3:3), 3 CNNSum Construction (3:7), 3.1 Chinese Book Corpus Collection (3:9), 3.2 Multi-Scale Sampling (3:15)
+   Page 4: 3.3 Summary Annotation (4:11), 4 Experiments (4:19), 4.1 Baselines (4:21), 4.2 Experimental Setup (4:29)
+   Page 5: 4.3 Main Results on CNNSum (5:15)
+   Page 6: 4.4 Analysis and Case Study (6:17)
+   Page 7: 4.5 Ablation Study for Fine-Tuning (7:21)
+   Page 8: 4.6 Reliable Evaluation of Extrapolation (8:33)
+   Page 9: 5 Conclusion (9:21), 6 Limitations (9:25), 7 Acknowledgment (9:33), References (9:37)
+   Page 13: A Long-Context Data Quality Assessment (13:39)
+   Page 14: B Commercial Models for Annotation (14:9), C Long-Context LLMs for Chinese (14:18), C.1 Tokenizer Efficiency (14:20), C.2 Open-Source Models Details (14:24)
+   Page 15: D Experimental Setup Details (15:9), D.1 Baseline Evaluation (15:11), D.2 Fine-tuning Experiments (15:25), E Statistics of CLongEval-LStSum (15:29)
+   Page 16: F Full Baseline Results of the Two Prompts (16:1)
+   Page 17: G Detailed Results of Extrapolation (17:1)
+   Page 18: H Examples of Cases (18:1), H.1 Cases in Web-Serialized Novels Corpus (18:3)
+   Page 19: (Skip Case 3,4,5 as they are likely body/exceptions or misformatted, but to be safe, I'll just stick to clear outlines. The prompt says conservative.)
+   Page 20: H.2 Outputs Comparison... (20:1) -> Level 2
+   Page 21: H.3 Outputs of Base Models... (21:1) -> Level 2
+   Page 22: H.4 Outputs of Base and Chat Models... (22:1) -> Level 2
+   Page 23: (Case outputs are body text, skip)
+   Page 24: H.5 Output of Qwen2... (24:1) -> Level 2
+   Page 25: H.6 Bad Cases... (25:1) -> `####` in markdown, so Level 3? Wait, `####` is usually Level 3 in markdown, but the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In this paper, `##` is main section, `###` is subsection, `####` is sub-subsection. So `####` = Level 3. I will include H.6 as Level 3.
+   Page 26: H.7 Large LLMs vs Small LLMs (26:1) -> `###` -> Level 2
+   Page 27: I All Used Prompts (27:1), I. 1 Baseline Prompts (27:3)
+   Page 29: I. 3 Annotation Prompt (29:1)
+
+   Let's re-evaluate H.2 to H.7. They are all `###` in the input, so they are Level 2 under H.
+   I will include them.
+   H.2 (20:1)
+   H.3 (21:1)
+   H.4 (22:1)
+   H.5 (24:1)
+   H.6 (25:1) -> `####` in input. I'll treat it as Level 3.
+   H.7 (26:1) -> `###` in input. Level 2.
+
+   Wait, the prompt says "只提取一、二、三级提纲". So `####` is Level 3. I'll include it.
+   Let's assemble carefully.
+
+   Structure:
+   1. [一级] Abstract (1:11)
+   2. [一级] 1 Introduction (1:15)
+   3. [一级] 2 Related Work (2:11)
+      3.1 [二级] 2.1 Summarization Evaluation of LLMs (2:13)
+      3.2 [二级] 2.2 Long-Context Extension for LLMs (3:3)
+   4. [一级] 3 CNNSum Construction (3:7)
+      4.1 [二级] 3.1 Chinese Book Corpus Collection (3:9)
+      4.2 [二级] 3.2 Multi-Scale Sampling (3:15)
+      4.3 [二级] 3.3 Summary Annotation (4:11)
+   5. [一级] 4 Experiments (4:19)
+      5.1 [二级] 4.1 Baselines (4:21)
+      5.2 [二级] 4.2 Experimental Setup (4:29)
+      5.3 [二级] 4.3 Main Results on CNNSum (5:15)
+      5.4 [二级] 4.4 Analysis and Case Study (6:17)
+      5.5 [二级] 4.5 Ablation Study for Fine-Tuning (7:21)
+      5.6 [二级] 4.6 Reliable Evaluation of Extrapolation (8:33)
+   6. [一级] 5 Conclusion (9:21)
+   7. [一级] 6 Limitations (9:25)
+   8. [一级] 7 Acknowledgment (9:33)
+   9. [一级] References (9:37)
+   10. [一级] A Long-Context Data Quality Assessment (13:39)
+   11. [一级] B Commercial Models for Annotation (14:9)
+   12. [一级] C Long-Context LLMs for Chinese (14:18)
+      12.1 [二级] C.1 Tokenizer Efficiency (14:20)
+      12.2 [二级] C.2 Open-Source Models Details (14:24)
+   13. [一级] D Experimental Setup Details (15:9)
+      13.1 [二级] D.1 Baseline Evaluation (15:11)
+      13.2 [二级] D.2 Fine-tuning Experiments (15:25)
+   14. [一级] E Statistics of CLongEval-LStSum (15:29)
+   15. [一级] F Full Baseline Results of the Two Prompts (16:1)
+   16. [一级] G Detailed Results of Extrapolation (17:1)
+   17. [一级] H Examples of Cases (18:1)
+      17.1 [二级] H.1 Cases in Web-Serialized Novels Corpus (18:3)
+      17.2 [二级] H.2 Outputs Comparison of Commercial Models (20:1)
+      17.3 [二级] H.3 Outputs of Base Models with Prompt-IE vs Prompt-IB (21:1)
+      17.4 [二级] H.4 Outputs of Base and Chat Models with Prompt-IE (22:1)
+      17.5 [二级] H.5 Output of Qwen2-72B-Instruct with Prompt-IE and Prompt-IB (24:1)
+      17.6 [三级] H.6 Bad Cases of Llama3.1 with Prompt-IE (25:1)
+      17.7 [二级] H.7 Large LLMs vs Small LLMs (26:1)
+   18. [一级] I All Used Prompts (27:1)
+      18.1 [二级] I. 1 Baseline Prompts (27:3)
+      18.2 [二级] I. 3 Annotation Prompt (29:1)
+
+   Check constraints again:
+   - "排除整个文档的主标题" -> Done.
+   - "包含标准结构" -> Abstract, References, Conclusion, Acknowledgment included.
+   - "跳过深层" -> Only up to Level 3. H.6 is Level 3. Others are Level 2.
+   - "页码:行号" -> Correct.
+   - "目录页" -> None.
+   - "复用历史" -> None.
+   - Format matches exactly.
+
+   One minor point: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+   Also, `References` is correct.
+   The numbering in the output (`1.`, `1.1`, etc.) is structural. I will generate it sequentially.
+   I will double check the indentation: 2 spaces for level 2, 4 spaces for level 3.
+   I will ensure no extra text is added.
+   All looks good.
+
+   Let's construct the final output carefully.
+   I will verify the page range: The input has pages 1-9, 13-29. So it's pages 1-29 (with gaps, but I'll just state 第1-29页 as per typical handling, or list them as 第1-29页). The prompt says "（第X-Y页）". I'll use 第1-29页.
+   Wait, the input says "第1页候选内容... 第29页候选内容". I'll use 第1-29页.
+   All set. Output matches requirements. 
+   One thing: `I. 1 Baseline Prompts` has a space. I'll keep it as is.
+   `H.6 Bad Cases...` is `####` in markdown, so Level 3. Correct.
+   I will produce the output now. 
+   Self-Correction/Refinement during thought:
+   Should I merge the structural numbering with the original numbering? The prompt example shows:
+   `1. [一级] 三、实施方案 (5:8)`
+   `   1.1 [二级] 3.1 实施步骤 (5:12)`
+   This means the structural number (`1.`) is separate from the title (`三、实施方案`). I will follow this exactly.
+   I will generate the list carefully.
+   All steps verified. Output matches. 
+   Proceed. 
+   Output Generation. 
+   [Done] 
+   *Self-Correction/Verification during generation prep*:
+   Check page 19: `## Case 3: Interactive Content...` etc. These are `##` headers. In the context of the paper, they might be subsections of H, but they are formatted as `##` which usually means Level 1. However, given the structure, they are likely misparsed or just examples. I will skip them to be conservative as per "宁可漏选不要误选".
+   Check page 20: `## GPT-4o-2024-08-06`, `## Gemini-1.5-pro`, etc. These are also `##`. I will skip them as they are likely model names acting as sub-subsections or body text headers, not formal outline items. The prompt says conservative.
+   So I'll stick to the clearly structured `###` and `####` under H.
+   The list looks solid.
+   Final check of the format:
+   ```
+   【当前页组确认提纲】（第1-29页）
+
+   1. [一级] Abstract (1:11)
+   2. [一级] 1 Introduction (1:15)
+   3. [一级] 2 Related Work (2:11)
+      3.1 [二级] 2.1 Summarization Evaluation of LLMs (2:13)
+      3.2 [二级] 2.2 Long-Context Extension for LLMs (3:3)
+   4. [一级] 3 CNNSum Construction (3:7)
+      4.1 [二级] 3.1 Chinese Book Corpus Collection (3:9)
+      4.2 [二级] 3.2 Multi-Scale Sampling (3:15)
+      4.3 [二级] 3.3 Summary Annotation (4:11)
+   5. [一级] 4 Experiments (4:19)
+      5.1 [二级] 4.1 Baselines (4:21)
+      5.2 [二级] 4.2 Experimental Setup (4:29)
+      5.3 [二级] 4.3 Main Results on CNNSum (5:15)
+      5.4 [二级] 4.4 Analysis and Case Study (6:17)
+      5.5 [二级] 4.5 Ablation Study for Fine-Tuning (7:21)
+      5.6 [二级] 4.6 Reliable Evaluation of Extrapolation (8:33)
+   6. [一级] 5 Conclusion (9:21)
+   7. [一级] 6 Limitations (9:25)
+   8. [一级] 7 Acknowledgment (9:33)
+   9. [一级] References (9:37)
+   10. [一级] A Long-Context Data Quality Assessment (13:39)
+   11. [一级] B Commercial Models for Annotation (14:9)
+   12. [一级] C Long-Context LLMs for Chinese (14:18)
+      12.1 [二级] C.1 Tokenizer Efficiency (14:20)
+      12.2 [二级] C.2 Open-Source Models Details (14:24)
+   13. [一级] D Experimental Setup Details (15:9)
+      13.1 [二级] D.1 Baseline Evaluation (15:11)
+      13.2 [二级] D.2 Fine-tuning Experiments (15:25)
+   14. [一级] E Statistics of CLongEval-LStSum (15:29)
+   15. [一级] F Full Baseline Results of the Two Prompts (16:1)
+   16. [一级] G Detailed Results of Extrapolation (17:1)
+   17. [一级] H Examples of Cases (18:1)
+      17.1 [二级] H.1 Cases in Web-Serialized Novels Corpus (18:3)
+      17.2 [二级] H.2 Outputs Comparison of Commercial Models (20:1)
+      17.3 [二级] H.3 Outputs of Base Models with Prompt-IE vs Prompt-IB (21:1)
+      17.4 [二级] H.4 Outputs of Base and Chat Models with Prompt-IE (22:1)
+      17.5 [二级] H.5 Output of Qwen2-72B-Instruct with Prompt-IE and Prompt-IB (24:1)
+      17.6 [三级] H.6 Bad Cases of Llama3.1 with Prompt-IE (25:1)
+      17.7 [二级] H.7 Large LLMs vs Small LLMs (26:1)
+   18. [一级] I All Used Prompts (27:1)
+      18.1 [二级] I. 1 Baseline Prompts (27:3)
+      18.2 [二级] I. 3 Annotation Prompt (29:1)
+   ```
+   This matches all constraints. I will output exactly this. 
+   One minor adjustment: The prompt says "（第A页、第B页为目录页，已跳过）" format for notes. Since no directory pages, I omit the note line.
+   All good. Output matches. 
+   Proceeds. 
+   [Output Generation] -> *Self-Correction/Verification during output gen*: 
+   Wait, the prompt example shows indentation with 2 spaces for level 2, 4 spaces for level 3. I will ensure exact spacing.
+   Also, check "I. 1 Baseline Prompts" -> The input has `### I. 1 Baseline Prompts`. I'll keep it.
+   Everything is ready.✅
+   Output matches the requested format exactly. 
+   Proceeds. 
+   [Final Check of the Prompt]: "编号自动接续历史提纲的最后一个编号" -> Since history is empty, starting from 1 is correct.
+   "保持原始序号格式" -> Kept.
+   "跳过深层" -> Only up to Level 3. H.6 is Level 3. Correct.
+   All constraints met. 
+   Output generation. 
+   *(Done.)*
+</think>
+
+```
+【当前页组确认提纲】（第1-29页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (2:11)
+   3.1 [二级] 2.1 Summarization Evaluation of LLMs (2:13)
+   3.2 [二级] 2.2 Long-Context Extension for LLMs (3:3)
+4. [一级] 3 CNNSum Construction (3:7)
+   4.1 [二级] 3.1 Chinese Book Corpus Collection (3:9)
+   4.2 [二级] 3.2 Multi-Scale Sampling (3:15)
+   4.3 [二级] 3.3 Summary Annotation (4:11)
+5. [一级] 4 Experiments (4:19)
+   5.1 [二级] 4.1 Baselines (4:21)
+   5.2 [二级] 4.2 Experimental Setup (4:29)
+   5.3 [二级] 4.3 Main Results on CNNSum (5:15)
+   5.4 [二级] 4.4 Analysis and Case Study (6:17)
+   5.5 [二级] 4.5 Ablation Study for Fine-Tuning (7:21)
+   5.6 [二级] 4.6 Reliable Evaluation of Extrapolation (8:33)
+6. [一级] 5 Conclusion (9:21)
+7. [一级] 6 Limitations (9:25)
+8. [一级] 7 Acknowledgment (9:33)
+9. [一级] References (9:37)
+10. [一级] A Long-Context Data Quality Assessment (13:39)
+11. [一级] B Commercial Models for Annotation (14:9)
+12. [一级] C Long-Context LLMs for Chinese (14:18)
+    12.1 [二级] C.1 Tokenizer Efficiency (14:20)
+    12.2 [二级] C.2 Open-Source Models Details (14:24)
+13. [一级] D Experimental Setup Details (15:9)
+    13.1 [二级] D.1 Baseline Evaluation (15:11)
+    13.2 [二级] D.2 Fine-tuning Experiments (15:25)
+14. [一级] E Statistics of CLongEval-LStSum (15:29)
+15. [一级] F Full Baseline Results of the Two Prompts (16:1)
+16. [一级] G Detailed Results of Extrapolation (17:1)
+17. [一级] H Examples of Cases (18:1)
+    17.1 [二级] H.1 Cases in Web-Serialized Novels Corpus (18:3)
+    17.2 [二级] H.2 Outputs Comparison of Commercial Models (20:1)
+    17.3 [二级] H.3 Outputs of Base Models with Prompt-IE vs Prompt-IB (21:1)
+    17.4 [二级] H.4 Outputs of Base and Chat Models with Prompt-IE (22:1)
+    17.5 [二级] H.5 Output of Qwen2-72B-Instruct with Prompt-IE and Prompt-IB (24:1)
+    17.6 [三级] H.6 Bad Cases of Llama3.1 with Prompt-IE (25:1)
+    17.7 [二级] H.7 Large LLMs vs Small LLMs (26:1)
+18. [一级] I All Used Prompts (27:1)
+    18.1 [二级] I. 1 Baseline Prompts (27:3)
+    18.2 [二级] I. 3 Annotation Prompt (29:1)
+```

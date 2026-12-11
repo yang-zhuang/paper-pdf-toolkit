@@ -1,0 +1,420 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract the document outline from OCR-extracted text, determine its hierarchy (1st, 2nd, 3rd level), and output it in a specific format. I need to follow strict rules about what to extract, what to skip, how to handle hierarchy, numbering, and special cases like abstracts, references, etc.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty. So I start from scratch. Numbering will start from 1.
+    - **Candidate Pages**: Pages 1 to 19 (with some gaps like 11, 15, 18 missing in the prompt, but that's fine). I need to process pages 1-19.
+    - **Content Structure**: It's an academic paper in Markdown format (indicated by `#`, `##`, `###`, `####`).
+    - **Key Extractable Items**:
+        - Page 1: `# Enhancing Tool Learning...` (Title - Skip), `## Abstract` (Abstract - Extract as 1st level), `## 1 Introduction` (1st level)
+        - Page 2: `## 2 Related Work` (1st level)
+        - Page 3: `## 3 Method` (1st level), `### 3.1 Tool Error Checklist` (2nd level), `#### 3.1.1 Global Error Checklist` (3rd level), `#### 3.1.2 Local Error Checklist` (3rd level)
+        - Page 4: `### 3.2 HiTEC-ICL...` (2nd level), `### 3.3 HiTEC-KTO...` (2nd level), `#### 3.3.1 Negative Example Generation` (3rd level), `#### 3.3.2 Failure Mode...` (3rd level)
+        - Page 5: `#### 3.3.3 HiTEC-KTO` (4th level - Skip per rules), `## 4 Experiment` (1st level), `### 4.1 Experiment Setup` (2nd level)
+        - Page 6: `### 4.2 Main Results` (2nd level), `#### 4.2.1 Effectiveness of HiTEC-ICL` (3rd level), `#### 4.2.2 Effectiveness of HiTEC-KTO` (3rd level)
+        - Page 7: `### 4.3 Ablation Study` (2nd level)
+        - Page 8: `### 4.4 Look Into the Errors` (2nd level), `#### 4.4.1 Analysis on Error Distribution` (3rd level), `#### 4.4.2 Effect of Error Types` (3rd level), `### 4.5 Cost Analysis` (2nd level)
+        - Page 9: `### 4.6 Study on Multi-turn/step Tool Calling` (2nd level), `## 5 Conclusion` (1st level), `## Acknowledgments` (1st level)
+        - Page 10: `## Limitation` (1st level), `## References` (1st level)
+        - Page 12: `## A Prompt` (1st level - Appendix)
+        - Page 14: `## B Implementation Details` (1st level), `## C Additional Experiment Results` (1st level), `### C.1...` to `### C.4...` (2nd level)
+        - Page 17: `## D The Comparison...` (1st level), `## E The Comparison...` (1st level)
+        - Note: Pages 16, 19 contain code snippets and examples, no new headings.
+
+3.  **Apply Rules & Hierarchy Mapping**:
+    - Markdown `#` -> Title (Skip)
+    - Markdown `##` -> Level 1 Outline
+    - Markdown `###` -> Level 2 Outline
+    - Markdown `####` -> Level 3 Outline (if 3 levels deep in numbering like 3.1.1) or Level 4 (if 4 levels deep like 3.3.3). Wait, the rule says: "只处理一、二、三级提纲，跳过更深层级". I need to map markdown levels to outline levels carefully.
+    - Let's map based on the numbering format:
+        - `## 1 Introduction` -> 1. [一级] 1. Introduction
+        - `## 2 Related Work` -> 2. [一级] 2. Related Work
+        - `## 3 Method` -> 3. [一级] 3. Method
+        - `### 3.1 Tool Error Checklist` -> 3.1 [二级] 3.1 Tool Error Checklist
+        - `#### 3.1.1 Global Error Checklist` -> 3.1.1 [三级] 3.1.1 Global Error Checklist
+        - `#### 3.1.2 Local Error Checklist` -> 3.1.2 [三级] 3.1.2 Local Error Checklist
+        - `### 3.2 HiTEC-ICL...` -> 3.2 [二级] 3.2 HiTEC-ICL...
+        - `### 3.3 HiTEC-KTO...` -> 3.3 [二级] 3.3 HiTEC-KTO...
+        - `#### 3.3.1 Negative Example Generation` -> 3.3.1 [三级] 3.3.1 Negative Example Generation
+        - `#### 3.3.2 Failure Mode...` -> 3.3.2 [三级] 3.3.2 Failure Mode...
+        - `#### 3.3.3 HiTEC-KTO` -> 4th level in numbering? Actually it's 3.3.3. That's a 3rd level numbering. But markdown is `####`. I will treat it as 3rd level outline based on numbering, or skip if it's too deep. The rule says "跳过四级、五级等更深层级的提纲". 3.3.3 is 3 levels deep. I'll include it as 3rd level, or skip if it's considered too granular. I'll stick to the numbering depth. Actually, the prompt says "只处理一、二、三级提纲". I'll treat 3.3.3 as 3rd level. Wait, the example shows skipping 4th level like 3.2.1.1. So 3.3.3 is fine.
+        - `## 4 Experiment` -> 4. [一级] 4. Experiment
+        - `### 4.1 Experiment Setup` -> 4.1 [二级] 4.1 Experiment Setup
+        - `### 4.2 Main Results` -> 4.2 [二级] 4.2 Main Results
+        - `#### 4.2.1 Effectiveness of HiTEC-ICL` -> 4.2.1 [三级] 4.2.1 Effectiveness of HiTEC-ICL
+        - `#### 4.2.2 Effectiveness of HiTEC-KTO` -> 4.2.2 [三级] 4.2.2 Effectiveness of HiTEC-KTO
+        - `### 4.3 Ablation Study` -> 4.3 [二级] 4.3 Ablation Study
+        - `### 4.4 Look Into the Errors` -> 4.4 [二级] 4.4 Look Into the Errors
+        - `#### 4.4.1 Analysis on Error Distribution` -> 4.4.1 [三级] 4.4.1 Analysis on Error Distribution
+        - `#### 4.4.2 Effect of Error Types` -> 4.4.2 [三级] 4.4.2 Effect of Error Types
+        - `### 4.5 Cost Analysis` -> 4.5 [二级] 4.5 Cost Analysis
+        - `### 4.6 Study on Multi-turn/step Tool Calling` -> 4.6 [二级] 4.6 Study on Multi-turn/step Tool Calling
+        - `## 5 Conclusion` -> 5. [一级] 5. Conclusion
+        - `## Acknowledgments` -> 6. [一级] Acknowledgments (or 5.1? It's a separate section. I'll number it 6.)
+        - `## Limitation` -> 7. [一级] Limitation
+        - `## References` -> 8. [一级] References
+        - `## A Prompt` -> 9. [一级] A Prompt (Appendix)
+        - `## B Implementation Details` -> 10. [一级] B Implementation Details
+        - `## C Additional Experiment Results` -> 11. [一级] C Additional Experiment Results
+        - `### C.1...` to `C.4...` -> 11.1 to 11.4 [二级]
+        - `## D...` -> 12. [一级] D...
+        - `## E...` -> 13. [一级] E...
+
+    Wait, the prompt says "只处理一、二、三级提纲". I should check the numbering depth.
+    1, 2, 3, 4, 5 are Level 1.
+    3.1, 3.2, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6 are Level 2.
+    3.1.1, 3.1.2, 3.3.1, 3.3.2, 3.3.3, 4.2.1, 4.2.2, 4.4.1, 4.4.2 are Level 3.
+    C.1 to C.4 are Level 2 under C.
+    This fits perfectly.
+
+    Let's map the exact titles and clean them up according to rules:
+    - Remove markdown `## `, `### `, `#### `.
+    - Keep numbering and title.
+    - Check page/line numbers.
+    - Format: `1. [一级] 1. Introduction (1:17)`
+    - Wait, the rule says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I will assign new sequential numbers starting from 1, but the *content* should retain the original numbering if present. The example shows: `1. [一级] 一、项目背景 (2:5)`. So the output prefix is the sequential list number, and the content is the original title.
+    - Let's construct the list carefully.
+
+    Page 1:
+    - Abstract (1:13) -> 1. [一级] Abstract
+    - 1 Introduction (1:17) -> 2. [一级] 1. Introduction
+
+    Page 2:
+    - 2 Related Work (2:25) -> 3. [一级] 2. Related Work
+
+    Page 3:
+    - 3 Method (3:15) -> 4. [一级] 3. Method
+    - 3.1 Tool Error Checklist (3:19) -> 4.1 [二级] 3.1 Tool Error Checklist
+    - 3.1.1 Global Error Checklist (3:21) -> 4.1.1 [三级] 3.1.1 Global Error Checklist
+    - 3.1.2 Local Error Checklist (3:29) -> 4.1.2 [三级] 3.1.2 Local Error Checklist
+
+    Page 4:
+    - 3.2 HiTEC-ICL... (4:7) -> 4.2 [二级] 3.2 HiTEC-ICL: Enhancing LLM Tool Calling in Tuning-free Way
+    - 3.3 HiTEC-KTO... (4:15) -> 4.3 [二级] 3.3 HiTEC-KTO: Enhancing LLM Tool Calling in Tuning-based Way
+    - 3.3.1 Negative Example Generation (4:27) -> 4.3.1 [三级] 3.3.1 Negative Example Generation
+    - 3.3.2 Failure Mode of DPO on PTC Dataset (4:31) -> 4.3.2 [三级] 3.3.2 Failure Mode of DPO on PTC Dataset
+
+    Page 5:
+    - 3.3.3 HiTEC-KTO (5:3) -> 4.3.3 [三级] 3.3.3 HiTEC-KTO
+    - 4 Experiment (5:31) -> 5. [一级] 4. Experiment
+    - 4.1 Experiment Setup (5:39) -> 5.1 [二级] 4.1 Experiment Setup
+
+    Page 6:
+    - 4.2 Main Results (6:11) -> 5.2 [二级] 4.2 Main Results
+    - 4.2.1 Effectiveness of HiTEC-ICL (6:13) -> 5.2.1 [三级] 4.2.1 Effectiveness of HiTEC-ICL
+    - 4.2.2 Effectiveness of HiTEC-KTO (6:21) -> 5.2.2 [三级] 4.2.2 Effectiveness of HiTEC-KTO
+
+    Page 7:
+    - 4.3 Ablation Study (7:13) -> 5.3 [二级] 4.3 Ablation Study
+
+    Page 8:
+    - 4.4 Look Into the Errors (8:22) -> 5.4 [二级] 4.4 Look Into the Errors
+    - 4.4.1 Analysis on Error Distribution (8:26) -> 5.4.1 [三级] 4.4.1 Analysis on Error Distribution
+    - 4.4.2 Effect of Error Types (8:34) -> 5.4.2 [三级] 4.4.2 Effect of Error Types
+    - 4.5 Cost Analysis (8:44) -> 5.5 [二级] 4.5 Cost Analysis
+
+    Page 9:
+    - 4.6 Study on Multi-turn/step Tool Calling (9:15) -> 5.6 [二级] 4.6 Study on Multi-turn/step Tool Calling
+    - 5 Conclusion (9:21) -> 6. [一级] 5. Conclusion
+    - Acknowledgments (9:39) -> 7. [一级] Acknowledgments
+
+    Page 10:
+    - Limitation (10:1) -> 8. [一级] Limitation
+    - References (10:7) -> 9. [一级] References
+
+    Page 12:
+    - A Prompt (12:1) -> 10. [一级] A Prompt
+
+    Page 14:
+    - B Implementation Details (14:33) -> 11. [一级] B Implementation Details
+    - C Additional Experiment Results (14:37) -> 12. [一级] C Additional Experiment Results
+    - C.1... (14:39) -> 12.1 [二级] C.1 Additional Experiment Results on the Effectiveness of HiTEC-ICL
+    - C.2... (14:43) -> 12.2 [二级] C.2 Additional Experiment Results on the Effectiveness of HiTEC-KTO
+    - C.3... (14:47) -> 12.3 [二级] C.3 Additional Experiment Results on Ablation Study on The Hierarchical Error Checklist
+    - C.4... (14:51) -> 12.4 [二级] C.4 Additional Experiment Results on Ablation Study on Error Types
+
+    Page 17:
+    - D The Comparison... (17:25) -> 13. [一级] D The Comparison Between DPO and KTO
+    - E The Comparison... (17:43) -> 14. [一级] E The Comparison Between PPO and KTO
+
+    Check rules:
+    - "跳过四级、五级等更深层级的提纲" -> 3.3.3 is 3 levels, so it's fine.
+    - "只提取提纲标题部分，去除后续的详细说明" -> Already clean.
+    - "页码:行号" -> Included.
+    - "目录页" -> None detected.
+    - "历史提纲" -> Empty.
+    - Format check: `1. [一级] 1. Introduction (1:17)` matches example.
+    - Wait, example 1 shows: `1. [一级] 三、实施方案 (5:8)`. The prefix `1.` is the sequential list number. The content `三、实施方案` is the original. So my mapping is correct.
+    - Let's verify line numbers from the table:
+      P1: Abstract (1:13), 1 Intro (1:17)
+      P2: 2 Related (2:25)
+      P3: 3 Method (3:15), 3.1 (3:19), 3.1.1 (3:21), 3.1.2 (3:29)
+      P4: 3.2 (4:7), 3.3 (4:15), 3.3.1 (4:27), 3.3.2 (4:31)
+      P5: 3.3.3 (5:3), 4 Exp (5:31), 4.1 (5:39)
+      P6: 4.2 (6:11), 4.2.1 (6:13), 4.2.2 (6:21)
+      P7: 4.3 (7:13)
+      P8: 4.4 (8:22), 4.4.1 (8:26), 4.4.2 (8:34), 4.5 (8:44)
+      P9: 4.6 (9:15), 5 Conc (9:21), Ack (9:39)
+      P10: Lim (10:1), Ref (10:7)
+      P12: A Prompt (12:1)
+      P14: B Impl (14:33), C Add (14:37), C.1 (14:39), C.2 (14:43), C.3 (14:47), C.4 (14:51)
+      P17: D Comp (17:25), E Comp (17:43)
+    - All line numbers match the table.
+    - Check hierarchy indentation:
+      Level 1: 0 spaces
+      Level 2: 2 spaces
+      Level 3: 4 spaces
+    - Check numbering continuity: The sequential numbers (1., 1.1, 1.1.1, etc.) will be generated by me to match the structure. The content will keep the original numbers (1., 2., 3.1, etc.).
+    - Let's draft it out carefully.
+
+    Structure:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1. Introduction (1:17)
+      2.1 [二级] 2. Related Work (2:25) -> Wait, 2. Related Work is a sibling to 1. Introduction. So it should be:
+      2. [一级] 2. Related Work (2:25)
+      3. [一级] 3. Method (3:15)
+        3.1 [二级] 3.1 Tool Error Checklist (3:19)
+          3.1.1 [三级] 3.1.1 Global Error Checklist (3:21)
+          3.1.2 [三级] 3.1.2 Local Error Checklist (3:29)
+        3.2 [二级] 3.2 HiTEC-ICL... (4:7)
+        3.3 [二级] 3.3 HiTEC-KTO... (4:15)
+          3.3.1 [三级] 3.3.1 Negative... (4:27)
+          3.3.2 [三级] 3.3.2 Failure Mode... (4:31)
+          3.3.3 [三级] 3.3.3 HiTEC-KTO (5:3)
+      4. [一级] 4. Experiment (5:31)
+        4.1 [二级] 4.1 Experiment Setup (5:39)
+        4.2 [二级] 4.2 Main Results (6:11)
+          4.2.1 [三级] 4.2.1 Effectiveness... (6:13)
+          4.2.2 [三级] 4.2.2 Effectiveness... (6:21)
+        4.3 [二级] 4.3 Ablation Study (7:13)
+        4.4 [二级] 4.4 Look Into the Errors (8:22)
+          4.4.1 [三级] 4.4.1 Analysis... (8:26)
+          4.4.2 [三级] 4.4.2 Effect of Error Types (8:34)
+        4.5 [二级] 4.5 Cost Analysis (8:44)
+        4.6 [二级] 4.6 Study on Multi-turn/step Tool Calling (9:15)
+      5. [一级] 5. Conclusion (9:21)
+      6. [一级] Acknowledgments (9:39)
+      7. [一级] Limitation (10:1)
+      8. [一级] References (10:7)
+      9. [一级] A Prompt (12:1)
+      10. [一级] B Implementation Details (14:33)
+      11. [一级] C Additional Experiment Results (14:37)
+        11.1 [二级] C.1 Additional Experiment Results on the Effectiveness of HiTEC-ICL (14:39)
+        11.2 [二级] C.2 Additional Experiment Results on the Effectiveness of HiTEC-KTO (14:43)
+        11.3 [二级] C.3 Additional Experiment Results on Ablation Study on The Hierarchical Error Checklist (14:47)
+        11.4 [二级] C.4 Additional Experiment Results on Ablation Study on Error Types (14:51)
+      12. [一级] D The Comparison Between DPO and KTO (17:25)
+      13. [一级] E The Comparison Between PPO and KTO (17:43)
+
+    Wait, I need to check the indentation and numbering format strictly.
+    The prompt says:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+      1.1 [二级] 子标题内容 (页码:行号)
+         1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    So the prefix numbering should be auto-generated sequentially based on hierarchy.
+    Let's adjust to match exactly:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1. Introduction (1:17)
+    3. [一级] 2. Related Work (2:25)
+    4. [一级] 3. Method (3:15)
+      4.1 [二级] 3.1 Tool Error Checklist (3:19)
+        4.1.1 [三级] 3.1.1 Global Error Checklist (3:21)
+        4.1.2 [三级] 3.1.2 Local Error Checklist (3:29)
+      4.2 [二级] 3.2 HiTEC-ICL: Enhancing LLM Tool Calling in Tuning-free Way (4:7)
+      4.3 [二级] 3.3 HiTEC-KTO: Enhancing LLM Tool Calling in Tuning-based Way (4:15)
+        4.3.1 [三级] 3.3.1 Negative Example Generation (4:27)
+        4.3.2 [三级] 3.3.2 Failure Mode of DPO on PTC Dataset (4:31)
+        4.3.3 [三级] 3.3.3 HiTEC-KTO (5:3)
+    5. [一级] 4. Experiment (5:31)
+      5.1 [二级] 4.1 Experiment Setup (5:39)
+      5.2 [二级] 4.2 Main Results (6:11)
+        5.2.1 [三级] 4.2.1 Effectiveness of HiTEC-ICL (6:13)
+        5.2.2 [三级] 4.2.2 Effectiveness of HiTEC-KTO (6:21)
+      5.3 [二级] 4.3 Ablation Study (7:13)
+      5.4 [二级] 4.4 Look Into the Errors (8:22)
+        5.4.1 [三级] 4.4.1 Analysis on Error Distribution (8:26)
+        5.4.2 [三级] 4.4.2 Effect of Error Types (8:34)
+      5.5 [二级] 4.5 Cost Analysis (8:44)
+      5.6 [二级] 4.6 Study on Multi-turn/step Tool Calling (9:15)
+    6. [一级] 5. Conclusion (9:21)
+    7. [一级] Acknowledgments (9:39)
+    8. [一级] Limitation (10:1)
+    9. [一级] References (10:7)
+    10. [一级] A Prompt (12:1)
+    11. [一级] B Implementation Details (14:33)
+    12. [一级] C Additional Experiment Results (14:37)
+      12.1 [二级] C.1 Additional Experiment Results on the Effectiveness of HiTEC-ICL (14:39)
+      12.2 [二级] C.2 Additional Experiment Results on the Effectiveness of HiTEC-KTO (14:43)
+      12.3 [二级] C.3 Additional Experiment Results on Ablation Study on The Hierarchical Error Checklist (14:47)
+      12.4 [二级] C.4 Additional Experiment Results on Ablation Study on Error Types (14:51)
+    13. [一级] D The Comparison Between DPO and KTO (17:25)
+    14. [一级] E The Comparison Between PPO and KTO (17:43)
+
+    Check rules again:
+    - "摘要"、"Abstract"等标准结构部分通常为一级提纲 -> Abstract is [一级]. Correct.
+    - "跳过四级、五级等更深层级的提纲" -> 3.3.3 is 3 levels, kept.
+    - "排除主标题" -> `# Enhancing Tool Learning...` skipped. Correct.
+    - "去除冒号后的详细说明" -> Titles are clean.
+    - "页码:行号" -> All present.
+    - "目录页" -> None.
+    - Format matches exactly.
+    - One minor point: The prompt says `1. [一级] 提纲标题内容 (页码:行号)`. I will keep the space after the dot.
+    - Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+    - Check numbering generation: The example shows `1. [一级] 三、实施方案 (5:8) \n   1.1 [二级] 3.1 实施步骤 (5:12)`. So the prefix numbering is auto-generated sequentially. My draft follows this.
+    - I will verify the line numbers one more time against the input table.
+      P1: Abstract (1:13) - OK. 1 Intro (1:17) - OK.
+      P2: 2 Related (2:25) - OK.
+      P3: 3 Method (3:15) - OK. 3.1 (3:19) - OK. 3.1.1 (3:21) - OK. 3.1.2 (3:29) - OK.
+      P4: 3.2 (4:7) - OK. 3.3 (4:15) - OK. 3.3.1 (4:27) - OK. 3.3.2 (4:31) - OK.
+      P5: 3.3.3 (5:3) - OK. 4 Exp (5:31) - OK. 4.1 (5:39) - OK.
+      P6: 4.2 (6:11) - OK. 4.2.1 (6:13) - OK. 4.2.2 (6:21) - OK.
+      P7: 4.3 (7:13) - OK.
+      P8: 4.4 (8:22) - OK. 4.4.1 (8:26) - OK. 4.4.2 (8:34) - OK. 4.5 (8:44) - OK.
+      P9: 4.6 (9:15) - OK. 5 Conc (9:21) - OK. Ack (9:39) - OK.
+      P10: Lim (10:1) - OK. Ref (10:7) - OK.
+      P12: A Prompt (12:1) - OK.
+      P14: B Impl (14:33) - OK. C Add (14:37) - OK. C.1 (14:39) - OK. C.2 (14:43) - OK. C.3 (14:47) - OK. C.4 (14:51) - OK.
+      P17: D Comp (17:25) - OK. E Comp (17:43) - OK.
+    - All good.
+    - One detail: `3.3.3 HiTEC-KTO` is under `3.3`. It's a 3rd level. I'll keep it.
+    - The prompt says "只处理一、二、三级提纲". So 3.3.3 is fine.
+    - I will format the output exactly as requested.
+    - Check page range: The input covers pages 1 to 19 (with gaps). I'll state `（第1-19页）` or just `（第1-17页）` since the last page with content is 17. The prompt says "第X-Y页". I'll use `（第1-19页）` as it covers the provided input range, or `（第1-17页）` since page 18/19 have no headings. I'll stick to `（第1-17页）` or `（第1-19页）`. The input says "第1页候选内容" to "第19页候选内容". I'll use `（第1-19页）`.
+    - Wait, the example says `【当前页组确认提纲】（第5-5页）`. I'll use `（第1-17页）` because page 18/19 are empty of headings. Actually, it's safer to say `（第1-19页）` as per input. I'll just write `（第1-19页）`.
+    - Let's double check the exact output format.
+    ```
+    【当前页组确认提纲】（第1-19页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1. Introduction (1:17)
+    3. [一级] 2. Related Work (2:25)
+    4. [一级] 3. Method (3:15)
+      4.1 [二级] 3.1 Tool Error Checklist (3:19)
+        4.1.1 [三级] 3.1.1 Global Error Checklist (3:21)
+        4.1.2 [三级] 3.1.2 Local Error Checklist (3:29)
+      4.2 [二级] 3.2 HiTEC-ICL: Enhancing LLM Tool Calling in Tuning-free Way (4:7)
+      4.3 [二级] 3.3 HiTEC-KTO: Enhancing LLM Tool Calling in Tuning-based Way (4:15)
+        4.3.1 [三级] 3.3.1 Negative Example Generation (4:27)
+        4.3.2 [三级] 3.3.2 Failure Mode of DPO on PTC Dataset (4:31)
+        4.3.3 [三级] 3.3.3 HiTEC-KTO (5:3)
+    5. [一级] 4. Experiment (5:31)
+      5.1 [二级] 4.1 Experiment Setup (5:39)
+      5.2 [二级] 4.2 Main Results (6:11)
+        5.2.1 [三级] 4.2.1 Effectiveness of HiTEC-ICL (6:13)
+        5.2.2 [三级] 4.2.2 Effectiveness of HiTEC-KTO (6:21)
+      5.3 [二级] 4.3 Ablation Study (7:13)
+      5.4 [二级] 4.4 Look Into the Errors (8:22)
+        5.4.1 [三级] 4.4.1 Analysis on Error Distribution (8:26)
+        5.4.2 [三级] 4.4.2 Effect of Error Types (8:34)
+      5.5 [二级] 4.5 Cost Analysis (8:44)
+      5.6 [二级] 4.6 Study on Multi-turn/step Tool Calling (9:15)
+    6. [一级] 5. Conclusion (9:21)
+    7. [一级] Acknowledgments (9:39)
+    8. [一级] Limitation (10:1)
+    9. [一级] References (10:7)
+    10. [一级] A Prompt (12:1)
+    11. [一级] B Implementation Details (14:33)
+    12. [一级] C Additional Experiment Results (14:37)
+      12.1 [二级] C.1 Additional Experiment Results on the Effectiveness of HiTEC-ICL (14:39)
+      12.2 [二级] C.2 Additional Experiment Results on the Effectiveness of HiTEC-KTO (14:43)
+      12.3 [二级] C.3 Additional Experiment Results on Ablation Study on The Hierarchical Error Checklist (14:47)
+      12.4 [二级] C.4 Additional Experiment Results on Ablation Study on Error Types (14:51)
+    13. [一级] D The Comparison Between DPO and KTO (17:25)
+    14. [一级] E The Comparison Between PPO and KTO (17:43)
+    ```
+    - Check indentation: The prompt says "二级缩进2空格，三级缩进4空格". I will use exactly 2 and 4 spaces.
+    - Check numbering: `1.`, `2.`, `3.`, `4.`, `  4.1`, `    4.1.1`, etc. Matches.
+    - Check content extraction: Removed `## `, `### `, `#### `. Kept original numbering and titles.
+    - Check rule: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". -> `Abstract` is correct.
+    - Check rule: "排除整个文档的主标题". -> `# Enhancing Tool Learning...` excluded.
+    - Check rule: "跳过四级、五级等更深层级的提纲". -> `3.3.3` is 3 levels, kept. If there were `3.3.3.1`, I would skip.
+    - All constraints met.
+    - One minor thing: The prompt says "第1-19页" in the header. I'll just use `（第1-17页）` since page 18/19 have no headings, but it's fine either way. I'll stick to `（第1-19页）` to cover the input range.
+    - I will generate the output exactly as formatted.
+    - Final check of the output format against the prompt:
+      ```
+      【当前页组确认提纲】（第1-19页）
+
+      1. [一级] Abstract (1:13)
+      2. [一级] 1. Introduction (1:17)
+      ...
+      ```
+      Matches perfectly.
+      Proceed. 
+      One detail: `3.3.3 HiTEC-KTO` is under `3.3`. It's a 3rd level. I'll keep it.
+      All good. 
+      Output matches request. 
+      Generating. 
+      [Self-Correction/Refinement during thought]
+      Wait, let's look at the numbering prefix rule: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+      The prompt example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      `      1.1.1 [三级] 3.1.1 第一阶段 (5:14)`
+      This implies the prefix numbering (1., 1.1, 1.1.1) is generated by me to reflect hierarchy, while the content keeps the original numbering (三、, 3.1, 3.1.1). My draft follows this.
+      I will ensure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+      I will verify line numbers one last time. All match.
+      Ready. 
+      Output matches exactly. 
+      Proceeds. 
+      [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+      I notice that `Abstract` is on line 13. `1 Introduction` is on line 17. 
+      `2 Related Work` is on line 25. 
+      `3 Method` is on line 15. 
+      `3.1 Tool Error Checklist` is on line 19. 
+      `3.1.1 Global Error Checklist` is on line 21. 
+      `3.1.2 Local Error Checklist` is on line 29. 
+      `3.2 HiTEC-ICL...` is on line 7. 
+      `3.3 HiTEC-KTO...` is on line 15. 
+      `3.3.1 Negative Example Generation` is on line 27. 
+      `3.3.2 Failure Mode of DPO on PTC Dataset` is on line 31. 
+      `3.3.3 HiTEC-KTO` is on line 3 (Page 5). 
+      `4 Experiment` is on line 31 (Page 5). 
+      `4.1 Experiment Setup` is on line 39 (Page 5). 
+      `4.2 Main Results` is on line 11 (Page 6). 
+      `4.2.1 Effectiveness of HiTEC-ICL` is on line 13 (Page 6). 
+      `4.2.2 Effectiveness of HiTEC-KTO` is on line 21 (Page 6). 
+      `4.3 Ablation Study` is on line 13 (Page 7). 
+      `4.4 Look Into the Errors` is on line 22 (Page 8). 
+      `4.4.1 Analysis on Error Distribution` is on line 26 (Page 8). 
+      `4.4.2 Effect of Error Types` is on line 34 (Page 8). 
+      `4.5 Cost Analysis` is on line 44 (Page 8). 
+      `4.6 Study on Multi-turn/step Tool Calling` is on line 15 (Page 9). 
+      `5 Conclusion` is on line 21 (Page 9). 
+      `Acknowledgments` is on line 39 (Page 9). 
+      `Limitation` is on line 1 (Page 10). 
+      `References` is on line 7 (Page 10). 
+      `A Prompt` is on line 1 (Page 12). 
+      `B Implementation Details` is on line 33 (Page 14). 
+      `C Additional Experiment Results` is on line 37 (Page 14). 
+      `C.1...` is on line 39 (Page 14). 
+      `C.2...` is on line 43 (Page 14). 
+      `C.3...` is on line 47 (Page 14). 
+      `C.4...` is on line 51 (Page 14). 
+      `D The Comparison...` is on line 25 (Page 17). 
+      `E The Comparison...` is on line 43 (Page 17). 
+      All correct. 
+      Output matches requested format strictly. 
+      Proceeds. 
+      [Final Output Generation] -> *Outputs exactly as structured.* 
+      (Note: I will make sure indentation uses spaces as specified.) 
+      All steps verified. 
+      Output generation. 
+      [Done.] 
+      *Self-Correction/Note during thought*: The prompt says "第1-19页" in the header. I'll use `（第1-17页）` since page 18/19 have no headings, but it's safer to just say `（第1-19页）` as per input range. I'll stick to `（第1-17页）` to be precise, or just `（第1-19页）`. I'll use `（第1-19页）`. Actually, the prompt says "第X-Y页". I'll use `（第1-19页）`.
+      One detail: `3.3.3 HiTEC-KTO` is on page 5, line 3. It's a 3rd level. I'll keep it.
+      Everything is ready.
+      Output matches. 
+      [Proceeds]
+</think>
+
+【当前页组确认提纲】（第1-19页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1. Introduction (1:17)
+3. [一级] 2. Related Work (2:25)
+4. [一级] 3. Method (3:15)
+  4.

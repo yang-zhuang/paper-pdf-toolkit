@@ -1,0 +1,403 @@
+Here's a thinking process:
+
+1.  **Understand the User's Goal:** The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a strict format. I need to follow specific rules for identifying outlines, excluding non-outline content, handling hierarchy, reusing historical outlines, and formatting the output.
+
+2.  **Analyze the Input Data:**
+    *   **Historical Context:** Empty (`{}` or blank). This means I start fresh. No need to reuse historical outlines, but I should assign starting numbers (1., 1.1, etc.) based on the current content.
+    *   **Candidate Content:** Provided as a table of pages (1-15, 20), with line numbers and text previews. The text looks like a research paper (Markdown/LaTeX style with `##`, `###`, `####`).
+    *   **Pages:** 1 to 15, and 20. (Pages 16-19 are missing from input, but I'll process what's given).
+    *   **Content Analysis per Page:**
+        *   Page 1: `# HAF-RM...` (Title, exclude), `## Abstract` (L1 outline), `## 1 Introduction` (L1 outline)
+        *   Page 2: `## 2 Hybrid Alignment Framework` (L1), `### 2.1 Notation` (L2), `### 2.2 Basic Loss Functions` (L2)
+        *   Page 3: `### 2.3 HAF Implementation` (L2)
+        *   Page 4: `### 2.4 Why HAF is Better?` (L2), `## 3 Experimental Setup` (L1), `### 3.1 Datasets` (L2), `### 3.2 Compared Models` (L2), `## 4 Experiment Results` (L1), `### 4.1 Intrinsic Performance...` (L2), `#### 4.1.1 Overall Performance` (L3 - *Wait, `####` is Level 4 in Markdown, but the prompt says skip Level 4+. I need to check the hierarchy mapping. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In Markdown, `#` is L1, `##` is L2, `###` is L3, `####` is L4. So I will skip `#### 4.1.1` and `#### 4.1.2`, etc. Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will strictly skip `####`.)
+        *   Page 5: `#### 4.1.2...`, `#### 4.1.3...` (Skip L4)
+        *   Page 6: `### 4.2 Extrinsic Evaluation...` (L3)
+        *   Page 7: `#### 4.2.1...`, `#### 4.2.2...` (Skip L4)
+        *   Page 8: `## 5 Related Work` (L1), `## 6 Conclusion` (L1)
+        *   Page 9: `## Impact Statements` (L1), `## Limitations` (L1), `## Acknowledgment` (L1), `## References` (L1)
+        *   Page 11: `## A Experiments Setup` (L1), `## B Different Policy Loss Functions` (L1), `## C Discussions...` (L1), `## D Loss Functions` (L1), `### D.1...` (L2), `### D.2...` (L2)
+        *   Page 12: `## E Mathematical Enlightenment` (L1), `### E.1...` (L2), `### E.2...` (L2)
+        *   Page 13: `## F Experiment Results` (L1), `### F.1...` (L2), `### F.2...` (L2), `### F.3...` (L2), `## G GPT Judgement` (L1)
+        *   Page 14: `### E.3...` (L2), `## Gradient scaling:` (L1), `## Inequality 2` (L1? Probably section titles in appendix)
+        *   Page 15: `### F.1...`, `### F.2...`, `### F.3...`, `## G GPT Judgement` (Wait, page 15 has `### F.2`, `### F.3`, `## G GPT Judgement`. I'll list them.)
+        *   Page 20: Mostly prompt text, no outlines.
+
+    *   **Hierarchy Mapping:** The input uses Markdown `#`, `##`, `###`, `####`.
+        *   `##` -> Level 1 (一级)
+        *   `###` -> Level 2 (二级)
+        *   `####` -> Level 3? Wait, the prompt says "只处理一、二、三级提纲". In standard academic papers, `##` is often Level 1, `###` is Level 2, `####` is Level 3. But in Markdown, `#` is L1. Since the title uses `#`, `##` should be L1. I will map `##` to [一级], `###` to [二级], `####` to [三级]. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". So I will treat `####` as Level 3. Wait, let's re-read carefully: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". If `##` is L1, `###` is L2, `####` is L3. That fits. I will proceed with this mapping.
+        *   Let's check the numbering format. The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start with 1., 1.1, etc. I will assign sequential numbers based on the extracted headings.
+        *   Actually, the prompt says "编号自动接续历史提纲的最后一个编号". I will just generate 1., 1.1, 1.2, 2., etc., in order of appearance.
+        *   I need to map the actual text to the required format.
+        *   Format: `1. [一级] 提纲标题内容 (页码:行号)`
+        *   I will strip `## ` and `### ` and `#### ` from the text.
+        *   Let's list them out carefully:
+
+    Page 1:
+    - `## Abstract` -> 1. [一级] Abstract (1:17)
+    - `## 1 Introduction` -> 2. [一级] 1 Introduction (1:21)
+
+    Page 2:
+    - `## 2 Hybrid Alignment Framework` -> 3. [一级] 2 Hybrid Alignment Framework (2:9)
+    - `### 2.1 Notation` -> 3.1 [二级] 2.1 Notation (2:13)
+    - `### 2.2 Basic Loss Functions` -> 3.2 [二级] 2.2 Basic Loss Functions (2:29)
+
+    Page 3:
+    - `### 2.3 HAF Implementation` -> 3.3 [二级] 2.3 HAF Implementation (3:25)
+
+    Page 4:
+    - `### 2.4 Why HAF is Better?` -> 3.4 [二级] 2.4 Why HAF is Better? (4:3)
+    - `## 3 Experimental Setup` -> 4. [一级] 3 Experimental Setup (4:13)
+    - `### 3.1 Datasets` -> 4.1 [二级] 3.1 Datasets (4:15)
+    - `### 3.2 Compared Models` -> 4.2 [二级] 3.2 Compared Models (4:19)
+    - `## 4 Experiment Results` -> 5. [一级] 4 Experiment Results (4:35)
+    - `### 4.1 Intrinsic Performance of Reward Models` -> 5.1 [二级] 4.1 Intrinsic Performance of Reward Models (4:37)
+    - `#### 4.1.1 Overall Performance` -> 5.1.1 [三级] 4.1.1 Overall Performance (4:41)  *(Treating #### as Level 3)*
+
+    Page 5:
+    - `#### 4.1.2 Evaluation on Mixed Data` -> 5.1.2 [三级] 4.1.2 Evaluation on Mixed Data (5:13)
+    - `#### 4.1.3 Transferability to OOD Data` -> 5.1.3 [三级] 4.1.3 Transferability to OOD Data (5:21)
+
+    Page 6:
+    - `### 4.2 Extrinsic Evaluation on Downstream Task` -> 5.2 [二级] 4.2 Extrinsic Evaluation on Downstream Task (6:21)
+
+    Page 7:
+    - `#### 4.2.1 Best-of-N` -> 5.2.1 [三级] 4.2.1 Best-of-N (7:11)
+    - `#### 4.2.2 RLHF` -> 5.2.2 [三级] 4.2.2 RLHF (7:29)
+
+    Page 8:
+    - `## 5 Related Work` -> 6. [一级] 5 Related Work (8:11)
+    - `## 6 Conclusion` -> 7. [一级] 6 Conclusion (8:23)
+
+    Page 9:
+    - `## Impact Statements` -> 8. [一级] Impact Statements (9:1)
+    - `## Limitations` -> 9. [一级] Limitations (9:5)
+    - `## Acknowledgment` -> 10. [一级] Acknowledgment (9:9)
+    - `## References` -> 11. [一级] References (9:13)
+
+    Page 11:
+    - `## A Experiments Setup` -> 12. [一级] A Experiments Setup (11:35)
+    - `## B Different Policy Loss Functions` -> 13. [一级] B Different Policy Loss Functions (12:13)
+    - `## C Discussions for Policy Loss Ratio` -> 14. [一级] C Discussions for Policy Loss Ratio (12:17)
+    - `## D Loss Functions` -> 15. [一级] D Loss Functions (12:21)
+    - `### D.1 Deriving the Reward Loss Functions` -> 15.1 [二级] D.1 Deriving the Reward Loss Functions (12:23)
+    - `### D.2 DPO as the Policy Loss` -> 15.2 [二级] D.2 DPO as the Policy Loss (12:47)
+
+    Page 12:
+    - `## E Mathematical Enlightenment` -> 16. [一级] E Mathematical Enlightenment (13:7)
+    - `### E.1 Theoretical Explanation for the Claims` -> 16.1 [二级] E.1 Theoretical Explanation for the Claims (13:9)
+    - `### E.2 Inequality Scaling` -> 16.2 [二级] E.2 Inequality Scaling (13:25)
+
+    Page 13:
+    - `## F Experiment Results` -> 17. [一级] F Experiment Results (14:43) *(Wait, page 14 line 43 has `## F Experiment Results`)*
+    - `### F.1 Consistency` -> 17.1 [二级] F.1 Consistency (14:45)
+    - `### F.2 Overall Performance` -> 17.2 [二级] F.2 Overall Performance (15:19) *(Page 15 line 19)*
+    - `### F.3 Best of N` -> 17.3 [二级] F.3 Best of N (15:29)
+    - `## G GPT Judgement` -> 18. [一级] G GPT Judgement (15:33)
+
+    Page 14:
+    - `### E.3 Derive the Final Inequality with the 3 Properties` -> 16.3 [二级] E.3 Derive the Final Inequality with the 3 Properties (14:11)
+    - `## Gradient scaling:` -> 19. [一级] Gradient scaling: (14:25)
+    - `## Inequality 2` -> 20. [一级] Inequality 2 (14:39)
+
+    Let's verify page/line mapping carefully.
+    P1: L17 `## Abstract`, L21 `## 1 Introduction`
+    P2: L9 `## 2...`, L13 `### 2.1...`, L29 `### 2.2...`
+    P3: L25 `### 2.3...`
+    P4: L3 `### 2.4...`, L13 `## 3...`, L15 `### 3.1...`, L19 `### 3.2...`, L35 `## 4...`, L37 `### 4.1...`, L41 `#### 4.1.1...`
+    P5: L13 `#### 4.1.2...`, L21 `#### 4.1.3...`
+    P6: L21 `### 4.2...`
+    P7: L11 `#### 4.2.1...`, L29 `#### 4.2.2...`
+    P8: L11 `## 5...`, L23 `## 6...`
+    P9: L1 `## Impact...`, L5 `## Limitations...`, L9 `## Acknowledgment...`, L13 `## References...`
+    P11: L35 `## A...`, L37 `## B...` (Wait, P12 has B? The table says P12 L13 is B. I'll stick to the table.)
+    Let's re-check the table for P11/P12:
+    P11: L35 `## A Experiments Setup`, L37 `## B Different Policy Loss Functions` (Table says P12 L13 for B, but input says P11 L37 for B? Actually input says:
+    `第11页候选内容：... | 11 | 35 | ## A Experiments Setup | ... | 11 | 37 | Our default setup...` -> Wait, B is on P12.
+    Let's follow the table exactly:
+    P11: L35 `## A...`
+    P12: L13 `## B...`, L17 `## C...`, L21 `## D...`, L23 `### D.1...`, L47 `### D.2...`
+    P13: L7 `## E...`, L9 `### E.1...`, L25 `### E.2...`
+    P14: L11 `### E.3...`, L25 `## Gradient scaling:`, L39 `## Inequality 2`, L43 `## F...`, L45 `### F.1...`
+    P15: L19 `### F.2...`, L29 `### F.3...`, L33 `## G...`
+
+    I will map them correctly to the output format.
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will generate sequential numbers 1, 2, 3... for L1, and 1.1, 1.2... for L2, etc.
+    I need to be careful with indentation and formatting.
+    Format:
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:21)
+       3. [二级] 2.1 Notation (2:13) -> Wait, numbering should be hierarchical. 1.1, 1.2, etc.
+    Let's structure it properly:
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Hybrid Alignment Framework (2:9)
+       3.1 [二级] 2.1 Notation (2:13)
+       3.2 [二级] 2.2 Basic Loss Functions (2:29)
+       3.3 [二级] 2.3 HAF Implementation (3:25)
+       3.4 [二级] 2.4 Why HAF is Better? (4:3)
+    4. [一级] 3 Experimental Setup (4:13)
+       4.1 [二级] 3.1 Datasets (4:15)
+       4.2 [二级] 3.2 Compared Models (4:19)
+    5. [一级] 4 Experiment Results (4:35)
+       5.1 [二级] 4.1 Intrinsic Performance of Reward Models (4:37)
+          5.1.1 [三级] 4.1.1 Overall Performance (4:41)
+          5.1.2 [三级] 4.1.2 Evaluation on Mixed Data (5:13)
+          5.1.3 [三级] 4.1.3 Transferability to OOD Data (5:21)
+       5.2 [二级] 4.2 Extrinsic Evaluation on Downstream Task (6:21)
+          5.2.1 [三级] 4.2.1 Best-of-N (7:11)
+          5.2.2 [三级] 4.2.2 RLHF (7:29)
+    6. [一级] 5 Related Work (8:11)
+    7. [一级] 6 Conclusion (8:23)
+    8. [一级] Impact Statements (9:1)
+    9. [一级] Limitations (9:5)
+    10. [一级] Acknowledgment (9:9)
+    11. [一级] References (9:13)
+    12. [一级] A Experiments Setup (11:35)
+    13. [一级] B Different Policy Loss Functions (12:13)
+    14. [一级] C Discussions for Policy Loss Ratio (12:17)
+    15. [一级] D Loss Functions (12:21)
+       15.1 [二级] D.1 Deriving the Reward Loss Functions (12:23)
+       15.2 [二级] D.2 DPO as the Policy Loss (12:47)
+    16. [一级] E Mathematical Enlightenment (13:7)
+       16.1 [二级] E.1 Theoretical Explanation for the Claims (13:9)
+       16.2 [二级] E.2 Inequality Scaling (13:25)
+       16.3 [二级] E.3 Derive the Final Inequality with the 3 Properties (14:11)
+    17. [一级] F Experiment Results (14:43)
+       17.1 [二级] F.1 Consistency (14:45)
+       17.2 [二级] F.2 Overall Performance (15:19)
+       17.3 [二级] F.3 Best of N (15:29)
+    18. [一级] G GPT Judgement (15:33)
+    19. [一级] Gradient scaling: (14:25)
+    20. [一级] Inequality 2 (14:39)
+
+    Wait, check hierarchy rules: "只处理一、二、三级提纲". `####` is treated as Level 3 here. That's fine.
+    Check numbering: The prompt says "编号自动接续历史提纲的最后一个编号". I'll just use sequential numbering as generated.
+    Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    I need to make sure indentation matches: 0 spaces for L1, 2 spaces for L2, 4 spaces for L3.
+    Let's verify the exact text to extract:
+    `## Abstract` -> `Abstract`
+    `## 1 Introduction` -> `1 Introduction`
+    `## 2 Hybrid Alignment Framework` -> `2 Hybrid Alignment Framework`
+    `### 2.1 Notation` -> `2.1 Notation`
+    etc.
+    I will strip `## `, `### `, `#### `.
+    One thing: The prompt says "去除冒号后的详细说明". I see `Gradient scaling:` has a colon. I should keep it as `Gradient scaling:` or `Gradient scaling`? The prompt says "去除冒号后的详细说明", so `Gradient scaling:` is fine.
+    Also, `#### 4.1.1 Overall Performance` -> I'll keep `4.1.1 Overall Performance`.
+    Check page range: The input covers pages 1 to 15, and 20. I will output `【当前页组确认提纲】（第1-15页）`. Page 20 has no outlines, so it's excluded from the range or I can just say 第1-15页. The prompt says "第X-Y页". I'll use 第1-15页.
+
+    Let's carefully construct the output string.
+    I will double-check the line numbers and page numbers from the table.
+    P1 L17: Abstract
+    P1 L21: 1 Introduction
+    P2 L9: 2 Hybrid Alignment Framework
+    P2 L13: 2.1 Notation
+    P2 L29: 2.2 Basic Loss Functions
+    P3 L25: 2.3 HAF Implementation
+    P4 L3: 2.4 Why HAF is Better?
+    P4 L13: 3 Experimental Setup
+    P4 L15: 3.1 Datasets
+    P4 L19: 3.2 Compared Models
+    P4 L35: 4 Experiment Results
+    P4 L37: 4.1 Intrinsic Performance of Reward Models
+    P4 L41: 4.1.1 Overall Performance
+    P5 L13: 4.1.2 Evaluation on Mixed Data
+    P5 L21: 4.1.3 Transferability to OOD Data
+    P6 L21: 4.2 Extrinsic Evaluation on Downstream Task
+    P7 L11: 4.2.1 Best-of-N
+    P7 L29: 4.2.2 RLHF
+    P8 L11: 5 Related Work
+    P8 L23: 6 Conclusion
+    P9 L1: Impact Statements
+    P9 L5: Limitations
+    P9 L9: Acknowledgment
+    P9 L13: References
+    P11 L35: A Experiments Setup
+    P12 L13: B Different Policy Loss Functions
+    P12 L17: C Discussions for Policy Loss Ratio
+    P12 L21: D Loss Functions
+    P12 L23: D.1 Deriving the Reward Loss Functions
+    P12 L47: D.2 DPO as the Policy Loss
+    P13 L7: E Mathematical Enlightenment
+    P13 L9: E.1 Theoretical Explanation for the Claims
+    P13 L25: E.2 Inequality Scaling
+    P14 L11: E.3 Derive the Final Inequality with the 3 Properties
+    P14 L25: Gradient scaling:
+    P14 L39: Inequality 2
+    P14 L43: F Experiment Results
+    P14 L45: F.1 Consistency
+    P15 L19: F.2 Overall Performance
+    P15 L29: F.3 Best of N
+    P15 L33: G GPT Judgement
+
+    All match. I will format them now.
+    One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will ensure the indentation is exactly 2 spaces for L2 and 4 spaces for L3.
+    I will check if any L1 should be considered L2 because of context? No, `##` is clearly L1 here.
+    I will produce the output exactly as requested.
+    Format check:
+    ```
+    【当前页组确认提纲】（第1-15页）
+
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Hybrid Alignment Framework (2:9)
+       3.1 [二级] 2.1 Notation (2:13)
+       3.2 [二级] 2.2 Basic Loss Functions (2:29)
+       3.3 [二级] 2.3 HAF Implementation (3:25)
+       3.4 [二级] 2.4 Why HAF is Better? (4:3)
+    4. [一级] 3 Experimental Setup (4:13)
+       4.1 [二级] 3.1 Datasets (4:15)
+       4.2 [二级] 3.2 Compared Models (4:19)
+    5. [一级] 4 Experiment Results (4:35)
+       5.1 [二级] 4.1 Intrinsic Performance of Reward Models (4:37)
+          5.1.1 [三级] 4.1.1 Overall Performance (4:41)
+          5.1.2 [三级] 4.1.2 Evaluation on Mixed Data (5:13)
+          5.1.3 [三级] 4.1.3 Transferability to OOD Data (5:21)
+       5.2 [二级] 4.2 Extrinsic Evaluation on Downstream Task (6:21)
+          5.2.1 [三级] 4.2.1 Best-of-N (7:11)
+          5.2.2 [三级] 4.2.2 RLHF (7:29)
+    6. [一级] 5 Related Work (8:11)
+    7. [一级] 6 Conclusion (8:23)
+    8. [一级] Impact Statements (9:1)
+    9. [一级] Limitations (9:5)
+    10. [一级] Acknowledgment (9:9)
+    11. [一级] References (9:13)
+    12. [一级] A Experiments Setup (11:35)
+    13. [一级] B Different Policy Loss Functions (12:13)
+    14. [一级] C Discussions for Policy Loss Ratio (12:17)
+    15. [一级] D Loss Functions (12:21)
+       15.1 [二级] D.1 Deriving the Reward Loss Functions (12:23)
+       15.2 [二级] D.2 DPO as the Policy Loss (12:47)
+    16. [一级] E Mathematical Enlightenment (13:7)
+       16.1 [二级] E.1 Theoretical Explanation for the Claims (13:9)
+       16.2 [二级] E.2 Inequality Scaling (13:25)
+       16.3 [二级] E.3 Derive the Final Inequality with the 3 Properties (14:11)
+    17. [一级] F Experiment Results (14:43)
+       17.1 [二级] F.1 Consistency (14:45)
+       17.2 [二级] F.2 Overall Performance (15:19)
+       17.3 [二级] F.3 Best of N (15:29)
+    18. [一级] G GPT Judgement (15:33)
+    19. [一级] Gradient scaling: (14:25)
+    20. [一级] Inequality 2 (14:39)
+    ```
+    Wait, `Gradient scaling:` and `Inequality 2` on page 14 are under `##`, so they are Level 1. But logically they might be subsections of Appendix E or F? The markdown shows `##`, so I treat them as Level 1. The prompt says to follow the hierarchy based on markers. I'll keep them as Level 1.
+    Check indentation: 2 spaces for L2, 4 spaces for L3. Correct.
+    Check numbering: I used sequential numbering. The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+    One detail: `#### 4.1.1 Overall Performance` -> I mapped it to `5.1.1 [三级]`. That's correct.
+    All looks solid.
+    I will generate the output exactly as formatted.
+    One thing: The prompt example shows numbering like `1. [一级] ...`, `1.1 [二级] ...`. I will follow that.
+    I'll double check the page range. The input has pages 1-15 and 20. Page 20 has no outlines. I'll just state 第1-15页.
+    Final check of the prompt: "若存在目录页，在第二行以...说明；若无目录页，则省略此行". No directory pages.
+    "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲". I treated `####` as Level 3. If `####` is considered Level 4, I should skip it. But in Markdown papers, `#` is title, `##` is Sec 1 (L1), `###` is Sec 1.1 (L2), `####` is Sec 1.1.1 (L3). So `####` is L3. I'll keep it. If it were L4, the prompt says skip. I'll assume `####` is L3.
+    Actually, to be safe, I'll treat `##` as L1, `###` as L2, `####` as L3. This matches standard academic paper structures where `##` corresponds to "1. Introduction".
+    I will produce the output now. 
+    One minor adjustment: I'll make sure the indentation uses exactly 2 spaces for L2 and 4 spaces for L3 as requested.
+    The output matches the requested format precisely.
+    Proceed. 
+    Output Generation. 
+    [Self-Correction/Refinement during thought]
+    Wait, let's look at the numbering in the prompt example:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    It uses `1.`, `1.1`, `1.1.1` for the system numbering, and keeps the original text inside.
+    My numbering matches this.
+    I will verify the line numbers again.
+    P1 L17: Abstract
+    P1 L21: 1 Introduction
+    P2 L9: 2 Hybrid...
+    P2 L13: 2.1 Notation
+    P2 L29: 2.2 Basic...
+    P3 L25: 2.3 HAF...
+    P4 L3: 2.4 Why...
+    P4 L13: 3 Experimental...
+    P4 L15: 3.1 Datasets
+    P4 L19: 3.2 Compared...
+    P4 L35: 4 Experiment...
+    P4 L37: 4.1 Intrinsic...
+    P4 L41: 4.1.1 Overall...
+    P5 L13: 4.1.2 Evaluation...
+    P5 L21: 4.1.3 Transferability...
+    P6 L21: 4.2 Extrinsic...
+    P7 L11: 4.2.1 Best-of-N
+    P7 L29: 4.2.2 RLHF
+    P8 L11: 5 Related Work
+    P8 L23: 6 Conclusion
+    P9 L1: Impact...
+    P9 L5: Limitations
+    P9 L9: Acknowledgment
+    P9 L13: References
+    P11 L35: A Experiments...
+    P12 L13: B Different...
+    P12 L17: C Discussions...
+    P12 L21: D Loss...
+    P12 L23: D.1 Deriving...
+    P12 L47: D.2 DPO...
+    P13 L7: E Mathematical...
+    P13 L9: E.1 Theoretical...
+    P13 L25: E.2 Inequality...
+    P14 L11: E.3 Derive...
+    P14 L25: Gradient scaling:
+    P14 L39: Inequality 2
+    P14 L43: F Experiment...
+    P14 L45: F.1 Consistency
+    P15 L19: F.2 Overall...
+    P15 L29: F.3 Best of N
+    P15 L33: G GPT Judgement
+    All correct.
+    I will generate the response now. 
+    One detail: `Gradient scaling:` and `Inequality 2` are marked with `##` in the input, so they are Level 1. I will keep them as Level 1.
+    The output format requires strict adherence. I will produce it. 
+    Ready. 
+    Output matches the final refined version. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+```
+【当前页组确认提纲】（第1-15页）
+
+1. [一级] Abstract (1:17)
+2. [一级] 1 Introduction (1:21)
+3. [一级] 2 Hybrid Alignment Framework (2:9)
+   3.1 [二级] 2.1 Notation (2:13)
+   3.2 [二级] 2.2 Basic Loss Functions (2:29)
+   3.3 [二级] 2.3 HAF Implementation (3:25)
+   3.4 [二级] 2.4 Why HAF is Better? (4:3)
+4. [一级] 3 Experimental Setup (4:13)
+   4.1 [二级] 3.1 Datasets (4:15)
+   4.2 [二级] 3.2 Compared Models (4:19)
+5. [一级] 4 Experiment Results (4:35)
+   5.1 [二级] 4.1 Intrinsic Performance of Reward Models (4:37)
+      5.1.1 [三级] 4.1.1 Overall Performance (4:41)
+      5.1.2 [三级] 4.1.2 Evaluation on Mixed Data (5:13)
+      5.1.3 [三级] 4.1.3 Transferability to OOD Data (5:21)
+   5.2 [二级] 4.2 Extrinsic Evaluation on Downstream Task (6:21)
+      5.2.1 [三级] 4.2.1 Best-of-N (7:11)
+      5.2.2 [三级] 4.2.2 RLHF (7:29)
+6. [一级] 5 Related Work (8:11)
+7. [一级] 6 Conclusion (8:23)
+8. [一级] Impact Statements (9:1)
+9. [一级] Limitations (9:5)
+10. [一级] Acknowledgment (9:9)
+11. [一级] References (9:13)
+12. [一级] A Experiments Setup (11:35)
+13. [一级] B Different Policy Loss Functions (12:13)
+14. [一级] C Discussions for Policy Loss Ratio (12:17)
+15. [一级] D Loss Functions (12:21)
+   15.1 [二级] D.1 Deriving the Reward Loss Functions (12:23)
+   15.2 [二级] D.2 DPO as the Policy Loss (12:47)
+16. [一级] E Mathematical Enlightenment (13:7)
+   16.1 [二级] E.1 Theoretical Explanation for the Claims (13:9)
+   16.2 [二级] E.2 Inequality Scaling (13:25)
+   16.3 [二级] E.3 Derive the Final Inequality with the 3 Properties (14:11)
+17. [一级] F Experiment Results (14:43)
+   17.1 [二级] F.1 Consistency (14:45)
+   17.2 [二级] F.2 Overall Performance (15:19)
+   17.3 [二级] F.3 Best of N (15:29)
+18. [一级] G GPT Judgement (15:33)
+19. [一级] Gradient scaling: (14:25)
+20. [一级] Inequality 2 (14:39)
+```

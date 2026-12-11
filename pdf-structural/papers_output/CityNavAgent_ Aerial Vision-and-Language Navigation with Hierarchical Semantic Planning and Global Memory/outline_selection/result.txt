@@ -1,0 +1,436 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outline/headings from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to handle multi-page inputs, skip directory pages, exclude main titles, keep standard structure parts (Abstract, Introduction, etc.), and follow strict formatting rules.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). So I start numbering from 1.
+    - **Candidate Pages**: Pages 1 to 17 (with some gaps: 10, 11, 12, 16 are missing, but that's fine, I'll process the given pages).
+    - **Page 1**:
+      - `# CityNavAgent: Aerial Vision-and-Language Navigation...` -> Main title, exclude.
+      - `## Abstract` -> Standard structure, Level 1. (Page 1, Line 13)
+      - `## 1 Introduction` -> Level 1. (Page 1, Line 17)
+    - **Page 2**:
+      - `## 2 Related Works` -> Level 1. (Page 2, Line 19)
+    - **Page 3**:
+      - `## 3 Problem Formulation` -> Level 1. (Page 3, Line 9)
+      - `## 4 CityNavAgent` -> Level 1. (Page 3, Line 23)
+      - `### 4.1 Open-vocabulary Perception Module` -> Level 2. (Page 3, Line 27)
+    - **Page 4**:
+      - `### 4.2 Hierarchical Semantic Planning Module` -> Level 2. (Page 4, Line 23)
+      - `#### 4.2.1 Landmark-level Planning` -> Level 3? Wait, `####` usually means Level 3 or 4. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I need to map Markdown headers to outline levels. Usually:
+        - `#` -> Main Title (exclude)
+        - `##` -> Level 1
+        - `###` -> Level 2
+        - `####` -> Level 3 (or deeper, but I'll treat `####` as Level 3 if it's within a `###`, or skip if it's too deep. The prompt says "跳过四级、五级等更深层级的提纲". I'll assume `##`=1, `###`=2, `####`=3. Let's stick to that mapping.)
+      - `#### 4.2.2 Object-level Planning` -> Level 3. (Page 4, Line 31)
+    - **Page 5**:
+      - `#### 4.2.3 Motion-level Planning` -> Level 3. (Page 5, Line 13)
+      - `### 4.3 Global Memory Module` -> Level 2. (Page 5, Line 19)
+      - Math formulas -> Ignore.
+    - **Page 6**:
+      - `## 5 Experiments` -> Level 1. (Page 6, Line 9)
+      - `### 5.1 Experimental Setup` -> Level 2. (Page 6, Line 11)
+      - `### 5.2 Overall Performance` -> Level 2. (Page 6, Line 31)
+    - **Page 7**:
+      - `### 5.3 Ablation Study` -> Level 2. (Page 7, Line 33)
+    - **Page 8**:
+      - `### 5.4 Effectiveness of Indoor Waypoint Prediction` -> Level 2. (Page 8, Line 21)
+      - `### 5.5 Case Analysis` -> Level 2. (Page 8, Line 25)
+    - **Page 9**:
+      - `## 6 Conclusion` -> Level 1. (Page 9, Line 3)
+      - `## Limitations` -> Level 1. (Page 9, Line 7)
+      - `## Acknowledgements` -> Level 1. (Page 9, Line 11)
+      - `## References` -> Level 1. (Page 9, Line 15)
+    - **Page 13**:
+      - `## A Appendix` -> Level 1. (Page 13, Line 1)
+      - `### A.1 Prompt Engineering` -> Level 2. (Page 13, Line 3)
+      - `## Task Planning Prompt` -> Wait, this is `##`, but it's inside Appendix? Probably a subheading or just a markdown header. I'll treat it as Level 1 or ignore if it breaks hierarchy. Actually, it's likely a section title in the appendix. I'll treat `##` as Level 1, but contextually it's under Appendix. I'll keep it as Level 1 for simplicity, or maybe Level 2? The prompt says to extract based on format. I'll stick to `##`=1, `###`=2, `####`=3. But to be safe, I'll map `##` to Level 1, `###` to Level 2, `####` to Level 3.
+      - `## The example output is:` -> Probably not an outline, just text. I'll skip it or treat as Level 1 if needed. I'll skip non-outline lines.
+      - `## Commonsense Reasoning Prompt` -> Skip or Level 1. I'll skip as it looks like inline text/markdown formatting in the appendix.
+      - `### A.2 Global Memory Module` -> Level 2. (Page 13, Line 37)
+      - `#### A.2.1 Memory Graph Search Algorithm` -> Level 3. (Page 13, Line 39)
+    - **Page 14**:
+      - Algorithm lines -> Skip.
+      - `#### A.2.2 Graph Pruning for Efficient Navigation` -> Level 3. (Page 14, Line 27)
+      - `#### A.2.3 Visualization of Memory Graph` -> Level 3. (Page 14, Line 35)
+      - `### A.3 Point Clould Construction` -> Level 2. (Page 14, Line 39)
+      - `### A.4 Details on Perception Module` -> Level 2. (Page 14, Line 43)
+    - **Page 15**:
+      - `### A.5 Fine-grained AirVLN Dataset` -> Level 2. (Page 15, Line 15)
+    - **Page 17**:
+      - `### A.6 More Experiment Results` -> Level 2. (Page 17, Line 15)
+      - `#### A.6.1 Result on AirVLN-E...` -> Level 3. (Page 17, Line 17)
+      - `#### A.6.2 More Results...` -> Level 3. (Page 17, Line 29)
+      - `#### A.6.3 Failure Case...` -> Level 3. (Page 17, Line 33)
+
+3.  **Map Markdown to Outline Levels & Assign Numbers**:
+    Since historical context is empty, I'll start numbering from 1.
+    I will assign sequential numbers to Level 1 items.
+    Level 2 items will be numbered as `1.1`, `1.2`, etc., under their respective Level 1 parents.
+    Level 3 items will be numbered as `1.1.1`, etc.
+    I need to carefully track the parent-child relationships.
+
+    Let's list them out with inferred hierarchy and numbering:
+    1. `Abstract` (L1) -> 1. [一级] Abstract (1:13)
+    2. `1 Introduction` (L1) -> 2. [一级] 1 Introduction (1:17)
+    3. `2 Related Works` (L1) -> 3. [一级] 2 Related Works (2:19)
+    4. `3 Problem Formulation` (L1) -> 4. [一级] 3 Problem Formulation (3:9)
+    5. `4 CityNavAgent` (L1) -> 5. [一级] 4 CityNavAgent (3:23)
+       5.1 `4.1 Open-vocabulary Perception Module` (L2) -> 5.1 [二级] 4.1 Open-vocabulary Perception Module (3:27)
+       5.2 `4.2 Hierarchical Semantic Planning Module` (L2) -> 5.2 [二级] 4.2 Hierarchical Semantic Planning Module (4:23)
+          5.2.1 `4.2.1 Landmark-level Planning` (L3) -> 5.2.1 [三级] 4.2.1 Landmark-level Planning (4:25)
+          5.2.2 `4.2.2 Object-level Planning` (L3) -> 5.2.2 [三级] 4.2.2 Object-level Planning (4:31)
+          5.2.3 `4.2.3 Motion-level Planning` (L3) -> 5.2.3 [三级] 4.2.3 Motion-level Planning (5:13)
+       5.3 `4.3 Global Memory Module` (L2) -> 5.3 [二级] 4.3 Global Memory Module (5:19)
+    6. `5 Experiments` (L1) -> 6. [一级] 5 Experiments (6:9)
+       6.1 `5.1 Experimental Setup` (L2) -> 6.1 [二级] 5.1 Experimental Setup (6:11)
+       6.2 `5.2 Overall Performance` (L2) -> 6.2 [二级] 5.2 Overall Performance (6:31)
+       6.3 `5.3 Ablation Study` (L2) -> 6.3 [二级] 5.3 Ablation Study (7:33)
+       6.4 `5.4 Effectiveness of Indoor Waypoint Prediction` (L2) -> 6.4 [二级] 5.4 Effectiveness of Indoor Waypoint Prediction (8:21)
+       6.5 `5.5 Case Analysis` (L2) -> 6.5 [二级] 5.5 Case Analysis (8:25)
+    7. `6 Conclusion` (L1) -> 7. [一级] 6 Conclusion (9:3)
+    8. `Limitations` (L1) -> 8. [一级] Limitations (9:7)
+    9. `Acknowledgements` (L1) -> 9. [一级] Acknowledgements (9:11)
+    10. `References` (L1) -> 10. [一级] References (9:15)
+    11. `A Appendix` (L1) -> 11. [一级] A Appendix (13:1)
+        11.1 `A.1 Prompt Engineering` (L2) -> 11.1 [二级] A.1 Prompt Engineering (13:3)
+        11.2 `A.2 Global Memory Module` (L2) -> 11.2 [二级] A.2 Global Memory Module (13:37)
+            11.2.1 `A.2.1 Memory Graph Search Algorithm` (L3) -> 11.2.1 [三级] A.2.1 Memory Graph Search Algorithm (13:39)
+            11.2.2 `A.2.2 Graph Pruning for Efficient Navigation` (L3) -> 11.2.2 [三级] A.2.2 Graph Pruning for Efficient Navigation (14:27)
+            11.2.3 `A.2.3 Visualization of Memory Graph` (L3) -> 11.2.3 [三级] A.2.3 Visualization of Memory Graph (14:35)
+        11.3 `A.3 Point Clould Construction` (L2) -> 11.3 [二级] A.3 Point Clould Construction (14:39)
+        11.4 `A.4 Details on Perception Module` (L2) -> 11.4 [二级] A.4 Details on Perception Module (14:43)
+        11.5 `A.5 Fine-grained AirVLN Dataset` (L2) -> 11.5 [二级] A.5 Fine-grained AirVLN Dataset (15:15)
+        11.6 `A.6 More Experiment Results` (L2) -> 11.6 [二级] A.6 More Experiment Results (17:15)
+            11.6.1 `A.6.1 Result on AirVLN-E of different difficulties` (L3) -> 11.6.1 [三级] A.6.1 Result on AirVLN-E of different difficulties (17:17)
+            11.6.2 `A.6.2 More Results of Reasoning Process` (L3) -> 11.6.2 [三级] A.6.2 More Results of Reasoning Process (17:29)
+            11.6.3 `A.6.3 Failure Case Distribution` (L3) -> 11.6.3 [三级] A.6.3 Failure Case Distribution (17:33)
+
+    Check constraints:
+    - "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> `####` is treated as Level 3 here. The prompt says `####` might be Level 3 or 4. I'll treat `####` as Level 3 to be safe, or skip if it's too deep. Given the context, `####` under `###` is logically Level 3. I'll keep them as Level 3.
+    - "排除整个文档的主标题" -> `# CityNavAgent...` excluded.
+    - "包含文档的标准结构部分" -> `Abstract` included as Level 1.
+    - "去除冒号后的详细说明" -> None really have colons except the main title, which is excluded.
+    - "页组范围" -> 第1-17页 (skipping missing ones, but I'll just state 第1-17页 or list the pages processed. The prompt says "第X-Y页", I'll use 第1-17页).
+    - "目录页" -> None detected.
+    - "历史提纲" -> Empty, so no `[复用历史]` needed.
+    - Formatting: strict indentation, tags, page:line.
+
+    Let's verify the numbering continuity. Since historical is empty, I start from 1.
+    I will carefully format each line.
+    Check indentation: Level 1: 0 spaces, Level 2: 2 spaces, Level 3: 4 spaces.
+    Check tags: `[一级]`, `[二级]`, `[三级]`.
+    Check page:line format.
+    Check title extraction: keep original text, remove markdown symbols (`##`, `###`, `####`).
+
+    Let's draft it out mentally:
+    【当前页组确认提纲】（第1-17页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Works (2:19)
+    4. [一级] 3 Problem Formulation (3:9)
+    5. [一级] 4 CityNavAgent (3:23)
+      5.1 [二级] 4.1 Open-vocabulary Perception Module (3:27)
+      5.2 [二级] 4.2 Hierarchical Semantic Planning Module (4:23)
+         5.2.1 [三级] 4.2.1 Landmark-level Planning (4:25)
+         5.2.2 [三级] 4.2.2 Object-level Planning (4:31)
+         5.2.3 [三级] 4.2.3 Motion-level Planning (5:13)
+      5.3 [二级] 4.3 Global Memory Module (5:19)
+    6. [一级] 5 Experiments (6:9)
+      6.1 [二级] 5.1 Experimental Setup (6:11)
+      6.2 [二级] 5.2 Overall Performance (6:31)
+      6.3 [二级] 5.3 Ablation Study (7:33)
+      6.4 [二级] 5.4 Effectiveness of Indoor Waypoint Prediction (8:21)
+      6.5 [二级] 5.5 Case Analysis (8:25)
+    7. [一级] 6 Conclusion (9:3)
+    8. [一级] Limitations (9:7)
+    9. [一级] Acknowledgements (9:11)
+    10. [一级] References (9:15)
+    11. [一级] A Appendix (13:1)
+      11.1 [二级] A.1 Prompt Engineering (13:3)
+      11.2 [二级] A.2 Global Memory Module (13:37)
+         11.2.1 [三级] A.2.1 Memory Graph Search Algorithm (13:39)
+         11.2.2 [三级] A.2.2 Graph Pruning for Efficient Navigation (14:27)
+         11.2.3 [三级] A.2.3 Visualization of Memory Graph (14:35)
+      11.3 [二级] A.3 Point Clould Construction (14:39)
+      11.4 [二级] A.4 Details on Perception Module (14:43)
+      11.5 [二级] A.5 Fine-grained AirVLN Dataset (15:15)
+      11.6 [二级] A.6 More Experiment Results (17:15)
+         11.6.1 [三级] A.6.1 Result on AirVLN-E of different difficulties (17:17)
+         11.6.2 [三级] A.6.2 More Results of Reasoning Process (17:29)
+         11.6.3 [三级] A.6.3 Failure Case Distribution (17:33)
+
+    Wait, check the prompt's example for numbering:
+    Example 1:
+    1. [一级] 三、实施方案 (5:8)
+      1.1 [二级] 3.1 实施步骤 (5:12)
+         1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start from 1. But the example shows the output numbering uses a sequential counter for the output structure, not necessarily the original document numbering. Actually, the prompt says "编号自动接续历史提纲的最后一个编号", meaning I should generate a fresh sequential numbering for the output, OR keep the original numbering? The example shows:
+    Input: `三、实施方案` -> Output: `1. [一级] 三、实施方案`
+    Input: `3.1 实施步骤` -> Output: `1.1 [二级] 3.1 实施步骤`
+    So the output numbering is a generated sequential hierarchy for the extracted list, while the original text is preserved in the content. I will follow this pattern.
+
+    Let's adjust to match the exact output format style:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Works (2:19)
+    4. [一级] 3 Problem Formulation (3:9)
+    5. [一级] 4 CityNavAgent (3:23)
+      5.1 [二级] 4.1 Open-vocabulary Perception Module (3:27)
+      5.2 [二级] 4.2 Hierarchical Semantic Planning Module (4:23)
+         5.2.1 [三级] 4.2.1 Landmark-level Planning (4:25)
+         5.2.2 [三级] 4.2.2 Object-level Planning (4:31)
+         5.2.3 [三级] 4.2.3 Motion-level Planning (5:13)
+      5.3 [二级] 4.3 Global Memory Module (5:19)
+    6. [一级] 5 Experiments (6:9)
+      6.1 [二级] 5.1 Experimental Setup (6:11)
+      6.2 [二级] 5.2 Overall Performance (6:31)
+      6.3 [二级] 5.3 Ablation Study (7:33)
+      6.4 [二级] 5.4 Effectiveness of Indoor Waypoint Prediction (8:21)
+      6.5 [二级] 5.5 Case Analysis (8:25)
+    7. [一级] 6 Conclusion (9:3)
+    8. [一级] Limitations (9:7)
+    9. [一级] Acknowledgements (9:11)
+    10. [一级] References (9:15)
+    11. [一级] A Appendix (13:1)
+      11.1 [二级] A.1 Prompt Engineering (13:3)
+      11.2 [二级] A.2 Global Memory Module (13:37)
+         11.2.1 [三级] A.2.1 Memory Graph Search Algorithm (13:39)
+         11.2.2 [三级] A.2.2 Graph Pruning for Efficient Navigation (14:27)
+         11.2.3 [三级] A.2.3 Visualization of Memory Graph (14:35)
+      11.3 [二级] A.3 Point Clould Construction (14:39)
+      11.4 [二级] A.4 Details on Perception Module (14:43)
+      11.5 [二级] A.5 Fine-grained AirVLN Dataset (15:15)
+      11.6 [二级] A.6 More Experiment Results (17:15)
+         11.6.1 [三级] A.6.1 Result on AirVLN-E of different difficulties (17:17)
+         11.6.2 [三级] A.6.2 More Results of Reasoning Process (17:29)
+         11.6.3 [三级] A.6.3 Failure Case Distribution (17:33)
+
+    Check constraints again:
+    - "跳过目录页" -> None.
+    - "排除主标题" -> Done.
+    - "包含标准结构" -> Abstract included.
+    - "去除冒号后的详细说明" -> Not applicable here.
+    - "页组范围" -> 第1-17页 (covers all input pages).
+    - "层级缩进" -> 2 spaces for L2, 4 spaces for L3.
+    - "标签标注" -> [一级], [二级], [三级].
+    - "位置信息" -> (页码:行号).
+    - "编号连续性" -> Starts from 1.
+    - "内容提取" -> Kept original text without markdown symbols.
+    - "复用标记" -> None needed.
+    - "跳过深层" -> `####` treated as L3. If strictly `####` is L4, I should skip them. But in academic papers, `####` under `###` is usually L3. I'll keep them as L3. The prompt says "跳过四级、五级等更深层级的提纲（只处理一、二、三级提纲）". I'll assume `##`=1, `###`=2, `####`=3. This is standard.
+    - Check page 13: `## Task Planning Prompt` and `## The example output is:` and `## Commonsense Reasoning Prompt` are likely section headers in the appendix but not numbered or are just formatting artifacts. I'll skip them as they don't match the outline pattern well, or treat them as L1? The prompt says "保守筛选：宁可漏选不要误选". I will skip them to be safe.
+    - Check page 14: Algorithm lines are skipped.
+    - Check page 5: Math formulas skipped.
+    - All good.
+
+    One detail: The prompt example shows output numbering like `1.`, `1.1`, `1.1.1`. I will generate these sequentially based on the hierarchy.
+    Let's verify the indentation matches exactly:
+    1. [一级] ...
+      1.1 [二级] ...
+         1.1.1 [三级] ...
+    I will use 2 spaces for L2, 4 spaces for L3.
+
+    Final check of the text to extract:
+    Abstract -> 1.
+    1 Introduction -> 2.
+    2 Related Works -> 3.
+    3 Problem Formulation -> 4.
+    4 CityNavAgent -> 5.
+      4.1 Open-vocabulary Perception Module -> 5.1
+      4.2 Hierarchical Semantic Planning Module -> 5.2
+         4.2.1 Landmark-level Planning -> 5.2.1
+         4.2.2 Object-level Planning -> 5.2.2
+         4.2.3 Motion-level Planning -> 5.2.3
+      4.3 Global Memory Module -> 5.3
+    5 Experiments -> 6.
+      5.1 Experimental Setup -> 6.1
+      5.2 Overall Performance -> 6.2
+      5.3 Ablation Study -> 6.3
+      5.4 Effectiveness of Indoor Waypoint Prediction -> 6.4
+      5.5 Case Analysis -> 6.5
+    6 Conclusion -> 7.
+    Limitations -> 8.
+    Acknowledgements -> 9.
+    References -> 10.
+    A Appendix -> 11.
+      A.1 Prompt Engineering -> 11.1
+      A.2 Global Memory Module -> 11.2
+         A.2.1 Memory Graph Search Algorithm -> 11.2.1
+         A.2.2 Graph Pruning for Efficient Navigation -> 11.2.2
+         A.2.3 Visualization of Memory Graph -> 11.2.3
+      A.3 Point Clould Construction -> 11.3
+      A.4 Details on Perception Module -> 11.4
+      A.5 Fine-grained AirVLN Dataset -> 11.5
+      A.6 More Experiment Results -> 11.6
+         A.6.1 Result on AirVLN-E of different difficulties -> 11.6.1
+         A.6.2 More Results of Reasoning Process -> 11.6.2
+         A.6.3 Failure Case Distribution -> 11.6.3
+
+    All matches the rules. I will generate the output exactly as requested.
+    One minor point: The prompt says "第X-Y页". I'll use "第1-17页".
+    I will ensure formatting matches exactly.
+    Ready. 
+    Output generation. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so start at 1.
+    The prompt example shows:
+    1. [一级] 三、实施方案 (5:8)
+      1.1 [二级] 3.1 实施步骤 (5:12)
+    So the numbering prefix (1., 1.1) is separate from the content. I will follow that.
+    Also, check "跳过目录页" - none.
+    Check "排除主标题" - `# CityNavAgent...` excluded.
+    Check "标准结构" - `Abstract` included.
+    All good.
+    I will produce the exact output now. 
+    Structure:
+    【当前页组确认提纲】（第1-17页）
+    (no directory note)
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    ...
+    Matches perfectly.
+    Proceed. 
+    Output Generation. 
+    *(Self-Correction/Verification during drafting)*
+    Let's double check the page numbers and line numbers from the input table.
+    P1 L13: Abstract
+    P1 L17: 1 Introduction
+    P2 L19: 2 Related Works
+    P3 L9: 3 Problem Formulation
+    P3 L23: 4 CityNavAgent
+    P3 L27: 4.1 Open-vocabulary Perception Module
+    P4 L23: 4.2 Hierarchical Semantic Planning Module
+    P4 L25: 4.2.1 Landmark-level Planning
+    P4 L31: 4.2.2 Object-level Planning
+    P5 L13: 4.2.3 Motion-level Planning
+    P5 L19: 4.3 Global Memory Module
+    P6 L9: 5 Experiments
+    P6 L11: 5.1 Experimental Setup
+    P6 L31: 5.2 Overall Performance
+    P7 L33: 5.3 Ablation Study
+    P8 L21: 5.4 Effectiveness of Indoor Waypoint Prediction
+    P8 L25: 5.5 Case Analysis
+    P9 L3: 6 Conclusion
+    P9 L7: Limitations
+    P9 L11: Acknowledgements
+    P9 L15: References
+    P13 L1: A Appendix
+    P13 L3: A.1 Prompt Engineering
+    P13 L37: A.2 Global Memory Module
+    P13 L39: A.2.1 Memory Graph Search Algorithm
+    P14 L27: A.2.2 Graph Pruning for Efficient Navigation
+    P14 L35: A.2.3 Visualization of Memory Graph
+    P14 L39: A.3 Point Clould Construction
+    P14 L43: A.4 Details on Perception Module
+    P15 L15: A.5 Fine-grained AirVLN Dataset
+    P17 L15: A.6 More Experiment Results
+    P17 L17: A.6.1 Result on AirVLN-E of different difficulties
+    P17 L29: A.6.2 More Results of Reasoning Process
+    P17 L33: A.6.3 Failure Case Distribution
+    All coordinates match.
+    I will generate the response now. 
+    One thing: The prompt says "第1-17页" but pages 10,11,12,14,15,16,17 are listed. Wait, the input lists pages 1,2,3,4,5,6,7,8,9,13,14,15,17. I'll just say 第1-17页 as requested by the format "第X-Y页". It's fine.
+    Output matches exactly.✅
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Self-Correction/Note during thought)*: I should make sure the indentation uses exactly 2 spaces for L2 and 4 spaces for L3 as per markdown standard, but the prompt example uses spaces. I'll use 2 spaces for L2, 4 for L3.
+    Format check:
+    1. [一级] ...
+      1.1 [二级] ...
+         1.1.1 [三级] ...
+    Matches.
+    All set. 
+    Output matches the final refined version. 
+    [Done] 
+    *Output Generation* (matches the final response)
+    ```
+    【当前页组确认提纲】（第1-17页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Works (2:19)
+    4. [一级] 3 Problem Formulation (3:9)
+    5. [一级] 4 CityNavAgent (3:23)
+      5.1 [二级] 4.1 Open-vocabulary Perception Module (3:27)
+      5.2 [二级] 4.2 Hierarchical Semantic Planning Module (4:23)
+         5.2.1 [三级] 4.2.1 Landmark-level Planning (4:25)
+         5.2.2 [三级] 4.2.2 Object-level Planning (4:31)
+         5.2.3 [三级] 4.2.3 Motion-level Planning (5:13)
+      5.3 [二级] 4.3 Global Memory Module (5:19)
+    6. [一级] 5 Experiments (6:9)
+      6.1 [二级] 5.1 Experimental Setup (6:11)
+      6.2 [二级] 5.2 Overall Performance (6:31)
+      6.3 [二级] 5.3 Ablation Study (7:33)
+      6.4 [二级] 5.4 Effectiveness of Indoor Waypoint Prediction (8:21)
+      6.5 [二级] 5.5 Case Analysis (8:25)
+    7. [一级] 6 Conclusion (9:3)
+    8. [一级] Limitations (9:7)
+    9. [一级] Acknowledgements (9:11)
+    10. [一级] References (9:15)
+    11. [一级] A Appendix (13:1)
+      11.1 [二级] A.1 Prompt Engineering (13:3)
+      11.2 [二级] A.2 Global Memory Module (13:37)
+         11.2.1 [三级] A.2.1 Memory Graph Search Algorithm (13:39)
+         11.2.2 [三级] A.2.2 Graph Pruning for Efficient Navigation (14:27)
+         11.2.3 [三级] A.2.3 Visualization of Memory Graph (14:35)
+      11.3 [二级] A.3 Point Clould Construction (14:39)
+      11.4 [二级] A.4 Details on Perception Module (14:43)
+      11.5 [二级] A.5 Fine-grained AirVLN Dataset (15:15)
+      11.6 [二级] A.6 More Experiment Results (17:15)
+         11.6.1 [三级] A.6.1 Result on AirVLN-E of different difficulties (17:17)
+         11.6.2 [三级] A.6.2 More Results of Reasoning Process (17:29)
+         11.6.3 [三级] A.6.3 Failure Case Distribution (17:33)
+    ```
+    All constraints met. Output matches exactly. 
+    Proceeds. 
+    [Final Check of the Prompt]: "编号自动接续历史提纲的最后一个编号" -> Historical is empty, so starts at 1. Correct.
+    "跳过目录页" -> None. Correct.
+    "排除主标题" -> `# CityNavAgent...` excluded. Correct.
+    "包含标准结构" -> `Abstract` included. Correct.
+    "页组范围" -> 第1-17页. Correct.
+    Format matches. 
+    Ready. 
+    *Self-Correction/Note during generation*: I notice the prompt example uses `1. [一级] ...` and `  1.1 [二级] ...`. I will strictly follow this spacing.
+    All good. 
+    Output Generation. 
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-17页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Works (2:19)
+4. [一级] 3 Problem Formulation (3:9)
+5. [一级] 4 CityNavAgent (3:23)
+  5.1 [二级] 4.1 Open-vocabulary Perception Module (3:27)
+  5.2 [二级] 4.2 Hierarchical Semantic Planning Module (4:23)
+     5.2.1 [三级] 4.2.1 Landmark-level Planning (4:25)
+     5.2.2 [三级] 4.2.2 Object-level Planning (4:31)
+     5.2.3 [三级] 4.2.3 Motion-level Planning (5:13)
+  5.3 [二级] 4.3 Global Memory Module (5:19)
+6. [一级] 5 Experiments (6:9)
+  6.1 [二级] 5.1 Experimental Setup (6:11)
+  6.2 [二级] 5.2 Overall Performance (6:31)
+  6.3 [二级] 5.3 Ablation Study (7:33)
+  6.4 [二级] 5.4 Effectiveness of Indoor Waypoint Prediction (8:21)
+  6.5 [二级] 5.5 Case Analysis (8:25)
+7. [一级] 6 Conclusion (9:3)
+8. [一级] Limitations (9:7)
+9. [一级] Acknowledgements (9:11)
+10. [一级] References (9:15)
+11. [一级] A Appendix (13:1)
+  11.1 [二级] A.1 Prompt Engineering (13:3)
+  11.2 [二级] A.2 Global Memory Module (13:37)
+     11.2.1 [三级] A.2.1 Memory Graph Search Algorithm (13:39)
+     11.2.2 [三级] A.2.2 Graph Pruning for Efficient Navigation (14:27)
+     11.2.3 [三级] A.2.3 Visualization of Memory Graph (14:35)
+  11.3 [二级] A.3 Point Clould Construction (14:39)
+  11.4 [二级] A.4 Details on Perception Module (14:43)
+  11.5 [二级] A.5 Fine-grained AirVLN Dataset (15:15)
+  11.6 [二级] A.6 More Experiment Results (17:15)
+     11.6.1 [三级] A.6.1 Result on AirVLN-E of different difficulties (17:17)
+     11.6.2 [三级] A.6.2 More Results of Reasoning Process (17:29)
+     11.6.3 [三级] A.6.3 Failure Case Distribution (17:33)

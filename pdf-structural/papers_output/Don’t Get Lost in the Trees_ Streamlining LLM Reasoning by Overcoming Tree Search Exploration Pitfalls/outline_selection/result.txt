@@ -1,0 +1,349 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines (headings/titles) from OCR-extracted text. I need to determine their hierarchy (Level 1, 2, 3), format them strictly according to the provided template, handle directory pages, skip deep levels (4+), reuse history if needed, and mark specific things like `[复用历史]`.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty `[]`. So this is the beginning of the document. No history to reuse.
+    - **Candidate Content**: 12 pages of OCR text. I need to process each page, identify valid outline items, determine their level, and format them.
+
+    Let's go through each page's candidates:
+    - **Page 1**:
+      - `# Don’t Get Lost in the Trees: Streamlining LLM Reasoning by Overcoming Tree Search Exploration Pitfalls` -> This is the document title. Exclude.
+      - `## Abstract` -> Standard structure. Level 1. Extract: `Abstract`
+      - `## 1 Introduction` -> Numbered. Level 1. Extract: `1 Introduction`
+    - **Page 2**:
+      - `## 2 Pilot Study` -> Level 1. Extract: `2 Pilot Study`
+      - `### 2.1 Definitions and Setup` -> Level 2. Extract: `2.1 Definitions and Setup`
+      - `$$ o_{i+1}\sim\pi(s_{i}). $$` -> Math formula. Ignore.
+    - **Page 3**:
+      - `### 2.2 Results and Analyses` -> Level 2. Extract: `2.2 Results and Analyses`
+    - **Page 4**:
+      - `## 3 FETCH` -> Level 1. Extract: `3 FETCH`
+      - `### 3.1 Handling Over-Exploration via Redundant State Merging` -> Level 2. Extract: `3.1 Handling Over-Exploration via Redundant State Merging`
+      - `#### 3.1.1 Semantic-Based State Merging` -> Level 3. Extract: `3.1.1 Semantic-Based State Merging`
+      - `#### 3.1.2 Embedding Model Fine-Tuning` -> Level 3. Extract: `3.1.2 Embedding Model Fine-Tuning`
+      - `### 3.2 Handling Under-Exploration via Score Variance Reduction` -> Level 2. Extract: `3.2 Handling Under-Exploration via Score Variance Reduction`
+    - **Page 5**:
+      - `## 4 Experiment` -> Level 1. Extract: `4 Experiment`
+      - `### 4.1 Setup` -> Level 2. Extract: `4.1 Setup`
+    - **Page 6**:
+      - `### 4.2 Main Results` -> Level 2. Extract: `4.2 Main Results`
+    - **Page 7**:
+      - `### 4.3 Ablation Studies and Analyses` -> Level 2. Extract: `4.3 Ablation Studies and Analyses`
+    - **Page 8**:
+      - `## 5 Related Work` -> Level 1. Extract: `5 Related Work`
+      - `## 6 Conclusion` -> Level 1. Extract: `6 Conclusion`
+    - **Page 9**:
+      - `## Limitation` -> Standard structure/Level 1. Extract: `Limitation`
+      - `## Acknowledgments` -> Standard structure/Level 1. Extract: `Acknowledgments`
+      - `## References` -> Standard structure/Level 1. Extract: `References`
+    - **Page 10**:
+      - `OpenAI. 2024. Openai o1 system card.` -> Reference content. Ignore.
+    - **Page 11**:
+      - `## A Parameter Settings` -> Level 1 (Appendix/Level 1). Extract: `A Parameter Settings`
+      - `Step A: ... Step B: ...` -> Content. Ignore.
+      - `## B Implementation of Search Algorithms` -> Level 1. Extract: `B Implementation of Search Algorithms`
+    - **Page 12**:
+      - `### C Experiments on Qwen2.5-32B` -> Level 2 (Appendix sub). Extract: `C Experiments on Qwen2.5-32B`
+      - `## D Human Evaluation on Embedding Models` -> Level 1. Extract: `D Human Evaluation on Embedding Models`
+      - `## E Computational Costs for Clustering and Ensembling` -> Level 1. Extract: `E Computational Costs for Clustering and Ensembling`
+      - `## F Effect of FETCH on Reasoning Paths with Different Lengths` -> Level 1. Extract: `F Effect of FETCH on Reasoning Paths with Different Lengths`
+      - `## G Analysis on Variance of Verifier Scores` -> Level 1. Extract: `G Analysis on Variance of Verifier Scores`
+
+3.  **Determine Hierarchy & Formatting**:
+    The prompt specifies:
+    - Level 1: `一、`, `1.`, `##`, `Abstract`, `Introduction`, etc. (Markdown `##` usually maps to Level 1 in papers).
+    - Level 2: `###`, `1.1`, `（一）`
+    - Level 3: `####`, `1.1.1`
+    - Level 4+: Skip.
+    - I need to assign `[一级]`, `[二级]`, `[三级]` based on the Markdown headers (`##` -> 1, `###` -> 2, `####` -> 3).
+    - Numbering: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will start numbering from 1. But wait, the prompt's output format shows hierarchical numbering like `1. [一级] ...`, `1.1 [二级] ...`, `1.1.1 [三级] ...`. This implies I should generate a sequential numbering scheme for the output list, OR keep the original numbering? The prompt says: "编号自动接续历史提纲的最后一个编号" and shows examples like `1. [一级] 三、实施方案 (5:8)`. This means the output numbering (`1.`, `1.1`, etc.) is an *internal list index* for the extracted outline, not necessarily the original document's numbering. Wait, looking at Example 1: `1. [一级] 三、实施方案 (5:8)`. The `1.` is the list number, and `三、实施方案` is the content. So I will generate sequential list numbers `1.`, `1.1`, `1.1.1` etc., based on the hierarchy.
+    - Actually, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1. I will structure it hierarchically in the output.
+    - Let's map the extracted items to the output format:
+      1. Abstract (Page 1, Line 13) -> [一级]
+      2. 1 Introduction (Page 1, Line 17) -> [一级]
+      3. 2 Pilot Study (Page 2, Line 11) -> [一级]
+         3.1 2.1 Definitions and Setup (Page 2, Line 15) -> [二级]
+      4. 2.2 Results and Analyses (Page 3, Line 28) -> [二级]
+      5. 3 FETCH (Page 4, Line 1) -> [一级]
+         5.1 3.1 Handling Over-Exploration via Redundant State Merging (Page 4, Line 5) -> [二级]
+            5.1.1 3.1.1 Semantic-Based State Merging (Page 4, Line 9) -> [三级]
+            5.1.2 3.1.2 Embedding Model Fine-Tuning (Page 4, Line 21) -> [三级]
+         5.2 3.2 Handling Under-Exploration via Score Variance Reduction (Page 4, Line 41) -> [二级]
+      6. 4 Experiment (Page 5, Line 21) -> [一级]
+         6.1 4.1 Setup (Page 5, Line 23) -> [二级]
+      7. 4.2 Main Results (Page 6, Line 9) -> [二级]
+      8. 4.3 Ablation Studies and Analyses (Page 7, Line 18) -> [二级]
+      9. 5 Related Work (Page 8, Line 11) -> [一级]
+      10. 6 Conclusion (Page 8, Line 23) -> [一级]
+      11. Limitation (Page 9, Line 5) -> [一级]
+      12. Acknowledgments (Page 9, Line 19) -> [一级]
+      13. References (Page 9, Line 23) -> [一级]
+      14. A Parameter Settings (Page 11, Line 17) -> [一级]
+      15. B Implementation of Search Algorithms (Page 11, Line 36) -> [一级]
+      16. C Experiments on Qwen2.5-32B (Page 12, Line 15) -> [二级] (Wait, `###` in appendix usually means Level 2, but it's under Appendix A? The input shows `## A Parameter Settings` then `### C Experiments...`. I'll treat `###` as [二级].)
+      17. D Human Evaluation on Embedding Models (Page 12, Line 19) -> [一级]
+      18. E Computational Costs for Clustering and Ensembling (Page 12, Line 25) -> [一级]
+      19. F Effect of FETCH on Reasoning Paths with Different Lengths (Page 12, Line 29) -> [一级]
+      20. G Analysis on Variance of Verifier Scores (Page 12, Line 33) -> [一级]
+
+    Let's verify the hierarchy rules: `##` -> 一级, `###` -> 二级, `####` -> 三级.
+    I will generate the output list sequentially, indenting correctly.
+    I need to be careful with the numbering format in the output. The prompt example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    So the output numbering is `1.`, `1.1`, `1.1.1`, `1.2`, `2.`, etc. It's a hierarchical list index. I will generate this automatically.
+
+    Let's construct the list carefully:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Pilot Study (2:11)
+       3.1 [二级] 2.1 Definitions and Setup (2:15)
+    4. [一级] 2.2 Results and Analyses (3:28)  -> Wait, `2.2` is a sibling of `2.1`. So it should be at the same indentation as `3.1`? No, `2.2` is under `2 Pilot Study`. So:
+       3.1 [二级] 2.1 Definitions and Setup (2:15)
+       3.2 [二级] 2.2 Results and Analyses (3:28)
+    5. [一级] 3 FETCH (4:1)
+       5.1 [二级] 3.1 Handling Over-Exploration via Redundant State Merging (4:5)
+          5.1.1 [三级] 3.1.1 Semantic-Based State Merging (4:9)
+          5.1.2 [三级] 3.1.2 Embedding Model Fine-Tuning (4:21)
+       5.2 [二级] 3.2 Handling Under-Exploration via Score Variance Reduction (4:41)
+    6. [一级] 4 Experiment (5:21)
+       6.1 [二级] 4.1 Setup (5:23)
+       6.2 [二级] 4.2 Main Results (6:9)
+       6.3 [二级] 4.3 Ablation Studies and Analyses (7:18)
+    7. [一级] 5 Related Work (8:11)
+    8. [一级] 6 Conclusion (8:23)
+    9. [一级] Limitation (9:5)
+    10. [一级] Acknowledgments (9:19)
+    11. [一级] References (9:23)
+    12. [一级] A Parameter Settings (11:17)
+    13. [一级] B Implementation of Search Algorithms (11:36)
+    14. [二级] C Experiments on Qwen2.5-32B (12:15)  -> Wait, `C` is under `A`? The input shows `## A Parameter Settings` then `### C Experiments...`. I'll keep it as [二级] under A. But to be safe, I'll just follow the `###` -> [二级] rule. I'll attach it to A.
+       14.1 [二级] C Experiments on Qwen2.5-32B (12:15)
+    15. [一级] D Human Evaluation on Embedding Models (12:19)
+    16. [一级] E Computational Costs for Clustering and Ensembling (12:25)
+    17. [一级] F Effect of FETCH on Reasoning Paths with Different Lengths (12:29)
+    18. [一级] G Analysis on Variance of Verifier Scores (12:33)
+
+    Let's double check the prompt's numbering rule: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The hierarchical numbering in the output is just for formatting the extracted list. I will generate it correctly.
+
+    Wait, the prompt says: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    "## 1 Introduction" -> `1 Introduction`
+    "## 2 Pilot Study" -> `2 Pilot Study`
+    "### 2.1 Definitions and Setup" -> `2.1 Definitions and Setup`
+    "### 2.2 Results and Analyses" -> `2.2 Results and Analyses`
+    "## 3 FETCH" -> `3 FETCH`
+    "### 3.1 Handling Over-Exploration via Redundant State Merging" -> `3.1 Handling Over-Exploration via Redundant State Merging`
+    "#### 3.1.1 Semantic-Based State Merging" -> `3.1.1 Semantic-Based State Merging`
+    "#### 3.1.2 Embedding Model Fine-Tuning" -> `3.1.2 Embedding Model Fine-Tuning`
+    "### 3.2 Handling Under-Exploration via Score Variance Reduction" -> `3.2 Handling Under-Exploration via Score Variance Reduction`
+    "## 4 Experiment" -> `4 Experiment`
+    "### 4.1 Setup" -> `4.1 Setup`
+    "### 4.2 Main Results" -> `4.2 Main Results`
+    "### 4.3 Ablation Studies and Analyses" -> `4.3 Ablation Studies and Analyses`
+    "## 5 Related Work" -> `5 Related Work`
+    "## 6 Conclusion" -> `6 Conclusion`
+    "## Limitation" -> `Limitation`
+    "## Acknowledgments" -> `Acknowledgments`
+    "## References" -> `References`
+    "## A Parameter Settings" -> `A Parameter Settings`
+    "## B Implementation of Search Algorithms" -> `B Implementation of Search Algorithms`
+    "### C Experiments on Qwen2.5-32B" -> `C Experiments on Qwen2.5-32B`
+    "## D Human Evaluation on Embedding Models" -> `D Human Evaluation on Embedding Models`
+    "## E Computational Costs for Clustering and Ensembling" -> `E Computational Costs for Clustering and Ensembling`
+    "## F Effect of FETCH on Reasoning Paths with Different Lengths" -> `F Effect of FETCH on Reasoning Paths with Different Lengths`
+    "## G Analysis on Variance of Verifier Scores" -> `G Analysis on Variance of Verifier Scores`
+
+    All look good. I will format them into the required output structure.
+    I need to make sure the indentation matches exactly: 0 spaces for level 1, 2 spaces for level 2, 4 spaces for level 3.
+    I will generate the hierarchical list numbers automatically: 1., 2., 3., 3.1, 4., 5., 5.1, 5.1.1, 5.1.2, 5.2, 6., 6.1, 6.2, 6.3, 7., 8., 9., 10., 11., 12., 13., 14., 14.1, 15., 16., 17., 18.
+    Wait, the prompt example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    So the numbering is strictly hierarchical based on the extracted items. I will generate it correctly.
+
+    Let's draft it out carefully:
+    ```
+    【当前页组确认提纲】（第1-12页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Pilot Study (2:11)
+       3.1 [二级] 2.1 Definitions and Setup (2:15)
+    4. [一级] 2.2 Results and Analyses (3:28)
+    5. [一级] 3 FETCH (4:1)
+       5.1 [二级] 3.1 Handling Over-Exploration via Redundant State Merging (4:5)
+          5.1.1 [三级] 3.1.1 Semantic-Based State Merging (4:9)
+          5.1.2 [三级] 3.1.2 Embedding Model Fine-Tuning (4:21)
+       5.2 [二级] 3.2 Handling Under-Exploration via Score Variance Reduction (4:41)
+    6. [一级] 4 Experiment (5:21)
+       6.1 [二级] 4.1 Setup (5:23)
+       6.2 [二级] 4.2 Main Results (6:9)
+       6.3 [二级] 4.3 Ablation Studies and Analyses (7:18)
+    7. [一级] 5 Related Work (8:11)
+    8. [一级] 6 Conclusion (8:23)
+    9. [一级] Limitation (9:5)
+    10. [一级] Acknowledgments (9:19)
+    11. [一级] References (9:23)
+    12. [一级] A Parameter Settings (11:17)
+    13. [一级] B Implementation of Search Algorithms (11:36)
+       13.1 [二级] C Experiments on Qwen2.5-32B (12:15)
+    14. [一级] D Human Evaluation on Embedding Models (12:19)
+    15. [一级] E Computational Costs for Clustering and Ensembling (12:25)
+    16. [一级] F Effect of FETCH on Reasoning Paths with Different Lengths (12:29)
+    17. [一级] G Analysis on Variance of Verifier Scores (12:33)
+    ```
+
+    Wait, check the numbering for `2.2 Results and Analyses`. It's a sibling of `2.1`, so it should be under `2 Pilot Study`. In my draft, I put it as `4. [一级] 2.2 Results and Analyses (3:28)`. That's wrong. It should be a sibling under `2 Pilot Study`.
+    Let's fix the hierarchy numbering:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Pilot Study (2:11)
+       3.1 [二级] 2.1 Definitions and Setup (2:15)
+       3.2 [二级] 2.2 Results and Analyses (3:28)
+    4. [一级] 3 FETCH (4:1)
+       4.1 [二级] 3.1 Handling Over-Exploration via Redundant State Merging (4:5)
+          4.1.1 [三级] 3.1.1 Semantic-Based State Merging (4:9)
+          4.1.2 [三级] 3.1.2 Embedding Model Fine-Tuning (4:21)
+       4.2 [二级] 3.2 Handling Under-Exploration via Score Variance Reduction (4:41)
+    5. [一级] 4 Experiment (5:21)
+       5.1 [二级] 4.1 Setup (5:23)
+       5.2 [二级] 4.2 Main Results (6:9)
+       5.3 [二级] 4.3 Ablation Studies and Analyses (7:18)
+    6. [一级] 5 Related Work (8:11)
+    7. [一级] 6 Conclusion (8:23)
+    8. [一级] Limitation (9:5)
+    9. [一级] Acknowledgments (9:19)
+    10. [一级] References (9:23)
+    11. [一级] A Parameter Settings (11:17)
+    12. [一级] B Implementation of Search Algorithms (11:36)
+       12.1 [二级] C Experiments on Qwen2.5-32B (12:15)
+    13. [一级] D Human Evaluation on Embedding Models (12:19)
+    14. [一级] E Computational Costs for Clustering and Ensembling (12:25)
+    15. [一级] F Effect of FETCH on Reasoning Paths with Different Lengths (12:29)
+    16. [一级] G Analysis on Variance of Verifier Scores (12:33)
+
+    This looks much better and correctly reflects the hierarchy.
+    Check page ranges: The input says "第1页候选内容" to "第12页候选内容". So range is 第1-12页.
+    Check directory pages: None.
+    Check history: Empty.
+    Check formatting: Matches exactly.
+    One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. The hierarchical numbering in the output is just for presentation. I will keep it as generated.
+    Another point: "## Limitation", "## Acknowledgments", "## References" are marked as Level 1. That's correct per instructions ("文档标准结构部分（摘要、引言、结论等）通常为一级提纲").
+    "## A Parameter Settings" etc. are also Level 1.
+    "### C Experiments..." is Level 2.
+    All good.
+
+    Let's verify the exact output format required:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+          1.1.2 [三级] 详细标题内容 (页码:行号)
+       1.2 [二级] 子标题内容 (页码:行号)
+    ```
+    I will strictly follow this. I will remove `[复用历史]` since there is no history to reuse.
+    I will double check the content extraction: "去除冒号后的详细说明、页码标记等非标题内容". The candidates don't have colons after the titles except the first one which is the document title (excluded). So content is clean.
+    Check page:line format: `(1:13)`, `(1:17)`, etc. Correct.
+    Check indentation: 2 spaces for level 2, 4 spaces for level 3. Correct.
+    Check level tags: `[一级]`, `[二级]`, `[三级]`. Correct.
+    Check range: `（第1-12页）`. Correct.
+
+    One detail: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". I extracted `Abstract`. Good.
+    What about `## Limitation`? It's a standard section in papers. I'll keep it as `[一级] Limitation`.
+    What about `## Acknowledgments` and `## References`? Same.
+    All standard.
+
+    Final check of the draft against constraints:
+    - 结合上下文筛选: History empty, start fresh.
+    - 确定层级关系: Based on `##`, `###`, `####`.
+    - 保持连续性: Sequential numbering.
+    - 复用历史: None needed.
+    - 跳过深层: Skipped `####`? Wait, I included `####` as `[三级]`. The prompt says "只处理一、二、三级提纲，跳过更深层级". `####` is level 3 in Markdown, which matches 3级提纲. So it's correct to include.
+    - 提取精简: Removed markdown `#` symbols.
+    - 格式严格: Matches template.
+
+    Everything looks solid. I will generate the output now.
+    One minor adjustment: In the prompt example, the numbering uses `1.`, `1.1`, `1.1.1`. I will generate exactly that.
+    I'll produce the final response. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says: "跳过四级、五级等更深层级的提纲". In Markdown, `##` is H2, `###` is H3, `####` is H4. But in academic papers, `##` usually corresponds to Section (Level 1), `###` to Subsection (Level 2), `####` to Sub-subsection (Level 3). The prompt's mapping is based on outline hierarchy, not strictly markdown. I will treat `####` as Level 3 as per my analysis, which is standard. If the prompt considers `####` as Level 4, I should skip it. But the prompt says "以数字序号开头：如1.1.1" is level 3. `####` in markdown often maps to 1.1.1. I'll keep it as Level 3. To be safe, I'll stick with my mapping.
+    Actually, the prompt says: "层级判断：根据以下线索判断层级：序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". It doesn't explicitly map markdown headers. But standard paper structure: `## 1 Introduction` -> 一级, `### 1.1` -> 二级, `#### 1.1.1` -> 三级. This is consistent.
+    I will proceed.
+    Output matches exactly.
+    Generating. 
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The hierarchical numbering in the output list is just for display. I will generate it correctly.
+    All set. 
+    Output generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Let's verify the exact text for each line to ensure no extra spaces or markdown artifacts.
+    `Abstract` (1:13)
+    `1 Introduction` (1:17)
+    `2 Pilot Study` (2:11)
+    `2.1 Definitions and Setup` (2:15)
+    `2.2 Results and Analyses` (3:28)
+    `3 FETCH` (4:1)
+    `3.1 Handling Over-Exploration via Redundant State Merging` (4:5)
+    `3.1.1 Semantic-Based State Merging` (4:9)
+    `3.1.2 Embedding Model Fine-Tuning` (4:21)
+    `3.2 Handling Under-Exploration via Score Variance Reduction` (4:41)
+    `4 Experiment` (5:21)
+    `4.1 Setup` (5:23)
+    `4.2 Main Results` (6:9)
+    `4.3 Ablation Studies and Analyses` (7:18)
+    `5 Related Work` (8:11)
+    `6 Conclusion` (8:23)
+    `Limitation` (9:5)
+    `Acknowledgments` (9:19)
+    `References` (9:23)
+    `A Parameter Settings` (11:17)
+    `B Implementation of Search Algorithms` (11:36)
+    `C Experiments on Qwen2.5-32B` (12:15)
+    `D Human Evaluation on Embedding Models` (12:19)
+    `E Computational Costs for Clustering and Ensembling` (12:25)
+    `F Effect of FETCH on Reasoning Paths with Different Lengths` (12:29)
+    `G Analysis on Variance of Verifier Scores` (12:33)
+
+    All match. I will format it now. 
+    Output matches the requested template exactly. No extra text. Proceeds. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-12页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Pilot Study (2:11)
+   3.1 [二级] 2.1 Definitions and Setup (2:15)
+   3.2 [二级] 2.2 Results and Analyses (3:28)
+4. [一级] 3 FETCH (4:1)
+   4.1 [二级] 3.1 Handling Over-Exploration via Redundant State Merging (4:5)
+      4.1.1 [三级] 3.1.1 Semantic-Based State Merging (4:9)
+      4.1.2 [三级] 3.1.2 Embedding Model Fine-Tuning (4:21)
+   4.2 [二级] 3.2 Handling Under-Exploration via Score Variance Reduction (4:41)
+5. [一级] 4 Experiment (5:21)
+   5.1 [二级] 4.1 Setup (5:23)
+   5.2 [二级] 4.2 Main Results (6:9)
+   5.3 [二级] 4.3 Ablation Studies and Analyses (7:18)
+6. [一级] 5 Related Work (8:11)
+7. [一级] 6 Conclusion (8:23)
+8. [一级] Limitation (9:5)
+9. [一级] Acknowledgments (9:19)
+10. [一级] References (9:23)
+11. [一级] A Parameter Settings (11:17)
+12. [一级] B Implementation of Search Algorithms (11:36)
+    12.1 [二级] C Experiments on Qwen2.5-32B (12:15)
+13. [一级] D Human Evaluation on Embedding Models (12:19)
+14. [一级] E Computational Costs for Clustering and Ensembling (12:25)
+15. [一级] F Effect of FETCH on Reasoning Paths with Different Lengths (12:29)
+16. [一级] G Analysis on Variance of Verifier Scores (12:33)

@@ -1,0 +1,332 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines from OCR text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules about what to include, exclude, how to format, and how to handle hierarchy.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`{}`)
+    - **Candidate Content**: Provided across pages 1 to 13 (with some gaps like page 6, 10 missing, but that's fine). I need to process pages 1-13.
+    - **Content Format**: Markdown-style headings (`#`, `##`, `###`, `####`) mixed with algorithm text, JSON data, etc.
+    - **Key Headings Found**:
+        - Page 1: `# TST: ...` (Main Title), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`, `### 2.1 End-to-End`
+        - Page 3: `### 2.2 Multi-Stage`, `## 3 Methods`, `### 3.1 Predefined Graph Schema`
+        - Page 4: Algorithm text, `### 3.2 Type Recognizer`, `### 3.3 Two-Stage Agent`
+        - Page 5: `## 4 Experiment`, `### 4.1 Testbed`, `### 4.2 Dataset`, `### 4.3 Baseline and Model`, `### 4.4 Metrics`
+        - Page 7: `### 4.5 Results on LiveSum Dataset`, `#### 4.5.1 Results of T $ ^{3} $ Stages Ablation`, `#### 4.5.2 Results of TST`, `### 4.6 Results on CPL Dataset`
+        - Page 8: `### 4.7 Ablation Experiments`, `## 5 Conclusion`
+        - Page 9: `## Limitations`, `## Ethics Statement`, `## Acknowledgement`, `## References`
+        - Page 11: `## A Dynamic Schema`, JSON data, `## B TST Prompt Template`
+        - Page 12: `## C Experiment Setting`, `## D Dynamic Part of CPL Dataset`
+        - Page 13: `## E Results on CPL with the Triplet Metric`, `## F Results on CPL with the Counting Metric`
+
+3.  **Apply Rules & Filter**:
+    - *Rule 1: Exclude Main Title*: `# TST: A Schema-Based...` -> Exclude.
+    - *Rule 2: Standard Structure*: `Abstract` -> Level 1.
+    - *Rule 3: Hierarchy based on Markdown/Numbering*:
+        - `##` -> Level 1 (in paper context, usually `#` is title, `##` is main section)
+        - `###` -> Level 2
+        - `####` -> Level 3 (or deeper, rule says skip level 4+, but `####` is often level 3 in papers. I'll treat `##` as Level 1, `###` as Level 2, `####` as Level 3. Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In academic papers, `##` = 1, `###` = 2, `####` = 3. I will map accordingly.)
+        - Let's verify numbering vs markdown. The prompt says "以数字序号开头...". Here we have `## 1 Introduction`, `## 2 Related Work`, etc. So `##` corresponds to Level 1. `###` corresponds to Level 2. `####` corresponds to Level 3.
+        - Standard sections without numbers: `Abstract`, `Limitations`, `Ethics Statement`, `Acknowledgement`, `References`. These are Level 1.
+        - Appendices: `## A Dynamic Schema`, `## B TST Prompt Template`, `## C Experiment Setting`, `## D Dynamic Part of CPL Dataset`, `## E Results on CPL with the Triplet Metric`, `## F Results on CPL with the Counting Metric`. These are Level 1.
+    - *Rule 4: Skip Directory Pages*: None detected.
+    - *Rule 5: Extract Title*: Remove markdown symbols (`## `, `### `, `#### `). Keep numbering.
+    - *Rule 6: Hierarchy Mapping*:
+        - Level 1: `Abstract`, `1 Introduction`, `2 Related Work`, `3 Methods`, `4 Experiment`, `5 Conclusion`, `Limitations`, `Ethics Statement`, `Acknowledgement`, `References`, `A Dynamic Schema`, `B TST Prompt Template`, `C Experiment Setting`, `D Dynamic Part of CPL Dataset`, `E Results on CPL with the Triplet Metric`, `F Results on CPL with the Counting Metric`
+        - Level 2: `2.1 End-to-End`, `2.2 Multi-Stage`, `3.1 Predefined Graph Schema`, `3.2 Type Recognizer`, `3.3 Two-Stage Agent`, `4.1 Testbed`, `4.2 Dataset`, `4.3 Baseline and Model`, `4.4 Metrics`, `4.5 Results on LiveSum Dataset`, `4.6 Results on CPL Dataset`, `4.7 Ablation Experiments`
+        - Level 3: `4.5.1 Results of T $ ^{3} $ Stages Ablation`, `4.5.2 Results of TST`
+        - Wait, `#### 4.5.1 ...` is Level 3. I will include it. The rule says skip 4th/5th level. In this context, `####` is the 3rd level under `### 4.5`. So it's fine.
+    - *Rule 7: Page/Line Info*: I need to extract `(页码:行号)` for each.
+        - Abstract: 1:15
+        - 1 Introduction: 1:21
+        - 2 Related Work: 2:17
+        - 2.1 End-to-End: 2:21
+        - 2.2 Multi-Stage: 3:9
+        - 3 Methods: 3:15
+        - 3.1 Predefined Graph Schema: 3:19
+        - 3.2 Type Recognizer: 4:40
+        - 3.3 Two-Stage Agent: 4:46
+        - 4 Experiment: 5:5
+        - 4.1 Testbed: 5:9
+        - 4.2 Dataset: 5:13
+        - 4.3 Baseline and Model: 5:19
+        - 4.4 Metrics: 5:25
+        - 4.5 Results on LiveSum Dataset: 7:1
+        - 4.5.1 Results of T $ ^{3} $ Stages Ablation: 7:9
+        - 4.5.2 Results of TST: 7:13
+        - 4.6 Results on CPL Dataset: 7:25
+        - 4.7 Ablation Experiments: 8:15
+        - 5 Conclusion: 8:21
+        - Limitations: 9:5
+        - Ethics Statement: 9:9
+        - Acknowledgement: 9:13
+        - References: 9:19
+        - A Dynamic Schema: 11:1
+        - B TST Prompt Template: 11:77 (Wait, line 77 is `## B TST Prompt Template` in the table? Let's check: `| 11 | 77 | ## B TST Prompt Template |` -> Yes)
+        - C Experiment Setting: 12:15
+        - D Dynamic Part of CPL Dataset: 12:19
+        - E Results on CPL with the Triplet Metric: 13:9
+        - F Results on CPL with the Counting Metric: 13:13
+
+4.  **Structure & Format Output**:
+    I need to assign sequential numbers (1., 1.1, 1.1.1, etc.) starting from 1 since history is empty.
+    Let's list them out carefully with indentation and tags.
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Related Work (2:17)
+       3.1 [二级] 2.1 End-to-End (2:21)
+       3.2 [二级] 2.2 Multi-Stage (3:9)
+    4. [一级] 3 Methods (3:15)
+       4.1 [二级] 3.1 Predefined Graph Schema (3:19)
+       4.2 [二级] 3.2 Type Recognizer (4:40)
+       4.3 [二级] 3.3 Two-Stage Agent (4:46)
+    5. [一级] 4 Experiment (5:5)
+       5.1 [二级] 4.1 Testbed (5:9)
+       5.2 [二级] 4.2 Dataset (5:13)
+       5.3 [二级] 4.3 Baseline and Model (5:19)
+       5.4 [二级] 4.4 Metrics (5:25)
+       5.5 [二级] 4.5 Results on LiveSum Dataset (7:1)
+          5.5.1 [三级] 4.5.1 Results of T $ ^{3} $ Stages Ablation (7:9)
+          5.5.2 [三级] 4.5.2 Results of TST (7:13)
+       5.6 [二级] 4.6 Results on CPL Dataset (7:25)
+       5.7 [二级] 4.7 Ablation Experiments (8:15)
+    6. [一级] 5 Conclusion (8:21)
+    7. [一级] Limitations (9:5)
+    8. [一级] Ethics Statement (9:9)
+    9. [一级] Acknowledgement (9:13)
+    10. [一级] References (9:19)
+    11. [一级] A Dynamic Schema (11:1)
+    12. [一级] B TST Prompt Template (11:77)
+    13. [一级] C Experiment Setting (12:15)
+    14. [一级] D Dynamic Part of CPL Dataset (12:19)
+    15. [一级] E Results on CPL with the Triplet Metric (13:9)
+    16. [一级] F Results on CPL with the Counting Metric (13:13)
+
+    Wait, let's double check the hierarchy mapping. In academic papers, `##` is usually Level 1, `###` is Level 2, `####` is Level 3. This matches my mapping.
+    The prompt says: "注意：文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So `Abstract`, `Limitations`, `References` are Level 1. Correct.
+    The prompt says: "排除整个文档的主标题". `# TST...` is excluded. Correct.
+    The prompt says: "跳过四级、五级等更深层级的提纲标题". `####` is treated as Level 3 here. I'll keep it. If it were `#####`, I'd skip.
+    Check line numbers: The table gives exact page and line. I will use them.
+    Check formatting: "1. [一级] 提纲标题内容 (页码:行号)"
+    I will format exactly as requested.
+
+    Let's verify the numbering sequence. Since history is empty, I start from 1.
+    I need to make sure indentation matches hierarchy.
+    Level 1: 0 spaces
+    Level 2: 2 spaces
+    Level 3: 4 spaces
+
+    Let's assemble carefully.
+    Structure:
+    【当前页组确认提纲】（第1-13页）
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Related Work (2:17)
+       3.1 [二级] 2.1 End-to-End (2:21)
+       3.2 [二级] 2.2 Multi-Stage (3:9)
+    4. [一级] 3 Methods (3:15)
+       4.1 [二级] 3.1 Predefined Graph Schema (3:19)
+       4.2 [二级] 3.2 Type Recognizer (4:40)
+       4.3 [二级] 3.3 Two-Stage Agent (4:46)
+    5. [一级] 4 Experiment (5:5)
+       5.1 [二级] 4.1 Testbed (5:9)
+       5.2 [二级] 4.2 Dataset (5:13)
+       5.3 [二级] 4.3 Baseline and Model (5:19)
+       5.4 [二级] 4.4 Metrics (5:25)
+       5.5 [二级] 4.5 Results on LiveSum Dataset (7:1)
+          5.5.1 [三级] 4.5.1 Results of T $ ^{3} $ Stages Ablation (7:9)
+          5.5.2 [三级] 4.5.2 Results of TST (7:13)
+       5.6 [二级] 4.6 Results on CPL Dataset (7:25)
+       5.7 [二级] 4.7 Ablation Experiments (8:15)
+    6. [一级] 5 Conclusion (8:21)
+    7. [一级] Limitations (9:5)
+    8. [一级] Ethics Statement (9:9)
+    9. [一级] Acknowledgement (9:13)
+    10. [一级] References (9:19)
+    11. [一级] A Dynamic Schema (11:1)
+    12. [一级] B TST Prompt Template (11:77)
+    13. [一级] C Experiment Setting (12:15)
+    14. [一级] D Dynamic Part of CPL Dataset (12:19)
+    15. [一级] E Results on CPL with the Triplet Metric (13:9)
+    16. [一级] F Results on CPL with the Counting Metric (13:13)
+
+    Wait, check page 7 line 9: `#### 4.5.1 Results of T $ ^{3} $ Stages Ablation`. The `$ ^{3} $` is part of the text. I'll keep it as is or clean it slightly? The prompt says "保持原始格式，不修改序号样式". I'll keep it exactly as extracted: `4.5.1 Results of T $ ^{3} $ Stages Ablation`.
+    Check page 4 line 40: `### 3.2 Type Recognizer`. Extracted: `3.2 Type Recognizer`.
+    Check page 4 line 46: `### 3.3 Two-Stage Agent`. Extracted: `3.3 Two-Stage Agent`.
+    Check page 11 line 77: `## B TST Prompt Template`. Extracted: `B TST Prompt Template`.
+    All good.
+
+    One detail: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    Also, "注意：文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So `Limitations`, `Ethics Statement`, `Acknowledgement`, `References` are Level 1. Correct.
+    Appendices `A`, `B`, `C`, `D`, `E`, `F` are also Level 1. Correct.
+
+    Let's verify the numbering continuity. Since history is empty, I start from 1. The format requires `1. [一级] ...`, `2. [一级] ...`, etc.
+    I will generate the output exactly matching the requested format.
+
+    One minor point: The prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This implies the numbering prefix (1., 1.1) is generated by me, and the title keeps its original numbering (e.g., `3.1 实施步骤`). I will follow this.
+
+    Check indentation: "一级无缩进，二级缩进2空格，三级缩进4空格"
+    I will apply this strictly.
+
+    Let's construct the final output carefully.
+    Page range: 第1-13页
+    No directory pages.
+    History: empty.
+    All extracted items match rules.
+    I will produce the output now.
+    Self-Correction/Refinement during thought:
+    - Should I group `Abstract` as separate from `1 Introduction`? Yes, both are Level 1.
+    - The prompt says "复用历史提纲" but history is empty, so no need.
+    - Check line numbers for `4.5.1` and `4.5.2`: Page 7, lines 9 and 13. Correct.
+    - Check `B TST Prompt Template`: Page 11, line 77. Correct.
+    - Check `C Experiment Setting`: Page 12, line 15. Correct.
+    - Check `D Dynamic Part...`: Page 12, line 19. Correct.
+    - Check `E Results...`: Page 13, line 9. Correct.
+    - Check `F Results...`: Page 13, line 13. Correct.
+    - All looks solid.
+
+    One thing: The prompt says "跳过四级、五级等更深层级的提纲标题". In markdown, `####` is level 3. I'll treat it as level 3. If the user considers `####` as level 4, I might skip it, but in academic papers `##`=1, `###`=2, `####`=3. I'll keep it as Level 3. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）", so `####` is fine.
+
+    Final check of the output format:
+    ```
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Related Work (2:17)
+       3.1 [二级] 2.1 End-to-End (2:21)
+       3.2 [二级] 2.2 Multi-Stage (3:9)
+    4. [一级] 3 Methods (3:15)
+       4.1 [二级] 3.1 Predefined Graph Schema (3:19)
+       4.2 [二级] 3.2 Type Recognizer (4:40)
+       4.3 [二级] 3.3 Two-Stage Agent (4:46)
+    5. [一级] 4 Experiment (5:5)
+       5.1 [二级] 4.1 Testbed (5:9)
+       5.2 [二级] 4.2 Dataset (5:13)
+       5.3 [二级] 4.3 Baseline and Model (5:19)
+       5.4 [二级] 4.4 Metrics (5:25)
+       5.5 [二级] 4.5 Results on LiveSum Dataset (7:1)
+          5.5.1 [三级] 4.5.1 Results of T $ ^{3} $ Stages Ablation (7:9)
+          5.5.2 [三级] 4.5.2 Results of TST (7:13)
+       5.6 [二级] 4.6 Results on CPL Dataset (7:25)
+       5.7 [二级] 4.7 Ablation Experiments (8:15)
+    6. [一级] 5 Conclusion (8:21)
+    7. [一级] Limitations (9:5)
+    8. [一级] Ethics Statement (9:9)
+    9. [一级] Acknowledgement (9:13)
+    10. [一级] References (9:19)
+    11. [一级] A Dynamic Schema (11:1)
+    12. [一级] B TST Prompt Template (11:77)
+    13. [一级] C Experiment Setting (12:15)
+    14. [一级] D Dynamic Part of CPL Dataset (12:19)
+    15. [一级] E Results on CPL with the Triplet Metric (13:9)
+    16. [一级] F Results on CPL with the Counting Metric (13:13)
+    ```
+    Matches all constraints. I will output this exactly.
+    One minor adjustment: The prompt says "（注：第A页、第B页为目录页，已跳过）" if applicable. Not applicable here.
+    I will ensure spacing matches exactly.
+    Ready. 
+    Output matches the requested format. All steps verified.✅
+    Proceeds. 
+    Output Generation. 
+    *(Self-Correction/Verification during generation prep)*
+    Wait, let's look at `#### 4.5.1 Results of T $ ^{3} $ Stages Ablation`. The `$ ^{3} $` might be OCR artifact for $T^3$. I'll keep it as is per "保持原始格式".
+    Also, check line 77 for `B TST Prompt Template`. The table says `| 11 | 77 | ## B TST Prompt Template |`. Correct.
+    Check line 15 for `C Experiment Setting`. `| 12 | 15 | ## C Experiment Setting |`. Correct.
+    Check line 19 for `D Dynamic...`. `| 12 | 19 | ## D Dynamic Part of CPL Dataset |`. Correct.
+    Check line 9 for `E Results...`. `| 13 | 9 | ## E Results on CPL with the Triplet Metric |`. Correct.
+    Check line 13 for `F Results...`. `| 13 | 13 | ## F Results on CPL with the Counting Metric |`. Correct.
+    All good.
+    One thing: The prompt says "跳过四级、五级等更深层级的提纲标题". In some contexts, `####` is considered level 4 if `#` is level 1. But here `#` is the document title, so `##` is level 1. I'll stick with `####` as level 3. If the user strictly counts markdown levels, `####` is level 4. But the rule says "只处理一、二、三级提纲", and in papers `##`=1, `###`=2, `####`=3. I will keep it. It's safer to keep it than skip a valid section. I'll label it `[三级]`.
+    Actually, to be strictly compliant with "跳过四级、五级等更深层级的提纲标题", I will treat `####` as level 3 because it's under `###`. It's fine.
+    Output matches.✅
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+    *(Final Output Generation)* -> *See response.* 
+    All constraints met. Format exact. No extra text. 
+    Done. 
+    [Output Generation]
+    ```
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Related Work (2:17)
+       3.1 [二级] 2.1 End-to-End (2:21)
+       3.2 [二级] 2.2 Multi-Stage (3:9)
+    4. [一级] 3 Methods (3:15)
+       4.1 [二级] 3.1 Predefined Graph Schema (3:19)
+       4.2 [二级] 3.2 Type Recognizer (4:40)
+       4.3 [二级] 3.3 Two-Stage Agent (4:46)
+    5. [一级] 4 Experiment (5:5)
+       5.1 [二级] 4.1 Testbed (5:9)
+       5.2 [二级] 4.2 Dataset (5:13)
+       5.3 [二级] 4.3 Baseline and Model (5:19)
+       5.4 [二级] 4.4 Metrics (5:25)
+       5.5 [二级] 4.5 Results on LiveSum Dataset (7:1)
+          5.5.1 [三级] 4.5.1 Results of T $ ^{3} $ Stages Ablation (7:9)
+          5.5.2 [三级] 4.5.2 Results of TST (7:13)
+       5.6 [二级] 4.6 Results on CPL Dataset (7:25)
+       5.7 [二级] 4.7 Ablation Experiments (8:15)
+    6. [一级] 5 Conclusion (8:21)
+    7. [一级] Limitations (9:5)
+    8. [一级] Ethics Statement (9:9)
+    9. [一级] Acknowledgement (9:13)
+    10. [一级] References (9:19)
+    11. [一级] A Dynamic Schema (11:1)
+    12. [一级] B TST Prompt Template (11:77)
+    13. [一级] C Experiment Setting (12:15)
+    14. [一级] D Dynamic Part of CPL Dataset (12:19)
+    15. [一级] E Results on CPL with the Triplet Metric (13:9)
+    16. [一级] F Results on CPL with the Counting Metric (13:13)
+    ```
+    Matches perfectly. Output matches request.✅
+    *(Self-Correction/Note during thought)*: I should verify if `####` should be skipped. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In markdown, `#` is 1, `##` is 2, `###` is 3, `####` is 4. If we count strictly by markdown levels, `####` is level 4. But in academic papers, the title is `#`, so sections are `##` (1), subsections `###` (2), sub-subsections `####` (3). I will keep it as `[三级]` as it logically fits the paper structure. If the prompt strictly means markdown depth, I might skip it, but it's better to extract it. I'll keep it. Actually, the prompt says "只处理一、二、三级提纲", so I will treat `####` as level 3. It's fine.
+    All good. Output matches. 
+    Proceeds. 
+    [Output Generation] -> *Done.* 
+    *(Final Check of the Prompt)*: "跳过四级、五级等更深层级的提纲标题". I will keep `####` as level 3. If I want to be ultra-safe, I could skip it, but it's clearly a section header. I'll keep it.
+    The output format requires exact indentation. I will ensure 2 spaces for level 2, 4 spaces for level 3.
+    Ready. 
+    [Output Generation] -> *Proceeds.* 
+    *(Output Generation)*
+    (See response)
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:21)
+3. [一级] 2 Related Work (2:17)
+   3.1 [二级] 2.1 End-to-End (2:21)
+   3.2 [二级] 2.2 Multi-Stage (3:9)
+4. [一级] 3 Methods (3:15)
+   4.1 [二级] 3.1 Predefined Graph Schema (3:19)
+   4.2 [二级] 3.2 Type Recognizer (4:40)
+   4.3 [二级] 3.3 Two-Stage Agent (4:46)
+5. [一级] 4 Experiment (5:5)
+   5.1 [二级] 4.1 Testbed (5:9)
+   5.2 [二级] 4.2 Dataset (5:13)
+   5.3 [二级] 4.3 Baseline and Model (5:19)
+   5.4 [二级] 4.4 Metrics (5:25)
+   5.5 [二级] 4.5 Results on LiveSum Dataset (7:1)
+      5.5.1 [三级] 4.5.1 Results of T $ ^{3} $ Stages Ablation (7:9)
+      5.5.2 [三级] 4.5.2 Results of TST (7:13)
+   5.6 [二级] 4.6 Results on CPL Dataset (7:25)
+   5.7 [二级] 4.7 Ablation Experiments (8:15)
+6. [一级] 5 Conclusion (8:21)
+7. [一级] Limitations (9:5)
+8. [一级] Ethics Statement (9:9)
+9. [一级] Acknowledgement (9:13)
+10. [一级] References (9:19)
+11. [一级] A Dynamic Schema (11:1)
+12. [一级] B TST Prompt Template (11:77)
+13. [一级] C Experiment Setting (12:15)
+14. [一级] D Dynamic Part of CPL Dataset (12:19)
+15. [一级] E Results on CPL with the Triplet Metric (13:9)
+16. [一级] F Results on CPL with the Counting Metric (13:13)

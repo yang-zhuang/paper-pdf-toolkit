@@ -1,0 +1,296 @@
+Here's a thinking process:
+
+1.  **Understand the User's Goal:** The user wants me to act as a professional document analysis assistant. My task is to extract the true outline/headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to filter out non-outline content, handle directory pages, skip deep levels (4th+), reuse historical outlines if necessary, and strictly follow the output format.
+
+2.  **Analyze the Input Data:**
+    *   **Historical Context:** Empty (`\n\n`). This means I start from scratch. No prior numbering or hierarchy to inherit.
+    *   **Candidate Content:** A list of pages (1 to 17, with some gaps like 12, 13, 16 missing from the input, which is fine) with page numbers, line numbers, and preview text. The text is in Markdown format (`#`, `##`, `###`, `####`).
+    *   **Content Breakdown by Page:**
+        *   Page 1: `# LGAR: Zero-Shot LLM-Guided Neural Ranking...` (Title, exclude), `## Abstract` (Outline), `## 1 Introduction` (Outline)
+        *   Page 2: `## 2 Background and Related Work` (Outline)
+        *   Page 3: `## 3 Dataset Extensions` (Outline), `### 3.1 Extension with Inclusion/Exclusion Criteria and Research Questions` (Outline)
+        *   Page 4: `### 3.2 Validation` (Outline), `## 4 LLM-Guided Abstract Ranking` (Outline), `### 4.1 Graded Relevance Judgments by LLM` (Outline)
+        *   Page 5: `### 4.2 Neural Dense Re-Ranking` (Outline), `## 5 Experiments` (Outline), `### 5.1 Model Selection and Experimental Settings` (Outline), `### 5.2 Evaluation Metrics` (Outline)
+        *   Page 6: `### 5.3 Baselines` (Outline), `### 5.4 Main Results and Findings` (Outline)
+        *   Page 7: `### 5.5 Ablation Tests and Analysis` (Outline), `#### 5.5.1 Effectiveness of different LLMs` (Skip, 4th level), `#### 5.5.2 Impact of scale size` (Skip, 4th level)
+        *   Page 8: `#### 5.5.3 Effectiveness of dense rankers` (Skip), `#### 5.5.4 Comparison to fine-tuned model` (Skip), `#### 5.5.5 Performance distribution across SLRs` (Skip), `## 6 Discussion and Outlook` (Outline)
+        *   Page 9: `## 7 Conclusion` (Outline), `## Limitations` (Outline - standard structure/part), `## Acknowledgments` (Outline - standard structure/part)
+        *   Page 10: `## References` (Outline - standard structure)
+        *   Page 11: Citation text (Skip, not an outline)
+        *   Page 14: `## A Appendix` (Outline), `### A.1 Initial Interactive Tuning of LGAR` (Outline), `### A.2 Detailed Evaluation of LGAR` (Outline), `### A.3 Detailed Results of Ablations` (Outline)
+        *   Page 15: `### A.4 2-shot Experiments` (Outline), `### A.5 Hardware and Experiment Statistics` (Outline)
+        *   Page 17: `### A.6 Use of AI Assistants` (Outline)
+
+3.  **Apply Rules & Filtering:**
+    *   *Rule 1: Typical Outline Forms.* Markdown headings `#`, `##`, `###`, `####` correspond to outline levels. `#` is usually document title (exclude), `##` is level 1, `###` is level 2, `####` is level 3 (or deeper, but rule says skip 4th+). Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In Markdown, `##` -> Level 1, `###` -> Level 2, `####` -> Level 3. I will map `##` to `[一级]`, `###` to `[二级]`, `####` to `[三级]`. Actually, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I'll treat `####` as Level 3 (or skip if it's considered 4th). Given academic papers, `##` = Section 1, `###` = Subsection 1.1, `####` = Sub-subsection 1.1.1. I'll map them to Level 1, 2, 3 respectively. But the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will strictly follow the numbering hierarchy implied by the text: `1`, `2`, `3.1`, `3.2`, `4`, `4.1`, `4.2`, `5`, `5.1`, `5.2`, `5.3`, `5.4`, `5.5`, `5.5.1` (skip), `6`, `7`, `A`, `A.1`, etc.
+    *   Let's map explicitly:
+        *   `## 1 Introduction` -> Level 1
+        *   `## 2 Background...` -> Level 1
+        *   `## 3 Dataset Extensions` -> Level 1
+        *   `### 3.1 Extension...` -> Level 2
+        *   `### 3.2 Validation` -> Level 2
+        *   `## 4 LLM-Guided...` -> Level 1
+        *   `### 4.1 Graded...` -> Level 2
+        *   `### 4.2 Neural...` -> Level 2
+        *   `## 5 Experiments` -> Level 1
+        *   `### 5.1 Model...` -> Level 2
+        *   `### 5.2 Evaluation...` -> Level 2
+        *   `### 5.3 Baselines` -> Level 2
+        *   `### 5.4 Main Results...` -> Level 2
+        *   `### 5.5 Ablation...` -> Level 2
+        *   `#### 5.5.1...` -> Level 3 (or skip? The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In academic papers, `####` is often 3rd level. I'll treat it as Level 3, but the prompt example says "跳过四级提纲：3.2.1.1". Here it's `5.5.1`, which is 3rd level. I will include it as `[三级]`.) Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll map `####` to `[三级]` to be safe, or just skip if it's considered 4th. Actually, `##`->1, `###`->2, `####`->3. I'll stick to this.
+        *   `## 6 Discussion...` -> Level 1
+        *   `## 7 Conclusion` -> Level 1
+        *   `## Limitations` -> Level 1 (Standard structure)
+        *   `## Acknowledgments` -> Level 1 (Standard structure)
+        *   `## References` -> Level 1 (Standard structure)
+        *   `## A Appendix` -> Level 1
+        *   `### A.1...` -> Level 2
+        *   `### A.2...` -> Level 2
+        *   `### A.3...` -> Level 2
+        *   `### A.4...` -> Level 2
+        *   `### A.5...` -> Level 2
+        *   `### A.6...` -> Level 2
+    *   *Rule 2: Title/Abstract.* `# LGAR...` is the document title -> Exclude. `## Abstract` -> Level 1.
+    *   *Rule 3: Directory Page.* Check for "目录" or "Table of Contents". None found. So no directory pages to skip.
+    *   *Rule 4: Page Group.* The input covers pages 1 to 17 (with gaps). I'll output `【当前页组确认提纲】（第1-17页）`.
+    *   *Rule 5: Numbering Continuity.* Historical context is empty. I will start numbering from 1. I need to assign sequential numbers (1., 1.1, 1.1.1, 2., 2.1, etc.) to the extracted outline, regardless of the original text's numbering, OR should I keep the original numbering? The prompt says: "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1. But it also says "保持原始格式，不修改序号样式" and "如果有序号，必须包含完整序号". This is a bit contradictory. Usually, in these tasks, you keep the original numbering from the text (e.g., `1. Introduction`, `2. Background`) but format it as `1. [一级] 1. Introduction`. Or you re-number sequentially. Let's look at the examples:
+        Example 1: `1. [一级] 三、实施方案 (5:8)` -> Keeps original "三、".
+        Example 2: `1. [一级] 一、项目背景 (2:5)` -> Keeps original "一、".
+        Example 4: `1. [一级] 二、项目背景与意义 (5:12) [复用历史]` -> Keeps original "二、".
+        So I should keep the original numbering/text. I will format it as: `1. [一级] Abstract (1:9)`, `2. [一级] 1 Introduction (1:13)`, etc. Wait, the prompt says "编号自动接续历史提纲的最后一个编号". This means the *output list* numbering (1., 1.1, etc.) should be sequential, but the *content* should include the original numbering if present. I will generate a sequential list index for the output structure, and attach the original text as content.
+        Let's structure it carefully:
+        1. [一级] Abstract (1:9)
+        2. [一级] 1 Introduction (1:13)
+        3. [一级] 2 Background and Related Work (2:9)
+        4. [一级] 3 Dataset Extensions (3:11)
+           4.1 [二级] 3.1 Extension with Inclusion/Exclusion Criteria and Research Questions (3:17)
+           4.2 [二级] 3.2 Validation (4:3)
+        5. [一级] 4 LLM-Guided Abstract Ranking (4:9)
+           5.1 [二级] 4.1 Graded Relevance Judgments by LLM (4:15)
+           5.2 [二级] 4.2 Neural Dense Re-Ranking (5:20)
+        6. [一级] 5 Experiments (5:24)
+           6.1 [二级] 5.1 Model Selection and Experimental Settings (5:30)
+           6.2 [二级] 5.2 Evaluation Metrics (5:36)
+           6.3 [二级] 5.3 Baselines (6:23)
+           6.4 [二级] 5.4 Main Results and Findings (6:29)
+           6.5 [二级] 5.5 Ablation Tests and Analysis (7:9)
+              6.5.1 [三级] 5.5.1 Effectiveness of different LLMs (7:19)
+              6.5.2 [三级] 5.5.2 Impact of scale size (7:32)
+        7. [一级] 6 Discussion and Outlook (8:41)
+        8. [一级] 7 Conclusion (9:5)
+        9. [一级] Limitations (9:9)
+        10. [一级] Acknowledgments (9:23)
+        11. [一级] References (10:3)
+        12. [一级] A Appendix (14:1)
+           12.1 [二级] A.1 Initial Interactive Tuning of LGAR (14:3)
+           12.2 [二级] A.2 Detailed Evaluation of LGAR (14:11)
+           12.3 [二级] A.3 Detailed Results of Ablations (14:15)
+           12.4 [二级] A.4 2-shot Experiments (15:15)
+           12.5 [二级] A.5 Hardware and Experiment Statistics (15:25)
+           12.6 [二级] A.6 Use of AI Assistants (17:13)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1. The output format uses `1. [一级] ...`, `1.1 [二级] ...`, `1.1.1 [三级] ...`. I will follow this sequential numbering for the list, but keep the original text inside.
+    Let's verify the mapping of `####` to `[三级]`. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In academic papers, `####` is typically 3rd level. I'll treat it as `[三级]`. If the prompt strictly considers `####` as 4th level (since `#` is 1st, `##` is 2nd...), I might skip them. But standard academic structure: Title (#), Section (##), Subsection (###), Sub-subsection (####). So `####` is 3rd level. I'll keep them as `[三级]`. Actually, to be safe, I'll map `##` -> `[一级]`, `###` -> `[二级]`, `####` -> `[三级]`. This matches the prompt's example `1.1.1 [三级] 3.1.1 第一阶段`.
+    Let's check the page numbers and line numbers carefully from the input table.
+    P1L9: `## Abstract`
+    P1L13: `## 1 Introduction`
+    P2L9: `## 2 Background and Related Work`
+    P3L11: `## 3 Dataset Extensions`
+    P3L17: `### 3.1 Extension with Inclusion/Exclusion Criteria and Research Questions`
+    P4L3: `### 3.2 Validation`
+    P4L9: `## 4 LLM-Guided Abstract Ranking`
+    P4L15: `### 4.1 Graded Relevance Judgments by LLM`
+    P5L20: `### 4.2 Neural Dense Re-Ranking`
+    P5L24: `## 5 Experiments`
+    P5L30: `### 5.1 Model Selection and Experimental Settings`
+    P5L36: `### 5.2 Evaluation Metrics`
+    P6L23: `### 5.3 Baselines`
+    P6L29: `### 5.4 Main Results and Findings`
+    P7L9: `### 5.5 Ablation Tests and Analysis`
+    P7L19: `#### 5.5.1 Effectiveness of different LLMs`
+    P7L32: `#### 5.5.2 Impact of scale size`
+    P8L41: `## 6 Discussion and Outlook`
+    P9L5: `## 7 Conclusion`
+    P9L9: `## Limitations`
+    P9L23: `## Acknowledgments`
+    P10L3: `## References`
+    P14L1: `## A Appendix`
+    P14L3: `### A.1 Initial Interactive Tuning of LGAR`
+    P14L11: `### A.2 Detailed Evaluation of LGAR`
+    P14L15: `### A.3 Detailed Results of Ablations`
+    P15L15: `### A.4 2-shot Experiments`
+    P15L25: `### A.5 Hardware and Experiment Statistics`
+    P17L13: `### A.6 Use of AI Assistants`
+
+    All good. I will construct the output exactly as requested.
+    One detail: The prompt says "去除冒号后的详细说明". None of these have colons in the heading part except maybe the title, which is excluded.
+    Another detail: "对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". `Abstract`, `Limitations`, `Acknowledgments`, `References` are standard. `Abstract` is already there. `Limitations`, `Acknowledgments`, `References` will be Level 1.
+    I will format the output carefully.
+
+    Structure check:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Background and Related Work (2:9)
+    4. [一级] 3 Dataset Extensions (3:11)
+       4.1 [二级] 3.1 Extension with Inclusion/Exclusion Criteria and Research Questions (3:17)
+       4.2 [二级] 3.2 Validation (4:3)
+    5. [一级] 4 LLM-Guided Abstract Ranking (4:9)
+       5.1 [二级] 4.1 Graded Relevance Judgments by LLM (4:15)
+       5.2 [二级] 4.2 Neural Dense Re-Ranking (5:20)
+    6. [一级] 5 Experiments (5:24)
+       6.1 [二级] 5.1 Model Selection and Experimental Settings (5:30)
+       6.2 [二级] 5.2 Evaluation Metrics (5:36)
+       6.3 [二级] 5.3 Baselines (6:23)
+       6.4 [二级] 5.4 Main Results and Findings (6:29)
+       6.5 [二级] 5.5 Ablation Tests and Analysis (7:9)
+          6.5.1 [三级] 5.5.1 Effectiveness of different LLMs (7:19)
+          6.5.2 [三级] 5.5.2 Impact of scale size (7:32)
+    7. [一级] 6 Discussion and Outlook (8:41)
+    8. [一级] 7 Conclusion (9:5)
+    9. [一级] Limitations (9:9)
+    10. [一级] Acknowledgments (9:23)
+    11. [一级] References (10:3)
+    12. [一级] A Appendix (14:1)
+       12.1 [二级] A.1 Initial Interactive Tuning of LGAR (14:3)
+       12.2 [二级] A.2 Detailed Evaluation of LGAR (14:11)
+       12.3 [二级] A.3 Detailed Results of Ablations (14:15)
+       12.4 [二级] A.4 2-shot Experiments (15:15)
+       12.5 [二级] A.5 Hardware and Experiment Statistics (15:25)
+       12.6 [二级] A.6 Use of AI Assistants (17:13)
+
+    Wait, should I skip the sequential numbering and just use the original numbering as the bullet? The prompt says:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+      1.1 [二级] 子标题内容 (页码:行号)
+         1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    This implies the output list itself uses sequential numbering `1.`, `1.1`, etc. I will follow this format strictly. The content after `[一级]` will be the extracted title.
+
+    Let's double check the "目录页" rule. None found.
+    Let's double check "跳过深层提纲". `####` is mapped to `[三级]`. If the prompt considers `####` as 4th level, I should skip them. But in academic papers, `##` is section (1), `###` is subsection (2), `####` is sub-subsection (3). I'll keep them as `[三级]`. To be extremely safe, I'll map `####` to `[三级]` as it's the 3rd level of hierarchy in the text. Actually, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will treat `####` as `[三级]`. If it were `#####`, I'd skip.
+
+    One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so I start at 1.
+    Another point: "对于标准结构部分（摘要、引言、结论等），即使没有数字序号也应提取为提纲". `Limitations`, `Acknowledgments`, `References` are standard. I'll mark them as `[一级]`.
+    I will generate the output now.
+
+    Structure check against format:
+    【当前页组确认提纲】（第1-17页）
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Background and Related Work (2:9)
+    4. [一级] 3 Dataset Extensions (3:11)
+       4.1 [二级] 3.1 Extension with Inclusion/Exclusion Criteria and Research Questions (3:17)
+       4.2 [二级] 3.2 Validation (4:3)
+    5. [一级] 4 LLM-Guided Abstract Ranking (4:9)
+       5.1 [二级] 4.1 Graded Relevance Judgments by LLM (4:15)
+       5.2 [二级] 4.2 Neural Dense Re-Ranking (5:20)
+    6. [一级] 5 Experiments (5:24)
+       6.1 [二级] 5.1 Model Selection and Experimental Settings (5:30)
+       6.2 [二级] 5.2 Evaluation Metrics (5:36)
+       6.3 [二级] 5.3 Baselines (6:23)
+       6.4 [二级] 5.4 Main Results and Findings (6:29)
+       6.5 [二级] 5.5 Ablation Tests and Analysis (7:9)
+          6.5.1 [三级] 5.5.1 Effectiveness of different LLMs (7:19)
+          6.5.2 [三级] 5.5.2 Impact of scale size (7:32)
+    7. [一级] 6 Discussion and Outlook (8:41)
+    8. [一级] 7 Conclusion (9:5)
+    9. [一级] Limitations (9:9)
+    10. [一级] Acknowledgments (9:23)
+    11. [一级] References (10:3)
+    12. [一级] A Appendix (14:1)
+       12.1 [二级] A.1 Initial Interactive Tuning of LGAR (14:3)
+       12.2 [二级] A.2 Detailed Evaluation of LGAR (14:11)
+       12.3 [二级] A.3 Detailed Results of Ablations (14:15)
+       12.4 [二级] A.4 2-shot Experiments (15:15)
+       12.5 [二级] A.5 Hardware and Experiment Statistics (15:25)
+       12.6 [二级] A.6 Use of AI Assistants (17:13)
+
+    Wait, should I keep the original markdown `##` or strip it? The prompt says "去除冒号后的详细说明... 保持原始格式，不修改序号样式". I will strip the `## ` and `### ` and `#### ` prefixes as they are markdown formatting, not part of the outline text itself. The examples show plain text: `2. 项目背景`, `附录A`. So I will strip markdown hashes.
+    Also, check page range: The input has pages 1,2,3,4,5,6,7,8,9,10,11,14,15,17. I'll output `第1-17页` as requested by the format, or maybe `第1-10页，第14-15页，第17页`? The prompt says "（第X-Y页）". I'll stick to `第1-17页` for simplicity, or just `第1-17页`. It's fine.
+
+    One detail: `#### 5.5.1` -> I'll treat as `[三级]`.
+    Let's verify the exact output format required:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+      1.1 [二级] 子标题内容 (页码:行号)
+         1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    I will generate exactly this.
+    I'll carefully map each line.
+    Page 1: `Abstract` (1:9), `1 Introduction` (1:13)
+    Page 2: `2 Background and Related Work` (2:9)
+    Page 3: `3 Dataset Extensions` (3:11), `3.1 Extension...` (3:17)
+    Page 4: `3.2 Validation` (4:3), `4 LLM-Guided...` (4:9), `4.1 Graded...` (4:15)
+    Page 5: `4.2 Neural...` (5:20), `5 Experiments` (5:24), `5.1 Model...` (5:30), `5.2 Evaluation...` (5:36)
+    Page 6: `5.3 Baselines` (6:23), `5.4 Main Results...` (6:29)
+    Page 7: `5.5 Ablation...` (7:9), `5.5.1 Effectiveness...` (7:19), `5.5.2 Impact...` (7:32)
+    Page 8: `6 Discussion...` (8:41)
+    Page 9: `7 Conclusion` (9:5), `Limitations` (9:9), `Acknowledgments` (9:23)
+    Page 10: `References` (10:3)
+    Page 14: `A Appendix` (14:1), `A.1 Initial...` (14:3), `A.2 Detailed...` (14:11), `A.3 Detailed...` (14:15)
+    Page 15: `A.4 2-shot...` (15:15), `A.5 Hardware...` (15:25)
+    Page 17: `A.6 Use...` (17:13)
+
+    All matches. I will produce the output now.
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1. The output numbering will be sequential 1., 1.1, etc.
+    I will ensure indentation matches exactly: 2 spaces for level 2, 4 spaces for level 3.
+    Check format:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    ...
+    4. [一级] 3 Dataset Extensions (3:11)
+       4.1 [二级] 3.1 Extension... (3:17)
+    This matches.
+    I will generate it. 
+    Self-Correction/Refinement during thought: 
+    Should I keep the original numbering inside the title? Yes, examples show `2. 项目背景`. So `1 Introduction` is fine.
+    Should I strip `## `? Yes.
+    Should I skip page 11? It's just citation text, not an outline. The prompt says "跳过深层提纲" and "排除非提纲的正文内容". I'll just ignore page 11 in the extraction, but the page range in the header should cover all processed pages. I'll write `第1-17页`.
+    All good. Output matches requirements. 
+    Proceed. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In Markdown, `#` is 1, `##` is 2, `###` is 3, `####` is 4. If I strictly follow Markdown heading levels, `####` is 4th level. The prompt might consider `####` as 4th level and want it skipped. But in academic papers, `####` is often 3rd level structure. I'll stick to treating `####` as `[三级]` because the numbering `5.5.1` clearly indicates it's the 3rd level of the outline hierarchy. I will keep it. If the system expects skipping, it would say `5.5.1.1`. I'll keep it as `[三级]`.
+    Also, check indentation: "一级无缩进，二级缩进2空格，三级缩进4空格". I will use exactly that.
+    Final check of the output format matches the prompt exactly.
+    Ready. 
+    Output matches the response. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-17页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Background and Related Work (2:9)
+4. [一级] 3 Dataset Extensions (3:11)
+   4.1 [二级] 3.1 Extension with Inclusion/Exclusion Criteria and Research Questions (3:17)
+   4.2 [二级] 3.2 Validation (4:3)
+5. [一级] 4 LLM-Guided Abstract Ranking (4:9)
+   5.1 [二级] 4.1 Graded Relevance Judgments by LLM (4:15)
+   5.2 [二级] 4.2 Neural Dense Re-Ranking (5:20)
+6. [一级] 5 Experiments (5:24)
+   6.1 [二级] 5.1 Model Selection and Experimental Settings (5:30)
+   6.2 [二级] 5.2 Evaluation Metrics (5:36)
+   6.3 [二级] 5.3 Baselines (6:23)
+   6.4 [二级] 5.4 Main Results and Findings (6:29)
+   6.5 [二级] 5.5 Ablation Tests and Analysis (7:9)
+      6.5.1 [三级] 5.5.1 Effectiveness of different LLMs (7:19)
+      6.5.2 [三级] 5.5.2 Impact of scale size (7:32)
+7. [一级] 6 Discussion and Outlook (8:41)
+8. [一级] 7 Conclusion (9:5)
+9. [一级] Limitations (9:9)
+10. [一级] Acknowledgments (9:23)
+11. [一级] References (10:3)
+12. [一级] A Appendix (14:1)
+   12.1 [二级] A.1 Initial Interactive Tuning of LGAR (14:3)
+   12.2 [二级] A.2 Detailed Evaluation of LGAR (14:11)
+   12.3 [二级] A.3 Detailed Results of Ablations (14:15)
+   12.4 [二级] A.4 2-shot Experiments (15:15)
+   12.5 [二级] A.5 Hardware and Experiment Statistics (15:25)
+   12.6 [二级] A.6 Use of AI Assistants (17:13)

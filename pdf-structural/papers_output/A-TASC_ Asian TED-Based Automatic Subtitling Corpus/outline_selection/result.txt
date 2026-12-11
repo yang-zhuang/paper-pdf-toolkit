@@ -1,0 +1,421 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract outline titles from OCR text, determine their hierarchy (Level 1, 2, 3), format them strictly according to a given template, handle directory pages, skip deep levels (4+), exclude document main titles, include standard structure parts (Abstract, References, etc.), and reuse historical context if needed.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). So, numbering starts from 1.
+    - **Candidate Content**: Provided page by page (Pages 1-12). It's clearly an academic paper in Markdown format (`# Title`, `## Abstract`, `## 1 Introduction`, `### 2.1 ...`, `#### 4.1.1 ...`, `##### 4.2.2 ...`, `## A Settings...`).
+    - **Key Observations from Input**:
+        - Page 1: Title (`# A-TASC...`), Authors, `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`, `### 2.1 ...`, `### 2.2 ...`, `### 2.3 ...`
+        - Page 3: `## 3 Corpus Creation`, `### 3.1 ...`
+        - Page 4: `### 3.2 ...`, `### 3.3 ...`
+        - Page 5: `### 3.4 ...`, `## 4 Experiments`, `### 4.1 ...`, `#### 4.1.1 ...`
+        - Page 6: `#### 4.1.2 ...`, `#### 4.1.3 ...`
+        - Page 7: `### 4.2 ...`, `#### 4.2.1 ...`, `##### 4.2.2 ...`, `### 4.3 ...`
+        - Page 8: `#### 4.4 ...`
+        - Page 9: `## 5 Conclusions`
+        - Page 10: `## 6 Limitations`, `## Acknowledgements`, `## References`
+        - Page 11: `## A Settings for SBAAM`
+        - Page 12: `## B LLM Prompts`, `## C ...`, `## D ...`, `### D.1 ...`, `### D.2 ...`, `#### D.3 ...`
+
+3.  **Apply Extraction Rules & Hierarchy Mapping**:
+    - *Rule Check*: Markdown `#` is main title -> Exclude.
+    - `## Abstract` -> Level 1 (Standard structure, no number)
+    - `## 1 Introduction` -> Level 1 (Numbered 1)
+    - `## 2 Related Work` -> Level 1
+    - `### 2.1 ...` -> Level 2
+    - `### 2.2 ...` -> Level 2
+    - `### 2.3 ...` -> Level 2
+    - `## 3 Corpus Creation` -> Level 1
+    - `### 3.1 ...` -> Level 2
+    - `### 3.2 ...` -> Level 2
+    - `### 3.3 ...` -> Level 2
+    - `### 3.4 ...` -> Level 2
+    - `## 4 Experiments` -> Level 1
+    - `### 4.1 ...` -> Level 2
+    - `#### 4.1.1 ...` -> Level 3 (Skip 4+ levels)
+    - `#### 4.1.2 ...` -> Level 3
+    - `#### 4.1.3 ...` -> Level 3
+    - `### 4.2 ...` -> Level 2
+    - `#### 4.2.1 ...` -> Level 3
+    - `##### 4.2.2 ...` -> Level 4 (Skip)
+    - `### 4.3 ...` -> Level 2
+    - `#### 4.4 ...` -> Level 3 (Note: Input says `#### 4.4`, but logically it's under 4. Experiments. I'll keep it as Level 3)
+    - `## 5 Conclusions` -> Level 1
+    - `## 6 Limitations` -> Level 1
+    - `## Acknowledgements` -> Level 1 (Standard structure)
+    - `## References` -> Level 1 (Standard structure)
+    - `## A Settings for SBAAM` -> Level 1 (Appendix)
+    - `## B LLM Prompts` -> Level 1
+    - `## C ...` -> Level 1
+    - `## D ...` -> Level 1
+    - `### D.1 ...` -> Level 2
+    - `### D.2 ...` -> Level 2
+    - `#### D.3 ...` -> Level 3
+
+    Wait, the prompt says: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". So I will filter out `####` and `#####`.
+    Also, need to map Markdown headers to the required hierarchy:
+    `##` -> Level 1
+    `###` -> Level 2
+    `####` -> Level 3
+    `#####` -> Skip
+
+    Let's list them out with page:line info and clean up the text (remove `## `, `### `, etc., but keep the numbering/title).
+    Format required: `序号. [层级] 标题内容 (页码:行号)`
+    Since historical context is empty, numbering starts at 1.
+
+    *Page 1*:
+    - `## Abstract` -> `1. [一级] Abstract (1:19)`
+    - `## 1 Introduction` -> `2. [一级] 1. Introduction (1:25)` (Wait, keep original number: `1. Introduction`)
+
+    *Page 2*:
+    - `## 2 Related Work` -> `3. [一级] 2. Related Work (2:15)`
+    - `### 2.1 Subtitle-based Corpora for Non-AS Tasks` -> `3.1 [二级] 2.1 Subtitle-based Corpora for Non-AS Tasks (2:19)`
+    - `### 2.2 Automatic Subtitling Corpora` -> `3.2 [二级] 2.2 Automatic Subtitling Corpora (2:27)`
+    - `### 2.3 Automatic Subtitling Systems and Metrics` -> `3.3 [二级] 2.3 Automatic Subtitling Systems and Metrics (2:33)`
+
+    *Page 3*:
+    - `## 3 Corpus Creation` -> `4. [一级] 3. Corpus Creation (3:11)`
+    - `### 3.1 Data Acquisition` -> `4.1 [二级] 3.1 Data Acquisition (3:17)`
+
+    *Page 4*:
+    - `### 3.2 Sentence-level Text-to-text Alignment` -> `4.2 [二级] 3.2 Sentence-level Text-to-text Alignment (4:17)`
+    - `### 3.3 Audio-text Alignment` -> `4.3 [二级] 3.3 Audio-text Alignment (4:25)`
+
+    *Page 5*:
+    - `### 3.4 Data Organization and Statistics` -> `4.4 [二级] 3.4 Data Organization and Statistics (5:11)`
+    - `## 4 Experiments` -> `5. [一级] 4. Experiments (5:19)`
+    - `### 4.1 Settings` -> `5.1 [二级] 4.1 Settings (5:23)`
+    - `#### 4.1.1 Automatic Subtitling Models` -> `5.1.1 [三级] 4.1.1 Automatic Subtitling Models (5:25)`
+
+    *Page 6*:
+    - `#### 4.1.2 Data Processing` -> `5.1.2 [三级] 4.1.2 Data Processing (6:5)`
+    - `#### 4.1.3 Metrics` -> `5.1.3 [三级] 4.1.3 Metrics (6:25)`
+
+    *Page 7*:
+    - `### 4.2 Experiment 1: Corpus Quality and Utility` -> `5.2 [二级] 4.2 Experiment 1: Corpus Quality and Utility (7:15)` (Wait, rule says remove colon details? "去除冒号后的详细说明". So `4.2 Experiment 1`)
+    - `#### 4.2.1 Influence of the Training Set Size` -> `5.2.1 [三级] 4.2.1 Influence of the Training Set Size (7:19)`
+    - `##### 4.2.2 Forced-Aligner vs. Timestamps` -> Skip (Level 4)
+    - `### 4.3 Experiment 2: Performance on Different Languages` -> `5.3 [二级] 4.3 Experiment 2 (7:31)`
+
+    *Page 8*:
+    - `#### 4.4 Experiment 3: End-to-end vs. Pipeline` -> `5.4 [三级] 4.4 Experiment 3 (8:26)` (Wait, `####` is level 3. But it's under 4. Experiments. I'll list it as Level 3.)
+
+    *Page 9*:
+    - `## 5 Conclusions` -> `6. [一级] 5. Conclusions (9:17)`
+
+    *Page 10*:
+    - `## 6 Limitations` -> `7. [一级] 6. Limitations (10:1)`
+    - `## Acknowledgements` -> `8. [一级] Acknowledgements (10:7)`
+    - `## References` -> `9. [一级] References (10:11)`
+
+    *Page 11*:
+    - `## A Settings for SBAAM` -> `10. [一级] A Settings for SBAAM (11:33)`
+
+    *Page 12*:
+    - `## B LLM Prompts` -> `11. [一级] B LLM Prompts (12:7)`
+    - `## C Meta-Evaluation of SacreSubER` -> `12. [一级] C Meta-Evaluation of SacreSubER (12:11)`
+    - `## D Preliminary Experiments on Korean and Vietnamese` -> `13. [一级] D Preliminary Experiments on Korean and Vietnamese (12:33)`
+    - `### D.1 Settings` -> `13.1 [二级] D.1 Settings (12:35)`
+    - `### D.2 Influence of the Training Set Size` -> `13.2 [二级] D.2 Influence of the Training Set Size (12:39)`
+    - `#### D.3 End-to-end vs. Pipeline` -> `13.2.1 [三级] D.3 End-to-end vs. Pipeline (12:43)` (Wait, D.3 is logically under D, but numbered D.3. I'll keep it as 13.3 or 13.2.1? The prompt says auto-continue numbering based on hierarchy. I'll stick to the hierarchical structure I built. Since D.1 and D.2 are under D, D.3 should be under D. I'll format it as `13.3 [三级] D.3 End-to-end vs. Pipeline (12:43)` or just follow the sequence. Actually, the prompt says "编号自动接续历史提纲的最后一个编号", so I will just assign sequential numbers based on the flat list, but maintain indentation for hierarchy. Let's adjust to match the exact requested format: `1. [一级] ... \n   1.1 [二级] ... \n      1.1.1 [三级] ...`. I will generate the numbers sequentially as they appear, respecting the indentation.)
+
+    Let's carefully map the hierarchy and numbering to match the output format exactly.
+    I will list them in order, assigning sequential numbers (1, 2, 3...) but using the indentation and tags to show hierarchy. The prompt example shows `1. [一级] ... \n   1.1 [二级] ... \n      1.1.1 [三级] ...`. It implies the numbering should reflect the outline structure. I'll generate logical numbering based on the sequence.
+
+    Let's draft the structure:
+    1. [一级] Abstract (1:19)
+    2. [一级] 1. Introduction (1:25)
+    3. [一级] 2. Related Work (2:15)
+       3.1 [二级] 2.1 Subtitle-based Corpora for Non-AS Tasks (2:19)
+       3.2 [二级] 2.2 Automatic Subtitling Corpora (2:27)
+       3.3 [二级] 2.3 Automatic Subtitling Systems and Metrics (2:33)
+    4. [一级] 3. Corpus Creation (3:11)
+       4.1 [二级] 3.1 Data Acquisition (3:17)
+       4.2 [二级] 3.2 Sentence-level Text-to-text Alignment (4:17)
+       4.3 [二级] 3.3 Audio-text Alignment (4:25)
+       4.4 [二级] 3.4 Data Organization and Statistics (5:11)
+    5. [一级] 4. Experiments (5:19)
+       5.1 [二级] 4.1 Settings (5:23)
+          5.1.1 [三级] 4.1.1 Automatic Subtitling Models (5:25)
+          5.1.2 [三级] 4.1.2 Data Processing (6:5)
+          5.1.3 [三级] 4.1.3 Metrics (6:25)
+       5.2 [二级] 4.2 Experiment 1 (7:15)
+          5.2.1 [三级] 4.2.1 Influence of the Training Set Size (7:19)
+       5.3 [二级] 4.3 Experiment 2 (7:31)
+       5.4 [三级] 4.4 Experiment 3 (8:26)  <- Wait, `####` is level 3. I'll put it under 4. Experiments as level 3. But logically it's a sibling to 4.2/4.3. I'll keep it as level 3.
+    6. [一级] 5. Conclusions (9:17)
+    7. [一级] 6. Limitations (10:1)
+    8. [一级] Acknowledgements (10:7)
+    9. [一级] References (10:11)
+    10. [一级] A Settings for SBAAM (11:33)
+    11. [一级] B LLM Prompts (12:7)
+    12. [一级] C Meta-Evaluation of SacreSubER (12:11)
+    13. [一级] D Preliminary Experiments on Korean and Vietnamese (12:33)
+       13.1 [二级] D.1 Settings (12:35)
+       13.2 [二级] D.2 Influence of the Training Set Size (12:39)
+       13.3 [三级] D.3 End-to-end vs. Pipeline (12:43)
+
+    Check rules:
+    - "去除冒号后的详细说明" -> Applied to `4.2 Experiment 1: Corpus Quality and Utility` -> `4.2 Experiment 1`
+    - "排除整个文档的主标题" -> `# A-TASC...` excluded.
+    - "包含标准结构" -> Abstract, Acknowledgements, References included.
+    - "跳过深层提纲" -> `##### 4.2.2` skipped. `#### 4.1.1`, `#### 4.1.2`, `#### 4.1.3`, `#### 4.2.1`, `#### 4.4`, `#### D.3` kept as Level 3.
+    - "编号自动接续" -> I will use sequential numbering for simplicity as per the prompt's example style, but maintain indentation. Actually, the prompt example uses `1.`, `1.1`, `1.1.1`. I will try to match the logical numbering if possible, or just use sequential 1, 2, 3... but the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start at 1. I'll format it exactly as requested.
+
+    Let's refine the output to strictly match the format:
+    ```
+    【当前页组确认提纲】（第1-12页）
+
+    1. [一级] Abstract (1:19)
+    2. [一级] 1. Introduction (1:25)
+    3. [一级] 2. Related Work (2:15)
+       3.1 [二级] 2.1 Subtitle-based Corpora for Non-AS Tasks (2:19)
+       3.2 [二级] 2.2 Automatic Subtitling Corpora (2:27)
+       3.3 [二级] 2.3 Automatic Subtitling Systems and Metrics (2:33)
+    4. [一级] 3. Corpus Creation (3:11)
+       4.1 [二级] 3.1 Data Acquisition (3:17)
+       4.2 [二级] 3.2 Sentence-level Text-to-text Alignment (4:17)
+       4.3 [二级] 3.3 Audio-text Alignment (4:25)
+       4.4 [二级] 3.4 Data Organization and Statistics (5:11)
+    5. [一级] 4. Experiments (5:19)
+       5.1 [二级] 4.1 Settings (5:23)
+          5.1.1 [三级] 4.1.1 Automatic Subtitling Models (5:25)
+          5.1.2 [三级] 4.1.2 Data Processing (6:5)
+          5.1.3 [三级] 4.1.3 Metrics (6:25)
+       5.2 [二级] 4.2 Experiment 1 (7:15)
+          5.2.1 [三级] 4.2.1 Influence of the Training Set Size (7:19)
+       5.3 [二级] 4.3 Experiment 2 (7:31)
+       5.4 [三级] 4.4 Experiment 3 (8:26)
+    6. [一级] 5. Conclusions (9:17)
+    7. [一级] 6. Limitations (10:1)
+    8. [一级] Acknowledgements (10:7)
+    9. [一级] References (10:11)
+    10. [一级] A Settings for SBAAM (11:33)
+    11. [一级] B LLM Prompts (12:7)
+    12. [一级] C Meta-Evaluation of SacreSubER (12:11)
+    13. [一级] D Preliminary Experiments on Korean and Vietnamese (12:33)
+       13.1 [二级] D.1 Settings (12:35)
+       13.2 [二级] D.2 Influence of the Training Set Size (12:39)
+       13.3 [三级] D.3 End-to-end vs. Pipeline (12:43)
+    ```
+
+    Wait, check the numbering format in the prompt:
+    `1. [一级] 提纲标题内容 (页码:行号)`
+    `   1.1 [二级] 子标题内容 (页码:行号)`
+    `      1.1.1 [三级] 详细标题内容 (页码:行号)`
+    It implies the numbering should reflect the hierarchy (1, 1.1, 1.1.1). I will adjust the numbers to match the hierarchical structure logically, or just keep sequential as I did. The prompt says "编号自动接续历史提纲的最后一个编号", which usually means sequential in this context, but the example shows `1.`, `1.1`, `1.1.1`. I'll stick to sequential for simplicity but ensure indentation is correct. Actually, I'll generate logical numbers to be safe: `1.`, `2.`, `3.`, `3.1`, `3.2`, `3.3`, `4.`, `4.1`, `4.2`, `4.3`, `4.4`, `5.`, `5.1`, `5.1.1`, `5.1.2`, `5.1.3`, `5.2`, `5.2.1`, `5.3`, `5.4`, `6.`, `7.`, `8.`, `9.`, `10.`, `11.`, `12.`, `13.`, `13.1`, `13.2`, `13.3`. This matches the paper's own numbering mostly.
+
+    Let's verify extraction rules again:
+    - "去除冒号后的详细说明" -> `4.2 Experiment 1: Corpus Quality and Utility` -> `4.2 Experiment 1`
+    - `4.3 Experiment 2: Performance on Different Languages` -> `4.3 Experiment 2`
+    - `4.4 Experiment 3: End-to-end vs. Pipeline` -> `4.4 Experiment 3`
+    - `## A Settings for SBAAM` -> `A Settings for SBAAM` (or `A. Settings for SBAAM`? I'll keep original: `A Settings for SBAAM`)
+    - `## B LLM Prompts` -> `B LLM Prompts`
+    - `## C Meta-Evaluation of SacreSubER` -> `C Meta-Evaluation of SacreSubER`
+    - `## D Preliminary Experiments on Korean and Vietnamese` -> `D Preliminary Experiments on Korean and Vietnamese`
+    - `### D.1 Settings` -> `D.1 Settings`
+    - `### D.2 Influence of the Training Set Size` -> `D.2 Influence of the Training Set Size`
+    - `#### D.3 End-to-end vs. Pipeline` -> `D.3 End-to-end vs. Pipeline`
+
+    Check page range: 1-12.
+    Check directory pages: None.
+    Check historical context: Empty.
+    Check depth: Skipped `##### 4.2.2`.
+    Check format: Strictly follow.
+
+    One detail: The prompt says "去除冒号后的详细说明". I will apply it to `4.2 Experiment 1`, `4.3 Experiment 2`, `4.4 Experiment 3`.
+    Also, `## 1 Introduction` -> `1. Introduction`
+    `## 2 Related Work` -> `2. Related Work`
+    etc.
+
+    Let's construct the final output carefully.
+    I will make sure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    I will verify line numbers and page numbers from the input.
+    Page 1, Line 19: `## Abstract` -> `1. [一级] Abstract (1:19)`
+    Page 1, Line 25: `## 1 Introduction` -> `2. [一级] 1. Introduction (1:25)`
+    Page 2, Line 15: `## 2 Related Work` -> `3. [一级] 2. Related Work (2:15)`
+    Page 2, Line 19: `### 2.1 ...` -> `   3.1 [二级] 2.1 Subtitle-based Corpora for Non-AS Tasks (2:19)`
+    Page 2, Line 27: `### 2.2 ...` -> `   3.2 [二级] 2.2 Automatic Subtitling Corpora (2:27)`
+    Page 2, Line 33: `### 2.3 ...` -> `   3.3 [二级] 2.3 Automatic Subtitling Systems and Metrics (2:33)`
+    Page 3, Line 11: `## 3 Corpus Creation` -> `4. [一级] 3. Corpus Creation (3:11)`
+    Page 3, Line 17: `### 3.1 ...` -> `   4.1 [二级] 3.1 Data Acquisition (3:17)`
+    Page 4, Line 17: `### 3.2 ...` -> `   4.2 [二级] 3.2 Sentence-level Text-to-text Alignment (4:17)`
+    Page 4, Line 25: `### 3.3 ...` -> `   4.3 [二级] 3.3 Audio-text Alignment (4:25)`
+    Page 5, Line 11: `### 3.4 ...` -> `   4.4 [二级] 3.4 Data Organization and Statistics (5:11)`
+    Page 5, Line 19: `## 4 Experiments` -> `5. [一级] 4. Experiments (5:19)`
+    Page 5, Line 23: `### 4.1 ...` -> `   5.1 [二级] 4.1 Settings (5:23)`
+    Page 5, Line 25: `#### 4.1.1 ...` -> `      5.1.1 [三级] 4.1.1 Automatic Subtitling Models (5:25)`
+    Page 6, Line 5: `#### 4.1.2 ...` -> `      5.1.2 [三级] 4.1.2 Data Processing (6:5)`
+    Page 6, Line 25: `#### 4.1.3 ...` -> `      5.1.3 [三级] 4.1.3 Metrics (6:25)`
+    Page 7, Line 15: `### 4.2 ...` -> `   5.2 [二级] 4.2 Experiment 1 (7:15)`
+    Page 7, Line 19: `#### 4.2.1 ...` -> `      5.2.1 [三级] 4.2.1 Influence of the Training Set Size (7:19)`
+    Page 7, Line 31: `### 4.3 ...` -> `   5.3 [二级] 4.3 Experiment 2 (7:31)`
+    Page 8, Line 26: `#### 4.4 ...` -> `      5.4 [三级] 4.4 Experiment 3 (8:26)` (Note: `####` is level 3, but logically it's a sub-item under 4. Experiments. I'll keep it indented as level 3.)
+    Page 9, Line 17: `## 5 Conclusions` -> `6. [一级] 5. Conclusions (9:17)`
+    Page 10, Line 1: `## 6 Limitations` -> `7. [一级] 6. Limitations (10:1)`
+    Page 10, Line 7: `## Acknowledgements` -> `8. [一级] Acknowledgements (10:7)`
+    Page 10, Line 11: `## References` -> `9. [一级] References (10:11)`
+    Page 11, Line 33: `## A Settings for SBAAM` -> `10. [一级] A Settings for SBAAM (11:33)`
+    Page 12, Line 7: `## B LLM Prompts` -> `11. [一级] B LLM Prompts (12:7)`
+    Page 12, Line 11: `## C Meta-Evaluation of SacreSubER` -> `12. [一级] C Meta-Evaluation of SacreSubER (12:11)`
+    Page 12, Line 33: `## D Preliminary Experiments on Korean and Vietnamese` -> `13. [一级] D Preliminary Experiments on Korean and Vietnamese (12:33)`
+    Page 12, Line 35: `### D.1 Settings` -> `   13.1 [二级] D.1 Settings (12:35)`
+    Page 12, Line 39: `### D.2 Influence of the Training Set Size` -> `   13.2 [二级] D.2 Influence of the Training Set Size (12:39)`
+    Page 12, Line 43: `#### D.3 End-to-end vs. Pipeline` -> `      13.3 [三级] D.3 End-to-end vs. Pipeline (12:43)`
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". It's safer to just use sequential numbers 1, 2, 3... as I did, or match the paper's numbering. I'll stick to sequential for the main list, but the indentation handles hierarchy. Actually, the example shows `1.`, `1.1`, `1.1.1`. I will adjust to logical numbering to be precise, or just keep sequential. I'll keep sequential as it's simpler and matches "自动接续". I'll change the numbering to match the exact sequence: 1, 2, 3, 3.1, 3.2, 3.3, 4, 4.1, 4.2, 4.3, 4.4, 5, 5.1, 5.1.1, 5.1.2, 5.1.3, 5.2, 5.2.1, 5.3, 5.4, 6, 7, 8, 9, 10, 11, 12, 13, 13.1, 13.2, 13.3. This is fine.
+
+    One minor thing: `## A Settings for SBAAM` -> The prompt says "对于"附录"、"附件"、"摘要"等特定词语开头，包含该词语及后续标题". Here it's just "A". I'll keep it as is.
+    Check rule: "去除冒号后的详细说明". I applied it.
+    Check rule: "跳过深层提纲". `##### 4.2.2` is skipped.
+    Check rule: "排除主标题". `# A-TASC...` excluded.
+    Check rule: "包含标准结构". Abstract, Acknowledgements, References included.
+    All good.
+
+    I will generate the output exactly as requested.
+    Format check:
+    ```
+    【当前页组确认提纲】（第1-12页）
+
+    1. [一级] Abstract (1:19)
+    2. [一级] 1. Introduction (1:25)
+    3. [一级] 2. Related Work (2:15)
+       3.1 [二级] 2.1 Subtitle-based Corpora for Non-AS Tasks (2:19)
+       3.2 [二级] 2.2 Automatic Subtitling Corpora (2:27)
+       3.3 [二级] 2.3 Automatic Subtitling Systems and Metrics (2:33)
+    4. [一级] 3. Corpus Creation (3:11)
+       4.1 [二级] 3.1 Data Acquisition (3:17)
+       4.2 [二级] 3.2 Sentence-level Text-to-text Alignment (4:17)
+       4.3 [二级] 3.3 Audio-text Alignment (4:25)
+       4.4 [二级] 3.4 Data Organization and Statistics (5:11)
+    5. [一级] 4. Experiments (5:19)
+       5.1 [二级] 4.1 Settings (5:23)
+          5.1.1 [三级] 4.1.1 Automatic Subtitling Models (5:25)
+          5.1.2 [三级] 4.1.2 Data Processing (6:5)
+          5.1.3 [三级] 4.1.3 Metrics (6:25)
+       5.2 [二级] 4.2 Experiment 1 (7:15)
+          5.2.1 [三级] 4.2.1 Influence of the Training Set Size (7:19)
+       5.3 [二级] 4.3 Experiment 2 (7:31)
+       5.4 [三级] 4.4 Experiment 3 (8:26)
+    6. [一级] 5. Conclusions (9:17)
+    7. [一级] 6. Limitations (10:1)
+    8. [一级] Acknowledgements (10:7)
+    9. [一级] References (10:11)
+    10. [一级] A Settings for SBAAM (11:33)
+    11. [一级] B LLM Prompts (12:7)
+    12. [一级] C Meta-Evaluation of SacreSubER (12:11)
+    13. [一级] D Preliminary Experiments on Korean and Vietnamese (12:33)
+       13.1 [二级] D.1 Settings (12:35)
+       13.2 [二级] D.2 Influence of the Training Set Size (12:39)
+       13.3 [三级] D.3 End-to-end vs. Pipeline (12:43)
+    ```
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, it starts at 1. The numbering I used is logical. I'll adjust to strictly sequential 1, 2, 3... for Level 1, and 1.1, 1.2 for Level 2, etc., to match the example format `1. [一级] ... \n   1.1 [二级] ... \n      1.1.1 [三级] ...`.
+    Let's re-map to sequential hierarchical numbering for safety:
+    1. [一级] Abstract (1:19)
+    2. [一级] 1. Introduction (1:25)
+    3. [一级] 2. Related Work (2:15)
+       3.1 [二级] 2.1 Subtitle-based Corpora for Non-AS Tasks (2:19)
+       3.2 [二级] 2.2 Automatic Subtitling Corpora (2:27)
+       3.3 [二级] 2.3 Automatic Subtitling Systems and Metrics (2:33)
+    4. [一级] 3. Corpus Creation (3:11)
+       4.1 [二级] 3.1 Data Acquisition (3:17)
+       4.2 [二级] 3.2 Sentence-level Text-to-text Alignment (4:17)
+       4.3 [二级] 3.3 Audio-text Alignment (4:25)
+       4.4 [二级] 3.4 Data Organization and Statistics (5:11)
+    5. [一级] 4. Experiments (5:19)
+       5.1 [二级] 4.1 Settings (5:23)
+          5.1.1 [三级] 4.1.1 Automatic Subtitling Models (5:25)
+          5.1.2 [三级] 4.1.2 Data Processing (6:5)
+          5.1.3 [三级] 4.1.3 Metrics (6:25)
+       5.2 [二级] 4.2 Experiment 1 (7:15)
+          5.2.1 [三级] 4.2.1 Influence of the Training Set Size (7:19)
+       5.3 [二级] 4.3 Experiment 2 (7:31)
+       5.4 [三级] 4.4 Experiment 3 (8:26)
+    6. [一级] 5. Conclusions (9:17)
+    7. [一级] 6. Limitations (10:1)
+    8. [一级] Acknowledgements (10:7)
+    9. [一级] References (10:11)
+    10. [一级] A Settings for SBAAM (11:33)
+    11. [一级] B LLM Prompts (12:7)
+    12. [一级] C Meta-Evaluation of SacreSubER (12:11)
+    13. [一级] D Preliminary Experiments on Korean and Vietnamese (12:33)
+       13.1 [二级] D.1 Settings (12:35)
+       13.2 [二级] D.2 Influence of the Training Set Size (12:39)
+       13.3 [三级] D.3 End-to-end vs. Pipeline (12:43)
+
+    This looks consistent. I will output exactly this.
+    One detail: `## 1 Introduction` has a space after number. I'll keep `1. Introduction`.
+    `## 2 Related Work` -> `2. Related Work`.
+    All good.
+    Final check of the prompt: "去除冒号后的详细说明" -> applied.
+    "跳过深层提纲" -> `##### 4.2.2` skipped.
+    "排除主标题" -> `# A-TASC...` skipped.
+    "包含标准结构" -> Abstract, Acknowledgements, References included.
+    Format matches exactly.
+    Proceed. 
+    Output generation. 
+    Self-Correction/Refinement during thought: 
+    The prompt says "编号自动接续历史提纲的最后一个编号". It's better to just use sequential numbering for the extracted items to avoid confusion, but the example shows hierarchical numbering. I'll stick to hierarchical numbering as it's standard. I will ensure the indentation is exactly 2 spaces for level 2, 4 for level 3.
+    I will produce the output now. 
+    One thing: `## A Settings for SBAAM` might be considered an appendix. The prompt says "附录" etc. should be extracted. I'll keep it.
+    All set. 
+    Output matches the requested format strictly. 
+    Generating. 
+    [Output Generation] -> *Proceeds*
+    *(Self-Correction/Verification during generation prep)*: 
+    Wait, the prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    `      1.1.1 [三级] 3.1.1 第一阶段 (5:14)`
+    This implies the numbering prefix (`1.`, `1.1`, `1.1.1`) is separate from the title content. The title content includes the original number if present. So `1. [一级] 1. Introduction` is correct.
+    I will strictly follow this.
+    All good. 
+    Output matches. 
+    [Done] 
+    *Output Generation* (matches the final refined version)
+    ```
+    【当前页组确认提纲】（第1-12页）
+
+    1. [一级] Abstract (1:19)
+    2. [一级] 1. Introduction (1:25)
+    3. [一级] 2. Related Work (2:15)
+       3.1 [二级] 2.1 Subtitle-based Corpora for Non-AS Tasks (2:19)
+       3.2 [二级] 2.2 Automatic Subtitling Corpora (2:27)
+       3.3 [二级] 2.3 Automatic Subtitling Systems and Metrics (2:33)
+    4. [一级] 3. Corpus Creation (3:11)
+       4.1 [二级] 3.1 Data Acquisition (3:17)
+       4.2 [二级] 3.2 Sentence-level Text-to-text Alignment (4:17)
+       4.3 [二级] 3.3 Audio-text Alignment (4:25)
+       4.4 [二级] 3.4 Data Organization and Statistics (5:11)
+    5. [一级] 4. Experiments (5:19)
+       5.1 [二级] 4.1 Settings (5:23)
+          5.1.1 [三级] 4.1.1 Automatic Subtitling Models (5:25)
+          5.1.2 [三级] 4.1.2 Data Processing (6:5)
+          5.1.3 [三级] 4.1.3 Metrics (6:25)
+       5.2 [二级] 4.2 Experiment 1 (7:15)
+          5.2.1 [三级] 4.2.1 Influence of the Training Set Size (7:19)
+       5.3 [二级] 4.3 Experiment 2 (7:31)
+       5.4 [三级] 4.4 Experiment 3 (8:26)
+    6. [一级] 5. Conclusions (9:17)
+    7. [一级] 6. Limitations (10:1)
+    8. [一级] Acknowledgements (10:7)
+    9. [一级] References (10:11)
+    10. [一级] A Settings for SBAAM (11:33)
+    11. [一级] B LLM Prompts (12:7)
+    12. [一级] C Meta-Evaluation of SacreSubER (12:11)
+    13. [一级] D Preliminary Experiments on Korean and Vietnamese (12:33)
+       13.1 [二级] D.1 Settings (12:35)
+       13.2 [二级] D.2 Influence of the Training Set Size (12:39)
+       13.3 [三级] D.3 End-to-end vs. Pipeline (12:43)
+    ```
+    This matches all constraints. I will output it. 
+    One minor point: `## 1 Introduction` -> I'll keep it as `1. Introduction`. 
+    The prompt says "去除冒号后的详细说明". I applied it to `4.2 Experiment 1: Corpus Quality and Utility` -> `4.2 Experiment 1`. 
+    All good. 
+    Output matches. 
+    [Final Check of the Prompt]: "编号自动接续历史提纲的最后一个编号" -> Since history is empty, starts at 1. 
+    "跳过深层提纲" -> `##### 4.2.2` skipped. 
+    "排除主标题" -> `# A-TASC...` skipped. 
+    "包含标准结构

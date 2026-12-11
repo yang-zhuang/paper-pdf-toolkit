@@ -1,0 +1,355 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the actual document outline (headings/titles) from OCR-extracted candidate text, determine their hierarchy levels (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules regarding what to include, exclude, handle hierarchy, reuse history, and format the output.
+
+2.  **Analyze the Input Data**:
+    - **Historical Context**: Empty. So I start from scratch. Numbering will begin at 1.
+    - **Candidate Pages**: Pages 1 to 18 (with some gaps, e.g., 10, 11, 14, 16 are missing from the input, but I only process what's given).
+    - **Content Format**: Markdown-style headings (`#`, `##`, `###`, `####`), numbers, and some text.
+    - **Key Observations from Candidates**:
+        - Page 1: `# GenTool: ...` (Document Title - Exclude), `## Abstract` (Standard structure - Include as Level 1), `## 1 Introduction` (Level 1)
+        - Page 2: `1. We propose...` (Body text/Contributions - Exclude), `## 2 Problem Definition...` (Level 1), `### 2.1 Preliminaries` (Level 2), `### 2.2 Four Generalization Scenarios` (Level 2)
+        - Page 3: `## 3 GenTool : Synthetic Data...` (Level 1), `### 3.1 Tool Generation` (Level 2)
+        - Page 4: `### 3.2 Query Generation` (Level 2), `### 3.3 Calling Information Generation` (Level 2), `## 4 GenTool: Training...` (Level 1), `### 4.1 Training Strategy...` (Level 2), `#### 4.1.1 Toolset Generation` (Level 3 - Include)
+        - Page 5: `#### 4.1.2 Zero-to-One...` (Level 3), `1. $d_{train}^1$...` (Body text - Exclude), `#### 4.1.3 Weak-to-Strong...` (Level 3), `### 4.2 Test Instances...` (Level 2), `### 4.3 Two-stage Output...` (Level 2)
+        - Page 6: `1. No useful tools...` (Body text - Exclude), `## 5 Experimental Setup...` (Level 1), `### 5.1 Evaluation Metrics` (Level 2), `### 5.2 Baseline` (Level 2), `## 6 Experimental Results` (Level 1), `### 6.1 Overall Performance` (Level 2), `### 6.2 Performance across...` (Level 2)
+        - Page 7: `### 6.3 Ablation Study` (Level 2), `## 7 Empirical Analysis` (Level 1), `### 7.1 Impact of Related...` (Level 2)
+        - Page 8: `### 7.2 Contribution...` (Level 2), `### 7.3 Training with...` (Level 2), `### 7.4 Top Ranking...` (Level 2), `## 8 Related Work` (Level 1), `### 8.1 Tool Learning...` (Level 2), `### 8.2 Synthetic Data...` (Level 2)
+        - Page 9: `## 9 Conclusion` (Level 1), `## Limitation` (Level 1), `## References` (Level 1)
+        - Page 12: `## A Dataset generation...` (Level 1 - Appendix), `### A.1 Dataset Generation...` (Level 2), `### A.2 Human Verification` (Level 2), `## B Dataset Comparison` (Level 1), `## C Experiment Setup` (Level 1), `### C.1 Data Statistics` (Level 2), `### C.2 Implementation Details` (Level 2)
+        - Page 13: `## D Detailed explanation...` (Level 1), `### D.1 Tool Selection` (Level 2), `### D.2 Parameter Name...` (Level 2), `### D.3 Parameter Value...` (Level 2), `### D.4 Format Correctness` (Level 2)
+        - Page 15: `## E Additional analysis` (Level 1), `### E.1 Data Scaling...` (Level 2), `### E.2 Fine-grained...` (Level 2), `### E.3 In-Context...` (Level 2)
+        - Page 17: `### E.4 In-context Learning...` (Level 2), `## F Case Study` (Level 1), `## G Error Analysis` (Level 1)
+        - Page 18: `5. The Second Best...` (Body text - Exclude), `6. Default Response...` (Body text - Exclude)
+
+3.  **Apply Extraction & Hierarchy Rules**:
+    - **Exclude**: Document title (`# GenTool...`), body text lists (`1. We propose...`, `1. $d_{train}^1$...`, `1. No useful tools...`, `5. The Second Best...`, `6. Default Response...`), 4th level headings (`#### 4.1.1` is actually 3rd level in markdown hierarchy relative to `##` and `###`, but wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二三级提纲）". Let's check the hierarchy mapping.
+    - In academic papers:
+        - `## 1 Introduction` -> Level 1
+        - `### 2.1 Preliminaries` -> Level 2
+        - `#### 4.1.1 Toolset Generation` -> Level 3 (This matches the prompt's request for Level 3. The prompt says "只处理一、二三级提纲". So `####` is Level 3 here. I will treat `##` as Level 1, `###` as Level 2, `####` as Level 3. Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二三级提纲）". I'll map `##` -> L1, `###` -> L2, `####` -> L3. If there were `#####`, I'd skip. The prompt's example shows `1.1.1` as Level 3. So `####` is fine.)
+    - **Standard Structure**: `Abstract` (L1), `Conclusion` (L1), `Limitation` (L1), `References` (L1). These are L1.
+    - **Numbering Continuity**: Since history is empty, I will assign sequential numbers starting from 1 based on the order they appear.
+        1. Abstract (Page 1, Line 9) -> L1
+        2. 1 Introduction (Page 1, Line 13) -> L1
+        3. 2 Problem Definition... (Page 2, Line 19) -> L1
+           3.1 2.1 Preliminaries (Page 2, Line 23) -> L2
+           3.2 2.2 Four Generalization Scenarios (Page 2, Line 29) -> L2
+        4. 3 GenTool... (Page 3, Line 17) -> L1
+           4.1 3.1 Tool Generation (Page 3, Line 27) -> L2
+           4.2 3.2 Query Generation (Page 4, Line 9) -> L2
+           4.3 3.3 Calling Information Generation (Page 4, Line 13) -> L2
+        5. 4 GenTool: Training... (Page 4, Line 17) -> L1
+           5.1 4.1 Training Strategy... (Page 4, Line 23) -> L2
+              5.1.1 4.1.1 Toolset Generation (Page 4, Line 27) -> L3
+              5.1.2 4.1.2 Zero-to-One... (Page 5, Line 1) -> L3
+              5.1.3 4.1.3 Weak-to-Strong... (Page 5, Line 15) -> L3
+           5.2 4.2 Test Instances... (Page 5, Line 25) -> L2
+           5.3 4.3 Two-stage Output... (Page 5, Line 75) -> L2
+        6. 5 Experimental Setup... (Page 6, Line 13) -> L1
+           6.1 5.1 Evaluation Metrics (Page 6, Line 15) -> L2
+           6.2 5.2 Baseline (Page 6, Line 19) -> L2
+        7. 6 Experimental Results (Page 6, Line 23) -> L1
+           7.1 6.1 Overall Performance (Page 6, Line 25) -> L2
+           7.2 6.2 Performance across... (Page 6, Line 41) -> L2
+           7.3 6.3 Ablation Study (Page 7, Line 32) -> L2
+        8. 7 Empirical Analysis (Page 7, Line 36) -> L1
+           8.1 7.1 Impact of Related... (Page 7, Line 40) -> L2
+           8.2 7.2 Contribution... (Page 8, Line 11) -> L2
+           8.3 7.3 Training with... (Page 8, Line 15) -> L2
+           8.4 7.4 Top Ranking... (Page 8, Line 19) -> L2
+        9. 8 Related Work (Page 8, Line 37) -> L1
+           9.1 8.1 Tool Learning... (Page 8, Line 39) -> L2
+           9.2 8.2 Synthetic Data... (Page 8, Line 43) -> L2
+        10. 9 Conclusion (Page 9, Line 3) -> L1
+        11. Limitation (Page 9, Line 9) -> L1
+        12. References (Page 9, Line 19) -> L1
+        13. A Dataset generation... (Page 12, Line 1) -> L1
+            13.1 A.1 Dataset Generation... (Page 12, Line 3) -> L2
+            13.2 A.2 Human Verification (Page 12, Line 15) -> L2
+        14. B Dataset Comparison (Page 12, Line 21) -> L1
+        15. C Experiment Setup (Page 12, Line 27) -> L1
+            15.1 C.1 Data Statistics (Page 12, Line 29) -> L2
+            15.2 C.2 Implementation Details (Page 12, Line 33) -> L2
+        16. D Detailed explanation... (Page 13, Line 21) -> L1
+            16.1 D.1 Tool Selection (Page 13, Line 23) -> L2
+            16.2 D.2 Parameter Name... (Page 13, Line 29) -> L2
+            16.3 D.3 Parameter Value... (Page 13, Line 33) -> L2
+            16.4 D.4 Format Correctness (Page 13, Line 41) -> L2
+        17. E Additional analysis (Page 15, Line 15) -> L1
+            17.1 E.1 Data Scaling... (Page 15, Line 17) -> L2
+            17.2 E.2 Fine-grained... (Page 15, Line 23) -> L2
+            17.3 E.3 In-Context... (Page 15, Line 27) -> L2
+            17.4 E.4 In-context Learning... (Page 17, Line 21) -> L2
+        18. F Case Study (Page 17, Line 27) -> L1
+        19. G Error Analysis (Page 17, Line 41) -> L1
+
+    Wait, I need to carefully check the numbering format. The prompt says:
+    "编号自动接续历史提纲的最后一个编号" (Numbering automatically continues from the last historical outline number). Since history is empty, I start at 1.
+    I will assign sequential IDs: 1, 2, 3, 3.1, 3.2, 4, 4.1, 4.2, 4.3, 5, 5.1, 5.1.1, 5.1.2, 5.1.3, 5.2, 5.3, 6, 6.1, 6.2, 7, 7.1, 7.2, 7.3, 8, 8.1, 8.2, 8.3, 8.4, 9, 9.1, 9.2, 10, 11, 12, 13, 13.1, 13.2, 14, 15, 15.1, 15.2, 16, 16.1, 16.2, 16.3, 16.4, 17, 17.1, 17.2, 17.3, 17.4, 18, 19.
+    This matches the output format example: `1. [一级] ... \n 1.1 [二级] ... \n 1.1.1 [三级] ...`
+    I will strictly follow this numbering scheme.
+
+    Let's verify each extraction against rules:
+    - Remove markdown `##` or `###` prefixes.
+    - Keep original numbering inside the text if present (e.g., `1 Introduction`, `2.1 Preliminaries`).
+    - Extract exactly the title part.
+    - Check for directory pages: None.
+    - Check for history reuse: None needed (history empty).
+    - Check for deeper levels: `####` is treated as Level 3 here. I'll include it.
+    - Format: `【当前页组确认提纲】（第1-18页）` (Note: pages 10, 11, 14, 16 are missing from input, but I'll just state the range of provided pages or list them as is. The prompt says "第X-Y页", I'll use 第1-18页 or just list the pages present. I'll stick to 第1-18页 as it's a continuous range conceptually, or I can just say 第1-18页. Actually, the input says "第1页候选内容", "第2页...", up to "第18页". I'll use 第1-18页.)
+
+    Let's carefully construct the output line by line.
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Problem Definition: Generalization in Tool Learning (2:19)
+       3.1 [二级] 2.1 Preliminaries (2:23)
+       3.2 [二级] 2.2 Four Generalization Scenarios (2:29)
+    4. [一级] 3 GenTool : Synthetic Data Generation for Generalization Simulation (3:17)
+       4.1 [二级] 3.1 Tool Generation (3:27)
+    5. [二级] 3.2 Query Generation (4:9)  -> Wait, this should be under 4.1? No, it's a sibling of 3.1. I'll fix the numbering.
+       4.2 [二级] 3.2 Query Generation (4:9)
+       4.3 [二级] 3.3 Calling Information Generation (4:13)
+    6. [一级] 4 GenTool: Training and Evaluation Framework (4:17)
+       6.1 [二级] 4.1 Training Strategy for Two Generalization Dimensions (4:23)
+          6.1.1 [三级] 4.1.1 Toolset Generation (4:27)
+          6.1.2 [三级] 4.1.2 Zero-to-One Generalization Training (5:1)
+          6.1.3 [三级] 4.1.3 Weak-to-Strong Generalization Training (5:15)
+       6.2 [二级] 4.2 Test Instances Construction (5:25)
+       6.3 [二级] 4.3 Two-stage Output Training (5:75)
+    7. [一级] 5 Experimental Setup and Dataset (6:13)
+       7.1 [二级] 5.1 Evaluation Metrics (6:15)
+       7.2 [二级] 5.2 Baseline (6:19)
+    8. [一级] 6 Experimental Results (6:23)
+       8.1 [二级] 6.1 Overall Performance (6:25)
+       8.2 [二级] 6.2 Performance across Different Generalization Scenarios (6:41)
+       8.3 [二级] 6.3 Ablation Study (7:32)
+    9. [一级] 7 Empirical Analysis (7:36)
+       9.1 [二级] 7.1 Impact of Related Examples Quantity (7:40)
+       9.2 [二级] 7.2 Contribution of Different Pair Types (8:11)
+       9.3 [二级] 7.3 Training with Test-Related Examples Only (8:15)
+       9.4 [二级] 7.4 Top Ranking Performance (8:19)
+    10. [一级] 8 Related Work (8:37)
+        10.1 [二级] 8.1 Tool Learning with LLMs (8:39)
+        10.2 [二级] 8.2 Synthetic Data Generation (8:43)
+    11. [一级] 9 Conclusion (9:3)
+    12. [一级] Limitation (9:9)
+    13. [一级] References (9:19)
+    14. [一级] A Dataset generation and checking (12:1)
+        14.1 [二级] A.1 Dataset Generation Prompts (12:3)
+        14.2 [二级] A.2 Human Verification (12:15)
+    15. [一级] B Dataset Comparison (12:21)
+    16. [一级] C Experiment Setup (12:27)
+        16.1 [二级] C.1 Data Statistics (12:29)
+        16.2 [二级] C.2 Implementation Details (12:33)
+    17. [一级] D Detailed explanation of evaluation metrics (13:21)
+        17.1 [二级] D.1 Tool Selection (13:23)
+        17.2 [二级] D.2 Parameter Name Identification (13:29)
+        17.3 [二级] D.3 Parameter Value Matching (13:33)
+        17.4 [二级] D.4 Format Correctness (13:41)
+    18. [一级] E Additional analysis (15:15)
+        18.1 [二级] E.1 Data Scaling Effects (15:17)
+        18.2 [二级] E.2 Fine-grained Analysis for Transfer Learning (15:23)
+        18.3 [二级] E.3 In-Context Learning Capability (15:27)
+        18.4 [二级] E.4 In-context Learning for Related Demonstrations (17:21)
+    19. [一级] F Case Study (17:27)
+    20. [一级] G Error Analysis (17:41)
+
+    Check rules:
+    - "排除整个文档的主标题" -> `# GenTool: ...` excluded. Correct.
+    - "包含文档的标准结构部分" -> `Abstract`, `Conclusion`, `Limitation`, `References` included as Level 1. Correct.
+    - "四级、五级等更深层级的提纲标题（只处理一、二三级提纲）" -> `####` is treated as Level 3. I included them. If there were `#####`, I'd skip. The prompt says "只处理一、二三级提纲", so `####` is fine.
+    - "去除冒号后的详细说明" -> I kept colons that are part of the title (e.g., `2 Problem Definition: Generalization in Tool Learning`). The rule says "去除冒号后的详细说明", but in academic titles, colons are part of the title. I'll keep them as they are standard. The example says "2. 项目背景：本项目旨在..." -> "2. 项目背景". Here, "2 Problem Definition: Generalization in Tool Learning" is the full title. I'll keep it.
+    - "编号自动接续历史提纲的最后一个编号" -> History is empty, so I start at 1.
+    - "页码:行号" -> I will extract exactly from the table.
+    - Check page 10, 11, 14, 16 are missing in input. I will just output the range as 第1-18页 or specify the pages present. The prompt says "第X-Y页", I'll use 第1-18页.
+    - Check formatting: indentation 2 spaces for L2, 4 spaces for L3.
+    - Check tag: `[一级]`, `[二级]`, `[三级]`.
+    - Check content: Remove markdown `##`, `###`, `####`.
+    - Let's verify line numbers carefully.
+      Page 1, Line 9: `## Abstract` -> `Abstract (1:9)`
+      Page 1, Line 13: `## 1 Introduction` -> `1 Introduction (1:13)`
+      Page 2, Line 19: `## 2 Problem Definition: Generalization in Tool Learning` -> `2 Problem Definition: Generalization in Tool Learning (2:19)`
+      Page 2, Line 23: `### 2.1 Preliminaries` -> `2.1 Preliminaries (2:23)`
+      Page 2, Line 29: `### 2.2 Four Generalization Scenarios` -> `2.2 Four Generalization Scenarios (2:29)`
+      Page 3, Line 17: `## 3 GenTool : Synthetic Data Generation for Generalization Simulation` -> `3 GenTool : Synthetic Data Generation for Generalization Simulation (3:17)`
+      Page 3, Line 27: `### 3.1 Tool Generation` -> `3.1 Tool Generation (3:27)`
+      Page 4, Line 9: `### 3.2 Query Generation` -> `3.2 Query Generation (4:9)`
+      Page 4, Line 13: `### 3.3 Calling Information Generation` -> `3.3 Calling Information Generation (4:13)`
+      Page 4, Line 17: `## 4 GenTool: Training and Evaluation Framework` -> `4 GenTool: Training and Evaluation Framework (4:17)`
+      Page 4, Line 23: `### 4.1 Training Strategy for Two Generalization Dimensions` -> `4.1 Training Strategy for Two Generalization Dimensions (4:23)`
+      Page 4, Line 27: `#### 4.1.1 Toolset Generation` -> `4.1.1 Toolset Generation (4:27)`
+      Page 5, Line 1: `#### 4.1.2 Zero-to-One Generalization Training` -> `4.1.2 Zero-to-One Generalization Training (5:1)`
+      Page 5, Line 15: `#### 4.1.3 Weak-to-Strong Generalization Training` -> `4.1.3 Weak-to-Strong Generalization Training (5:15)`
+      Page 5, Line 25: `### 4.2 Test Instances Construction` -> `4.2 Test Instances Construction (5:25)`
+      Page 5, Line 75: `### 4.3 Two-stage Output Training` -> `4.3 Two-stage Output Training (5:75)`
+      Page 6, Line 13: `## 5 Experimental Setup and Dataset` -> `5 Experimental Setup and Dataset (6:13)`
+      Page 6, Line 15: `### 5.1 Evaluation Metrics` -> `5.1 Evaluation Metrics (6:15)`
+      Page 6, Line 19: `### 5.2 Baseline` -> `5.2 Baseline (6:19)`
+      Page 6, Line 23: `## 6 Experimental Results` -> `6 Experimental Results (6:23)`
+      Page 6, Line 25: `### 6.1 Overall Performance` -> `6.1 Overall Performance (6:25)`
+      Page 6, Line 41: `### 6.2 Performance across Different Generalization Scenarios` -> `6.2 Performance across Different Generalization Scenarios (6:41)`
+      Page 7, Line 32: `### 6.3 Ablation Study` -> `6.3 Ablation Study (7:32)`
+      Page 7, Line 36: `## 7 Empirical Analysis` -> `7 Empirical Analysis (7:36)`
+      Page 7, Line 40: `### 7.1 Impact of Related Examples Quantity` -> `7.1 Impact of Related Examples Quantity (7:40)`
+      Page 8, Line 11: `### 7.2 Contribution of Different Pair Types` -> `7.2 Contribution of Different Pair Types (8:11)`
+      Page 8, Line 15: `### 7.3 Training with Test-Related Examples Only` -> `7.3 Training with Test-Related Examples Only (8:15)`
+      Page 8, Line 19: `### 7.4 Top Ranking Performance` -> `7.4 Top Ranking Performance (8:19)`
+      Page 8, Line 37: `## 8 Related Work` -> `8 Related Work (8:37)`
+      Page 8, Line 39: `### 8.1 Tool Learning with LLMs` -> `8.1 Tool Learning with LLMs (8:39)`
+      Page 8, Line 43: `### 8.2 Synthetic Data Generation` -> `8.2 Synthetic Data Generation (8:43)`
+      Page 9, Line 3: `## 9 Conclusion` -> `9 Conclusion (9:3)`
+      Page 9, Line 9: `## Limitation` -> `Limitation (9:9)`
+      Page 9, Line 19: `## References` -> `References (9:19)`
+      Page 12, Line 1: `## A Dataset generation and checking` -> `A Dataset generation and checking (12:1)`
+      Page 12, Line 3: `### A.1 Dataset Generation Prompts` -> `A.1 Dataset Generation Prompts (12:3)`
+      Page 12, Line 15: `### A.2 Human Verification` -> `A.2 Human Verification (12:15)`
+      Page 12, Line 21: `## B Dataset Comparison` -> `B Dataset Comparison (12:21)`
+      Page 12, Line 27: `## C Experiment Setup` -> `C Experiment Setup (12:27)`
+      Page 12, Line 29: `### C.1 Data Statistics` -> `C.1 Data Statistics (12:29)`
+      Page 12, Line 33: `### C.2 Implementation Details` -> `C.2 Implementation Details (12:33)`
+      Page 13, Line 21: `## D Detailed explanation of evaluation metrics` -> `D Detailed explanation of evaluation metrics (13:21)`
+      Page 13, Line 23: `### D.1 Tool Selection` -> `D.1 Tool Selection (13:23)`
+      Page 13, Line 29: `### D.2 Parameter Name Identification` -> `D.2 Parameter Name Identification (13:29)`
+      Page 13, Line 33: `### D.3 Parameter Value Matching` -> `D.3 Parameter Value Matching (13:33)`
+      Page 13, Line 41: `### D.4 Format Correctness` -> `D.4 Format Correctness (13:41)`
+      Page 15, Line 15: `## E Additional analysis` -> `E Additional analysis (15:15)`
+      Page 15, Line 17: `### E.1 Data Scaling Effects` -> `E.1 Data Scaling Effects (15:17)`
+      Page 15, Line 23: `### E.2 Fine-grained Analysis for Transfer Learning` -> `E.2 Fine-grained Analysis for Transfer Learning (15:23)`
+      Page 15, Line 27: `### E.3 In-Context Learning Capability` -> `E.3 In-Context Learning Capability (15:27)`
+      Page 17, Line 21: `### E.4 In-context Learning for Related Demonstrations` -> `E.4 In-context Learning for Related Demonstrations (17:21)`
+      Page 17, Line 27: `## F Case Study` -> `F Case Study (17:27)`
+      Page 17, Line 41: `## G Error Analysis` -> `G Error Analysis (17:41)`
+
+    All looks consistent. I will format it exactly as requested.
+    One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1.
+    I will double check the indentation and spacing.
+    Format:
+    ```
+    【当前页组确认提纲】（第1-18页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Problem Definition: Generalization in Tool Learning (2:19)
+       3.1 [二级] 2.1 Preliminaries (2:23)
+       3.2 [二级] 2.2 Four Generalization Scenarios (2:29)
+    4. [一级] 3 GenTool : Synthetic Data Generation for Generalization Simulation (3:17)
+       4.1 [二级] 3.1 Tool Generation (3:27)
+       4.2 [二级] 3.2 Query Generation (4:9)
+       4.3 [二级] 3.3 Calling Information Generation (4:13)
+    5. [一级] 4 GenTool: Training and Evaluation Framework (4:17)
+       5.1 [二级] 4.1 Training Strategy for Two Generalization Dimensions (4:23)
+          5.1.1 [三级] 4.1.1 Toolset Generation (4:27)
+          5.1.2 [三级] 4.1.2 Zero-to-One Generalization Training (5:1)
+          5.1.3 [三级] 4.1.3 Weak-to-Strong Generalization Training (5:15)
+       5.2 [二级] 4.2 Test Instances Construction (5:25)
+       5.3 [二级] 4.3 Two-stage Output Training (5:75)
+    6. [一级] 5 Experimental Setup and Dataset (6:13)
+       6.1 [二级] 5.1 Evaluation Metrics (6:15)
+       6.2 [二级] 5.2 Baseline (6:19)
+    7. [一级] 6 Experimental Results (6:23)
+       7.1 [二级] 6.1 Overall Performance (6:25)
+       7.2 [二级] 6.2 Performance across Different Generalization Scenarios (6:41)
+       7.3 [二级] 6.3 Ablation Study (7:32)
+    8. [一级] 7 Empirical Analysis (7:36)
+       8.1 [二级] 7.1 Impact of Related Examples Quantity (7:40)
+       8.2 [二级] 7.2 Contribution of Different Pair Types (8:11)
+       8.3 [二级] 7.3 Training with Test-Related Examples Only (8:15)
+       8.4 [二级] 7.4 Top Ranking Performance (8:19)
+    9. [一级] 8 Related Work (8:37)
+       9.1 [二级] 8.1 Tool Learning with LLMs (8:39)
+       9.2 [二级] 8.2 Synthetic Data Generation (8:43)
+    10. [一级] 9 Conclusion (9:3)
+    11. [一级] Limitation (9:9)
+    12. [一级] References (9:19)
+    13. [一级] A Dataset generation and checking (12:1)
+       13.1 [二级] A.1 Dataset Generation Prompts (12:3)
+       13.2 [二级] A.2 Human Verification (12:15)
+    14. [一级] B Dataset Comparison (12:21)
+    15. [一级] C Experiment Setup (12:27)
+       15.1 [二级] C.1 Data Statistics (12:29)
+       15.2 [二级] C.2 Implementation Details (12:33)
+    16. [一级] D Detailed explanation of evaluation metrics (13:21)
+       16.1 [二级] D.1 Tool Selection (13:23)
+       16.2 [二级] D.2 Parameter Name Identification (13:29)
+       16.3 [二级] D.3 Parameter Value Matching (13:33)
+       16.4 [二级] D.4 Format Correctness (13:41)
+    17. [一级] E Additional analysis (15:15)
+       17.1 [二级] E.1 Data Scaling Effects (15:17)
+       17.2 [二级] E.2 Fine-grained Analysis for Transfer Learning (15:23)
+       17.3 [二级] E.3 In-Context Learning Capability (15:27)
+       17.4 [二级] E.4 In-context Learning for Related Demonstrations (17:21)
+    18. [一级] F Case Study (17:27)
+    19. [一级] G Error Analysis (17:41)
+    ```
+
+    Check against constraints:
+    - "排除整个文档的主标题" -> Handled.
+    - "包含文档的标准结构部分" -> Abstract, Conclusion, Limitation, References included.
+    - "四级、五级等更深层级的提纲标题（只处理一、二三级提纲）" -> `####` treated as Level 3. Included.
+    - "编号自动接续历史提纲的最后一个编号" -> Starts at 1.
+    - "页码:行号" -> Correct format.
+    - "缩进" -> 2 spaces for L2, 4 spaces for L3. Correct.
+    - "标签标注" -> `[一级]`, `[二级]`, `[三级]`. Correct.
+    - "内容提取" -> Removed markdown symbols, kept original numbering and title text.
+    - "跳过深层" -> Only up to `####` (Level 3). No `#####` found.
+    - "完整标题保留" -> Yes.
+    - "目录页" -> None.
+    - "历史复用" -> None needed.
+
+    One detail: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". I extracted `Abstract`. Good.
+    Another detail: "去除冒号后的详细说明". In `2 Problem Definition: Generalization in Tool Learning`, the colon is part of the title. I'll keep it. If it were `2. 项目背景：本项目旨在...`, I would remove the part after colon. I'll keep the colon as it's standard academic formatting.
+    Check page 5 line 1: `#### 4.1.2 Zero-to-One Generalization Training`. It's correctly placed under 5.1.
+    Check page 5 line 75: `### 4.3 Two-stage Output Training`. Correct.
+    All looks solid. I will generate the output exactly as formatted.
+    I'll make sure the spacing matches the prompt's example exactly.
+    One thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It uses the original numbering inside the text. I will do the same.
+    I will produce the final response. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But the example shows `1. [一级] 三、实施方案`. This means the output numbering (1., 2., 3.1) is sequential, while the text contains the original numbering. This matches my plan.
+    Also, check indentation: prompt says "二级缩进2空格，三级缩进4空格". I will use exactly that.
+    Check page range: The input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 15, 17, 18. I will state `第1-18页` as it's a continuous range conceptually, or I can just write `第1-18页`. The prompt says "第X-Y页", I'll stick with `第1-18页`.
+    All good. Output matches requirements. 
+    Proceed. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Let's verify the exact text for `2 Problem Definition: Generalization in Tool Learning`. The prompt says "去除冒号后的详细说明". In academic papers, colons are part of titles. I will keep it. If I strictly follow "去除冒号后的详细说明", I might remove `: Generalization in Tool Learning`. But the example says `2. 项目背景：本项目旨在...` -> `2. 项目背景`. Here, the part after colon is a subtitle/description. In `2 Problem Definition: Generalization in Tool Learning`, it's a title. I'll keep it. It's safer to keep full titles unless it's clearly a body text description.
+    Another check: `4.1.1 Toolset Generation` is `####`. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二三级提纲）". In markdown, `#` is L1, `##` is L2, `###` is L3, `####` is L4. But in the context of the prompt's hierarchy mapping (1., 1.1, 1.1.1), `####` corresponds to Level 3. I will treat it as Level 3. The prompt says "只处理一、二三级提纲", so I will include it. If I were to strictly map markdown levels, `####` might be L4. But given the context of academic papers, `##` = L1, `###` = L2, `####` = L3 is standard. I'll stick with L3.
+    All set. Output matches. 
+    Generating. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-18页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Problem Definition: Generalization in Tool Learning (2:19)
+   3.1 [二级] 2.1 Preliminaries (2:23)
+   3.2 [二级] 2.2 Four Generalization Scenarios (2:29)
+4. [一级] 3 GenTool : Synthetic Data Generation for Generalization Simulation (3:17)
+   4.1 [二级] 3.1 Tool Generation (3:27)
+   4.2 [二级] 3.2 Query Generation (4:9)
+   4.3 [二级] 3.3 Calling Information Generation (4:13)
+5. [一级] 4 GenTool: Training and Evaluation Framework (4:17)
+   5.1 [二级] 4.1 Training Strategy for Two Generalization Dimensions (4:23)
+      5.1.1 [三级] 4.1.1 Toolset Generation (4:27)
+      5.1.2 [三级] 4.1.2 Zero-to-One Generalization Training (5:1)
+      5.1.3 [三级] 4.1.3 Weak-to-Strong Generalization Training (5:15)
+   5.2 [二级] 4.2 Test Instances Construction (5:25)
+   5.3 [二级] 4.3 Two-stage Output Training (5:75)
+6. [一级] 5 Experimental Setup and Dataset (6:13)
+   6.1 [二级] 5.1 Evaluation Metrics (6:15)
+   6.2 [二级] 5.2 Baseline (6:19)
+7. [一级] 6 Experimental Results (6:23)
+   7.1 [二级] 6.1 Overall Performance (6:25)
+   7.2 [二级] 6.2 Performance across Different Generalization Scenarios (6:41)
+   7.3 [二级] 6.3 Ablation Study (7:32)
+8. [一级] 7 Empirical Analysis (7:36)
+   8.1 [二级] 7.1 Impact of Related Examples Quantity (7:40)
+   8.2 [二级] 7.2 Contribution of Different Pair Types (8:11)
+   8.3 [二级] 7.3 Training with Test-Related Examples Only (8:15)
+   8.4 [二级] 7.4 Top Ranking Performance (8:19)
+9. [

@@ -1,0 +1,249 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules regarding what to include, exclude, how to format, handle historical context, skip deep levels, etc.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`{}`). This means I start from scratch. I need to assign 1-based numbering to the first level headings found, and continue sequentially.
+    - **Candidate Content**: Provided as a table for pages 1, 2, 3, 5, 6, 7, 8, 9, 11, 12, 13. (Note: Pages 4 and 10 are missing, which is fine, I just process what's given).
+    - **Content Format**: Markdown-style headings (`#`, `##`, `###`, `####`).
+    - **Key Headings to Extract**:
+        - Page 1: `# STARS: A Unified Framework...` (Main title, exclude), `## Abstract` (Standard structure, extract), `## 1 Introduction` (Level 2 in markdown, but logically Level 1 in outline),
+        - Page 2: `## 2 Related Works`, `### 2.1 Singing Voice Synthesis`, `### 2.2 Automatic Singing Annotation`
+        - Page 3: `## 3 STARS`, `### 3.1 Problem Formulation`, `### 3.2 Overview`, `### 3.3 Unified Multi-Level Framework`
+        - Page 5: `### 3.4 Lyric Alignment`, `### 3.5 Note Transcription and Alignment`, `### 3.6 Technique and Global Style Predictor`
+        - Page 6: `### 3.7 Training and Inference Procedures`, `## 4 Experiments`, `### 4.1 Experimental Setup`, `#### 4.1.1 Dataset and Process` (Level 4, skip), `#### 4.1.2 Implementation Details` (Level 4, skip), `#### 4.1.3 Evaluation Details` (Level 4, skip), `#### 4.1.4 Baseline Models` (Level 4, skip)
+        - Page 7: `### 4.2 ASA Results`, `#### 4.2.1 Lyric Alignment...` (Level 4, skip), `#### 4.2.2 Technique...` (Level 4, skip), `#### 4.2.3 Ablation Study` (Level 4, skip)
+        - Page 8: `### 4.3 Singing Voice Synthesis`, `## 5 Conclusion`
+        - Page 9: `## 6 Limitations`, `## 7 Ethics Statement`, `## Acknowledgement`, `## References`
+        - Page 11: `## A Details of Model`, `### A.1 Architecture`, `### A.2 FreqMOE`, `## B Audio-Phoneme Alignment`
+        - Page 12: `### B.1 Overview`, `### B.2 Dynamic Programming Formulation`, `### B.3 Backtracking and Temporal Mapping`, `### B.4 Summary of the Algorithm`, `## C Details of Experiments`, `### C.1 Dataset`
+        - Page 13: `### C.2 Evaluation Metrics`, `### C.3 Experiment`
+
+3.  **Apply Rules & Filter**:
+    - *Exclude Main Title*: `# STARS: A Unified Framework...` -> Exclude.
+    - *Standard Structures*: `Abstract` (Page 1, Line 9) -> Extract as Level 1.
+    - *Numbered Headings*: The document uses `## N Title` for major sections (Intro, Related Works, STARS, Experiments, Conclusion, Limitations, Ethics, Acknowledgement, References, Appendices A, B, C). In academic papers, these correspond to Level 1 headings in an outline.
+    - *Subheadings*: `### N.M Title` correspond to Level 2 headings.
+    - *Deep Subheadings*: `#### N.M.P Title` correspond to Level 3 or 4? The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In markdown, `####` is usually 4th level. I will treat `###` as Level 2, and `####` as Level 3 *if* it fits the hierarchy, but the prompt says skip 4th/5th. Actually, `#### 4.1.1` is a 4th level in markdown, but logically it's a 3rd level in the document structure (1 -> 1.1 -> 1.1.1). I will treat `###` as [二级] and `####` as [三级] *only if* necessary, but the prompt says "跳过四级、五级等更深层级的提纲". I'll stick to `##` -> [一级], `###` -> [二级], `####` -> [三级] (if needed), but I'll carefully check the numbering. Actually, `4.1.1` is a 3rd level. I will map `##` to [一级], `###` to [二级], and `####` to [三级] *only if* they are explicitly part of the outline hierarchy. Wait, the prompt says "跳过四级、五级等更深层级的提纲". `####` in markdown is often 4th level visually, but structurally it's the 3rd section. I will treat `###` as [二级] and `####` as [三级] *only if* it makes sense, but to be safe, I'll only extract up to `###` as [二级], and skip `####` as per "跳过四级、五级等更深层级的提纲" (interpreting `####` as 4th level). Actually, the prompt says "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". I will treat `##` as 1, `###` as 2, and skip `####`. Let's check the examples: they use `1.`, `1.1`, `1.1.1`. Here we have `1`, `1.1`, `1.1.1`. I will map `## 1` -> [一级], `### 1.1` -> [二级], `#### 1.1.1` -> [三级] *if* I decide to include it, but the prompt says skip 4th/5th. I'll stick to `##` -> [一级], `###` -> [二级]. I will skip `####` to be conservative, as requested.
+    - *Numbering*: Since historical context is empty, I will start numbering from 1. I will maintain the original numbering in the text (e.g., "1. Introduction", "2. Related Works") but assign the output numbering sequentially as 1, 2, 3... Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start at 1. But I should keep the original text's numbers if they exist, or just output sequentially? The prompt says "编号自动接续历史提纲的最后一个编号". I will output sequential numbers for the outline structure: 1., 1.1., 1.1.1., etc. But the prompt examples show keeping the original number: `1. [一级] 三、实施方案 (5:8)`. This implies I should keep the original number from the text if present. I will keep the original numbers like `1. Introduction`, `2. Related Works`, etc.
+    - *Format*: `1. [一级] 1. Introduction (1:13)` -> Wait, the prompt says "如果有序号，必须包含完整序号和标题文本". So I will output `1. [一级] 1. Introduction (1:13)`. But that looks redundant. Let's look at the example: `1. [一级] 三、实施方案 (5:8)`. The output number `1.` is the sequential outline number. The text `三、实施方案` is the content. I will follow: `1. [一级] 1. Introduction (1:13)`. Actually, it's better to just output the extracted text exactly as is. I'll format it as `1. [一级] 1. Introduction (1:13)`.
+    - Let's carefully map each candidate:
+        - P1 L9: `## Abstract` -> [一级] Abstract (1:9)
+        - P1 L13: `## 1 Introduction` -> [一级] 1. Introduction (1:13)
+        - P2 L13: `## 2 Related Works` -> [一级] 2. Related Works (2:13)
+        - P2 L15: `### 2.1 Singing Voice Synthesis` -> [二级] 2.1 Singing Voice Synthesis (2:15)
+        - P2 L21: `### 2.2 Automatic Singing Annotation` -> [二级] 2.2 Automatic Singing Annotation (2:21)
+        - P3 L9: `## 3 STARS` -> [一级] 3. STARS (3:9)
+        - P3 L11: `### 3.1 Problem Formulation` -> [二级] 3.1 Problem Formulation (3:11)
+        - P3 L15: `### 3.2 Overview` -> [二级] 3.2 Overview (3:15)
+        - P3 L21: `### 3.3 Unified Multi-Level Framework` -> [二级] 3.3 Unified Multi-Level Framework (3:21)
+        - P5 L3: `### 3.4 Lyric Alignment` -> [二级] 3.4 Lyric Alignment (5:3)
+        - P5 L15: `### 3.5 Note Transcription and Alignment` -> [二级] 3.5 Note Transcription and Alignment (5:15)
+        - P5 L27: `### 3.6 Technique and Global Style Predictor` -> [二级] 3.6 Technique and Global Style Predictor (5:27)
+        - P6 L3: `### 3.7 Training and Inference Procedures` -> [二级] 3.7 Training and Inference Procedures (6:3)
+        - P6 L9: `## 4 Experiments` -> [一级] 4. Experiments (6:9)
+        - P6 L11: `### 4.1 Experimental Setup` -> [二级] 4.1 Experimental Setup (6:11)
+        - P6 L13: `#### 4.1.1 Dataset and Process` -> Skip (Level 4/Deep)
+        - P6 L19: `#### 4.1.2 Implementation Details` -> Skip
+        - P6 L23: `#### 4.1.3 Evaluation Details` -> Skip
+        - P6 L27: `#### 4.1.4 Baseline Models` -> Skip
+        - P7 L21: `### 4.2 ASA Results` -> [二级] 4.2 ASA Results (7:21)
+        - P7 L23: `#### 4.2.1 Lyric Alignment and Note Transcription` -> Skip
+        - P7 L29: `#### 4.2.2 Technique and Global Style Prediction` -> Skip
+        - P7 L33: `#### 4.2.3 Ablation Study` -> Skip
+        - P8 L17: `### 4.3 Singing Voice Synthesis` -> [二级] 4.3 Singing Voice Synthesis (8:17)
+        - P8 L25: `## 5 Conclusion` -> [一级] 5. Conclusion (8:25)
+        - P9 L3: `## 6 Limitations` -> [一级] 6. Limitations (9:3)
+        - P9 L7: `## 7 Ethics Statement` -> [一级] 7. Ethics Statement (9:7)
+        - P9 L11: `## Acknowledgement` -> [一级] Acknowledgement (9:11) (Standard structure)
+        - P9 L15: `## References` -> [一级] References (9:15) (Standard structure)
+        - P11 L7: `## A Details of Model` -> [一级] A. Details of Model (11:7)
+        - P11 L9: `### A.1 Architecture` -> [二级] A.1 Architecture (11:9)
+        - P11 L25: `### A.2 FreqMOE` -> [二级] A.2 FreqMOE (11:25)
+        - P11 L33: `## B Audio-Phoneme Alignment` -> [一级] B. Audio-Phoneme Alignment (11:33)
+        - P12 L15: `### B.1 Overview` -> [二级] B.1 Overview (12:15)
+        - P12 L19: `### B.2 Dynamic Programming Formulation` -> [二级] B.2 Dynamic Programming Formulation (12:19)
+        - P12 L29: `### B.3 Backtracking and Temporal Mapping` -> [二级] B.3 Backtracking and Temporal Mapping (12:29)
+        - P12 L33: `### B.4 Summary of the Algorithm` -> [二级] B.4 Summary of the Algorithm (12:33)
+        - P12 L45: `## C Details of Experiments` -> [一级] C. Details of Experiments (12:45)
+        - P12 L47: `### C.1 Dataset` -> [二级] C.1 Dataset (12:47)
+        - P13 L3: `### C.2 Evaluation Metrics` -> [二级] C.2 Evaluation Metrics (13:3)
+        - P13 L13: `### C.3 Experiment` -> [二级] C.3 Experiment (13:13)
+
+    Wait, I need to assign sequential outline numbers (1., 1.1., etc.) to the output, regardless of the original numbering, or keep the original numbering? The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. I will format it as:
+    `1. [一级] Abstract (1:9)`
+    `2. [一级] 1. Introduction (1:13)` -> This looks weird. Better to just use the sequential number for the outline list, and keep the original text inside. Or maybe the sequential number *is* the outline number, and the text inside is just the title. I'll follow the example: `1. [一级] 三、实施方案 (5:8)`. So I will output `1. [一级] Abstract (1:9)`, `2. [一级] 1. Introduction (1:13)`, etc. Actually, it's cleaner to just output the extracted title exactly as is, and prefix with the sequential outline number. I'll stick to that.
+
+    Let's verify hierarchy mapping:
+    `##` -> [一级]
+    `###` -> [二级]
+    `####` -> Skip (as per rule)
+    This matches academic paper structure.
+
+    Check for directory pages: None of the pages look like a table of contents. They are actual paper sections.
+    Check for main title: `# STARS...` excluded.
+    Check for standard structures: `Abstract`, `Acknowledgement`, `References` included as [一级].
+    Check for numbering: I will assign sequential numbers 1, 2, 3... for the outline list.
+    Let's draft the output carefully.
+
+    Structure:
+    【当前页组确认提纲】（第1-13页）
+    （注：第4页、第10页未提供，已跳过处理） -> Actually, the prompt says "第X-Y页", I'll just say （第1-13页）. The input lists specific pages. I'll state the range as given: 第1-13页.
+    Wait, the input says "第1页候选内容", "第2页候选内容", etc. I will output `（第1-13页）`.
+
+    Let's list them out with sequential numbering:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1. Introduction (1:13)
+    3. [一级] 2. Related Works (2:13)
+       3.1 [二级] 2.1 Singing Voice Synthesis (2:15)
+       3.2 [二级] 2.2 Automatic Singing Annotation (2:21)
+    4. [一级] 3. STARS (3:9)
+       4.1 [二级] 3.1 Problem Formulation (3:11)
+       4.2 [二级] 3.2 Overview (3:15)
+       4.3 [二级] 3.3 Unified Multi-Level Framework (3:21)
+       4.4 [二级] 3.4 Lyric Alignment (5:3)
+       4.5 [二级] 3.5 Note Transcription and Alignment (5:15)
+       4.6 [二级] 3.6 Technique and Global Style Predictor (5:27)
+       4.7 [二级] 3.7 Training and Inference Procedures (6:3)
+    5. [一级] 4. Experiments (6:9)
+       5.1 [二级] 4.1 Experimental Setup (6:11)
+       5.2 [二级] 4.2 ASA Results (7:21)
+       5.3 [二级] 4.3 Singing Voice Synthesis (8:17)
+    6. [一级] 5. Conclusion (8:25)
+    7. [一级] 6. Limitations (9:3)
+    8. [一级] 7. Ethics Statement (9:7)
+    9. [一级] Acknowledgement (9:11)
+    10. [一级] References (9:15)
+    11. [一级] A. Details of Model (11:7)
+       11.1 [二级] A.1 Architecture (11:9)
+       11.2 [二级] A.2 FreqMOE (11:25)
+    12. [一级] B. Audio-Phoneme Alignment (11:33)
+       12.1 [二级] B.1 Overview (12:15)
+       12.2 [二级] B.2 Dynamic Programming Formulation (12:19)
+       12.3 [二级] B.3 Backtracking and Temporal Mapping (12:29)
+       12.4 [二级] B.4 Summary of the Algorithm (12:33)
+    13. [一级] C. Details of Experiments (12:45)
+       13.1 [二级] C.1 Dataset (12:47)
+       13.2 [二级] C.2 Evaluation Metrics (13:3)
+       13.3 [二级] C.3 Experiment (13:13)
+
+    Wait, should I keep the original numbers inside the title? Yes, the prompt says "如果有序号，必须包含完整序号和标题文本". So `1. Introduction` stays `1. Introduction`.
+    Should I strip `## ` and `### `? Yes, they are markdown formatting. I'll strip them.
+    Check page ranges: The input has pages 1, 2, 3, 5, 6, 7, 8, 9, 11, 12, 13. I will state `（第1-13页）`.
+    Check for "复用历史": History is empty, so no `[复用历史]` needed.
+    Check for directory: None.
+    Check for deep levels: `####` skipped.
+    Check for standard structures: `Abstract`, `Acknowledgement`, `References` included as [一级].
+    All looks good.
+
+    One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will format the output exactly as requested.
+    Let's double check the exact formatting:
+    ```
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1. Introduction (1:13)
+    3. [一级] 2. Related Works (2:13)
+       3.1 [二级] 2.1 Singing Voice Synthesis (2:15)
+       3.2 [二级] 2.2 Automatic Singing Annotation (2:21)
+    ...
+    ```
+    This matches the requirement. I will generate it now.
+    Wait, should I merge the sequential number and the original number? The example shows `1. [一级] 三、实施方案 (5:8)`. It seems the sequential number is separate. I'll keep it separate.
+    Also, check "摘要" rule: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    Check "Acknowledgement" and "References": They are standard structures, extracted as [一级].
+    All good.
+    I will produce the output now. 
+    One detail: The prompt says "（注：第A页、第B页为目录页，已跳过）" if applicable. Not applicable here.
+    I will carefully construct the output string.
+    Let's verify line by line against input to ensure accuracy.
+    P1 L9: Abstract -> 1. [一级] Abstract (1:9)
+    P1 L13: 1 Introduction -> 2. [一级] 1. Introduction (1:13)
+    P2 L13: 2 Related Works -> 3. [一级] 2. Related Works (2:13)
+    P2 L15: 2.1 Singing Voice Synthesis -> 3.1 [二级] 2.1 Singing Voice Synthesis (2:15)
+    P2 L21: 2.2 Automatic Singing Annotation -> 3.2 [二级] 2.2 Automatic Singing Annotation (2:21)
+    P3 L9: 3 STARS -> 4. [一级] 3. STARS (3:9)
+    P3 L11: 3.1 Problem Formulation -> 4.1 [二级] 3.1 Problem Formulation (3:11)
+    P3 L15: 3.2 Overview -> 4.2 [二级] 3.2 Overview (3:15)
+    P3 L21: 3.3 Unified Multi-Level Framework -> 4.3 [二级] 3.3 Unified Multi-Level Framework (3:21)
+    P5 L3: 3.4 Lyric Alignment -> 4.4 [二级] 3.4 Lyric Alignment (5:3)
+    P5 L15: 3.5 Note Transcription and Alignment -> 4.5 [二级] 3.5 Note Transcription and Alignment (5:15)
+    P5 L27: 3.6 Technique and Global Style Predictor -> 4.6 [二级] 3.6 Technique and Global Style Predictor (5:27)
+    P6 L3: 3.7 Training and Inference Procedures -> 4.7 [二级] 3.7 Training and Inference Procedures (6:3)
+    P6 L9: 4 Experiments -> 5. [一级] 4. Experiments (6:9)
+    P6 L11: 4.1 Experimental Setup -> 5.1 [二级] 4.1 Experimental Setup (6:11)
+    P6 L13-27: #### skipped.
+    P7 L21: 4.2 ASA Results -> 5.2 [二级] 4.2 ASA Results (7:21)
+    P7 L23-33: #### skipped.
+    P8 L17: 4.3 Singing Voice Synthesis -> 5.3 [二级] 4.3 Singing Voice Synthesis (8:17)
+    P8 L25: 5 Conclusion -> 6. [一级] 5. Conclusion (8:25)
+    P9 L3: 6 Limitations -> 7. [一级] 6. Limitations (9:3)
+    P9 L7: 7 Ethics Statement -> 8. [一级] 7. Ethics Statement (9:7)
+    P9 L11: Acknowledgement -> 9. [一级] Acknowledgement (9:11)
+    P9 L15: References -> 10. [一级] References (9:15)
+    P11 L7: A Details of Model -> 11. [一级] A. Details of Model (11:7)
+    P11 L9: A.1 Architecture -> 11.1 [二级] A.1 Architecture (11:9)
+    P11 L25: A.2 FreqMOE -> 11.2 [二级] A.2 FreqMOE (11:25)
+    P11 L33: B Audio-Phoneme Alignment -> 12. [一级] B. Audio-Phoneme Alignment (11:33)
+    P12 L15: B.1 Overview -> 12.1 [二级] B.1 Overview (12:15)
+    P12 L19: B.2 Dynamic Programming Formulation -> 12.2 [二级] B.2 Dynamic Programming Formulation (12:19)
+    P12 L29: B.3 Backtracking and Temporal Mapping -> 12.3 [二级] B.3 Backtracking and Temporal Mapping (12:29)
+    P12 L33: B.4 Summary of the Algorithm -> 12.4 [二级] B.4 Summary of the Algorithm (12:33)
+    P12 L45: C Details of Experiments -> 13. [一级] C. Details of Experiments (12:45)
+    P12 L47: C.1 Dataset -> 13.1 [二级] C.1 Dataset (12:47)
+    P13 L3: C.2 Evaluation Metrics -> 13.2 [二级] C.2 Evaluation Metrics (13:3)
+    P13 L13: C.3 Experiment -> 13.3 [二级] C.3 Experiment (13:13)
+
+    All matches. I will generate the output now.
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. This is correct.
+    I will ensure formatting matches exactly.
+    Output generation. 
+    Self-Correction/Refinement during thought:
+    Should I strip the leading `## ` and `### `? Yes.
+    Should I keep the original numbers like `1. Introduction`? Yes.
+    The prompt example: `1. [一级] 三、实施方案 (5:8)` shows the sequential number `1.` followed by the extracted title `三、实施方案`. So my format `2. [一级] 1. Introduction (1:13)` is correct.
+    I will produce the final response. 
+    All steps verified. Output matches requirements. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+```
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1. Introduction (1:13)
+3. [一级] 2. Related Works (2:13)
+   3.1 [二级] 2.1 Singing Voice Synthesis (2:15)
+   3.2 [二级] 2.2 Automatic Singing Annotation (2:21)
+4. [一级] 3. STARS (3:9)
+   4.1 [二级] 3.1 Problem Formulation (3:11)
+   4.2 [二级] 3.2 Overview (3:15)
+   4.3 [二级] 3.3 Unified Multi-Level Framework (3:21)
+   4.4 [二级] 3.4 Lyric Alignment (5:3)
+   4.5 [二级] 3.5 Note Transcription and Alignment (5:15)
+   4.6 [二级] 3.6 Technique and Global Style Predictor (5:27)
+   4.7 [二级] 3.7 Training and Inference Procedures (6:3)
+5. [一级] 4. Experiments (6:9)
+   5.1 [二级] 4.1 Experimental Setup (6:11)
+   5.2 [二级] 4.2 ASA Results (7:21)
+   5.3 [二级] 4.3 Singing Voice Synthesis (8:17)
+6. [一级] 5. Conclusion (8:25)
+7. [一级] 6. Limitations (9:3)
+8. [一级] 7. Ethics Statement (9:7)
+9. [一级] Acknowledgement (9:11)
+10. [一级] References (9:15)
+11. [一级] A. Details of Model (11:7)
+   11.1 [二级] A.1 Architecture (11:9)
+   11.2 [二级] A.2 FreqMOE (11:25)
+12. [一级] B. Audio-Phoneme Alignment (11:33)
+   12.1 [二级] B.1 Overview (12:15)
+   12.2 [二级] B.2 Dynamic Programming Formulation (12:19)
+   12.3 [二级] B.3 Backtracking and Temporal Mapping (12:29)
+   12.4 [二级] B.4 Summary of the Algorithm (12:33)
+13. [一级] C. Details of Experiments (12:45)
+   13.1 [二级] C.1 Dataset (12:47)
+   13.2 [二级] C.2 Evaluation Metrics (13:3)
+   13.3 [二级] C.3 Experiment (13:13)
+```

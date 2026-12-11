@@ -1,0 +1,32 @@
+The growing size of Large Language Models (LLMs) improves performance (Touvron et al., 2023; Intelligence, 2024a,b) at the cost of memory consumption and inference latency. For example, loading the weights of LLaMA-2 70B requires 140 GB of GPU memory in FP16 format. Hosting a such model even with a batch size of 1 and 512 input tokens needs at least four A100-40GB GPUs, with the time to first token (TTFT) exceeding 100 milliseconds (Agarwal, 2023). To address these challenges, various model compression approaches, including weight decomposition (Hsu et al., 2022; Yang et al., 2024; Ghiasvand et al., 2024), quantization (Lin et al., 2024; Zhou et al., 2025), and pruning (Sun et al., 2023; Frantar and Alistarh, 2023; Zhang et al., 2024), have
+
+<div style="text-align: center;"><img src="imgs/img_in_chart_box_616_440_1041_600.jpg" alt="Image" width="35%" /></div>
+
+
+<div style="text-align: center;">Figure 1: Wanda++ mitigates 2:4 pruning-induced degradation more effectively, with relative perplexity improvement over Wanda shown on Wikitext using LLaMA-1 models across four different sizes.</div>
+
+
+been explored. Similar to LLM quantization, many recent LLM pruning methods have shifted from in-training approaches (Han et al., 2015b; Frankle and Carbin, 2018) to post-training methods, as seen in SparseGPT (Frantar and Alistarh, 2023) and Wanda (Sun et al., 2023). However, unlike post-training quantization like AWQ (Lin et al., 2024), which compresses model weights almost losslessly by 4× (from 16-bit to 4-bit), these pruning methods have yet to achieve comparable levels of performance.
+
+To mitigate the performance degradation, GBLM and Pruner-Zero (Das et al., 2023; Dong et al., 2024) propose improved pruning criteria that enhance the layer-wise Wanda score by incorporating gradient information obtained through full-model backpropagation (BP). These studies highlight the importance of gradient information, demonstrating that it provides valuable insights even though Wanda assumes that the gradients of a fully trained network are small and contribute little when higher-order terms are considered. Meanwhile, other approaches focus on recovering model performance through full-model sparsity-aware tuning (Sun et al., 2023) or distillation (Liang et al., 2023). However, all these methods, which heavily depend on full-model loss, suffer from impractical memory requirements and excessive pruning time due to the high computational cost of full-model backpropagation. This raises the question:
+
+Is there a way to effectively involve gradient
+information while still in a lightweight manner?
+
+In this paper, we propose Wanda++ pruning framework to leverage gradients at the “decoder-block” level, termed regional gradients, which shows significant improvement compared to Wanda (Sun et al., 2023) without sacrificing the pruning efficiency. Compared with traditional full model BP, the regional gradient can be obtained by only loading and computing gradients per single decoder block, which largely reduce the GPU hours required. Compare with previous gradient-free method like Wanda, the regional gradient can improve the pruning performance by accessing the gradient information. Wanda++ prune each decoder block by iteratively prune the model based on a Regional Gradient Score (RGS) and slightly update the weights with our proposed Regional Optimizer (RO).
+
+To effectively obtain the regional gradient in the RGS score, we compute the regional gradient through a backward process on a regional loss, which is defined as the  $ \ell_{2} $ norm of each decoder's output hidden states. To involve the regional gradient into the pruning score, we follow the design of GBLM score (Das et al., 2023). Note that the regional gradient is only computed once during the iterative pruning process of each decoder block and reused for all RO iterations to further reduce the computation. As a result, the regional gradient may become less accurate after weights being updated during the RO process. The design of GBLM score provides an effective way to reflect changes by fetch the input per in-block layer and blend it into the RGS along with regional gradients.
+
+For the RO in Wanda++, we construct a simple loss function between the outputs of the dense and pruned decoder blocks to update the model weights within each block. The concept of regional optimization traces back to previous local optimization approaches in convolutional neural networks (CNNs), which aimed to optimize models by focusing on individual convolutional layers (Wang et al., 2021). Differently, RO in Wanda++ extends this idea for mitigating pruning-induced loss on a small portion of calibration data at each LLM decoder-block, instead of optimizing the cross-entropy loss for classification tasks.
+
+• We propose Wanda++, a lightweight yet effective framework that prunes LLMs using regional gradients, achieving performance improvements without requiring access to full model gradients.
+
+
+
+Our proposed framework achieves up to a 32% reduction in WikiText perplexity at 2:4 sparsity, compared to the Wanda method under the same experimental setup, as shown in Figure. 1. Our contributions can be summarized as follows:
+
+• Wanda++ effectively lowers the pruning-induced degradation in a non-incremental way and generalizes well in zero-shot downstream tasks.
+
+
+
+• The RO method in Wanda++ is orthogonal to previous full-model sparsity-aware fine-tuning methods and has been shown to achieve a similar perplexity improvement as Wanda after applying LoRA fine-tuning.

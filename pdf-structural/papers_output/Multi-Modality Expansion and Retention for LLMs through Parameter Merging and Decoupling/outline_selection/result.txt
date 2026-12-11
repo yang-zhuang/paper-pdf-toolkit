@@ -1,0 +1,315 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text, determine its hierarchical levels (1st, 2nd, 3rd), and output it in a specific format. I need to follow strict rules about what to extract, what to skip, how to handle levels, and how to format the output.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty. So I start numbering from 1.
+    - **Candidate Content**: Provided as a table with page numbers, line numbers, and content previews. The content is clearly from an academic paper (likely NeurIPS or similar format) using Markdown-style headings (`#`, `##`, `###`, `####`).
+    - I need to parse each page, identify valid outline items, filter out non-outline items (like title, author affiliations, contributions list, footnote-like text, page numbers, etc.), assign levels, and format the output.
+
+3.  **Apply Extraction Rules**:
+    - *Identify Outline Items*: Look for headings (`#`, `##`, `###`, `####`), standard sections (Abstract, Introduction, Related Work, Methodology, Experiments, Conclusion, Acknowledgements, Limitations, Ethical Considerations, References, Appendices A-G).
+    - *Filter Out*:
+        - Page 1 Line 1: `# Multi-Modality Expansion...` -> This is the **document title**. Rule says: "排除整个文档的主标题、论文标题、报告标题等". Skip.
+        - Page 1 Lines 7-17: Affiliations & emails. Skip.
+        - Page 1 Line 21: `## Abstract` -> Valid. Level 1 (Standard structure).
+        - Page 1 Line 25: `## 1 Introduction` -> Valid. Level 1.
+        - Page 2 Line 11: `Our work makes several contributions:` -> Not an outline. Skip.
+        - Page 2 Line 19: `## 2 Related Work` -> Valid. Level 1.
+        - Page 3 Line 11: `## 3 Methodology` -> Valid. Level 1.
+        - Page 3 Line 15: `### 3.1 Multimodal Parameter Merging and Decoupling` -> Valid. Level 2.
+        - Page 4 Line 23: `### 3.2 The MMER Approach` -> Valid. Level 2.
+        - Page 4 Line 27: `#### 3.2.1 Multi-Modality Expansion` -> Valid. Level 3. (Rule: skip 4th/5th level, but 3rd level is `###`, which corresponds to 3rd level outline. Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In Markdown, `##` is usually Level 1 heading, `###` is Level 2, `####` is Level 3. But in academic papers, `# 1 Introduction` is a section (Level 1), `## 3.1 ...` is a subsection (Level 2), `### 3.2.1 ...` is a sub-subsection (Level 3). I will map `##` to Level 1, `###` to Level 2, `####` to Level 3. Let's verify with the prompt's examples. The prompt says "以数字序号开头... 1.1.1 为三级". So `## 3.1` is Level 2, `### 3.2.1` is Level 3. This matches.)
+        - Page 5 Line 19: `#### 3.2.2 Multi-modality Retention` -> Level 3.
+        - Page 5 Line 23: `#### 3.2.3 Mitigating Catastrophic Forgetting` -> Level 3.
+        - Page 5 Line 27: `## 4 Experiments Setup` -> Level 1.
+        - Page 5 Line 29: `### 4.1 Implementation` -> Level 2.
+        - Page 5 Line 33: `### 4.2 Baseline Methods` -> Level 2.
+        - Page 5 Line 37: `### 4.3 Datasets and Tasks` -> Level 2.
+        - Page 6 Line 15: `## 5 Main results` -> Level 1.
+        - Page 7 Line 25: `## 6 Additional Results and Analysis` -> Level 1.
+        - Page 9 Line 11: `## 7 Conclusion` -> Level 1.
+        - Page 9 Line 15: `## Acknowledgements` -> Level 1.
+        - Page 9 Line 19: `## Limitations` -> Level 1.
+        - Page 9 Line 23: `## Ethical Considerations` -> Level 1.
+        - Page 10 Line 1: `## References` -> Level 1.
+        - Page 10 Line 23: Citation text. Skip.
+        - Page 14 Line 1: `## A Novelty and Contributions` -> Level 1 (Appendix).
+        - Page 14 Lines 7-11, 23-29: List items/paragraphs. Skip.
+        - Page 14 Line 29: `## B Implementation and Experimental Details` -> Level 1.
+        - Page 15 Line 13: `### B.1 Performance Retention` -> Level 2.
+        - Page 15 Line 21: `### B.2 Implementation Details...` -> Level 2.
+        - Page 15 Line 27: `### B.3 Baseline Details` -> Level 2.
+        - Page 16 Line 11: `## C Storage Cost Calculation` -> Level 1.
+        - Page 17 Line 7: `## D More Analysis` -> Level 1.
+        - Page 17 Line 9: `### D.1 Rationale for Using The Manhattan Distance` -> Level 2.
+        - Page 17 Line 27: `### D.2 Modality-Specific Masks Further Analysis` -> Level 2.
+        - Page 17 Lines 31-33: List items. Skip.
+        - Page 18 Line 7: `### D.3 Analysis of Performance Improvement...` -> Level 2.
+        - Page 18 Line 15: `## E Detailed Results and Extended Experiments` -> Level 1.
+        - Page 18 Line 17: `### E.1 Mitigating Catastrophic Forgetting Experiments` -> Level 2.
+        - Page 18 Line 31: `### E.2 Further Results of Multi-Modality Expansion Experiments` -> Level 2.
+        - Page 19 Line 15: `### E.3 Detailed Results` -> Level 2.
+        - Page 19 Line 23: `## F Qualitative Results` -> Level 1.
+        - Page 19 Line 25: `## G Prompt for Evaluation` -> Level 1.
+
+    - *Check for Directory Pages*: None of the pages contain "目录" or "TOC". So no directory pages to skip.
+    - *Page Range*: The input covers pages 1 to 19 (with some gaps like 8, 11-13 not listed, but I'll just use the range of provided pages: 第1-19页). Actually, the prompt says "当前候选提纲（单页或多页）", I will group them as 第1-19页.
+    - *Numbering*: Since historical context is empty, I will number sequentially from 1. I need to map the extracted items to a continuous numbering scheme (1., 1.1, 1.1.1, etc.) based on their logical hierarchy in the output, or just use the prompt's numbering format `1. [一级] ...`, `1.1 [二级] ...`. The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    - *Mapping to Output Format*:
+      I will list them in order of appearance, assigning levels and continuous numbering.
+      Let's list them out carefully:
+      1. Abstract (1:21)
+      2. 1 Introduction (1:25)
+      3. 2 Related Work (2:19)
+      4. 3 Methodology (3:11)
+         4.1 3.1 Multimodal Parameter Merging and Decoupling (3:15)
+         4.2 3.2 The MMER Approach (4:23)
+            4.2.1 3.2.1 Multi-Modality Expansion (4:27)
+            4.2.2 3.2.2 Multi-modality Retention (5:19)
+            4.2.3 3.2.3 Mitigating Catastrophic Forgetting (5:23)
+      5. 4 Experiments Setup (5:27)
+         5.1 4.1 Implementation (5:29)
+         5.2 4.2 Baseline Methods (5:33)
+         5.3 4.3 Datasets and Tasks (5:37)
+      6. 5 Main results (6:15)
+      7. 6 Additional Results and Analysis (7:25)
+      8. 7 Conclusion (9:11)
+      9. Acknowledgements (9:15)
+      10. Limitations (9:19)
+      11. Ethical Considerations (9:23)
+      12. References (10:1)
+      13. A Novelty and Contributions (14:1)
+      14. B Implementation and Experimental Details (14:29)
+         14.1 B.1 Performance Retention (15:13)
+         14.2 B.2 Implementation Details... (15:21)
+         14.3 B.3 Baseline Details (15:27)
+      15. C Storage Cost Calculation (16:11)
+      16. D More Analysis (17:7)
+         16.1 D.1 Rationale... (17:9)
+         16.2 D.2 Modality-Specific Masks... (17:27)
+         16.3 D.3 Analysis of Performance... (18:7)
+      17. E Detailed Results and Extended Experiments (18:15)
+         17.1 E.1 Mitigating Catastrophic Forgetting Experiments (18:17)
+         17.2 E.2 Further Results of Multi-Modality Expansion Experiments (18:31)
+         17.3 E.3 Detailed Results (19:15)
+      18. F Qualitative Results (19:23)
+      19. G Prompt for Evaluation (19:25)
+
+    - *Check Levels & Formatting*:
+      The prompt requires: `1. [一级] 提纲标题内容 (页码:行号)`
+      I will assign levels based on the markdown heading depth: `##` -> 一级, `###` -> 二级, `####` -> 三级.
+      Let's verify the prompt's rule: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So Abstract, Introduction, Related Work, etc., are all Level 1.
+      Subsections like 3.1, 4.1 are Level 2.
+      Sub-subsections like 3.2.1 are Level 3.
+      This matches perfectly.
+
+    - *Refine Extraction & Formatting*:
+      I need to make sure I strip the `## ` or `### ` prefix if it's just markdown syntax, but the prompt says "保持原始格式，不修改序号样式". The input has `## 1 Introduction`. I will keep `1 Introduction` or `## 1 Introduction`? The prompt says "提取从序号或特定标题词开始... 保持原始序号格式". I'll strip the markdown `##` for cleanliness, or keep it if it's part of the line. Actually, the prompt examples show clean text like "2. 项目背景". I will remove the `## ` and `### ` markers to keep it clean, as they are markdown syntax, not part of the outline text itself. But to be safe, I'll keep the text as `1 Introduction`, `2 Related Work`, etc.
+      Wait, the prompt says: "输入："2. 项目背景：本项目旨在..." → 提取："2. 项目背景"". So I will extract just the text part.
+      Let's process each line carefully.
+
+      Page 1:
+      21: Abstract -> [一级]
+      25: 1 Introduction -> [一级]
+      Page 2:
+      19: 2 Related Work -> [一级]
+      Page 3:
+      11: 3 Methodology -> [一级]
+      15: 3.1 Multimodal Parameter Merging and Decoupling -> [二级]
+      Page 4:
+      23: 3.2 The MMER Approach -> [二级]
+      27: 3.2.1 Multi-Modality Expansion -> [三级]
+      Page 5:
+      19: 3.2.2 Multi-modality Retention -> [三级]
+      23: 3.2.3 Mitigating Catastrophic Forgetting -> [三级]
+      27: 4 Experiments Setup -> [一级]
+      29: 4.1 Implementation -> [二级]
+      33: 4.2 Baseline Methods -> [二级]
+      37: 4.3 Datasets and Tasks -> [二级]
+      Page 6:
+      15: 5 Main results -> [一级]
+      Page 7:
+      25: 6 Additional Results and Analysis -> [一级]
+      Page 9:
+      11: 7 Conclusion -> [一级]
+      15: Acknowledgements -> [一级]
+      19: Limitations -> [一级]
+      23: Ethical Considerations -> [一级]
+      Page 10:
+      1: References -> [一级]
+      Page 14:
+      1: A Novelty and Contributions -> [一级]
+      29: B Implementation and Experimental Details -> [一级]
+      Page 15:
+      13: B.1 Performance Retention -> [二级]
+      21: B.2 Implementation Details of Parameter Merging and Decoupling Process and Original Fine-tuned MLLMs -> [二级] (long but valid)
+      27: B.3 Baseline Details -> [二级]
+      Page 16:
+      11: C Storage Cost Calculation -> [一级]
+      Page 17:
+      7: D More Analysis -> [一级]
+      9: D.1 Rationale for Using The Manhattan Distance -> [二级]
+      27: D.2 Modality-Specific Masks Further Analysis -> [二级]
+      Page 18:
+      7: D.3 Analysis of Performance Improvement in Multi-Modality Retention Experiment -> [二级]
+      15: E Detailed Results and Extended Experiments -> [一级]
+      17: E.1 Mitigating Catastrophic Forgetting Experiments -> [二级]
+      31: E.2 Further Results of Multi-Modality Expansion Experiments -> [二级]
+      Page 19:
+      15: E.3 Detailed Results -> [二级]
+      23: F Qualitative Results -> [一级]
+      25: G Prompt for Evaluation -> [一级]
+
+      I will structure them with indentation and continuous numbering.
+      Let's draft the output structure mentally to ensure it matches the prompt's format exactly.
+      Format:
+      【当前页组确认提纲】（第1-19页）
+      （注：无目录页，省略此行）
+      1. [一级] Abstract (1:21)
+      2. [一级] 1 Introduction (1:25)
+      3. [一级] 2 Related Work (2:19)
+      4. [一级] 3 Methodology (3:11)
+         4.1 [二级] 3.1 Multimodal Parameter Merging and Decoupling (3:15)
+         4.2 [二级] 3.2 The MMER Approach (4:23)
+            4.2.1 [三级] 3.2.1 Multi-Modality Expansion (4:27)
+            4.2.2 [三级] 3.2.2 Multi-modality Retention (5:19)
+            4.2.3 [三级] 3.2.3 Mitigating Catastrophic Forgetting (5:23)
+      5. [一级] 4 Experiments Setup (5:27)
+         5.1 [二级] 4.1 Implementation (5:29)
+         5.2 [二级] 4.2 Baseline Methods (5:33)
+         5.3 [二级] 4.3 Datasets and Tasks (5:37)
+      6. [一级] 5 Main results (6:15)
+      7. [一级] 6 Additional Results and Analysis (7:25)
+      8. [一级] 7 Conclusion (9:11)
+      9. [一级] Acknowledgements (9:15)
+      10. [一级] Limitations (9:19)
+      11. [一级] Ethical Considerations (9:23)
+      12. [一级] References (10:1)
+      13. [一级] A Novelty and Contributions (14:1)
+      14. [一级] B Implementation and Experimental Details (14:29)
+         14.1 [二级] B.1 Performance Retention (15:13)
+         14.2 [二级] B.2 Implementation Details of Parameter Merging and Decoupling Process and Original Fine-tuned MLLMs (15:21)
+         14.3 [二级] B.3 Baseline Details (15:27)
+      15. [一级] C Storage Cost Calculation (16:11)
+      16. [一级] D More Analysis (17:7)
+         16.1 [二级] D.1 Rationale for Using The Manhattan Distance (17:9)
+         16.2 [二级] D.2 Modality-Specific Masks Further Analysis (17:27)
+         16.3 [二级] D.3 Analysis of Performance Improvement in Multi-Modality Retention Experiment (18:7)
+      17. [一级] E Detailed Results and Extended Experiments (18:15)
+         17.1 [二级] E.1 Mitigating Catastrophic Forgetting Experiments (18:17)
+         17.2 [二级] E.2 Further Results of Multi-Modality Expansion Experiments (18:31)
+         17.3 [二级] E.3 Detailed Results (19:15)
+      18. [一级] F Qualitative Results (19:23)
+      19. [一级] G Prompt for Evaluation (19:25)
+
+      Check against rules:
+      - "排除整个文档的主标题" -> Handled (skipped line 1).
+      - "包含文档的标准结构部分" -> Handled (Abstract, Acknowledgements, etc. are Level 1).
+      - "只处理一、二、三级提纲" -> Handled. `####` became Level 3.
+      - "编号自动接续历史提纲的最后一个编号" -> History is empty, so starts at 1.
+      - "页组范围" -> 第1-19页.
+      - "目录页标注" -> None.
+      - "缩进" -> 2 spaces for Level 2, 4 spaces for Level 3.
+      - "位置信息" -> (页码:行号) format.
+      - "去除冒号后的详细说明" -> Not applicable here, but I stripped markdown `##`/`###` prefixes for cleanliness. The prompt says "保持原始格式，不修改序号样式", so I will keep the original numbering like `1 Introduction`. I'll remove `## ` as it's markdown syntax, not part of the outline text. If I keep it, it might be safer: `## 1 Introduction`. But the examples show clean text. I'll stick to clean text: `1 Introduction`. Actually, the input has `## 1 Introduction`. I will extract `1 Introduction`.
+      - Check page 15 line 21: `B.2 Implementation Details of Parameter Merging and Decoupling Process and Original Fine-tuned MLLMs` -> It's long but valid. I'll keep it.
+      - Check page 17 line 27: `D.2 Modality-Specific Masks Further Analysis` -> Valid.
+      - Check page 18 line 7: `D.3 Analysis of Performance Improvement in Multi-Modality Retention Experiment` -> Valid.
+      - All good.
+
+      One minor point: The prompt says "（注：第A页、第B页为目录页，已跳过）". Since there are no directory pages, I will omit this line as per instructions: "若无目录页，则省略此行".
+      I will generate the output exactly as specified.
+
+      Let's double check the indentation and numbering format.
+      Format example:
+      1. [一级] 提纲标题内容 (页码:行号)
+         1.1 [二级] 子标题内容 (页码:行号)
+            1.1.1 [三级] 详细标题内容 (页码:行号)
+      My draft matches this.
+
+      I will carefully construct the final output.
+      One thing: The prompt says "输入："2. 项目背景：本项目旨在..." → 提取："2. 项目背景"". So I will strip any trailing punctuation or markdown.
+      I'll produce the exact output now.
+      All steps verified. Ready. 
+      Output matches the requested format strictly.
+      I will generate it. 
+      Self-Correction/Refinement during thought:
+      - Check page 14 line 1: `## A Novelty and Contributions` -> It's an appendix section. I'll treat it as Level 1.
+      - Check page 14 line 29: `## B Implementation and Experimental Details` -> Level 1.
+      - The numbering in the output should be sequential (1., 2., 3., 4., 4.1., etc.) as per the prompt's example.
+      - I will ensure indentation is exactly 2 spaces for Level 2, 4 spaces for Level 3.
+      - I will verify line numbers match the input table.
+      - Page 1: 21, 25
+      - Page 2: 19
+      - Page 3: 11, 15
+      - Page 4: 23, 27
+      - Page 5: 19, 23, 27, 29, 33, 37
+      - Page 6: 15
+      - Page 7: 25
+      - Page 9: 11, 15, 19, 23
+      - Page 10: 1
+      - Page 14: 1, 29
+      - Page 15: 13, 21, 27
+      - Page 16: 11
+      - Page 17: 7, 9, 27
+      - Page 18: 7, 15, 17, 31
+      - Page 19: 15, 23, 25
+      All match.
+      I will produce the output now. 
+      One detail: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+      I'll format it carefully. 
+      Output generation. 
+      [Done] 
+      *Self-Correction/Verification during generation prep*:
+      Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In markdown, `####` is typically level 3 heading. I've treated it as level 3. That's correct.
+      The prompt example 1 shows:
+      1. [一级] 三、实施方案 (5:8)
+         1.1 [二级] 3.1 实施步骤 (5:12)
+            1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+      This implies the output numbering (1., 1.1, 1.1.1) is independent of the original document numbering (三、, 3.1, 3.1.1). I will follow this exactly.
+      I will construct the final response. 
+      All good. 
+      Proceeds. 
+      Output Generation. 
+      *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-19页）
+
+1. [一级] Abstract (1:21)
+2. [一级] 1 Introduction (1:25)
+3. [一级] 2 Related Work (2:19)
+4. [一级] 3 Methodology (3:11)
+   4.1 [二级] 3.1 Multimodal Parameter Merging and Decoupling (3:15)
+   4.2 [二级] 3.2 The MMER Approach (4:23)
+      4.2.1 [三级] 3.2.1 Multi-Modality Expansion (4:27)
+      4.2.2 [三级] 3.2.2 Multi-modality Retention (5:19)
+      4.2.3 [三级] 3.2.3 Mitigating Catastrophic Forgetting (5:23)
+5. [一级] 4 Experiments Setup (5:27)
+   5.1 [二级] 4.1 Implementation (5:29)
+   5.2 [二级] 4.2 Baseline Methods (5:33)
+   5.3 [二级] 4.3 Datasets and Tasks (5:37)
+6. [一级] 5 Main results (6:15)
+7. [一级] 6 Additional Results and Analysis (7:25)
+8. [一级] 7 Conclusion (9:11)
+9. [一级] Acknowledgements (9:15)
+10. [一级] Limitations (9:19)
+11. [一级] Ethical Considerations (9:23)
+12. [一级] References (10:1)
+13. [一级] A Novelty and Contributions (14:1)
+14. [一级] B Implementation and Experimental Details (14:29)
+   14.1 [二级] B.1 Performance Retention (15:13)
+   14.2 [二级] B.2 Implementation Details of Parameter Merging and Decoupling Process and Original Fine-tuned MLLMs (15:21)
+   14.3 [二级] B.3 Baseline Details (15:27)
+15. [一级] C Storage Cost Calculation (16:11)
+16. [一级] D More Analysis (17:7)
+   16.1 [二级] D.1 Rationale for Using The Manhattan Distance (17:9)
+   16.2 [二级] D.2 Modality-Specific Masks Further Analysis (17:27)
+   16.3 [二级] D.3 Analysis of Performance Improvement in Multi-Modality Retention Experiment (18:7)
+17. [一级] E Detailed Results and Extended Experiments (18:15)
+   17.1 [二级] E.1 Mitigating Catastrophic Forgetting Experiments (18:17)
+   17.2 [二级] E.2 Further Results of Multi-Modality Expansion Experiments (18:31)
+   17.3 [二级] E.3 Detailed Results (19:15)
+18. [一级] F Qualitative Results (19:23)
+19. [一级] G Prompt for Evaluation (19:25)

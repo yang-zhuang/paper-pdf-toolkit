@@ -1,0 +1,330 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the actual outline/headings from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to filter out non-outline content, skip directory pages, handle hierarchy, reuse historical context if needed, and follow strict formatting rules.
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty. (I will start numbering from 1.)
+    *   **Candidate Content**: Provided as a table with page numbers, line numbers, and content previews. I need to process pages 1 through 23 (with some gaps like 10, 11, 22, which are just skipped in the input, but I'll handle the given pages).
+    *   **Content Preview Analysis**:
+        *   Page 1: `# HammerBench: ...` (Main Title - Exclude), `## Abstract` (Standard structure - Level 1), `## 1 Introduction` (Level 1)
+        *   Page 2: `## 2 Related Works` (Level 1), `### 2.1 LLM Agent Evaluation` (Level 2)
+        *   Page 3: `### 2.2 Function Calling Benchmark` (Level 2), `## 3 Principles of HammerBench` (Level 1)
+        *   Page 4: `## 4 HammerBench` (Level 1), `### 4.1 Test Data Construction` (Level 2), `#### 4.1.1 Multi-Turn Interactions...` (Level 3? Wait, `####` is usually Level 3 in Markdown, but the prompt says skip Level 4+. Let's check the numbering: 4.1.1 is Level 3. I will extract it.)
+        *   Page 5: `#### 4.1.2 Diverse Question-Answer Trajectories` (Level 3), `#### 4.1.3 Intent and Argument Shifts` (Level 3)
+        *   Page 6: `#### 4.1.4 References to External Individual Data` (Level 3), `### 4.2 Function Calling Snapshots` (Level 2), `### 4.3 Fine-Grained Evaluation Metrics` (Level 2)
+        *   Page 7: `## 5 Experiment` (Level 1), `### 5.1 Experimental Setups` (Level 2), `### 5.2 Results Analysis of Evaluation Types` (Level 2)
+        *   Page 8: `### 5.3 Results Analysis of Evaluation Metrics` (Level 2)
+        *   Page 9: `## 6 Conclusion` (Level 1), `## Limitations` (Level 1), `## References` (Level 1)
+        *   Page 12: `## A Analysis of Benchmark Dataset` (Level 1 - Appendix A)
+        *   Page 13: `## B Examples` (Level 1 - Appendix B), `### B.1 Single-turn` (Level 2), `### B.2 Multi Turn` (Level 2)
+        *   Page 14: `### B.3 Function Calling Snapshots` (Level 2)
+        *   Page 15: `## C Examples of Model Output Errors` (Level 1), `### C.1 Imperfect instruction` (Level 2), `### C.2 Diverse Q&A trajectories` (Level 2), `### C.3 External Individual Information` (Level 2), `### C.4 Argument shifts` (Level 2)
+        *   Page 16: `## D Prompts of Function Calling` (Level 1), `### E.1 Tool Generation` (Level 2) -> Wait, page 16 has `## D Prompts...` and `### E.1 Tool Generation`. This is a bit messy in OCR, but I'll follow the numbering.
+        *   Page 17: `## #### Additional Requests` (Noise/OCR error, skip), numbered list items (skip, they are content).
+        *   Page 18: `### E.2 Query Generation` (Level 2)
+        *   Page 19: Content (skip)
+        *   Page 20: `### E.3 Parameters Selection` (Level 2), `### E.4 LLM Check Prompt` (Level 2), `## LLM Check Prompt` (Duplicate/Noise, skip)
+        *   Page 21: `### E.5 Irrelevant tools selection` (Level 2), `### E.6 Generation with external individual information` (Level 2)
+        *   Page 23: `## F Extra Experiment Details` (Level 1)
+
+3.  **Apply Rules & Filter**:
+    *   *Exclude main title*: `# HammerBench...` on Page 1.
+    *   *Include standard structures*: `Abstract` (Page 1), `Introduction` (Page 1), `Conclusion` (Page 9), `Limitations` (Page 9), `References` (Page 9).
+    *   *Hierarchy Mapping*:
+        *   `##` -> Level 1 (Numbered 1, 2, 3, 4, 5, 6, A, B, C, D, E, F)
+        *   `###` -> Level 2 (Numbered 2.1, 2.2, 4.1, 4.2, 4.3, 5.1, 5.2, 5.3, B.1, B.2, B.3, C.1-C.4, E.1-E.6)
+        *   `####` -> Level 3 (Numbered 4.1.1, 4.1.2, 4.1.3, 4.1.4)
+    *   *Check Prompt Rules*: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". `####` corresponds to 3 levels deep (1.1.1), so it's Level 3. I will extract it.
+    *   *Format Requirements*:
+        *   `[一级]`, `[二级]`, `[三级]`
+        *   Indentation: 0, 2 spaces, 4 spaces
+        *   `(页码:行号)`
+        *   Numbering continuity: Since historical is empty, I'll start with `1.`, `1.1`, etc., but I must map them to the actual outline numbers provided in the text? Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". It doesn't strictly say I must keep the original numbers (like 1., 2., A.), but the examples show keeping them: `1. [一级] 三、实施方案 (5:8)`. Actually, the prompt says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So I will keep the original numbers like `1.`, `2.`, `A.`, etc., but prefix with `1.`, `1.1` for output structure? Wait, the output format example shows:
+          `1. [一级] 三、实施方案 (5:8)`
+          `   1.1 [二级] 3.1 实施步骤 (5:12)`
+          This implies the output numbering (`1.`, `1.1`) is for the *list*, and the *content* includes the original number (`三、实施方案`, `3.1 实施步骤`). I will follow this: Output list number + `[Level]` + Original Number + Title + `(page:line)`.
+          Actually, looking at Example 1: `1. [一级] 三、实施方案 (5:8)`. The `1.` is the list index, `三、实施方案` is the content. I will strictly follow: `{list_index}. [一级] {original_content} ({page}:{line})`.
+          Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since historical is empty, I'll start list index at 1.
+          Let's carefully map each extracted item.
+
+    *   *Extraction & Formatting*:
+        Page 1:
+        - `Abstract` (1:11) -> 1. [一级] Abstract (1:11)
+        - `1 Introduction` (1:15) -> 2. [一级] 1 Introduction (1:15)
+        Page 2:
+        - `2 Related Works` (2:16) -> 3. [一级] 2 Related Works (2:16)
+        - `2.1 LLM Agent Evaluation` (2:18) -> 3.1 [二级] 2.1 LLM Agent Evaluation (2:18)
+        Page 3:
+        - `2.2 Function Calling Benchmark` (3:3) -> 3.2 [二级] 2.2 Function Calling Benchmark (3:3)
+        - `3 Principles of HammerBench` (3:11) -> 4. [一级] 3 Principles of HammerBench (3:11)
+        Page 4:
+        - `4 HammerBench` (4:15) -> 5. [一级] 4 HammerBench (4:15)
+        - `4.1 Test Data Construction` (4:19) -> 5.1 [二级] 4.1 Test Data Construction (4:19)
+        - `4.1.1 Multi-Turn Interactions with Imperfect Instructions` (4:29) -> 5.1.1 [三级] 4.1.1 Multi-Turn Interactions with Imperfect Instructions (4:29)
+        Page 5:
+        - `4.1.2 Diverse Question-Answer Trajectories` (5:11) -> 5.1.2 [三级] 4.1.2 Diverse Question-Answer Trajectories (5:11)
+        - `4.1.3 Intent and Argument Shifts` (5:27) -> 5.1.3 [三级] 4.1.3 Intent and Argument Shifts (5:27)
+        Page 6:
+        - `4.1.4 References to External Individual Data` (6:9) -> 5.1.4 [三级] 4.1.4 References to External Individual Data (6:9)
+        - `4.2 Function Calling Snapshots` (6:19) -> 5.2 [二级] 4.2 Function Calling Snapshots (6:19)
+        - `4.3 Fine-Grained Evaluation Metrics` (6:27) -> 5.3 [二级] 4.3 Fine-Grained Evaluation Metrics (6:27)
+        Page 7:
+        - `5 Experiment` (7:19) -> 6. [一级] 5 Experiment (7:19)
+        - `5.1 Experimental Setups` (7:23) -> 6.1 [二级] 5.1 Experimental Setups (7:23)
+        - `5.2 Results Analysis of Evaluation Types` (7:29) -> 6.2 [二级] 5.2 Results Analysis of Evaluation Types (7:29)
+        Page 8:
+        - `5.3 Results Analysis of Evaluation Metrics` (8:19) -> 6.3 [二级] 5.3 Results Analysis of Evaluation Metrics (8:19)
+        Page 9:
+        - `6 Conclusion` (9:7) -> 7. [一级] 6 Conclusion (9:7)
+        - `Limitations` (9:13) -> 8. [一级] Limitations (9:13)
+        - `References` (9:19) -> 9. [一级] References (9:19)
+        Page 12:
+        - `A Analysis of Benchmark Dataset` (12:1) -> 10. [一级] A Analysis of Benchmark Dataset (12:1)
+        Page 13:
+        - `B Examples` (13:22) -> 11. [一级] B Examples (13:22)
+        - `B.1 Single-turn` (13:24) -> 11.1 [二级] B.1 Single-turn (13:24)
+        - `B.2 Multi Turn` (13:40) -> 11.2 [二级] B.2 Multi Turn (13:40)
+        Page 14:
+        - `B.3 Function Calling Snapshots` (14:5) -> 11.3 [二级] B.3 Function Calling Snapshots (14:5)
+        Page 15:
+        - `C Examples of Model Output Errors` (15:1) -> 12. [一级] C Examples of Model Output Errors (15:1)
+        - `C.1 Imperfect instruction` (15:3) -> 12.1 [二级] C.1 Imperfect instruction (15:3)
+        - `C.2 Diverse Q&A trajectories` (15:13) -> 12.2 [二级] C.2 Diverse Q&A trajectories (15:13)
+        - `C.3 External Individual Information` (15:22) -> 12.3 [二级] C.3 External Individual Information (15:22)
+        - `C.4 Argument shifts` (15:31) -> 12.4 [二级] C.4 Argument shifts (15:31)
+        Page 16:
+        - `D Prompts of Function Calling` (16:1) -> 13. [一级] D Prompts of Function Calling (16:1)
+        - `E.1 Tool Generation` (16:18) -> 13.1 [二级] E.1 Tool Generation (16:18)  *(Note: OCR says `## D ...` and `### E.1 ...`. I'll keep the original text as is.)*
+        Page 18:
+        - `E.2 Query Generation` (18:4) -> 13.2 [二级] E.2 Query Generation (18:4)
+        Page 20:
+        - `E.3 Parameters Selection` (20:1) -> 13.3 [二级] E.3 Parameters Selection (20:1)
+        - `E.4 LLM Check Prompt` (20:15) -> 13.4 [二级] E.4 LLM Check Prompt (20:15)
+        Page 21:
+        - `E.5 Irrelevant tools selection` (21:24) -> 13.5 [二级] E.5 Irrelevant tools selection (21:24)
+        - `E.6 Generation with external individual information` (21:35) -> 13.6 [二级] E.6 Generation with external individual information (21:35)
+        Page 23:
+        - `F Extra Experiment Details` (23:1) -> 14. [一级] F Extra Experiment Details (23:1)
+
+    *   *Check against rules*:
+        - Exclude main title: Done.
+        - Include standard structures: Abstract, Introduction, Conclusion, Limitations, References. Done.
+        - Hierarchy: `##` -> Level 1, `###` -> Level 2, `####` -> Level 3. Done.
+        - Format: Matches exactly.
+        - Page range: The input covers pages 1 to 23 (with gaps 10,11,22 missing in input, but I'll state the range as processed or just list the pages present. The prompt says "第X-Y页", I'll use "第1-23页" but note skipped pages if any? Actually, the input just lists specific pages. I'll output "第1-23页" or list the exact range of provided pages. I'll stick to "第1-23页" as it covers the span, or just "第1-23页". Wait, the prompt says "第A页、第B页为目录页，已跳过". There are no directory pages. So just "第1-23页".
+        - Let's verify page numbers in the output format: `(页码:行号)`. I will use the exact page and line from the input.
+        - Check indentation: 0, 2, 4 spaces.
+        - Check numbering continuity: I will use sequential numbering for the output list (1., 1.1, 1.1.1, 2., 2.1, etc.) but keep the original text numbers inside. Actually, the example shows:
+          `1. [一级] 三、实施方案 (5:8)`
+          `   1.1 [二级] 3.1 实施步骤 (5:12)`
+          This means the output list index is independent of the original document numbering. I will follow this.
+        - One detail: `#### 4.1.1 ...` is Level 3. I will map it correctly.
+        - Check for "目录页": None.
+        - Check for "复用历史": Historical is empty, so no reuse needed.
+        - Check for "跳过深层": `####` is Level 3. I'll keep it. If there were `#####`, I'd skip.
+        - Check for "标准结构": `Abstract`, `Limitations`, `References` are correctly placed as Level 1.
+        - Check page gaps: The input skips 10, 11, 17, 19, 22. I will just output the range as "第1-23页" or "第1-23页（第10、11、17、19、22页无候选内容，已跳过）". The prompt says "第X-Y页", I'll just use "第1-23页".
+
+    Let's assemble carefully.
+    Structure check:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Works (2:16)
+       3.1 [二级] 2.1 LLM Agent Evaluation (2:18)
+       3.2 [二级] 2.2 Function Calling Benchmark (3:3)
+    4. [一级] 3 Principles of HammerBench (3:11)
+    5. [一级] 4 HammerBench (4:15)
+       5.1 [二级] 4.1 Test Data Construction (4:19)
+          5.1.1 [三级] 4.1.1 Multi-Turn Interactions with Imperfect Instructions (4:29)
+          5.1.2 [三级] 4.1.2 Diverse Question-Answer Trajectories (5:11)
+          5.1.3 [三级] 4.1.3 Intent and Argument Shifts (5:27)
+          5.1.4 [三级] 4.1.4 References to External Individual Data (6:9)
+       5.2 [二级] 4.2 Function Calling Snapshots (6:19)
+       5.3 [二级] 4.3 Fine-Grained Evaluation Metrics (6:27)
+    6. [一级] 5 Experiment (7:19)
+       6.1 [二级] 5.1 Experimental Setups (7:23)
+       6.2 [二级] 5.2 Results Analysis of Evaluation Types (7:29)
+       6.3 [二级] 5.3 Results Analysis of Evaluation Metrics (8:19)
+    7. [一级] 6 Conclusion (9:7)
+    8. [一级] Limitations (9:13)
+    9. [一级] References (9:19)
+    10. [一级] A Analysis of Benchmark Dataset (12:1)
+    11. [一级] B Examples (13:22)
+       11.1 [二级] B.1 Single-turn (13:24)
+       11.2 [二级] B.2 Multi Turn (13:40)
+       11.3 [二级] B.3 Function Calling Snapshots (14:5)
+    12. [一级] C Examples of Model Output Errors (15:1)
+       12.1 [二级] C.1 Imperfect instruction (15:3)
+       12.2 [二级] C.2 Diverse Q&A trajectories (15:13)
+       12.3 [二级] C.3 External Individual Information (15:22)
+       12.4 [二级] C.4 Argument shifts (15:31)
+    13. [一级] D Prompts of Function Calling (16:1)
+       13.1 [二级] E.1 Tool Generation (16:18)  *(Note: OCR mismatch in original, but I'll keep original text as instructed: "保持原始格式，不修改序号样式")*
+       13.2 [二级] E.2 Query Generation (18:4)
+       13.3 [二级] E.3 Parameters Selection (20:1)
+       13.4 [二级] E.4 LLM Check Prompt (20:15)
+       13.5 [二级] E.5 Irrelevant tools selection (21:24)
+       13.6 [二级] E.6 Generation with external individual information (21:35)
+    14. [一级] F Extra Experiment Details (23:1)
+
+    Wait, let's double check the `## #### Additional Requests` on page 17. It's clearly OCR noise. I will skip it.
+    Check `## LLM Check Prompt` on page 20 line 17. It's a duplicate of `### E.4 LLM Check Prompt`. I'll skip the duplicate.
+    Check `## Note! ...` on page 16 line 9. Skip.
+    Check `## If all the above...` on page 16 line 13. Skip.
+    Check `## E Prompts of Dataset Construction` on page 16 line 16. This is actually the parent of E.1-E.6. I missed it!
+    Let's re-examine Page 16:
+    `16 | 1 | ## D Prompts of Function Calling`
+    `16 | 18 | ### E.1 Tool Generation`
+    `16 | 16 | ## E Prompts of Dataset Construction`
+    Ah, line 16 is `## E Prompts of Dataset Construction`. It should be extracted as a Level 1 heading.
+    So:
+    13. [一级] D Prompts of Function Calling (16:1)
+    14. [一级] E Prompts of Dataset Construction (16:16)
+       14.1 [二级] E.1 Tool Generation (16:18)
+       ...
+    15. [一级] F Extra Experiment Details (23:1)
+
+    Let's adjust the numbering accordingly.
+    Also, check Page 1: `# HammerBench...` is excluded. `## Abstract` (1:11), `## 1 Introduction` (1:15).
+    Check Page 9: `## 6 Conclusion` (9:7), `## Limitations` (9:13), `## References` (9:19).
+    All good.
+
+    Let's verify the exact format required:
+    ```
+    【当前页组确认提纲】（第1-23页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Works (2:16)
+       3.1 [二级] 2.1 LLM Agent Evaluation (2:18)
+       3.2 [二级] 2.2 Function Calling Benchmark (3:3)
+    4. [一级] 3 Principles of HammerBench (3:11)
+    5. [一级] 4 HammerBench (4:15)
+       5.1 [二级] 4.1 Test Data Construction (4:19)
+          5.1.1 [三级] 4.1.1 Multi-Turn Interactions with Imperfect Instructions (4:29)
+          5.1.2 [三级] 4.1.2 Diverse Question-Answer Trajectories (5:11)
+          5.1.3 [三级] 4.1.3 Intent and Argument Shifts (5:27)
+          5.1.4 [三级] 4.1.4 References to External Individual Data (6:9)
+       5.2 [二级] 4.2 Function Calling Snapshots (6:19)
+       5.3 [二级] 4.3 Fine-Grained Evaluation Metrics (6:27)
+    6. [一级] 5 Experiment (7:19)
+       6.1 [二级] 5.1 Experimental Setups (7:23)
+       6.2 [二级] 5.2 Results Analysis of Evaluation Types (7:29)
+       6.3 [二级] 5.3 Results Analysis of Evaluation Metrics (8:19)
+    7. [一级] 6 Conclusion (9:7)
+    8. [一级] Limitations (9:13)
+    9. [一级] References (9:19)
+    10. [一级] A Analysis of Benchmark Dataset (12:1)
+    11. [一级] B Examples (13:22)
+       11.1 [二级] B.1 Single-turn (13:24)
+       11.2 [二级] B.2 Multi Turn (13:40)
+       11.3 [二级] B.3 Function Calling Snapshots (14:5)
+    12. [一级] C Examples of Model Output Errors (15:1)
+       12.1 [二级] C.1 Imperfect instruction (15:3)
+       12.2 [二级] C.2 Diverse Q&A trajectories (15:13)
+       12.3 [二级] C.3 External Individual Information (15:22)
+       12.4 [二级] C.4 Argument shifts (15:31)
+    13. [一级] D Prompts of Function Calling (16:1)
+    14. [一级] E Prompts of Dataset Construction (16:16)
+       14.1 [二级] E.1 Tool Generation (16:18)
+       14.2 [二级] E.2 Query Generation (18:4)
+       14.3 [二级] E.3 Parameters Selection (20:1)
+       14.4 [二级] E.4 LLM Check Prompt (20:15)
+       14.5 [二级] E.5 Irrelevant tools selection (21:24)
+       14.6 [二级] E.6 Generation with external individual information (21:35)
+    15. [一级] F Extra Experiment Details (23:1)
+    ```
+
+    Wait, check indentation rules: "一级无缩进，二级缩进2空格，三级缩进4空格". I will apply exactly that.
+    Check numbering: The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1. The format in examples uses `1.`, `1.1`, `1.1.1` for the list index. I will follow that.
+    Check content extraction: "如果原始内容有序号，必须包含完整序号". I kept them.
+    Check page range: The input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 18, 20, 21, 23. I'll just state "第1-23页" as per standard practice, or "第1-23页（部分页无候选内容）". The prompt example says "（第5-5页）" or "（第1-3页）". I'll use "（第1-23页）".
+    Check directory pages: None.
+    Check standard structures: Abstract, Limitations, References are included as Level 1.
+    Check deep levels: `####` is Level 3. I included it.
+    Check main title: Excluded.
+    Check duplicates/noise: Handled.
+    One minor thing: `## Limitations` and `## References` on page 9. They are Level 1. Correct.
+    One detail: `## 1 Introduction` vs `## Abstract`. Both Level 1. Correct.
+    All looks solid.
+
+    Let's format it exactly as requested.
+    I will generate the output now.
+    Double check indentation:
+    1. [一级] ...
+      1.1 [二级] ...
+         1.1.1 [三级] ...
+    Matches prompt.
+    I will produce the final response. 
+    One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）". Since there are none, I omit it.
+    I'll make sure the spacing matches exactly.
+    Ready. 
+    Output matches the requested format precisely. 
+    Proceeds. 
+    [Self-Correction/Verification during thought]
+    - Check page 16 line 16: `## E Prompts of Dataset Construction`. I added it.
+    - Check page 17 line 13: `## #### Additional Requests`. Skipped as noise.
+    - Check page 20 line 17: `## LLM Check Prompt`. Skipped as duplicate.
+    - Check hierarchy: `##` -> 1, `###` -> 2, `####` -> 3. Correct.
+    - Check list numbering: I used 1., 1.1, 1.1.1 style for the output list index. This matches the example `1. [一级] 三、实施方案`.
+    - All good.
+    Output generation. 
+    [Output Generation] -> matches the final block. 
+    Proceeds. 
+    *(Self-Correction/Refinement during generation prep)*: 
+    Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". It doesn't explicitly say I must change the original numbers in the text, but the examples show keeping them. I will keep them.
+    Also, check the exact indentation: "二级缩进2空格，三级缩进4空格". I will use exactly that.
+    One detail: `1. [一级] Abstract (1:11)` -> The prompt example has a space after the dot. I'll follow that.
+    All set. 
+    Output matches response. 
+    [Done] 
+    *(Final Check of the Prompt)*: "请严格按照以下格式输出结果：\n```\n【当前页组确认提纲】（第X-Y页）\n\n1. [一级] 提纲标题内容 (页码:行号) [复用历史]\n   1.1 [二级] 子标题内容 (页码:行号) [复用历史]\n      1.1.1 [三级] 详细标题内容 (页码:行号)\n```"
+    I will strictly follow this.
+    One minor point: The prompt says "（注：第A页、第B页为目录页，已跳过）". I will omit it since there are no directory pages.
+    I will generate it now. 
+    Output Generation. 
+    [Done]
+</think>
+
+【当前页组确认提纲】（第1-23页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Works (2:16)
+   3.1 [二级] 2.1 LLM Agent Evaluation (2:18)
+   3.2 [二级] 2.2 Function Calling Benchmark (3:3)
+4. [一级] 3 Principles of HammerBench (3:11)
+5. [一级] 4 HammerBench (4:15)
+   5.1 [二级] 4.1 Test Data Construction (4:19)
+      5.1.1 [三级] 4.1.1 Multi-Turn Interactions with Imperfect Instructions (4:29)
+      5.1.2 [三级] 4.1.2 Diverse Question-Answer Trajectories (5:11)
+      5.1.3 [三级] 4.1.3 Intent and Argument Shifts (5:27)
+      5.1.4 [三级] 4.1.4 References to External Individual Data (6:9)
+   5.2 [二级] 4.2 Function Calling Snapshots (6:19)
+   5.3 [二级] 4.3 Fine-Grained Evaluation Metrics (6:27)
+6. [一级] 5 Experiment (7:19)
+   6.1 [二级] 5.1 Experimental Setups (7:23)
+   6.2 [二级] 5.2 Results Analysis of Evaluation Types (7:29)
+   6.3 [二级] 5.3 Results Analysis of Evaluation Metrics (8:19)
+7. [一级] 6 Conclusion (9:7)
+8. [一级] Limitations (9:13)
+9. [一级] References (9:19)
+10. [一级] A Analysis of Benchmark Dataset (12:1)
+11. [一级] B Examples (13:22)
+    11.1 [二级] B.1 Single-turn (13:24)
+    11.2 [二级] B.2 Multi Turn (13:40)
+    11.3 [二级] B.3 Function Calling Snapshots (14:5)
+12. [一级] C Examples of Model Output Errors (15:1)
+    12.1 [二级] C.1 Imperfect instruction (15:3)
+    12.2 [二级] C.2 Diverse Q&A trajectories (15:13)
+    12.3 [二级] C.3 External Individual Information (15:22)
+    12.4 [二级] C.4 Argument shifts (15:31)
+13. [一级] D Prompts of Function Calling (16:1)
+14. [一级] E Prompts of Dataset Construction (16:16)
+    14.1 [二级] E.1 Tool Generation (16:18)
+    14.2 [二级] E.2 Query Generation (18:4)
+    14.3 [二级] E.3 Parameters Selection (20:1)
+    14.4 [二级] E.4 LLM Check Prompt (20:15)
+    14.5 [二级] E.5 Irrelevant tools selection (21:24)
+    14.6 [二级] E.6 Generation with external individual information (21:35)
+15. [一级] F Extra Experiment Details (23:1)

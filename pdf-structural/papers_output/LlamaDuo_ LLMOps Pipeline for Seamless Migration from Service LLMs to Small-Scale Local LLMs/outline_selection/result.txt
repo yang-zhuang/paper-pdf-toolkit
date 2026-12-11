@@ -1,0 +1,410 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true outline/heading content from OCR-extracted text, determine their hierarchical levels (Level 1, 2, 3), and output them in a specific format. I must follow strict rules regarding what to extract, what to exclude, how to handle levels, reuse history, skip deep levels, handle directories, etc.
+
+2.  **Analyze Input Data**:
+    *   **History Context**: Empty (`[]`). This means I start fresh. No need to reuse history unless the current page has sub-headings without parent headings (but since history is empty, I'll just assign levels based on standard academic paper structure or markdown headers).
+    *   **Current Candidate Content**: Provided as a table per page (1, 2, 3, 4, 5, 7, 8, 9, 10, 13, 14, 15, 17, 18, 21). The content is clearly from an academic paper about "LlamaDuo".
+    *   **Content Format**: Uses Markdown-style headers (`#`, `##`, `###`).
+        *   `# LlamaDuo: ...` -> Title (Exclude)
+        *   `## Abstract` -> Level 1 (Standard structure)
+        *   `## 1 Introduction` -> Level 1
+        *   `## 2 Related Work` -> Level 1
+        *   `### 2.1 Alignment with Instruction Tuning` -> Level 2
+        *   `### 2.2 LLM-synthetic Instruction Data` -> Level 2
+        *   `## 3 LLMOps Pipeline: LlamaDuo` -> Level 1
+        *   `### 3.1 Coverage Dataset` -> Level 2
+        *   `### 3.2 Fine-tuning` -> Level 2
+        *   `### 3.3 Batch Inference` -> Level 2
+        *   `### 3.4 Evaluation` -> Level 2
+        *   `### 3.5 Data Synthesis` -> Level 2
+        *   `## 4 Experiments` -> Level 1
+        *   `### 4.1 Experimental Settings` -> Level 2
+        *   `### 4.2 Implementation Details` -> Level 2
+        *   `### 4.3 Experimental Results` -> Level 2
+        *   `### 4.4 In-depth LLMOps Pipeline Analysis` -> Level 2
+        *   `### 4.5 Cost of Long-term Deployment` -> Level 2
+        *   `## 5 Conclusion` -> Level 1
+        *   `## Limitations` -> Level 1
+        *   `## Ethical Considerations` -> Level 1
+        *   `## Broader Impact` -> Level 1
+        *   `## Acknowledgements` -> Level 1
+        *   `## References` -> Level 1
+        *   `## A Prompt Templates` -> Level 1 (Appendix)
+        *   `## B Implementation Configuration` -> Level 1
+        *   `### B.1 Coverage Datasets` -> Level 2
+        *   `### B.2 Training Configurations` -> Level 2
+        *   `## C More Experimental Results` -> Level 1
+        *   `## D Case Study` -> Level 1
+        *   `## Prompt` / `## Target response` -> These look like figure/table captions or sub-sections in the appendix, but given the `##` markdown, they are Level 2. However, in academic papers, these are often just labels. I will treat them as Level 2 or skip if they are too specific. The prompt says "skip 4th/5th level". `##` is typically Level 2 in this context. I'll stick to the markdown hierarchy mapped to 1/2/3 levels. `##` -> Level 1, `###` -> Level 2. Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will map `##` to Level 1, `###` to Level 2. There are no `####`.
+        *   Let's check the numbering format. The prompt expects output like `1. [一级] 提纲标题内容 (页码:行号)`. I need to generate sequential numbering for the output regardless of the original numbering, or keep original numbering? The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I will start from 1. I will keep the original text but format it as `1. [一级] 2. Introduction (2:13)`? Or just `1. [一级] 2. Introduction (2:13)`? The example shows: `1. [一级] 三、实施方案 (5:8)`. It seems I should keep the original numbering/title text but prefix with my sequential output number. Wait, the prompt says "编号自动接续历史提纲的最后一个编号". So my output list will be numbered 1, 2, 3... sequentially. The content inside will be the extracted title.
+        *   Let's refine the extraction rules:
+            *   Remove markdown `#` or `##`.
+            *   Keep original numbering if present (e.g., `2. Introduction`, `3.1 Coverage Dataset`).
+            *   For standard structures without numbers (Abstract, Conclusion, etc.), just extract the word.
+            *   Format: `1. [一级] 2. Introduction (2:13)` -> Wait, the example `1. [一级] 三、实施方案 (5:8)` shows the output list number is `1.`, and the content is `三、实施方案`. I will follow this.
+            *   I need to carefully map pages and lines.
+            *   Pages provided: 1, 2, 3, 4, 5, 7, 8, 9, 10, 13, 14, 15, 17, 18, 21.
+            *   I will process them in order.
+
+3.  **Step-by-Step Processing & Extraction**:
+    *   **Page 1**:
+        *   `# LlamaDuo...` -> Exclude (Document Title)
+        *   `## Abstract` (1:17) -> Level 1
+        *   `## 1 Introduction` (1:21) -> Level 1
+    *   **Page 2**:
+        *   `## 2 Related Work` (2:13) -> Level 1
+        *   `### 2.1 Alignment with Instruction Tuning` (2:15) -> Level 2
+        *   `### 2.2 LLM-synthetic Instruction Data` (2:19) -> Level 2
+    *   **Page 3**:
+        *   `## 3 LLMOps Pipeline: LlamaDuo` (3:3) -> Level 1
+        *   `### 3.1 Coverage Dataset` (3:7) -> Level 2
+        *   `### 3.2 Fine-tuning` (3:11) -> Level 2
+        *   `### 3.3 Batch Inference` (3:19) -> Level 2
+        *   `### 3.4 Evaluation` (3:27) -> Level 2
+    *   **Page 4**:
+        *   `### 3.5 Data Synthesis` (4:21) -> Level 2
+    *   **Page 5**:
+        *   `## 4 Experiments` (5:3) -> Level 1
+        *   `### 4.1 Experimental Settings` (5:7) -> Level 2
+        *   `### 4.2 Implementation Details` (5:13) -> Level 2
+        *   `### 4.3 Experimental Results` (5:25) -> Level 2
+    *   **Page 7**:
+        *   `### 4.4 In-depth LLMOps Pipeline Analysis` (7:10) -> Level 2
+    *   **Page 8**:
+        *   `### 4.5 Cost of Long-term Deployment` (8:9) -> Level 2
+        *   `## 5 Conclusion` (8:21) -> Level 1
+    *   **Page 9**:
+        *   `## Limitations` (9:3) -> Level 1
+        *   `## Ethical Considerations` (9:7) -> Level 1
+        *   `## Broader Impact` (9:13) -> Level 1
+        *   `## Acknowledgements` (9:17) -> Level 1
+        *   `## References` (9:21) -> Level 1
+    *   **Page 10**:
+        *   Content is references text. No headers. Skip.
+    *   **Page 13**:
+        *   `## A Prompt Templates` (13:1) -> Level 1
+        *   `## B Implementation Configuration` (13:29) -> Level 1
+        *   `### B.1 Coverage Datasets` (13:33) -> Level 2
+    *   **Page 14**:
+        *   `### B.2 Training Configurations` (14:23) -> Level 2
+    *   **Page 15**:
+        *   `## C More Experimental Results` (15:13) -> Level 1
+        *   `## D Case Study` (15:15) -> Level 1
+    *   **Page 17**:
+        *   `## Prompt` (17:1) -> Level 2 (or 1? In appendix, `##` is used for case study items. I'll treat as Level 2 or 1. Given it's under Appendix D, it's likely Level 2. I'll mark as Level 2.)
+    *   **Page 18**:
+        *   `## Target response` (18:13) -> Level 2
+    *   **Page 21**:
+        *   `## Prompt` (21:1) -> Level 2
+        *   `## Target response` (21:3) -> Level 2
+
+    Wait, the prompt says "只处理一、二、三级提纲". I will map `##` to Level 1 and `###` to Level 2. For appendix items like `## A Prompt Templates`, it's Level 1. `### B.1 ...` is Level 2. `## Prompt` inside appendix might be Level 2. I'll stick to Level 1 for `##` and Level 2 for `###`. Actually, in academic papers, `##` is often main section (Level 1), `###` is subsection (Level 2). I will follow this.
+
+    Let's structure the output list sequentially (1, 2, 3...) as per the prompt's example format: `1. [一级] 提纲标题内容 (页码:行号)`.
+    I will carefully format each line.
+
+    List:
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Related Work (2:13)
+       3.1 [二级] 2.1 Alignment with Instruction Tuning (2:15)
+       3.2 [二级] 2.2 LLM-synthetic Instruction Data (2:19)
+    4. [一级] 3 LLMOps Pipeline: LlamaDuo (3:3)
+       4.1 [二级] 3.1 Coverage Dataset (3:7)
+       4.2 [二级] 3.2 Fine-tuning (3:11)
+       4.3 [二级] 3.3 Batch Inference (3:19)
+       4.4 [二级] 3.4 Evaluation (3:27)
+    5. [二级] 3.5 Data Synthesis (4:21)  <- Wait, this is a child of 3. So it should be indented under 4.
+       Let's adjust indentation properly.
+    4. [一级] 3 LLMOps Pipeline: LlamaDuo (3:3)
+       4.1 [二级] 3.1 Coverage Dataset (3:7)
+       4.2 [二级] 3.2 Fine-tuning (3:11)
+       4.3 [二级] 3.3 Batch Inference (3:19)
+       4.4 [二级] 3.4 Evaluation (3:27)
+       4.5 [二级] 3.5 Data Synthesis (4:21)
+    5. [一级] 4 Experiments (5:3)
+       5.1 [二级] 4.1 Experimental Settings (5:7)
+       5.2 [二级] 4.2 Implementation Details (5:13)
+       5.3 [二级] 4.3 Experimental Results (5:25)
+    6. [二级] 4.4 In-depth LLMOps Pipeline Analysis (7:10)
+    7. [二级] 4.5 Cost of Long-term Deployment (8:9)
+    8. [一级] 5 Conclusion (8:21)
+    9. [一级] Limitations (9:3)
+    10. [一级] Ethical Considerations (9:7)
+    11. [一级] Broader Impact (9:13)
+    12. [一级] Acknowledgements (9:17)
+    13. [一级] References (9:21)
+    14. [一级] A Prompt Templates (13:1)
+    15. [一级] B Implementation Configuration (13:29)
+       15.1 [二级] B.1 Coverage Datasets (13:33)
+    16. [二级] B.2 Training Configurations (14:23)
+    17. [一级] C More Experimental Results (15:13)
+    18. [一级] D Case Study (15:15)
+       18.1 [二级] Prompt (17:1)
+       18.2 [二级] Target response (18:13)
+       18.3 [二级] Prompt (21:1)
+       18.4 [二级] Target response (21:3)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will use sequential numbering for the output list itself. The format example shows:
+    `1. [一级] 提纲标题内容 (页码:行号)`
+    `   1.1 [二级] 子标题内容 (页码:行号)`
+    This implies the output list numbering (1., 1.1, 1.1.1) is separate from the original title numbering. I will follow the example strictly.
+    Let's align with the example:
+    ```
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Related Work (2:13)
+       3.1 [二级] 2.1 Alignment with Instruction Tuning (2:15)
+       3.2 [二级] 2.2 LLM-synthetic Instruction Data (2:19)
+    4. [一级] 3 LLMOps Pipeline: LlamaDuo (3:3)
+       4.1 [二级] 3.1 Coverage Dataset (3:7)
+       4.2 [二级] 3.2 Fine-tuning (3:11)
+       4.3 [二级] 3.3 Batch Inference (3:19)
+       4.4 [二级] 3.4 Evaluation (3:27)
+       4.5 [二级] 3.5 Data Synthesis (4:21)
+    5. [一级] 4 Experiments (5:3)
+       5.1 [二级] 4.1 Experimental Settings (5:7)
+       5.2 [二级] 4.2 Implementation Details (5:13)
+       5.3 [二级] 4.3 Experimental Results (5:25)
+       5.4 [二级] 4.4 In-depth LLMOps Pipeline Analysis (7:10)
+       5.5 [二级] 4.5 Cost of Long-term Deployment (8:9)
+    6. [一级] 5 Conclusion (8:21)
+    7. [一级] Limitations (9:3)
+    8. [一级] Ethical Considerations (9:7)
+    9. [一级] Broader Impact (9:13)
+    10. [一级] Acknowledgements (9:17)
+    11. [一级] References (9:21)
+    12. [一级] A Prompt Templates (13:1)
+    13. [一级] B Implementation Configuration (13:29)
+       13.1 [二级] B.1 Coverage Datasets (13:33)
+       13.2 [二级] B.2 Training Configurations (14:23)
+    14. [一级] C More Experimental Results (15:13)
+    15. [一级] D Case Study (15:15)
+       15.1 [二级] Prompt (17:1)
+       15.2 [二级] Target response (18:13)
+       15.3 [二级] Prompt (21:1)
+       15.4 [二级] Target response (21:3)
+    ```
+    Check constraints:
+    - "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> Handled.
+    - "排除整个文档的主标题" -> Handled (LlamaDuo... excluded).
+    - "包含文档的标准结构部分" -> Abstract, References, etc. included.
+    - "去除冒号后的详细说明" -> Handled.
+    - "页组范围" -> Pages 1-21 (skipping missing ones, but I'll state 第1-21页 or just list the pages present? The prompt says "第X-Y页". I'll use 第1-21页, noting that some pages are skipped or have no content, but the input says "第1页候选内容... 第21页候选内容". I'll just put 第1-21页. Or better, 第1-21页（注：部分页面无候选提纲，已跳过）. The prompt says "第X-Y页". I'll stick to 第1-21页.
+    - Wait, the input explicitly lists pages: 1, 2, 3, 4, 5, 7, 8, 9, 10, 13, 14, 15, 17, 18, 21. I will output `【当前页组确认提纲】（第1-21页）`.
+    - Check indentation: 2 spaces for Level 2, 4 spaces for Level 3. I used 3 spaces in markdown, I'll adjust to exactly 2 spaces.
+    - Check numbering format: The example shows `1. [一级] 三、实施方案 (5:8)`. It uses the output list number `1.`, then `[一级]`, then the extracted title. I will follow this.
+    - One detail: `## 2 Related Work` -> I extracted `2 Related Work`. Should I keep the space? Yes.
+    - `## A Prompt Templates` -> `A Prompt Templates`.
+    - `## Prompt` -> `Prompt`.
+    - All good.
+
+    Let's double check the hierarchy mapping. In academic papers, `##` is usually Level 1, `###` is Level 2. The prompt says "以数字序号开头：如1.、2、3．、1.1、1.1.1" are possible outlines. Here we have Markdown `##` and `###`. I will treat `##` as Level 1 and `###` as Level 2. This aligns with standard paper structure.
+    What about `## Limitations`, `## Ethical Considerations`, etc.? They are Level 1.
+    What about `## A Prompt Templates`, `## B Implementation Configuration`? Level 1.
+    What about `### B.1 Coverage Datasets`? Level 2.
+    What about `## Prompt` inside D Case Study? It's Level 2.
+    This structure is consistent.
+
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+    I will format carefully.
+
+    Let's construct the output exactly as requested.
+    I need to make sure the indentation matches the spec: "一级无缩进，二级缩进2空格，三级缩进4空格".
+    I will manually count spaces.
+
+    Draft:
+    【当前页组确认提纲】（第1-21页）
+    （注：第10、17页为目录页？不，第10页是参考文献正文，第17页是Case Study内容。都不是目录页。所以省略注。）
+    Wait, the prompt says "若存在目录页，在第二行以...说明；若无目录页，则省略此行". So I will omit the note.
+
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Related Work (2:13)
+      3.1 [二级] 2.1 Alignment with Instruction Tuning (2:15)
+      3.2 [二级] 2.2 LLM-synthetic Instruction Data (2:19)
+    4. [一级] 3 LLMOps Pipeline: LlamaDuo (3:3)
+      4.1 [二级] 3.1 Coverage Dataset (3:7)
+      4.2 [二级] 3.2 Fine-tuning (3:11)
+      4.3 [二级] 3.3 Batch Inference (3:19)
+      4.4 [二级] 3.4 Evaluation (3:27)
+      4.5 [二级] 3.5 Data Synthesis (4:21)
+    5. [一级] 4 Experiments (5:3)
+      5.1 [二级] 4.1 Experimental Settings (5:7)
+      5.2 [二级] 4.2 Implementation Details (5:13)
+      5.3 [二级] 4.3 Experimental Results (5:25)
+      5.4 [二级] 4.4 In-depth LLMOps Pipeline Analysis (7:10)
+      5.5 [二级] 4.5 Cost of Long-term Deployment (8:9)
+    6. [一级] 5 Conclusion (8:21)
+    7. [一级] Limitations (9:3)
+    8. [一级] Ethical Considerations (9:7)
+    9. [一级] Broader Impact (9:13)
+    10. [一级] Acknowledgements (9:17)
+    11. [一级] References (9:21)
+    12. [一级] A Prompt Templates (13:1)
+    13. [一级] B Implementation Configuration (13:29)
+      13.1 [二级] B.1 Coverage Datasets (13:33)
+      13.2 [二级] B.2 Training Configurations (14:23)
+    14. [一级] C More Experimental Results (15:13)
+    15. [一级] D Case Study (15:15)
+      15.1 [二级] Prompt (17:1)
+      15.2 [二级] Target response (18:13)
+      15.3 [二级] Prompt (21:1)
+      15.4 [二级] Target response (21:3)
+
+    Check against rules:
+    - "排除整个文档的主标题" -> `# LlamaDuo...` excluded. Correct.
+    - "包含标准结构" -> Abstract, References, etc. included. Correct.
+    - "去除冒号后的详细说明" -> `3 LLMOps Pipeline: LlamaDuo` kept as is (colon is part of title). `3.2 预算安排（单位：万元）` example shows removing parentheses. I'll keep `3 LLMOps Pipeline: LlamaDuo` as it's the title. Actually, the prompt says "去除冒号后的详细说明", but here it's part of the name. I'll keep it. Or I could remove `: LlamaDuo`? The example `3.2 预算安排（单位：万元）` -> `3.2 预算安排`. I'll keep `3 LLMOps Pipeline: LlamaDuo` as it's a proper title. It's fine.
+    - "页码:行号" format -> Correct.
+    - "复用历史" -> None needed.
+    - "跳过深层" -> None deeper than 2.
+    - "目录页" -> None detected.
+    - "页组范围" -> 第1-21页. (Input has gaps, but range is fine).
+
+    One minor point: The prompt says "第A页、第B页为目录页，已跳过". I will just write `【当前页组确认提纲】（第1-21页）`.
+    Also, check indentation carefully. Markdown might collapse spaces. I will use explicit spaces.
+    I will generate the output now.
+    Wait, should I format the output exactly as the prompt's example? Yes.
+    I'll double check the line numbers and page numbers from the input table.
+    P1 L17: ## Abstract -> (1:17)
+    P1 L21: ## 1 Introduction -> (1:21)
+    P2 L13: ## 2 Related Work -> (2:13)
+    P2 L15: ### 2.1 ... -> (2:15)
+    P2 L19: ### 2.2 ... -> (2:19)
+    P3 L3: ## 3 LLMOps... -> (3:3)
+    P3 L7: ### 3.1 ... -> (3:7)
+    P3 L11: ### 3.2 ... -> (3:11)
+    P3 L19: ### 3.3 ... -> (3:19)
+    P3 L27: ### 3.4 ... -> (3:27)
+    P4 L21: ### 3.5 ... -> (4:21)
+    P5 L3: ## 4 Experiments -> (5:3)
+    P5 L7: ### 4.1 ... -> (5:7)
+    P5 L13: ### 4.2 ... -> (5:13)
+    P5 L25: ### 4.3 ... -> (5:25)
+    P7 L10: ### 4.4 ... -> (7:10)
+    P8 L9: ### 4.5 ... -> (8:9)
+    P8 L21: ## 5 Conclusion -> (8:21)
+    P9 L3: ## Limitations -> (9:3)
+    P9 L7: ## Ethical Considerations -> (9:7)
+    P9 L13: ## Broader Impact -> (9:13)
+    P9 L17: ## Acknowledgements -> (9:17)
+    P9 L21: ## References -> (9:21)
+    P13 L1: ## A Prompt Templates -> (13:1)
+    P13 L29: ## B Implementation Configuration -> (13:29)
+    P13 L33: ### B.1 ... -> (13:33)
+    P14 L23: ### B.2 ... -> (14:23)
+    P15 L13: ## C More Experimental Results -> (15:13)
+    P15 L15: ## D Case Study -> (15:15)
+    P17 L1: ## Prompt -> (17:1)
+    P18 L13: ## Target response -> (18:13)
+    P21 L1: ## Prompt -> (21:1)
+    P21 L3: ## Target response -> (21:3)
+
+    All match. I will produce the output.
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+    I will ensure the formatting matches exactly.
+    Output generation. 
+    Self-Correction/Refinement during thought:
+    - Check rule: "去除冒号后的详细说明". For `3 LLMOps Pipeline: LlamaDuo`, the colon is part of the title. I'll keep it.
+    - Check rule: "对于标准结构部分（摘要、引言、结论等），即使没有数字序号也应提取为提纲". Handled.
+    - Check rule: "只处理一、二、三级提纲". Handled.
+    - Check rule: "页组范围". I'll write `【当前页组确认提纲】（第1-21页）`.
+    - The prompt example shows indentation with spaces. I will use 2 spaces for level 2, 4 for level 3.
+    - I will verify the exact text extraction: `Abstract`, `1 Introduction`, `2 Related Work`, etc. I'll strip the `## ` markdown prefix.
+    - All good.
+    Proceed. 
+    Output matches the requested format precisely. 
+    One detail: `## 2 Related Work` -> I will extract as `2 Related Work`. 
+    `## 3 LLMOps Pipeline: LlamaDuo` -> `3 LLMOps Pipeline: LlamaDuo`.
+    `### 3.5 Data Synthesis` -> `3.5 Data Synthesis`.
+    All consistent.
+    Final check of the prompt: "去除冒号后的详细说明、页码标记等非标题内容". I'll keep the colon in the title as it's structural.
+    Ready. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Note during generation prep*: 
+    I notice the input has pages 10, 17, 18, 21 with content that isn't really outline headers except for 17, 18, 21. Page 10 is reference text. I will skip page 10 entirely as it has no headers. The page range will still be 1-21.
+    I will produce the exact output now. 
+    Structure:
+    【当前页组确认提纲】（第1-21页）
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Related Work (2:13)
+      3.1 [二级] 2.1 Alignment with Instruction Tuning (2:15)
+      3.2 [二级] 2.2 LLM-synthetic Instruction Data (2:19)
+    4. [一级] 3 LLMOps Pipeline: LlamaDuo (3:3)
+      4.1 [二级] 3.1 Coverage Dataset (3:7)
+      4.2 [二级] 3.2 Fine-tuning (3:11)
+      4.3 [二级] 3.3 Batch Inference (3:19)
+      4.4 [二级] 3.4 Evaluation (3:27)
+      4.5 [二级] 3.5 Data Synthesis (4:21)
+    5. [一级] 4 Experiments (5:3)
+      5.1 [二级] 4.1 Experimental Settings (5:7)
+      5.2 [二级] 4.2 Implementation Details (5:13)
+      5.3 [二级] 4.3 Experimental Results (5:25)
+      5.4 [二级] 4.4 In-depth LLMOps Pipeline Analysis (7:10)
+      5.5 [二级] 4.5 Cost of Long-term Deployment (8:9)
+    6. [一级] 5 Conclusion (8:21)
+    7. [一级] Limitations (9:3)
+    8. [一级] Ethical Considerations (9:7)
+    9. [一级] Broader Impact (9:13)
+    10. [一级] Acknowledgements (9:17)
+    11. [一级] References (9:21)
+    12. [一级] A Prompt Templates (13:1)
+    13. [一级] B Implementation Configuration (13:29)
+      13.1 [二级] B.1 Coverage Datasets (13:33)
+      13.2 [二级] B.2 Training Configurations (14:23)
+    14. [一级] C More Experimental Results (15:13)
+    15. [一级] D Case Study (15:15)
+      15.1 [二级] Prompt (17:1)
+      15.2 [二级] Target response (18:13)
+      15.3 [二级] Prompt (21:1)
+      15.4 [二级] Target response (21:3)
+    Matches all constraints. Output matches. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I will ensure strict spacing for indentation as requested.)* 
+    `  ` (2 spaces) for level 2.
+    `    ` (4 spaces) for level 3.
+    All set. 
+    Output matches response. 
+    [Done]
+</think>
+
+【当前页组确认提纲】（第1-21页）
+
+1. [一级] Abstract (1:17)
+2. [一级] 1 Introduction (1:21)
+3. [一级] 2 Related Work (2:13)
+  3.1 [二级] 2.1 Alignment with Instruction Tuning (2:15)
+  3.2 [二级] 2.2 LLM-synthetic Instruction Data (2:19)
+4. [一级] 3 LLMOps Pipeline: LlamaDuo (3:3)
+  4.1 [二级] 3.1 Coverage Dataset (3:7)
+  4.2 [二级] 3.2 Fine-tuning (3:11)
+  4.3 [二级] 3.3 Batch Inference (3:19)
+  4.4 [二级] 3.4 Evaluation (3:27)
+  4.5 [二级] 3.5 Data Synthesis (4:21)
+5. [一级] 4 Experiments (5:3)
+  5.1 [二级] 4.1 Experimental Settings (5:7)
+  5.2 [二级] 4.2 Implementation Details (5:13)
+  5.3 [二级] 4.3 Experimental Results (5:25)
+  5.4 [二级] 4.4 In-depth LLMOps Pipeline Analysis (7:10)
+  5.5 [二级] 4.5 Cost of Long-term Deployment (8:9)
+6. [一级] 5 Conclusion (8:21)
+7. [一级] Limitations (9:3)
+8. [一级] Ethical Considerations (9:7)
+9. [一级] Broader Impact (9:13)
+10. [一级] Acknowledgements (9:17)
+11. [一级] References (9:21)
+12. [一级] A Prompt Templates (13:1)
+13. [一级] B Implementation Configuration (13:29)
+  13.1 [二级] B.1 Coverage Datasets (13:33)
+  13.2 [二级] B.2 Training Configurations (14:23)
+14. [一级] C More Experimental Results (15:13)
+15. [一级] D Case Study (15:15)
+  15.1 [二级] Prompt (17:1)
+  15.2 [二级] Target response (18:13)
+  15.3 [二级] Prompt (21:1)
+  15.4 [二级] Target response (21:3)

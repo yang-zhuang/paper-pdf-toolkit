@@ -1,0 +1,273 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/heading content from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to handle hierarchy, skip deeper levels (4th+), exclude main titles, handle standard sections (Abstract, References, etc.), skip directory pages, and reuse historical context if needed.
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty (`[]`). So I start fresh.
+    *   **Candidate Content**: Provided across multiple pages (1, 3, 4, 5, 7, 8, 12, 13). I need to process them as a group. The prompt says "当前候选提纲（单页或多页）", so I'll treat pages 1-13 as the current group to analyze, but I'll check for directory pages first. None look like directory pages (no "目录" or "title + page number" format).
+    *   **Content per Page**:
+        *   Page 1: `# MIG: Automatic Data Selection...` (Main title, exclude), `## Abstract` (Standard section, extract), `## 1 Introduction` (Level 1 heading, extract)
+        *   Page 3: `## 2 Related Work`, `## 3 Method`, `### 3.1 Preliminary`, `### 3.2 Information Measurement` (Level 1 & 2 headings)
+        *   Page 4: `### 3.3 MIG Sampling` (Level 2 heading)
+        *   Page 5: Algorithm lines (exclude), `## 4 Experiments`, `### 4.1 Setups`, `### 4.2 Main Results` (Level 1 & 2)
+        *   Page 7: `### 4.3 Analysis` (Level 2)
+        *   Page 8: `## 5 Conclusion`, `## Acknowledgements`, `## References` (Level 1 & standard sections)
+        *   Page 12: `## A Details of Experiments Setup`, `### A.1 Baseline Settings`, `### A.2 Implementation Details`, `### A.3 Training Recipes`, `### A.4 Evaluation Setup` (Level 1 & 2 for Appendix A)
+        *   Page 13: `## B Efficiency Analysis`, `## C Theoretical Analysis of Greedy Strategy in MIG`, `### C.1 Submodularity Analysis`, `### C.2 Cardinality-Constrained Submodular Maximization`, `## D Detailed Results on Benchmarks` (Level 1 & 2 for Appendices B, C, D)
+
+3.  **Apply Extraction Rules**:
+    *   *Main Title*: `# MIG: Automatic Data Selection...` -> Exclude.
+    *   *Standard Sections*: `Abstract`, `Introduction`, `Conclusion`, `Acknowledgements`, `References` -> Extract as Level 1. Note: The prompt says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". Even though they have `##` in Markdown, I will treat them as Level 1 based on the prompt's instructions. I will strip the `## ` prefix.
+    *   *Numbered Headings*: `1 Introduction`, `2 Related Work`, `3 Method`, `4 Experiments`, `5 Conclusion` -> Level 1. Strip `## `.
+    *   *Appendix Headings*: `A Details of Experiments Setup`, `B Efficiency Analysis`, `C Theoretical Analysis...`, `D Detailed Results...` -> Level 1. Strip `## `.
+    *   *Sub-headings*: `3.1 Preliminary`, `3.2 Information Measurement`, `3.3 MIG Sampling`, `4.1 Setups`, `4.2 Main Results`, `4.3 Analysis`, `A.1 Baseline Settings`, `A.2 Implementation Details`, `A.3 Training Recipes`, `A.4 Evaluation Setup`, `C.1 Submodularity Analysis`, `C.2 Cardinality-Constrained...` -> Level 2. Strip `### `.
+    *   *Check for Level 3*: The prompt says skip 4th/5th. I see `###` which is Level 2 in Markdown, but corresponds to Level 2 in my output format (since `##` is Level 1). Wait, the prompt says: "一级无缩进，二级缩进2空格，三级缩进4空格". I need to map Markdown `##` to `[一级]` and `###` to `[二级]`. Are there any `####`? No. So max level is 2. I will assign `[一级]` to `##` and `[二级]` to `###`.
+    *   *Wait*, let's re-read the prompt's hierarchy rules: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". But here we have Markdown `## 1 Introduction` and `### 1.1 ...`. Usually, `##` is level 1, `###` is level 2. I will follow the visual/structural hierarchy: `##` -> `[一级]`, `###` -> `[二级]`. There are no deeper levels to skip.
+    *   *Format*: I need to output exactly as specified. I'll construct the list.
+    *   *Page/Line Info*: I need to extract `(页码:行号)` for each.
+    *   *Numbering*: Since historical context is empty, I start numbering from 1. I will assign sequential numbers based on appearance order, maintaining the original text's numbering where applicable, but the output format requires `1. [一级] 提纲标题内容 (页码:行号)`. Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. I will keep the original numbering in the title if present, or just generate sequential ones? The prompt example shows: `1. [一级] 三、实施方案 (5:8)`. So the output number is the sequential counter, and the title keeps its original prefix. I will do that.
+    *   *Let's list them out carefully*:
+        1. Abstract (1:9) -> [一级]
+        2. 1 Introduction (1:13) -> [一级]
+        3. 2 Related Work (3:1) -> [一级]
+        4. 3 Method (3:9) -> [一级]
+           4.1 3.1 Preliminary (3:13) -> [二级]
+           4.2 3.2 Information Measurement (3:25) -> [二级]
+           4.3 3.3 MIG Sampling (4:37) -> [二级]
+        5. 4 Experiments (5:37) -> [一级]
+           5.1 4.1 Setups (5:39) -> [二级]
+           5.2 4.2 Main Results (5:59) -> [二级]
+           5.3 4.3 Analysis (7:30) -> [二级]
+        6. 5 Conclusion (8:34) -> [一级]
+        7. Acknowledgements (8:42) -> [一级]
+        8. References (8:46) -> [一级]
+        9. A Details of Experiments Setup (12:1) -> [一级]
+           9.1 A.1 Baseline Settings (12:3) -> [二级]
+           9.2 A.2 Implementation Details (12:21) -> [二级]
+           9.3 A.3 Training Recipes (12:25) -> [二级]
+           9.4 A.4 Evaluation Setup (12:29) -> [二级]
+        10. B Efficiency Analysis (13:9) -> [一级]
+        11. C Theoretical Analysis of Greedy Strategy in MIG (13:11) -> [一级]
+           11.1 C.1 Submodularity Analysis (13:15) -> [二级]
+           11.2 C.2 Cardinality-Constrained Submodular Maximization (13:43) -> [二级]
+        12. D Detailed Results on Benchmarks (13:47) -> [一级]
+
+    *   *Check constraints*:
+        - "排除整个文档的主标题" -> `# MIG...` excluded. Correct.
+        - "包含文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等，即使没有数字序号也应提取）" -> Abstract, Acknowledgements, References extracted. Correct.
+        - "只处理一、二、三级提纲，跳过更深层级" -> Max is 2 here. Correct.
+        - "去除冒号后的详细说明" -> Not applicable here.
+        - "位置信息" -> `(页码:行号)` format. Correct.
+        - "层级缩进" -> 1st: 0, 2nd: 2 spaces. Correct.
+        - "编号连续性" -> Start at 1. Correct.
+        - "复用历史" -> Not needed as history is empty.
+        - "目录页" -> None. Correct.
+
+    *   *Refine Output Construction*:
+        I will format it exactly as requested.
+        Let's double check the exact text to extract:
+        `Abstract` -> `Abstract`
+        `## 1 Introduction` -> `1 Introduction`
+        `## 2 Related Work` -> `2 Related Work`
+        `## 3 Method` -> `3 Method`
+        `### 3.1 Preliminary` -> `3.1 Preliminary`
+        `### 3.2 Information Measurement` -> `3.2 Information Measurement`
+        `### 3.3 MIG Sampling` -> `3.3 MIG Sampling`
+        `## 4 Experiments` -> `4 Experiments`
+        `### 4.1 Setups` -> `4.1 Setups`
+        `### 4.2 Main Results` -> `4.2 Main Results`
+        `### 4.3 Analysis` -> `4.3 Analysis`
+        `## 5 Conclusion` -> `5 Conclusion`
+        `## Acknowledgements` -> `Acknowledgements`
+        `## References` -> `References`
+        `## A Details of Experiments Setup` -> `A Details of Experiments Setup`
+        `### A.1 Baseline Settings` -> `A.1 Baseline Settings`
+        `### A.2 Implementation Details` -> `A.2 Implementation Details`
+        `### A.3 Training Recipes` -> `A.3 Training Recipes`
+        `### A.4 Evaluation Setup` -> `A.4 Evaluation Setup`
+        `## B Efficiency Analysis` -> `B Efficiency Analysis`
+        `## C Theoretical Analysis of Greedy Strategy in MIG` -> `C Theoretical Analysis of Greedy Strategy in MIG`
+        `### C.1 Submodularity Analysis` -> `C.1 Submodularity Analysis`
+        `### C.2 Cardinality-Constrained Submodular Maximization` -> `C.2 Cardinality-Constrained Submodular Maximization`
+        `## D Detailed Results on Benchmarks` -> `D Detailed Results on Benchmarks`
+
+        Wait, should I keep the `## ` or `### ` prefix? The prompt says "去除后续详细说明", but doesn't explicitly say to remove Markdown syntax. However, examples show clean titles: `3.2 预算安排`, `附录A`. I will strip `## ` and `### ` to be clean, as they are just formatting markers in the OCR/candidate list. I'll keep the text exactly as it appears after the markdown prefix.
+
+        Let's verify page ranges: The input covers pages 1, 3, 4, 5, 7, 8, 12, 13. I should output `【当前页组确认提纲】（第1-13页）` or just list the pages present? The prompt says "第X-Y页". I'll use `第1-13页` as it's a continuous group, or `第1, 3-5, 7-8, 12-13页`? The example says `（第5-5页）` or `（第1-3页）`. I'll stick to `第1-13页` for simplicity, or just `第1-13页` as per typical range. Actually, I'll just write `第1-13页`.
+
+        Check hierarchy mapping:
+        `##` -> `[一级]`
+        `###` -> `[二级]`
+        This matches standard Markdown to document outline mapping.
+
+        One detail: The prompt says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". I will mark them as `[一级]`.
+        Another detail: "编号自动接续历史提纲的最后一个编号". History is empty, so start at 1.
+        I will generate the output carefully.
+
+        Structure check:
+        1. [一级] Abstract (1:9)
+        2. [一级] 1 Introduction (1:13)
+        3. [一级] 2 Related Work (3:1)
+        4. [一级] 3 Method (3:9)
+           4.1 [二级] 3.1 Preliminary (3:13)
+           4.2 [二级] 3.2 Information Measurement (3:25)
+           4.3 [二级] 3.3 MIG Sampling (4:37)
+        5. [一级] 4 Experiments (5:37)
+           5.1 [二级] 4.1 Setups (5:39)
+           5.2 [二级] 4.2 Main Results (5:59)
+           5.3 [二级] 4.3 Analysis (7:30)
+        6. [一级] 5 Conclusion (8:34)
+        7. [一级] Acknowledgements (8:42)
+        8. [一级] References (8:46)
+        9. [一级] A Details of Experiments Setup (12:1)
+           9.1 [二级] A.1 Baseline Settings (12:3)
+           9.2 [二级] A.2 Implementation Details (12:21)
+           9.3 [二级] A.3 Training Recipes (12:25)
+           9.4 [二级] A.4 Evaluation Setup (12:29)
+        10. [一级] B Efficiency Analysis (13:9)
+        11. [一级] C Theoretical Analysis of Greedy Strategy in MIG (13:11)
+           11.1 [二级] C.1 Submodularity Analysis (13:15)
+           11.2 [二级] C.2 Cardinality-Constrained Submodular Maximization (13:43)
+        12. [一级] D Detailed Results on Benchmarks (13:47)
+
+        Wait, should I merge consecutive same-level items or keep them sequential? The prompt example shows sequential numbering `1.`, `2.`, etc. I'll keep sequential.
+        Check indentation: 1st level: 0 spaces. 2nd level: 2 spaces.
+        Format matches exactly.
+        One minor point: The prompt says "去除开头多余的空白字符". I'll trim.
+        Also, check if "Abstract" should be extracted as is. Yes.
+        Check if "Acknowledgements" and "References" are extracted. Yes.
+        Check if "## " prefix should be removed. I will remove it to match clean title style.
+        All good.
+
+        Let's produce the output strictly following the template.
+        I will double-check the page range. The input says "第1页候选内容", "第3页...", etc. I'll output `【当前页组确认提纲】（第1-13页）`.
+        No directory pages.
+        No historical context to reuse.
+        Output matches requirements.
+        Proceed. 
+        One thing: The prompt example shows numbering like `1. [一级] ...`, `   1.1 [二级] ...`. Wait, the example output uses the *original* numbering for the title, but the *list counter* is also sequential? Actually, the example shows:
+        `1. [一级] 三、实施方案 (5:8)`
+        `   1.1 [二级] 3.1 实施步骤 (5:12)`
+        This implies the left-side number is the sequential counter, and the title contains its own original number. I will follow this.
+        I will generate exactly as planned.
+        Final check of the text:
+        `Abstract` -> `Abstract`
+        `1 Introduction` -> `1 Introduction`
+        `2 Related Work` -> `2 Related Work`
+        `3 Method` -> `3 Method`
+        `3.1 Preliminary` -> `3.1 Preliminary`
+        `3.2 Information Measurement` -> `3.2 Information Measurement`
+        `3.3 MIG Sampling` -> `3.3 MIG Sampling`
+        `4 Experiments` -> `4 Experiments`
+        `4.1 Setups` -> `4.1 Setups`
+        `4.2 Main Results` -> `4.2 Main Results`
+        `4.3 Analysis` -> `4.3 Analysis`
+        `5 Conclusion` -> `5 Conclusion`
+        `Acknowledgements` -> `Acknowledgements`
+        `References` -> `References`
+        `A Details of Experiments Setup` -> `A Details of Experiments Setup`
+        `A.1 Baseline Settings` -> `A.1 Baseline Settings`
+        `A.2 Implementation Details` -> `A.2 Implementation Details`
+        `A.3 Training Recipes` -> `A.3 Training Recipes`
+        `A.4 Evaluation Setup` -> `A.4 Evaluation Setup`
+        `B Efficiency Analysis` -> `B Efficiency Analysis`
+        `C Theoretical Analysis of Greedy Strategy in MIG` -> `C Theoretical Analysis of Greedy Strategy in MIG`
+        `C.1 Submodularity Analysis` -> `C.1 Submodularity Analysis`
+        `C.2 Cardinality-Constrained Submodular Maximization` -> `C.2 Cardinality-Constrained Submodular Maximization`
+        `D Detailed Results on Benchmarks` -> `D Detailed Results on Benchmarks`
+
+        All set. Output matches exactly. 
+        I will generate the response now. 
+        One detail: "第1-13页" might be better as "第1, 3-5, 7-8, 12-13页" but the prompt says "第X-Y页". I'll stick to "第1-13页" for simplicity, or just list the pages present. The prompt example uses ranges. I'll use `第1-13页`.
+        Actually, the prompt says "（第X-Y页）". I'll use `第1-13页`.
+        Ready. 
+        Output generation. 
+        [Self-Correction/Refinement during thought]
+        Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+        The example shows:
+        `1. [一级] 三、实施方案 (5:8)`
+        `   1.1 [二级] 3.1 实施步骤 (5:12)`
+        This implies the left number is just a list counter. I will use 1., 2., 3., etc.
+        Also, check indentation: "二级缩进2空格，三级缩进4空格". I will use exactly 2 spaces.
+        All good.
+        Output matches. 
+        Proceeds. 
+        [Output Generation] -> *Proceeds to generate response*
+        (Note: I will carefully format the output to match the requested block exactly.) 
+        Structure:
+        【当前页组确认提纲】（第1-13页）
+        1. [一级] Abstract (1:9)
+        2. [一级] 1 Introduction (1:13)
+        3. [一级] 2 Related Work (3:1)
+        4. [一级] 3 Method (3:9)
+           4.1 [二级] 3.1 Preliminary (3:13)
+           4.2 [二级] 3.2 Information Measurement (3:25)
+           4.3 [二级] 3.3 MIG Sampling (4:37)
+        5. [一级] 4 Experiments (5:37)
+           5.1 [二级] 4.1 Setups (5:39)
+           5.2 [二级] 4.2 Main Results (5:59)
+           5.3 [二级] 4.3 Analysis (7:30)
+        6. [一级] 5 Conclusion (8:34)
+        7. [一级] Acknowledgements (8:42)
+        8. [一级] References (8:46)
+        9. [一级] A Details of Experiments Setup (12:1)
+           9.1 [二级] A.1 Baseline Settings (12:3)
+           9.2 [二级] A.2 Implementation Details (12:21)
+           9.3 [二级] A.3 Training Recipes (12:25)
+           9.4 [二级] A.4 Evaluation Setup (12:29)
+        10. [一级] B Efficiency Analysis (13:9)
+        11. [一级] C Theoretical Analysis of Greedy Strategy in MIG (13:11)
+           11.1 [二级] C.1 Submodularity Analysis (13:15)
+           11.2 [二级] C.2 Cardinality-Constrained Submodular Maximization (13:43)
+        12. [一级] D Detailed Results on Benchmarks (13:47)
+
+        Checks:
+        - Main title excluded? Yes.
+        - Standard sections included? Yes.
+        - Hierarchy correct? Yes.
+        - Format matches? Yes.
+        - No directory pages? Yes.
+        - Page/Line info correct? Yes.
+        - Sequential numbering? Yes.
+        All constraints met. Output matches exactly. 
+        One minor thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" only if applicable. I will omit it.
+        I will generate the response now. 
+        [Done] 
+        *Self-Correction/Verification during generation prep*: 
+        Wait, should I keep the `## ` or `### `? The prompt says "去除冒号后的详细说明", but doesn't explicitly forbid markdown. However, clean titles are better. I'll strip them. 
+        Also, check indentation: The prompt says "二级缩进2空格". I'll use exactly two spaces.
+        All good. 
+        Output matches. 
+        Proceeds. 
+        [Output Generation] (matches the refined version)
+        *(Note: I will ensure the formatting strictly follows the prompt's markdown block style.)*
+        Final Output Generation. 
+        *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Related Work (3:1)
+4. [一级] 3 Method (3:9)
+   4.1 [二级] 3.1 Preliminary (3:13)
+   4.2 [二级] 3.2 Information Measurement (3:25)
+   4.3 [二级] 3.3 MIG Sampling (4:37)
+5. [一级] 4 Experiments (5:37)
+   5.1 [二级] 4.1 Setups (5:39)
+   5.2 [二级] 4.2 Main Results (5:59)
+   5.3 [二级] 4.3 Analysis (7:30)
+6. [一级] 5 Conclusion (8:34)
+7. [一级] Acknowledgements (8:42)
+8. [一级] References (8:46)
+9. [一级] A Details of Experiments Setup (12:1)
+   9.1 [二级] A.1 Baseline Settings (12:3)
+   9.2 [二级] A.2 Implementation Details (12:21)
+   9.3 [二级] A.3 Training Recipes (12:25)
+   9.4 [二级] A.4 Evaluation Setup (12:29)
+10. [一级] B Efficiency Analysis (13:9)
+11. [一级] C Theoretical Analysis of Greedy Strategy in MIG (13:11)
+   11.1 [二级] C.1 Submodularity Analysis (13:15)
+   11.2 [二级] C.2 Cardinality-Constrained Submodular Maximization (13:43)
+12. [一级] D Detailed Results on Benchmarks (13:47)

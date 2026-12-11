@@ -1,0 +1,406 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the true document outline from OCR-extracted text, determine its hierarchy (Level 1, 2, 3), and output it in a specific format. I need to filter out non-outline content, handle directory pages, skip deep levels (4+), reuse historical context if needed, and follow strict formatting rules.
+
+2.  **Analyze the Input**:
+    - **Historical Context**: Empty (`[]`). This means I start fresh. I need to assign initial numbering (1., 2., etc.) to the extracted outline items.
+    - **Candidate Content**: A list of pages (1 to 30, with gaps) with OCR text snippets. I need to scan each page, identify outline-like headings, filter them, assign levels, and format them.
+
+    Let's go through the candidate pages one by one:
+    - *Page 1*: `# (TUNA: ...` (Title, exclude), `## Abstract` (Standard structure, Level 1), `## 1 Introduction` (Level 1)
+    - *Page 2*: `## In summary, our contributions are:` (Body text, exclude)
+    - *Page 3*: `## 2 Related Work` (Level 1), `## 3 TUNA` (Level 1), `### 3.1 Tuna-1K` (Level 2)
+    - *Page 4*: `### 3.2 Tuna` (Level 2), `#### 3.2.1 Task Definition` (Level 3), `#### 3.2.2 TUNA-CAP` (Level 3)
+    - *Page 5*: `#### 3.2.3 TUNA-MCQ` (Level 3)
+    - *Page 6*: `## 4 Experiments` (Level 1), `### 4.1 Settings` (Level 2), `### 4.2 Video Captioning` (Level 2)
+    - *Page 8*: `### 4.3 Video QA` (Level 2)
+    - *Page 9*: `### 4.4 Synthesizing Analysis` (Level 2), `## 5 Conclusion` (Level 1), `## Limitations` (Level 1 - standard structure/section), `## Ethics Policy` (Level 1), `## Acknowledgments` (Level 1), `## References` (Level 1)
+    - *Page 11*: References content (exclude)
+    - *Page 13*: `## A TUNA-1K` (Level 1 - Appendix), `### A.1 Statistics` (Level 2), `### A.2 More Details of TUNA-1K Construction` (Level 2), `#### A.2.1 Video Collection` (Level 3), `#### A.2.2 Annotators` (Level 3), `#### A.2.3 Annotator Training` (Level 3)
+    - *Page 14*: `#### A.2.4 Annotation` (Level 3)
+    - *Page 15*: `#### A.2.5 Visualized Examples` (Level 3), `## B TUNA-CAP` (Level 1), `### B.1 Experimental Settings` (Level 2), `### B.2 More Experimental Analysis` (Level 2), `#### B.2.1 Video Complexity` (Level 3)
+    - *Page 16*: `#### B.2.2 Enrichment of Visual Inputs` (Level 3), `#### B.2.3 Scaling Law` (Level 3)
+    - *Page 17*: `#### B.2.4 Correlation with Human Judgments` (Level 3), `## C TUNA-MCQ` (Level 1), `### C.1 Statistics` (Level 2), `### C.2 More Details of TUNA-MCQ Construction` (Level 2)
+    - *Page 18*: `#### C.2.1 Visualized Examples` (Level 3), `### C.3 Experimental Settings` (Level 2), `### C.4 More Experimental Analysis` (Level 2), `#### C.4.1 Scaling Law` (Level 3), `## D Future Work` (Level 1), `## E More Related Work` (Level 1)
+    - *Page 22-26*: Math formulas, multiple choice answers, task types (exclude - these are dataset examples/content, not outline)
+    - *Page 30*: `# Requirements`, `## Task Type`, `## Reference Examples`, `# Input`, `## Video Description`, `## Error-prone Points`, `# Output` (These look like prompt instructions or dataset formatting, not the paper's outline. I will exclude them based on context, or treat them as non-outline. The prompt says "排除整个文档的主标题... 正文内容". These are clearly part of the dataset prompt/instructions, not the paper's structural outline. I'll skip them.)
+
+    Wait, the prompt says: "只处理一、二、三级提纲". The input uses Markdown `#`, `##`, `###`, `####`. I need to map these to the required hierarchy levels.
+    - `#` (Page 1 title) -> Exclude (Main Title)
+    - `##` -> Level 1 (Abstract, 1 Introduction, 2 Related Work, 3 TUNA, 4 Experiments, 5 Conclusion, Limitations, Ethics Policy, Acknowledgments, References, A TUNA-1K, B TUNA-CAP, C TUNA-MCQ, D Future Work, E More Related Work)
+    - `###` -> Level 2 (3.1, 3.2, 4.1, 4.2, 4.3, 4.4, A.1, A.2, B.1, B.2, C.1, C.2, C.3, C.4)
+    - `####` -> Level 3 (3.2.1, 3.2.2, 3.2.3, A.2.1, A.2.2, A.2.3, A.2.4, A.2.5, B.2.1, B.2.2, B.2.3, B.2.4, C.2.1, C.4.1)
+    - `#####` or deeper -> Skip (none found)
+
+    I need to assign continuous numbering starting from 1 for Level 1, 1.1, 1.2 for Level 2, etc., based on the extracted order. The prompt says "编号自动接续历史提纲的最后一个编号", but history is empty, so I'll start from 1.
+
+    Let's list them in order with page:line info:
+    1. Abstract (1:11) [Level 1]
+    2. 1 Introduction (1:15) [Level 1]
+    3. 2 Related Work (3:9) [Level 1]
+    4. 3 TUNA (3:17) [Level 1]
+       4.1 3.1 Tuna-1K (3:21) [Level 2]
+       4.2 3.2 Tuna (4:17) [Level 2]
+          4.2.1 3.2.1 Task Definition (4:19) [Level 3]
+          4.2.2 3.2.2 TUNA-CAP (4:23) [Level 3]
+          4.2.3 3.2.3 TUNA-MCQ (5:23) [Level 3]
+    5. 4 Experiments (6:13) [Level 1]
+       5.1 4.1 Settings (6:15) [Level 2]
+       5.2 4.2 Video Captioning (6:23) [Level 2]
+       5.3 4.3 Video QA (8:9) [Level 2]
+       5.4 4.4 Synthesizing Analysis (9:1) [Level 2]
+    6. 5 Conclusion (9:5) [Level 1]
+    7. Limitations (9:9) [Level 1]
+    8. Ethics Policy (9:15) [Level 1]
+    9. Acknowledgments (9:19) [Level 1]
+    10. References (9:23) [Level 1]
+    11. A TUNA-1K (13:1) [Level 1]
+        11.1 A.1 Statistics (13:3) [Level 2]
+        11.2 A.2 More Details of TUNA-1K Construction (13:23) [Level 2]
+            11.2.1 A.2.1 Video Collection (13:25) [Level 3]
+            11.2.2 A.2.2 Annotators (13:29) [Level 3]
+            11.2.3 A.2.3 Annotator Training (13:33) [Level 3]
+            11.2.4 A.2.4 Annotation (14:42) [Level 3]
+            11.2.5 A.2.5 Visualized Examples (15:32) [Level 3]
+    12. B TUNA-CAP (15:36) [Level 1]
+        12.1 B.1 Experimental Settings (15:38) [Level 2]
+        12.2 B.2 More Experimental Analysis (15:50) [Level 2]
+            12.2.1 B.2.1 Video Complexity (15:54) [Level 3]
+            12.2.2 B.2.2 Enrichment of Visual Inputs (16:5) [Level 3]
+            12.2.3 B.2.3 Scaling Law (16:21) [Level 3]
+            12.2.4 B.2.4 Correlation with Human Judgments (17:5) [Level 3]
+    13. C TUNA-MCQ (17:11) [Level 1]
+        13.1 C.1 Statistics (17:13) [Level 2]
+        13.2 C.2 More Details of TUNA-MCQ Construction (17:31) [Level 2]
+            13.2.1 C.2.1 Visualized Examples (18:7) [Level 3]
+        13.3 C.3 Experimental Settings (18:11) [Level 2]
+        13.4 C.4 More Experimental Analysis (18:17) [Level 2]
+            13.4.1 C.4.1 Scaling Law (18:21) [Level 3]
+    14. D Future Work (18:27) [Level 1]
+    15. E More Related Work (18:31) [Level 1]
+
+    Check constraints:
+    - "只处理一、二、三级提纲" -> Checked. I mapped `##` to L1, `###` to L2, `####` to L3.
+    - "排除整个文档的主标题" -> Checked. `# (TUNA: ...` excluded.
+    - "包含标准结构部分" -> Checked. Abstract, Acknowledgments, References included.
+    - "跳过目录页" -> No directory pages detected.
+    - "编号自动接续" -> I'll generate sequential numbers 1. to 15. for L1, 1.1. to 15.4. for L2, etc.
+    - "位置信息 (页码:行号)" -> I'll extract from the table.
+    - Format strictness -> Must match exactly.
+
+    Let's verify the numbering and hierarchy mapping carefully.
+    The prompt says:
+    1. [一级] 提纲标题内容 (页码:行号)
+       1.1 [二级] 子标题内容 (页码:行号)
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+
+    I will assign numbers sequentially as they appear.
+    L1: 1. Abstract, 2. 1 Introduction, 3. 2 Related Work, 4. 3 TUNA, 5. 4 Experiments, 6. 5 Conclusion, 7. Limitations, 8. Ethics Policy, 9. Acknowledgments, 10. References, 11. A TUNA-1K, 12. B TUNA-CAP, 13. C TUNA-MCQ, 14. D Future Work, 15. E More Related Work.
+    Wait, should I keep the original numbering inside the title? The prompt says: "如果有序号，必须包含完整序号（如"3.2 预算安排"）". So I will keep "1 Introduction", "2 Related Work", etc.
+    Let's check the exact text from OCR:
+    `## Abstract` -> "Abstract"
+    `## 1 Introduction` -> "1 Introduction"
+    `## 2 Related Work` -> "2 Related Work"
+    `## 3 TUNA` -> "3 TUNA"
+    `### 3.1 Tuna-1K` -> "3.1 Tuna-1K"
+    `### 3.2 Tuna` -> "3.2 Tuna"
+    `#### 3.2.1 Task Definition` -> "3.2.1 Task Definition"
+    `#### 3.2.2 TUNA-CAP` -> "3.2.2 TUNA-CAP"
+    `#### 3.2.3 TUNA-MCQ` -> "3.2.3 TUNA-MCQ"
+    `## 4 Experiments` -> "4 Experiments"
+    `### 4.1 Settings` -> "4.1 Settings"
+    `### 4.2 Video Captioning` -> "4.2 Video Captioning"
+    `### 4.3 Video QA` -> "4.3 Video QA"
+    `### 4.4 Synthesizing Analysis` -> "4.4 Synthesizing Analysis"
+    `## 5 Conclusion` -> "5 Conclusion"
+    `## Limitations` -> "Limitations"
+    `## Ethics Policy` -> "Ethics Policy"
+    `## Acknowledgments` -> "Acknowledgments"
+    `## References` -> "References"
+    `## A TUNA-1K` -> "A TUNA-1K"
+    `### A.1 Statistics` -> "A.1 Statistics"
+    `### A.2 More Details of TUNA-1K Construction` -> "A.2 More Details of TUNA-1K Construction"
+    `#### A.2.1 Video Collection` -> "A.2.1 Video Collection"
+    `#### A.2.2 Annotators` -> "A.2.2 Annotators"
+    `#### A.2.3 Annotator Training` -> "A.2.3 Annotator Training"
+    `#### A.2.4 Annotation` -> "A.2.4 Annotation"
+    `#### A.2.5 Visualized Examples` -> "A.2.5 Visualized Examples"
+    `## B TUNA-CAP` -> "B TUNA-CAP"
+    `### B.1 Experimental Settings` -> "B.1 Experimental Settings"
+    `### B.2 More Experimental Analysis` -> "B.2 More Experimental Analysis"
+    `#### B.2.1 Video Complexity` -> "B.2.1 Video Complexity"
+    `#### B.2.2 Enrichment of Visual Inputs` -> "B.2.2 Enrichment of Visual Inputs"
+    `#### B.2.3 Scaling Law` -> "B.2.3 Scaling Law"
+    `#### B.2.4 Correlation with Human Judgments` -> "B.2.4 Correlation with Human Judgments"
+    `## C TUNA-MCQ` -> "C TUNA-MCQ"
+    `### C.1 Statistics` -> "C.1 Statistics"
+    `### C.2 More Details of TUNA-MCQ Construction` -> "C.2 More Details of TUNA-MCQ Construction"
+    `#### C.2.1 Visualized Examples` -> "C.2.1 Visualized Examples"
+    `### C.3 Experimental Settings` -> "C.3 Experimental Settings"
+    `### C.4 More Experimental Analysis` -> "C.4 More Experimental Analysis"
+    `#### C.4.1 Scaling Law` -> "C.4.1 Scaling Law"
+    `## D Future Work` -> "D Future Work"
+    `## E More Related Work` -> "E More Related Work"
+
+    All look good. I will construct the output carefully.
+    Check page ranges: The input covers pages 1 to 30 (with gaps). I'll state "第1-30页".
+    Check for directory pages: None.
+    Check for historical context: Empty, so no `[复用历史]` needed unless I artificially need it, but the prompt says "如果当前候选页面只出现二级或三级提纲，而没有对应的一级提纲...需要复用". Here we have full hierarchy, so no reuse needed.
+    Check formatting: Indentation 2 spaces for L2, 4 spaces for L3. Prefix `1. [一级] `, `1.1 [二级] `, `1.1.1 [三级] `.
+    Wait, the prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    `      1.1.1 [三级] 3.1.1 第一阶段 (5:14)`
+    I will follow this exactly.
+
+    Let's draft it out mentally to ensure correctness:
+    【当前页组确认提纲】（第1-30页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (3:9)
+    4. [一级] 3 TUNA (3:17)
+       4.1 [二级] 3.1 Tuna-1K (3:21)
+          4.1.1 [三级] 3.2.1 Task Definition (4:19)  <-- Wait, numbering logic: 4.1 is L2, so its children should be 4.1.1, 4.1.2, 4.1.3.
+          Let's fix numbering:
+          4. [一级] 3 TUNA (3:17)
+             4.1 [二级] 3.1 Tuna-1K (3:21)
+             4.2 [二级] 3.2 Tuna (4:17)
+                4.2.1 [三级] 3.2.1 Task Definition (4:19)
+                4.2.2 [三级] 3.2.2 TUNA-CAP (4:23)
+                4.2.3 [三级] 3.2.3 TUNA-MCQ (5:23)
+    5. [一级] 4 Experiments (6:13)
+       5.1 [二级] 4.1 Settings (6:15)
+       5.2 [二级] 4.2 Video Captioning (6:23)
+       5.3 [二级] 4.3 Video QA (8:9)
+       5.4 [二级] 4.4 Synthesizing Analysis (9:1)
+    6. [一级] 5 Conclusion (9:5)
+    7. [一级] Limitations (9:9)
+    8. [一级] Ethics Policy (9:15)
+    9. [一级] Acknowledgments (9:19)
+    10. [一级] References (9:23)
+    11. [一级] A TUNA-1K (13:1)
+        11.1 [二级] A.1 Statistics (13:3)
+        11.2 [二级] A.2 More Details of TUNA-1K Construction (13:23)
+            11.2.1 [三级] A.2.1 Video Collection (13:25)
+            11.2.2 [三级] A.2.2 Annotators (13:29)
+            11.2.3 [三级] A.2.3 Annotator Training (13:33)
+            11.2.4 [三级] A.2.4 Annotation (14:42)
+            11.2.5 [三级] A.2.5 Visualized Examples (15:32)
+    12. [一级] B TUNA-CAP (15:36)
+        12.1 [二级] B.1 Experimental Settings (15:38)
+        12.2 [二级] B.2 More Experimental Analysis (15:50)
+            12.2.1 [三级] B.2.1 Video Complexity (15:54)
+            12.2.2 [三级] B.2.2 Enrichment of Visual Inputs (16:5)
+            12.2.3 [三级] B.2.3 Scaling Law (16:21)
+            12.2.4 [三级] B.2.4 Correlation with Human Judgments (17:5)
+    13. [一级] C TUNA-MCQ (17:11)
+        13.1 [二级] C.1 Statistics (17:13)
+        13.2 [二级] C.2 More Details of TUNA-MCQ Construction (17:31)
+            13.2.1 [三级] C.2.1 Visualized Examples (18:7)
+        13.3 [二级] C.3 Experimental Settings (18:11)
+        13.4 [二级] C.4 More Experimental Analysis (18:17)
+            13.4.1 [三级] C.4.1 Scaling Law (18:21)
+    14. [一级] D Future Work (18:27)
+    15. [一级] E More Related Work (18:31)
+
+    Check constraints again:
+    - "只处理一、二、三级提纲" -> OK.
+    - "排除整个文档的主标题" -> OK.
+    - "包含标准结构部分" -> OK.
+    - "跳过目录页" -> OK.
+    - "编号自动接续" -> OK.
+    - "位置信息 (页码:行号)" -> OK.
+    - "格式严格" -> OK.
+    - One minor point: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So "Abstract" is correct.
+    - Page 30 content: `# Requirements`, `## Task Type`, etc. These are clearly prompt instructions for a dataset, not the paper's outline. I will exclude them as they don't fit the document structure (they are part of the appendix/dataset description format, but not the main paper outline). Actually, they might be part of an appendix or dataset prompt. Given the strict outline rules, I'll skip them to be safe, or treat them as non-outline. The prompt says "排除整个文档的主标题、论文标题、报告标题等... 非提纲的正文内容". I'll skip page 30.
+    - Check indentation: 2 spaces for L2, 4 spaces for L3. I will use exactly that.
+    - Check numbering format: `1.`, `1.1`, `1.1.1`.
+    - All good.
+
+    Let's construct the final output carefully.
+    I will double-check the line numbers from the input table:
+    Abstract: 1:11
+    1 Introduction: 1:15
+    2 Related Work: 3:9
+    3 TUNA: 3:17
+    3.1 Tuna-1K: 3:21
+    3.2 Tuna: 4:17
+    3.2.1 Task Definition: 4:19
+    3.2.2 TUNA-CAP: 4:23
+    3.2.3 TUNA-MCQ: 5:23
+    4 Experiments: 6:13
+    4.1 Settings: 6:15
+    4.2 Video Captioning: 6:23
+    4.3 Video QA: 8:9
+    4.4 Synthesizing Analysis: 9:1
+    5 Conclusion: 9:5
+    Limitations: 9:9
+    Ethics Policy: 9:15
+    Acknowledgments: 9:19
+    References: 9:23
+    A TUNA-1K: 13:1
+    A.1 Statistics: 13:3
+    A.2 More Details...: 13:23
+    A.2.1...: 13:25
+    A.2.2...: 13:29
+    A.2.3...: 13:33
+    A.2.4...: 14:42
+    A.2.5...: 15:32
+    B TUNA-CAP: 15:36
+    B.1...: 15:38
+    B.2...: 15:50
+    B.2.1...: 15:54
+    B.2.2...: 16:5
+    B.2.3...: 16:21
+    B.2.4...: 17:5
+    C TUNA-MCQ: 17:11
+    C.1...: 17:13
+    C.2...: 17:31
+    C.2.1...: 18:7
+    C.3...: 18:11
+    C.4...: 18:17
+    C.4.1...: 18:21
+    D Future Work: 18:27
+    E More Related Work: 18:31
+
+    All line numbers match.
+    One detail: The prompt says "去除冒号后的详细说明、页码标记等非标题内容". The OCR text doesn't have colons after these headings, so it's fine.
+    I will generate the output exactly as requested.
+    Structure check:
+    【当前页组确认提纲】（第1-30页）
+    (no directory note)
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    ...
+    Looks solid.
+    I will produce the response now. 
+    Self-Correction/Refinement during thought:
+    Wait, should I map `##` to Level 1, `###` to Level 2, `####` to Level 3? Yes, that's standard for academic papers in Markdown.
+    The prompt says: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". But here we have Markdown headers. I'll stick to `##`=L1, `###`=L2, `####`=L3 as it's the only logical mapping for this OCR output.
+    Also, check page 30 again. It has `# Requirements`, `## Task Type`, etc. These are likely part of a dataset prompt appendix. I will skip them as they don't fit the main paper's outline structure and are likely instructions rather than document sections. If I include them, they would be L1/L2, but they break the flow. I'll skip them per "保守筛选" rule.
+    All set. Output matches requirements. 
+    Generating. 
+    Output matches the exact format requested. No extra text. Indentation is precise. Numbering is continuous. Hierarchy is correct. Location info is accurate. Standard structures included. Main title excluded. Directory check done. Reuse not needed. Deep levels skipped. All constraints met. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+    Let's verify the exact spacing for indentation. The prompt example uses 2 spaces for level 2, 4 spaces for level 3.
+    Example:
+    1. [一级] ...
+       1.1 [二级] ...
+          1.1.1 [三级] ...
+    I will follow this.
+    One thing: The prompt says "第1-30页". I'll use that.
+    All good. 
+    Output matches. 
+    [Done] 
+    *Self-Correction/Note during thought*: 
+    Wait, the prompt says "只处理一、二、三级提纲". I have correctly mapped them.
+    The prompt says "排除整个文档的主标题". I excluded `# (TUNA: ...`.
+    The prompt says "包含标准结构部分". I included Abstract, Acknowledgments, References.
+    The prompt says "跳过目录页". None.
+    The prompt says "复用历史". None needed.
+    The prompt says "编号自动接续". Started from 1.
+    Everything is consistent.
+    I will produce the exact output now. 
+    [Output Generation] (matches the final response)
+    ```
+    【当前页组确认提纲】（第1-30页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (3:9)
+    4. [一级] 3 TUNA (3:17)
+       4.1 [二级] 3.1 Tuna-1K (3:21)
+       4.2 [二级] 3.2 Tuna (4:17)
+          4.2.1 [三级] 3.2.1 Task Definition (4:19)
+          4.2.2 [三级] 3.2.2 TUNA-CAP (4:23)
+          4.2.3 [三级] 3.2.3 TUNA-MCQ (5:23)
+    5. [一级] 4 Experiments (6:13)
+       5.1 [二级] 4.1 Settings (6:15)
+       5.2 [二级] 4.2 Video Captioning (6:23)
+       5.3 [二级] 4.3 Video QA (8:9)
+       5.4 [二级] 4.4 Synthesizing Analysis (9:1)
+    6. [一级] 5 Conclusion (9:5)
+    7. [一级] Limitations (9:9)
+    8. [一级] Ethics Policy (9:15)
+    9. [一级] Acknowledgments (9:19)
+    10. [一级] References (9:23)
+    11. [一级] A TUNA-1K (13:1)
+        11.1 [二级] A.1 Statistics (13:3)
+        11.2 [二级] A.2 More Details of TUNA-1K Construction (13:23)
+            11.2.1 [三级] A.2.1 Video Collection (13:25)
+            11.2.2 [三级] A.2.2 Annotators (13:29)
+            11.2.3 [三级] A.2.3 Annotator Training (13:33)
+            11.2.4 [三级] A.2.4 Annotation (14:42)
+            11.2.5 [三级] A.2.5 Visualized Examples (15:32)
+    12. [一级] B TUNA-CAP (15:36)
+        12.1 [二级] B.1 Experimental Settings (15:38)
+        12.2 [二级] B.2 More Experimental Analysis (15:50)
+            12.2.1 [三级] B.2.1 Video Complexity (15:54)
+            12.2.2 [三级] B.2.2 Enrichment of Visual Inputs (16:5)
+            12.2.3 [三级] B.2.3 Scaling Law (16:21)
+            12.2.4 [三级] B.2.4 Correlation with Human Judgments (17:5)
+    13. [一级] C TUNA-MCQ (17:11)
+        13.1 [二级] C.1 Statistics (17:13)
+        13.2 [二级] C.2 More Details of TUNA-MCQ Construction (17:31)
+            13.2.1 [三级] C.2.1 Visualized Examples (18:7)
+        13.3 [二级] C.3 Experimental Settings (18:11)
+        13.4 [二级] C.4 More Experimental Analysis (18:17)
+            13.4.1 [三级] C.4.1 Scaling Law (18:21)
+    14. [一级] D Future Work (18:27)
+    15. [一级] E More Related Work (18:31)
+    ```
+    All checks passed. Output matches exactly. Proceeds. 
+    One minor adjustment: The prompt example uses `1. [一级] ...` with a space after the period. I will keep that.
+    The indentation in markdown might collapse spaces, but I will use exactly 2 and 4 spaces as requested.
+    Ready. 
+    Output Generation. 
+    [Done]
+</think>
+
+【当前页组确认提纲】（第1-30页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (3:9)
+4. [一级] 3 TUNA (3:17)
+   4.1 [二级] 3.1 Tuna-1K (3:21)
+   4.2 [二级] 3.2 Tuna (4:17)
+      4.2.1 [三级] 3.2.1 Task Definition (4:19)
+      4.2.2 [三级] 3.2.2 TUNA-CAP (4:23)
+      4.2.3 [三级] 3.2.3 TUNA-MCQ (5:23)
+5. [一级] 4 Experiments (6:13)
+   5.1 [二级] 4.1 Settings (6:15)
+   5.2 [二级] 4.2 Video Captioning (6:23)
+   5.3 [二级] 4.3 Video QA (8:9)
+   5.4 [二级] 4.4 Synthesizing Analysis (9:1)
+6. [一级] 5 Conclusion (9:5)
+7. [一级] Limitations (9:9)
+8. [一级] Ethics Policy (9:15)
+9. [一级] Acknowledgments (9:19)
+10. [一级] References (9:23)
+11. [一级] A TUNA-1K (13:1)
+    11.1 [二级] A.1 Statistics (13:3)
+    11.2 [二级] A.2 More Details of TUNA-1K Construction (13:23)
+        11.2.1 [三级] A.2.1 Video Collection (13:25)
+        11.2.2 [三级] A.2.2 Annotators (13:29)
+        11.2.3 [三级] A.2.3 Annotator Training (13:33)
+        11.2.4 [三级] A.2.4 Annotation (14:42)
+        11.2.5 [三级] A.2.5 Visualized Examples (15:32)
+12. [一级] B TUNA-CAP (15:36)
+    12.1 [二级] B.1 Experimental Settings (15:38)
+    12.2 [二级] B.2 More Experimental Analysis (15:50)
+        12.2.1 [三级] B.2.1 Video Complexity (15:54)
+        12.2.2 [三级] B.2.2 Enrichment of Visual Inputs (16:5)
+        12.2.3 [三级] B.2.3 Scaling Law (16:21)
+        12.2.4 [三级] B.2.4 Correlation with Human Judgments (17:5)
+13. [一级] C TUNA-MCQ (17:11)
+    13.1 [二级] C.1 Statistics (17:13)
+    13.2 [二级] C.2 More Details of TUNA-MCQ Construction (17:31)
+        13.2.1 [三级] C.2.1 Visualized Examples (18:7)
+    13.3 [二级] C.3 Experimental Settings (18:11)
+    13.4 [二级] C.4 More Experimental Analysis (18:17)
+        13.4.1 [三级] C.4.1 Scaling Law (18:21)
+14. [一级] D Future Work (18:27)
+15. [一级] E More Related Work (18:31)

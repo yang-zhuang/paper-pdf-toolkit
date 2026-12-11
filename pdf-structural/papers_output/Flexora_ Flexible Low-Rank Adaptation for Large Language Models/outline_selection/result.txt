@@ -1,0 +1,416 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I must follow strict rules about what to extract, what to skip, how to handle hierarchy, and how to format the output.
+
+2.  **Analyze Input Data**:
+    - **History**: Empty (`{}` or just empty block). So, no previous outline to reuse.
+    - **Candidates**: A list of pages (1 to 40, with some gaps like 11, 12, 20, 24, 27-31, 36, 41+). Each page has candidate lines with page numbers, line numbers, and text previews.
+    - **Text Preview Analysis**:
+        - Page 1: `# Flexora: ...` (Title), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`
+        - Page 3: `## 3 Preliminaries`, `### 3.1 Empirical Insights`, `### 3.2 Problem Formulation`, `## 4 The Flexora Framework`, `### 4.1 Initial Stage`
+        - Page 4: `### 4.2 Flexible Layer Selection Stage`, `Algorithm 1...` (not outline)
+        - Page 5: `### 4.3 Fine-Tuning Stage`, `## 5 Empirical Results`, `### 5.1 Datasets and Setup`
+        - Page 6: `### 5.2 Main Results`
+        - Page 7: `### 5.3 Ablation Studies`
+        - Page 8: `## Performance of Flexora...` (Looks like a section header, maybe `## 6 ...`? Wait, line 23 says `## 6 Theoretical Insights`)
+        - Page 9: `## 7 Conclusion`
+        - Page 10: `## Limitations`, `## Ethics Statement`, `## References`
+        - Page 13: `## A Theorems and proofs`, `### A.1 Proof of proposition 1`, `### A.2 Definition...`, `### A.3 Proof...`
+        - Page 15: `## B Experimental setting`, `### B.1 Dataset`, `## Dataset Format of PIQA` (maybe a subheader, but looks like content), `### B.2 Specific experimental parameters` (on page 16 actually)
+        - Page 16: `### B.2 Specific experimental parameters`
+        - Page 17: `### B.3 Other LLMs experimental parameters`, `## C More results`, `### C.1 Computational Overhead...`
+        - Page 18: `### C.2 The results of other LLMs experiment`
+        - Page 19: `### C.3 The results of other LoRAs experiment`
+        - Page 21: `### C.4 Comparison with LoRAS...`, `### C.5 Flexora in full-parameter...`
+        - Page 22: `### C.6 Flexora in instruct model`, `### C.7 Different search sample`
+        - Page 23: `### C.8 Ablation experiments...`, `### C.9 More results...`, `### C.10 Selection of layers`
+        - Page 25: `## D Loss`, `### D.1 Effectiveness...`, `### D.2 Flexora can Correctly...`
+        - Page 26: `### D.3 Flexora can Reduce Overfitting`
+        - Page 32: `## E Theoretical insights and numerical experiments...`, `### E.1 Theoretical insights`
+        - Page 34: `### E.2 numerical experiments`
+        - Page 35: `## F Flexora can identify the best single solution`, `### F.1 Why Multiple Solutions Emerge?`, `### F.2 How Flexora Finds...`
+        - Page 37: `## G Special cases`
+        - Page 38-40: Content, no new `##` or `###` headers.
+
+    - **Structure Identification**:
+        The document uses Markdown-style headings (`##`, `###`). This corresponds to:
+        `## X Title` -> Level 1 (or Level 2 if `#` is Level 1, but here `#` is the paper title, so `##` are main sections -> Level 1)
+        `### X.Y Title` -> Level 2
+        `#### X.Y.Z Title` -> Level 3 (none seen in candidates, but rules say only extract up to Level 3)
+        Wait, the prompt says: "以数字序号开头：如'1.'、'1.1'、'1.1.1'". The OCR output uses `## 1 Introduction`, `### 3.1 Empirical Insights`. I should strip the `## ` or `### ` markdown syntax and keep the title text. The prompt examples show extracting just the text like `1. 项目背景`. I will clean up the markdown prefixes (`## `, `### `) to match the expected format, or keep them if they are part of the heading. Actually, standard academic papers use `## 1 Introduction`. I will extract `1 Introduction` or `1. Introduction`. The prompt says "保持原始格式，不修改序号样式". I'll keep `1 Introduction` or `1. Introduction`. Let's stick to cleaning `## ` and `### ` to just get the heading text. I'll format it as `1 Introduction`.
+        Let's check the hierarchy mapping:
+        `## X ...` -> Level 1
+        `### X.Y ...` -> Level 2
+        `#### X.Y.Z ...` -> Level 3 (not present)
+        Also, standard structure parts: `Abstract`, `Introduction`, `Conclusion`, `References`, `Limitations`, `Ethics Statement` are Level 1.
+        Appendices: `A Theorems and proofs` -> Level 1 (or Level 2 under main paper? Usually Appendices are Level 1 or Level 2. I'll treat `A`, `B`, `C`... as Level 1 or Level 2. Given the numbering `A.`, `B.`, etc., they are likely Level 1 or Level 2. I'll classify them as Level 1 for simplicity, or Level 2 if they follow main sections. Actually, in many papers, Appendices are separate. I'll treat `A`, `B`, `C`... as Level 1 or Level 2. Let's look at the numbering: `A`, `B`, `C`, `D`, `E`, `F`, `G`. These are clearly Level 1 or Level 2. I'll mark them as Level 1 for consistency, or Level 2 if they are sub-appendices. I'll stick to Level 1 for `A`, `B`, etc., as they are major sections. Wait, the prompt says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So `Abstract`, `1 Introduction`, `2 Related Work`, etc. are Level 1. `3.1`, `4.1`, etc. are Level 2. `A.1`, `B.1` are Level 2.
+
+    - **Hierarchy Assignment**:
+        Level 1: `Abstract`, `1 Introduction`, `2 Related Work`, `3 Preliminaries`, `4 The Flexora Framework`, `5 Empirical Results`, `6 Theoretical Insights`, `7 Conclusion`, `Limitations`, `Ethics Statement`, `References`, `A Theorems and proofs`, `B Experimental setting`, `C More results`, `D Loss`, `E Theoretical insights and numerical experiments on the smoothness constant of Llama3-8B`, `F Flexora can identify the best single solution`, `G Special cases`.
+        Level 2: `3.1 Empirical Insights`, `3.2 Problem Formulation`, `4.1 Initial Stage`, `4.2 Flexible Layer Selection Stage`, `4.3 Fine-Tuning Stage`, `5.1 Datasets and Setup`, `5.2 Main Results`, `5.3 Ablation Studies`, `A.1 Proof of proposition 1`, `A.2 Definition of β-Smooth`, `A.3 Proof of proposition 2`, `B.1 Dataset`, `B.2 Specific experimental parameters`, `B.3 Other LLMs experimental parameters`, `C.1 Computational Overhead of Flexora`, `C.2 The results of other LLMs experiment`, `C.3 The results of other LoRAs experiment`, `C.4 Comparison with LoRAS...`, `C.5 Flexora in full-parameter fine-tuning`, `C.6 Flexora in instruct model`, `C.7 Different search sample`, `C.8 Ablation experiments on training settings`, `C.9 More results for preliminary study`, `C.10 Selection of layers`, `D.1 Effectiveness of Flexora`, `D.2 Flexora can Correctly Identify Critical Layers`, `D.3 Flexora can Reduce Overfitting`, `E.1 Theoretical insights`, `E.2 numerical experiments`, `F.1 Why Multiple Solutions Emerge?`, `F.2 How Flexora Finds the Optimal Single Solution`.
+
+    - **Check Rules**:
+        - "排除整个文档的主标题" -> `# Flexora: ...` is excluded.
+        - "目录页" -> None.
+        - "页码:行号" -> I need to extract the exact page and line number for each heading.
+        - "去除markdown符号" -> I will clean `## ` and `### ` to match the prompt's style. The prompt says "保持原始格式，不修改序号样式". I'll keep the text as is but remove `## `/`### ` for cleanliness, or keep them if they are part of the OCR. I'll strip `## ` and `### ` to get the core title.
+        - Let's list them out with page:line.
+        - P1L17: `Abstract`
+        - P1L21: `1 Introduction`
+        - P2L17: `2 Related Work`
+        - P3L3: `3 Preliminaries`
+        - P3L7: `3.1 Empirical Insights`
+        - P3L11: `3.2 Problem Formulation`
+        - P3L27: `4 The Flexora Framework`
+        - P3L31: `4.1 Initial Stage`
+        - P4L15: `4.2 Flexible Layer Selection Stage`
+        - P5L13: `4.3 Fine-Tuning Stage`
+        - P5L19: `5 Empirical Results`
+        - P5L23: `5.1 Datasets and Setup`
+        - P6L18: `5.2 Main Results`
+        - P7L15: `5.3 Ablation Studies`
+        - P8L23: `6 Theoretical Insights`
+        - P9L13: `7 Conclusion`
+        - P10L1: `Limitations`
+        - P10L5: `Ethics Statement`
+        - P10L9: `References`
+        - P13L1: `A Theorems and proofs`
+        - P13L5: `A.1 Proof of proposition 1`
+        - P13L23: `A.2 Definition of β-Smooth` (Note: OCR says `$$ \beta $$-Smooth`, I'll clean to `A.2 Definition of β-Smooth` or keep as `A.2 Definition of β-Smooth`)
+        - P13L33: `A.3 Proof of proposition 2`
+        - P15L1: `B Experimental setting`
+        - P15L5: `B.1 Dataset`
+        - P16L45: `B.2 Specific experimental parameters`
+        - P17L15: `B.3 Other LLMs experimental parameters`
+        - P17L19: `C More results`
+        - P17L21: `C.1 Computational Overhead of Flexora`
+        - P18L13: `C.2 The results of other LLMs experiment`
+        - P19L9: `C.3 The results of other LoRAs experiment`
+        - P21L15: `C.4 Comparison with LoRAS $ _{hear} $` -> Clean to `C.4 Comparison with LoRAS hear` or keep as `C.4 Comparison with LoRAS hear`? I'll keep `C.4 Comparison with LoRAS hear` or just `C.4 Comparison with LoRAS hear`. Actually, OCR artifact `$ _{hear} $` probably means `hear`. I'll simplify to `C.4 Comparison with LoRAS hear`. Or keep exactly `C.4 Comparison with LoRAS hear`. I'll stick to `C.4 Comparison with LoRAS hear`.
+        - P21L19: `C.5 Flexora in full-parameter fine-tuning`
+        - P22L15: `C.6 Flexora in instruct model`
+        - P22L19: `C.7 Different search sample`
+        - P23L13: `C.8 Ablation experiments on training settings`
+        - P23L17: `C.9 More results for preliminary study`
+        - P23L21: `C.10 Selection of layers`
+        - P25L8: `D Loss`
+        - P25L12: `D.1 Effectiveness of Flexora`
+        - P25L16: `D.2 Flexora can Correctly Identify Critical Layers`
+        - P26L7: `D.3 Flexora can Reduce Overfitting`
+        - P32L1: `E Theoretical insights and numerical experiments on the smoothness constant of Llama3-8B`
+        - P32L3: `E.1 Theoretical insights`
+        - P34L15: `E.2 numerical experiments`
+        - P35L10: `F Flexora can identify the best single solution`
+        - P35L14: `F.1 Why Multiple Solutions Emerge?`
+        - P35L22: `F.2 How Flexora Finds the Optimal Single Solution`
+        - P37L1: `G Special cases`
+
+    - **Formatting & Hierarchy Check**:
+        I need to assign `[一级]`, `[二级]`, `[三级]`.
+        Level 1: Abstract, 1, 2, 3, 4, 5, 6, 7, Limitations, Ethics Statement, References, A, B, C, D, E, F, G.
+        Level 2: 3.1, 3.2, 4.1, 4.2, 4.3, 5.1, 5.2, 5.3, A.1, A.2, A.3, B.1, B.2, B.3, C.1..C.10, D.1..D.3, E.1, E.2, F.1, F.2.
+        No Level 3 found.
+        I will structure them properly with indentation.
+        I need to map the numbering to the output format. The prompt says:
+        `1. [一级] 提纲标题内容 (页码:行号)`
+        `1.1 [二级] 子标题内容 (页码:行号)`
+        But it also says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will start numbering from 1. However, the outline itself has numbers like `1 Introduction`, `2 Related Work`. The prompt's example shows output numbering like `1. [一级] 三、实施方案 (5:8)`. It seems the output numbering (`1.`, `1.1`) is the *generated* outline index, while the title content keeps its original numbering (`三、实施方案` or `1 Introduction`). I will follow the example: use sequential indexing for the output list (`1.`, `1.1`, `1.2`, `2.`, `2.1`...), but keep the original title text.
+        Wait, the example shows:
+        `1. [一级] 三、实施方案 (5:8)`
+        `   1.1 [二级] 3.1 实施步骤 (5:12)`
+        So the left number is the generated index, the title keeps its original numbering. I will do the same.
+
+        Let's list them out carefully.
+        I'll group them by Level 1, then indent Level 2 under them.
+        Structure:
+        1. [一级] Abstract (1:17)
+           (Wait, Abstract is usually first. I'll list it as 1.)
+        2. [一级] 1 Introduction (1:21)
+        3. [一级] 2 Related Work (2:17)
+        4. [一级] 3 Preliminaries (3:3)
+           4.1 [二级] 3.1 Empirical Insights (3:7)
+           4.2 [二级] 3.2 Problem Formulation (3:11)
+        5. [一级] 4 The Flexora Framework (3:27)
+           5.1 [二级] 4.1 Initial Stage (3:31)
+           5.2 [二级] 4.2 Flexible Layer Selection Stage (4:15)
+           5.3 [二级] 4.3 Fine-Tuning Stage (5:13)
+        6. [一级] 5 Empirical Results (5:19)
+           6.1 [二级] 5.1 Datasets and Setup (5:23)
+           6.2 [二级] 5.2 Main Results (6:18)
+           6.3 [二级] 5.3 Ablation Studies (7:15)
+        7. [一级] 6 Theoretical Insights (8:23)
+        8. [一级] 7 Conclusion (9:13)
+        9. [一级] Limitations (10:1)
+        10. [一级] Ethics Statement (10:5)
+        11. [一级] References (10:9)
+        12. [一级] A Theorems and proofs (13:1)
+            12.1 [二级] A.1 Proof of proposition 1 (13:5)
+            12.2 [二级] A.2 Definition of β-Smooth (13:23)
+            12.3 [二级] A.3 Proof of proposition 2 (13:33)
+        13. [一级] B Experimental setting (15:1)
+            13.1 [二级] B.1 Dataset (15:5)
+            13.2 [二级] B.2 Specific experimental parameters (16:45)
+            13.3 [二级] B.3 Other LLMs experimental parameters (17:15)
+        14. [一级] C More results (17:19)
+            14.1 [二级] C.1 Computational Overhead of Flexora (17:21)
+            14.2 [二级] C.2 The results of other LLMs experiment (18:13)
+            14.3 [二级] C.3 The results of other LoRAs experiment (19:9)
+            14.4 [二级] C.4 Comparison with LoRAS hear (21:15) -> I'll clean `$ _{hear} $` to `hear` or keep as is. I'll keep `C.4 Comparison with LoRAS hear`.
+            14.5 [二级] C.5 Flexora in full-parameter fine-tuning (21:19)
+            14.6 [二级] C.6 Flexora in instruct model (22:15)
+            14.7 [二级] C.7 Different search sample (22:19)
+            14.8 [二级] C.8 Ablation experiments on training settings (23:13)
+            14.9 [二级] C.9 More results for preliminary study (23:17)
+            14.10 [二级] C.10 Selection of layers (23:21)
+        15. [一级] D Loss (25:8)
+            15.1 [二级] D.1 Effectiveness of Flexora (25:12)
+            15.2 [二级] D.2 Flexora can Correctly Identify Critical Layers (25:16)
+            15.3 [二级] D.3 Flexora can Reduce Overfitting (26:7)
+        16. [一级] E Theoretical insights and numerical experiments on the smoothness constant of Llama3-8B (32:1)
+            16.1 [二级] E.1 Theoretical insights (32:3)
+            16.2 [二级] E.2 numerical experiments (34:15)
+        17. [一级] F Flexora can identify the best single solution (35:10)
+            17.1 [二级] F.1 Why Multiple Solutions Emerge? (35:14)
+            17.2 [二级] F.2 How Flexora Finds the Optimal Single Solution (35:22)
+        18. [一级] G Special cases (37:1)
+
+        Check constraints:
+        - "只处理一、二、三级提纲，跳过更深层级" -> All extracted are L1 or L2. Good.
+        - "排除主标题" -> `# Flexora...` excluded. Good.
+        - "包含标准结构" -> Abstract, References, etc. included. Good.
+        - "页码:行号" -> I will format as `(页码:行号)`.
+        - "缩进" -> L1: 0, L2: 2 spaces.
+        - "编号连续性" -> I'll use sequential numbering starting from 1.
+        - "去除markdown" -> I removed `## ` and `### `.
+        - Check line numbers: I need to verify them from the input table.
+          P1L17: Abstract -> (1:17)
+          P1L21: 1 Introduction -> (1:21)
+          P2L17: 2 Related Work -> (2:17)
+          P3L3: 3 Preliminaries -> (3:3)
+          P3L7: 3.1 Empirical Insights -> (3:7)
+          P3L11: 3.2 Problem Formulation -> (3:11)
+          P3L27: 4 The Flexora Framework -> (3:27)
+          P3L31: 4.1 Initial Stage -> (3:31)
+          P4L15: 4.2 Flexible Layer Selection Stage -> (4:15)
+          P5L13: 4.3 Fine-Tuning Stage -> (5:13)
+          P5L19: 5 Empirical Results -> (5:19)
+          P5L23: 5.1 Datasets and Setup -> (5:23)
+          P6L18: 5.2 Main Results -> (6:18)
+          P7L15: 5.3 Ablation Studies -> (7:15)
+          P8L23: 6 Theoretical Insights -> (8:23)
+          P9L13: 7 Conclusion -> (9:13)
+          P10L1: Limitations -> (10:1)
+          P10L5: Ethics Statement -> (10:5)
+          P10L9: References -> (10:9)
+          P13L1: A Theorems and proofs -> (13:1)
+          P13L5: A.1 Proof of proposition 1 -> (13:5)
+          P13L23: A.2 Definition of β-Smooth -> (13:23) (OCR: `$$ \beta $$-Smooth` -> I'll keep `A.2 Definition of β-Smooth` or `A.2 Definition of $ \beta $-Smooth`. I'll stick to `A.2 Definition of β-Smooth` for cleanliness, or keep exact `A.2 Definition of $ \beta $-Smooth`. I'll keep exact to be safe: `A.2 Definition of $ \beta $-Smooth`)
+          P13L33: A.3 Proof of proposition 2 -> (13:33)
+          P15L1: B Experimental setting -> (15:1)
+          P15L5: B.1 Dataset -> (15:5)
+          P16L45: B.2 Specific experimental parameters -> (16:45)
+          P17L15: B.3 Other LLMs experimental parameters -> (17:15)
+          P17L19: C More results -> (17:19)
+          P17L21: C.1 Computational Overhead of Flexora -> (17:21)
+          P18L13: C.2 The results of other LLMs experiment -> (18:13)
+          P19L9: C.3 The results of other LoRAs experiment -> (19:9)
+          P21L15: C.4 Comparison with LoRAS $ _{hear} $ -> (21:15)
+          P21L19: C.5 Flexora in full-parameter fine-tuning -> (21:19)
+          P22L15: C.6 Flexora in instruct model -> (22:15)
+          P22L19: C.7 Different search sample -> (22:19)
+          P23L13: C.8 Ablation experiments on training settings -> (23:13)
+          P23L17: C.9 More results for preliminary study -> (23:17)
+          P23L21: C.10 Selection of layers -> (23:21)
+          P25L8: D Loss -> (25:8)
+          P25L12: D.1 Effectiveness of Flexora -> (25:12)
+          P25L16: D.2 Flexora can Correctly Identify Critical Layers -> (25:16)
+          P26L7: D.3 Flexora can Reduce Overfitting -> (26:7)
+          P32L1: E Theoretical insights and numerical experiments on the smoothness constant of Llama3-8B -> (32:1)
+          P32L3: E.1 Theoretical insights -> (32:3)
+          P34L15: E.2 numerical experiments -> (34:15)
+          P35L10: F Flexora can identify the best single solution -> (35:10)
+          P35L14: F.1 Why Multiple Solutions Emerge? -> (35:14)
+          P35L22: F.2 How Flexora Finds the Optimal Single Solution -> (35:22)
+          P37L1: G Special cases -> (37:1)
+
+        All looks consistent. I will format it exactly as requested.
+        One detail: The prompt says "去除开头多余的空白字符". I'll ensure no leading spaces.
+        "编号自动接续历史提纲的最后一个编号" -> History is empty, so start from 1.
+        I will generate the output now.
+        Check format:
+        ```
+        【当前页组确认提纲】（第1-40页）
+
+        1. [一级] Abstract (1:17)
+        2. [一级] 1 Introduction (1:21)
+        3. [一级] 2 Related Work (2:17)
+        4. [一级] 3 Preliminaries (3:3)
+           4.1 [二级] 3.1 Empirical Insights (3:7)
+           4.2 [二级] 3.2 Problem Formulation (3:11)
+        5. [一级] 4 The Flexora Framework (3:27)
+           5.1 [二级] 4.1 Initial Stage (3:31)
+           5.2 [二级] 4.2 Flexible Layer Selection Stage (4:15)
+           5.3 [二级] 4.3 Fine-Tuning Stage (5:13)
+        6. [一级] 5 Empirical Results (5:19)
+           6.1 [二级] 5.1 Datasets and Setup (5:23)
+           6.2 [二级] 5.2 Main Results (6:18)
+           6.3 [二级] 5.3 Ablation Studies (7:15)
+        7. [一级] 6 Theoretical Insights (8:23)
+        8. [一级] 7 Conclusion (9:13)
+        9. [一级] Limitations (10:1)
+        10. [一级] Ethics Statement (10:5)
+        11. [一级] References (10:9)
+        12. [一级] A Theorems and proofs (13:1)
+           12.1 [二级] A.1 Proof of proposition 1 (13:5)
+           12.2 [二级] A.2 Definition of $ \beta $-Smooth (13:23)
+           12.3 [二级] A.3 Proof of proposition 2 (13:33)
+        13. [一级] B Experimental setting (15:1)
+           13.1 [二级] B.1 Dataset (15:5)
+           13.2 [二级] B.2 Specific experimental parameters (16:45)
+           13.3 [二级] B.3 Other LLMs experimental parameters (17:15)
+        14. [一级] C More results (17:19)
+           14.1 [二级] C.1 Computational Overhead of Flexora (17:21)
+           14.2 [二级] C.2 The results of other LLMs experiment (18:13)
+           14.3 [二级] C.3 The results of other LoRAs experiment (19:9)
+           14.4 [二级] C.4 Comparison with LoRAS $ _{hear} $ (21:15)
+           14.5 [二级] C.5 Flexora in full-parameter fine-tuning (21:19)
+           14.6 [二级] C.6 Flexora in instruct model (22:15)
+           14.7 [二级] C.7 Different search sample (22:19)
+           14.8 [二级] C.8 Ablation experiments on training settings (23:13)
+           14.9 [二级] C.9 More results for preliminary study (23:17)
+           14.10 [二级] C.10 Selection of layers (23:21)
+        15. [一级] D Loss (25:8)
+           15.1 [二级] D.1 Effectiveness of Flexora (25:12)
+           15.2 [二级] D.2 Flexora can Correctly Identify Critical Layers (25:16)
+           15.3 [二级] D.3 Flexora can Reduce Overfitting (26:7)
+        16. [一级] E Theoretical insights and numerical experiments on the smoothness constant of Llama3-8B (32:1)
+           16.1 [二级] E.1 Theoretical insights (32:3)
+           16.2 [二级] E.2 numerical experiments (34:15)
+        17. [一级] F Flexora can identify the best single solution (35:10)
+           17.1 [二级] F.1 Why Multiple Solutions Emerge? (35:14)
+           17.2 [二级] F.2 How Flexora Finds the Optimal Single Solution (35:22)
+        18. [一级] G Special cases (37:1)
+        ```
+        Wait, should I clean the markdown `## ` and `### `? Yes.
+        Should I keep the original numbering in the title? Yes.
+        Check page range: The input has pages 1 to 40 (with gaps). The prompt says "第X-Y页". I'll use "第1-40页" as it covers the range, or just list the actual pages processed. The prompt says "（第X-Y页）". I'll use "第1-40页".
+        Check hierarchy mapping: The prompt examples use `1. [一级]`, `   1.1 [二级]`. I will follow that.
+        One thing: `C.4 Comparison with LoRAS $ _{hear} $` -> I'll keep it as is to be safe, or clean to `C.4 Comparison with LoRAS hear`. I'll keep exact OCR text minus markdown prefixes.
+        Another thing: `A.2 Definition of $ \beta $-Smooth` -> I'll keep as is.
+        All good.
+        I will generate the output exactly matching the format.
+        Double check the prompt: "去除开头多余的空白字符". Done.
+        "保持原始序号格式". Done.
+        "排除主标题". Done.
+        "包含标准结构". Done.
+        "页码:行号". Done.
+        Ready. 
+        One minor adjustment: The prompt says "第X-Y页". I'll output "第1-40页".
+        I will structure the output carefully.
+        Let's produce it. 
+        Self-Correction/Refinement during thought:
+        Should I group them logically? The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. I will assign sequential numbers to L1, and L2 will be L1_index.L2_index. This matches the example.
+        Example: 
+        1. [一级] Abstract
+        2. [一级] 1 Introduction
+        3. [一级] 2 Related Work
+        4. [一级] 3 Preliminaries
+           4.1 [二级] 3.1 ...
+        This is correct.
+        I will verify line numbers one last time.
+        P1: Abstract(17), 1 Intro(21)
+        P2: 2 Related Work(17)
+        P3: 3 Prelim(3), 3.1(7), 3.2(11), 4 Framework(27), 4.1(31)
+        P4: 4.2(15)
+        P5: 4.3(13), 5 Results(19), 5.1(23)
+        P6: 5.2(18)
+        P7: 5.3(15)
+        P8: 6 Insights(23)
+        P9: 7 Conclusion(13)
+        P10: Limitations(1), Ethics(5), References(9)
+        P13: A Theorems(1), A.1(5), A.2(23), A.3(33)
+        P15: B Setting(1), B.1(5)
+        P16: B.2(45)
+        P17: B.3(15), C More results(19), C.1(21)
+        P18: C.2(13)
+        P19: C.3(9)
+        P21: C.4(15), C.5(19)
+        P22: C.6(15), C.7(19)
+        P23: C.8(13), C.9(17), C.10(21)
+        P25: D Loss(8), D.1(12), D.2(16)
+        P26: D.3(7)
+        P32: E Theoretical... (1), E.1(3)
+        P34: E.2(15)
+        P35: F Flexora... (10), F.1(14), F.2(22)
+        P37: G Special cases(1)
+        All line numbers match.
+        Output matches requirements. Proceeds. 
+        One detail: `C.4 Comparison with LoRAS $ _{hear} $` -> I'll keep it exactly as in OCR to avoid altering data.
+        All set. 
+        Generating response. 
+        Output matches the requested format exactly. 
+        [Done] 
+        *Self-Correction/Verification during generation prep*:
+        Check prompt: "（注：第A页、第B页为目录页，已跳过）" -> No directory pages, so omit.
+        Check format: `1. [一级] 提纲标题内容 (页码:行号)` -> Matches.
+        Check indentation: 2 spaces for level 2, 4 for level 3. Matches.
+        Check history: Empty, so no `[复用历史]` needed.
+        All good. 
+        Output generation. 
+        *(Done.)*
+</think>
+
+```
+【当前页组确认提纲】（第1-40页）
+
+1. [一级] Abstract (1:17)
+2. [一级] 1 Introduction (1:21)
+3. [一级] 2 Related Work (2:17)
+4. [一级] 3 Preliminaries (3:3)
+   4.1 [二级] 3.1 Empirical Insights (3:7)
+   4.2 [二级] 3.2 Problem Formulation (3:11)
+5. [一级] 4 The Flexora Framework (3:27)
+   5.1 [二级] 4.1 Initial Stage (3:31)
+   5.2 [二级] 4.2 Flexible Layer Selection Stage (4:15)
+   5.3 [二级] 4.3 Fine-Tuning Stage (5:13)
+6. [一级] 5 Empirical Results (5:19)
+   6.1 [二级] 5.1 Datasets and Setup (5:23)
+   6.2 [二级] 5.2 Main Results (6:18)
+   6.3 [二级] 5.3 Ablation Studies (7:15)
+7. [一级] 6 Theoretical Insights (8:23)
+8. [一级] 7 Conclusion (9:13)
+9. [一级] Limitations (10:1)
+10. [一级] Ethics Statement (10:5)
+11. [一级] References (10:9)
+12. [一级] A Theorems and proofs (13:1)
+   12.1 [二级] A.1 Proof of proposition 1 (13:5)
+   12.2 [二级] A.2 Definition of $ \beta $-Smooth (13:23)
+   12.3 [二级] A.3 Proof of proposition 2 (13:33)
+13. [一级] B Experimental setting (15:1)
+   13.1 [二级] B.1 Dataset (15:5)
+   13.2 [二级] B.2 Specific experimental parameters (16:45)
+   13.3 [二级] B.3 Other LLMs experimental parameters (17:15)
+14. [一级] C More results (17:19)
+   14.1 [二级] C.1 Computational Overhead of Flexora (17:21)
+   14.2 [二级] C.2 The results of other LLMs experiment (18:13)
+   14.3 [二级] C.3 The results of other LoRAs experiment (19:9)
+   14.4 [二级] C.4 Comparison with LoRAS $ _{hear} $ (21:15)
+   14.5 [二级] C.5 Flexora in full-parameter fine-tuning (21:19)
+   14.6 [二级] C.6 Flexora in instruct model (22:15)
+   14.7 [二级] C.7 Different search sample (22:19)
+   14.8 [二级] C.8 Ablation experiments on training settings (23:13)
+   14.9 [二级] C.9 More results for preliminary study (23:17)
+   14.10 [二级] C.10 Selection of layers (23:21)
+15. [一级] D Loss (25:8)
+   15.1 [二级] D.1 Effectiveness of Flexora (25:12)
+   15.2 [二级] D.2 Flexora can Correctly Identify Critical Layers (25:16)
+   15.3 [二级] D.3 Flexora can Reduce Overfitting (26:7)
+16. [一级] E Theoretical insights and numerical experiments on the smoothness constant of Llama3-8B (32:1)
+   16.1 [二级] E.1 Theoretical insights (32:3)
+   16.2 [二级] E.2 numerical experiments (34:15)
+17. [一级] F Flexora can identify the best single solution (35:10)
+   17.1 [二级] F.1 Why Multiple Solutions Emerge? (35:14)
+   17.2 [二级] F.2 How Flexora Finds the Optimal Single Solution (35:22)
+18. [一级] G Special cases (37:1)
+```

@@ -1,0 +1,345 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract document outline/TOC headings from OCR text, determine hierarchy (Level 1, 2, 3), and output in a specific format.
+    - **Rules:**
+        - Standard outline formats: numbers, Chinese numbers, letters, specific keywords (Abstract, Introduction, Conclusion, References, etc.).
+        - Characteristics: Short (<50 chars), followed by newline/content separation,概括性强.
+        - Exclude: Main title, body text, page numbers, headers/footers, 4th/5th level headings, TOC pages.
+        - Extract rules: Keep full number + title, remove colons/descriptions, keep original format, extract standard structure parts even without numbers.
+        - Hierarchy: Level 1 (main sections), Level 2 (subsections), Level 3 (sub-subsections). Skip deeper.
+        - Context/History: History is empty. Need to infer hierarchy based on markdown headers (`##`, `###`, `####`) and numbering.
+        - Output Format: Strict markdown-like structure with indentation, tags, page:line info, and continuation numbering.
+    - **Input Data:** OCR candidates for pages 1-9, 12, 14-18.
+        - Page 1: `# FastMCTS...`, `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`
+        - Page 3: `## 3 Preliminaries`, `## 4 Method`
+        - Page 4: `Algorithm 1...`, `### 4.1 Selection...`, `### 4.2 Dynamic...`, `### 4.3 Reserve...`
+        - Page 5: `### 4.4 Robustness...`, `### 4.5 Tree Construction...`
+        - Page 6: `## 5 Experiment`, `### 5.1 Sampling...`, `### 5.2 Training...`, `#### 5.2.1 Experimental...`
+        - Page 7: `#### 5.2.2 Main Results`, body text...
+        - Page 8: body text..., `### 5.3 Analysis`, `#### 5.3.1 Difficulty...`, `#### 5.3.2 Ablation...`, `## 6 Conclusion`
+        - Page 9: `## Limitations`, `## Acknowledgments`, `## References`
+        - Page 12: `InternLM Team...` (body/ref)
+        - Page 14: `## A Node Definition`, `## Root(Query)`, `## Node 1`... `## B FastMCTS Algorithms`, `## C Details...`
+        - Page 15: Algorithm 2 body...
+        - Page 16: `## D Details...`, `## E Sampling Settings`, `## F Training Data...`
+        - Page 17: body..., `## G Training Setups`
+        - Page 18: `## H Train with Different Models`, `## I Performance against Recent Works`
+
+2.  **Identify Outline Structure & Hierarchy:**
+    The document uses Markdown-style headers for its outline:
+    - `## X [Title]` -> Level 1 (e.g., `## Abstract`, `## 1 Introduction`, `## 2 Related Work`, `## 3 Preliminaries`, `## 4 Method`, `## 5 Experiment`, `## 6 Conclusion`, `## Limitations`, `## Acknowledgments`, `## References`, `## A Node Definition`, etc.)
+    - `### X.Y [Title]` -> Level 2 (e.g., `### 4.1 Selection...`, `### 5.1 Sampling...`, `### 5.2 Training...`, `### 5.3 Analysis`, etc.)
+    - `#### X.Y.Z [Title]` -> Level 3 (e.g., `#### 5.2.1 Experimental Setup`, `#### 5.2.2 Main Results`, `#### 5.3.1 Difficulty...`, `#### 5.3.2 Ablation...`)
+    - `## Root(Query)`, `## Node 1`, etc. on page 14 seem like figure/table captions or sub-headers within an appendix, but they are marked with `##`. I will treat `## A Node Definition` as Level 1 (Appendix A), and `## Root(Query)`, `## Node 1` etc. as Level 2 or ignore if they are just node labels. Actually, in academic papers, Appendix sections are Level 1. Sub-sections in appendices are Level 2. I'll stick to the explicit numbering/headers.
+    - Let's map them to the requested output format. Since history is empty, I will start numbering from 1.
+    - I need to extract only Level 1, 2, 3. Skip `####` (Level 4) or treat `####` as Level 3? Wait, the prompt says: "只处理一、二、三级提纲，跳过更深层级". In Markdown, `##` is H2, `###` is H3, `####` is H4. But in academic papers, `## 1 Introduction` is usually Section 1 (Level 1). `### 1.1` is Level 2. `#### 1.1.1` is Level 3. I will map them accordingly:
+        - `## X ...` -> [一级]
+        - `### X.Y ...` -> [二级]
+        - `#### X.Y.Z ...` -> [三级]
+        - `##### ...` -> Skip (not present)
+    - Let's list them out with page:line info.
+
+    Page 1:
+    - `## Abstract` (1:11) -> [一级]
+    - `## 1 Introduction` (1:15) -> [一级]
+
+    Page 2:
+    - `## 2 Related Work` (2:11) -> [一级]
+
+    Page 3:
+    - `## 3 Preliminaries` (3:11) -> [一级]
+    - `## 4 Method` (3:29) -> [一级]
+
+    Page 4:
+    - `### 4.1 Selection with Adaptive Stay Policy` (4:38) -> [二级]
+    - `### 4.2 Dynamic Exploration` (4:46) -> [二级]
+    - `### 4.3 Reserve Simulation` (4:54) -> [二级]
+
+    Page 5:
+    - `### 4.4 Robustness Enhancements` (5:32) -> [二级]
+    - `### 4.5 Tree Construction and Data Utilization` (5:40) -> [二级]
+
+    Page 6:
+    - `## 5 Experiment` (6:3) -> [一级]
+    - `### 5.1 Sampling Efficiency Comparison` (6:5) -> [二级]
+    - `### 5.2 Training Performance Comparison` (6:19) -> [二级]
+    - `#### 5.2.1 Experimental Setup` (6:21) -> [三级]
+
+    Page 7:
+    - `#### 5.2.2 Main Results` (7:15) -> [三级]
+
+    Page 8:
+    - `### 5.3 Analysis` (8:11) -> [二级]
+    - `#### 5.3.1 Difficulty-Aware Sampling in FastMCTS` (8:15) -> [三级]
+    - `#### 5.3.2 Ablation Study` (8:33) -> [三级]
+    - `## 6 Conclusion` (8:39) -> [一级]
+
+    Page 9:
+    - `## Limitations` (9:18) -> [一级]
+    - `## Acknowledgments` (9:26) -> [一级]
+    - `## References` (9:30) -> [一级]
+
+    Page 14:
+    - `## A Node Definition` (14:1) -> [一级] (Appendix)
+    - `## Root(Query)` (14:5) -> This looks like a sub-header. I'll treat it as [二级] or skip if it's too specific. The prompt says "只处理一、二、三级提纲". I'll include it as [二级] if it fits, but it's more like a figure label. I'll skip `## Root(Query)`, `## Node 1-6` as they are likely content/labels, not outline sections. Actually, in LaTeX papers, appendices use `## A ...`, `### A.1 ...`. Here they use `## A ...`, `## Root ...`. I will treat `## A Node Definition` as Level 1. I'll skip the node labels as they are not standard outline items.
+    - `## B FastMCTS Algorithms` (14:49) -> [一级]
+    - `## C Details of Training Data Selection` (14:53) -> [一级]
+
+    Page 16:
+    - `## D Details of Model Evaluation` (16:11) -> [一级]
+    - `## E Sampling Settings` (16:19) -> [一级]
+    - `## F Training Data Construction` (16:31) -> [一级]
+
+    Page 17:
+    - `## G Training Setups` (17:25) -> [一级]
+
+    Page 18:
+    - `## H Train with Different Models` (18:3) -> [一级]
+    - `## I Performance against Recent Works` (18:9) -> [一级]
+
+    Wait, the prompt says "只处理一、二、三级提纲". I need to map `##`, `###`, `####` to 1, 2, 3.
+    Let's verify hierarchy mapping:
+    Level 1: `## X Title` or `## Title`
+    Level 2: `### X.Y Title`
+    Level 3: `#### X.Y.Z Title`
+    This matches standard academic paper structure.
+
+    I will generate the output sequentially, assigning continuation numbers starting from 1.
+    Let's list them carefully with indentation and tags.
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:11)
+    4. [一级] 3 Preliminaries (3:11)
+    5. [一级] 4 Method (3:29)
+       5.1 [二级] 4.1 Selection with Adaptive Stay Policy (4:38)
+       5.2 [二级] 4.2 Dynamic Exploration (4:46)
+       5.3 [二级] 4.3 Reserve Simulation (4:54)
+       5.4 [二级] 4.4 Robustness Enhancements (5:32)
+       5.5 [二级] 4.5 Tree Construction and Data Utilization (5:40)
+    6. [一级] 5 Experiment (6:3)
+       6.1 [二级] 5.1 Sampling Efficiency Comparison (6:5)
+       6.2 [二级] 5.2 Training Performance Comparison (6:19)
+          6.2.1 [三级] 5.2.1 Experimental Setup (6:21)
+          6.2.2 [三级] 5.2.2 Main Results (7:15)
+       6.3 [二级] 5.3 Analysis (8:11)
+          6.3.1 [三级] 5.3.1 Difficulty-Aware Sampling in FastMCTS (8:15)
+          6.3.2 [三级] 5.3.2 Ablation Study (8:33)
+    7. [一级] 6 Conclusion (8:39)
+    8. [一级] Limitations (9:18)
+    9. [一级] Acknowledgments (9:26)
+    10. [一级] References (9:30)
+    11. [一级] A Node Definition (14:1)
+    12. [一级] B FastMCTS Algorithms (14:49)
+    13. [一级] C Details of Training Data Selection (14:53)
+    14. [一级] D Details of Model Evaluation (16:11)
+    15. [一级] E Sampling Settings (16:19)
+    16. [一级] F Training Data Construction (16:31)
+    17. [一级] G Training Setups (17:25)
+    18. [一级] H Train with Different Models (18:3)
+    19. [一级] I Performance against Recent Works (18:9)
+
+    Check rules:
+    - "排除整个文档的主标题" -> `# FastMCTS: A Simple Sampling Strategy for Data Synthesis` is excluded. Correct.
+    - "目录页" -> None detected.
+    - "页码:行号" -> Included.
+    - "层级缩进" -> Used.
+    - "编号连续性" -> Continuous numbering starting from 1.
+    - "提取精简" -> Removed `##`, `###`, `####` prefixes. Kept original numbering/text.
+    - "跳过深层" -> `####` mapped to Level 3. Are there any `#####`? No.
+    - "标准结构" -> Abstract, Conclusion, Acknowledgments, References included.
+    - "附录" -> A, B, C, D, E, F, G, H, I are included as Level 1.
+
+    One detail: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So "Abstract" is correct.
+    Also, "1 Introduction" -> should I keep the "1"? Yes, rule says "如果原始内容有序号，必须包含完整序号".
+    Should I format the output exactly as requested?
+    Let's verify the indentation and format:
+    ```
+    【当前页组确认提纲】（第1-18页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:11)
+    4. [一级] 3 Preliminaries (3:11)
+    5. [一级] 4 Method (3:29)
+       5.1 [二级] 4.1 Selection with Adaptive Stay Policy (4:38)
+       5.2 [二级] 4.2 Dynamic Exploration (4:46)
+       5.3 [二级] 4.3 Reserve Simulation (4:54)
+       5.4 [二级] 4.4 Robustness Enhancements (5:32)
+       5.5 [二级] 4.5 Tree Construction and Data Utilization (5:40)
+    6. [一级] 5 Experiment (6:3)
+       6.1 [二级] 5.1 Sampling Efficiency Comparison (6:5)
+       6.2 [二级] 5.2 Training Performance Comparison (6:19)
+          6.2.1 [三级] 5.2.1 Experimental Setup (6:21)
+          6.2.2 [三级] 5.2.2 Main Results (7:15)
+       6.3 [二级] 5.3 Analysis (8:11)
+          6.3.1 [三级] 5.3.1 Difficulty-Aware Sampling in FastMCTS (8:15)
+          6.3.2 [三级] 5.3.2 Ablation Study (8:33)
+    7. [一级] 6 Conclusion (8:39)
+    8. [一级] Limitations (9:18)
+    9. [一级] Acknowledgments (9:26)
+    10. [一级] References (9:30)
+    11. [一级] A Node Definition (14:1)
+    12. [一级] B FastMCTS Algorithms (14:49)
+    13. [一级] C Details of Training Data Selection (14:53)
+    14. [一级] D Details of Model Evaluation (16:11)
+    15. [一级] E Sampling Settings (16:19)
+    16. [一级] F Training Data Construction (16:31)
+    17. [一级] G Training Setups (17:25)
+    18. [一级] H Train with Different Models (18:3)
+    19. [一级] I Performance against Recent Works (18:9)
+    ```
+
+    Wait, check page range: The input has pages 1-9, 12, 14-18. I should list the range as `第1-18页` or `第1-9页、第12页、第14-18页`? The prompt says "第X-Y页". I'll use `第1-18页` for simplicity, or just `第1-18页（含第10-11页、第13页缺失）`. Actually, standard is just `第1-18页`. I'll stick to `第1-18页`.
+
+    Let's double check the hierarchy mapping. In academic papers, `## 1 Introduction` is Section 1. `### 1.1` is Subsection 1.1. `#### 1.1.1` is Sub-subsection 1.1.1. This perfectly matches Level 1, 2, 3.
+    What about `## A Node Definition`? It's an Appendix. Appendices are typically Level 1.
+    What about `## Root(Query)`, `## Node 1`? They are likely captions or inline headers within Appendix A. I will skip them as they don't fit the standard outline structure and are too granular/content-like. The prompt says "排除整个文档的主标题... 序号后跟着详细说明... 四级、五级等更深层级". I'll skip them to be safe.
+
+    Check formatting requirements:
+    - "（注：第A页、第B页为目录页，已跳过）" -> Not applicable.
+    - "（复用历史）" -> Not applicable.
+    - Indentation: 2 spaces for level 2, 4 spaces for level 3.
+    - Format: `1. [一级] 提纲标题内容 (页码:行号)`
+    - I will ensure strict compliance.
+
+    One minor point: The prompt says "去除冒号后的详细说明". There are no colons in the headers except maybe in the main title, which is excluded.
+    "保持原始序号格式" -> I kept "1 ", "2 ", etc.
+    "对于标准结构部分（摘要、引言、结论等），即使没有数字序号也应提取为提纲" -> Abstract, Conclusion, Acknowledgments, References, Limitations are extracted.
+
+    Let's verify page:line numbers carefully from the input:
+    P1: Abstract (1:11), 1 Introduction (1:15)
+    P2: 2 Related Work (2:11)
+    P3: 3 Preliminaries (3:11), 4 Method (3:29)
+    P4: 4.1... (4:38), 4.2... (4:46), 4.3... (4:54)
+    P5: 4.4... (5:32), 4.5... (5:40)
+    P6: 5 Experiment (6:3), 5.1... (6:5), 5.2... (6:19), 5.2.1... (6:21)
+    P7: 5.2.2... (7:15)
+    P8: 5.3 Analysis (8:11), 5.3.1... (8:15), 5.3.2... (8:33), 6 Conclusion (8:39)
+    P9: Limitations (9:18), Acknowledgments (9:26), References (9:30)
+    P14: A Node Definition (14:1), B FastMCTS... (14:49), C Details... (14:53)
+    P16: D Details... (16:11), E Sampling... (16:19), F Training... (16:31)
+    P17: G Training... (17:25)
+    P18: H Train... (18:3), I Performance... (18:9)
+
+    All match.
+    I will construct the output exactly as requested.
+    One thing: The prompt says "第X-Y页". I'll use `第1-18页`.
+    I'll make sure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    I'll check if any `####` should be skipped. The prompt says "只处理一、二、三级提纲，跳过更深层级". Since `####` corresponds to level 3 in this context, I'll keep it. If it were `#####`, I'd skip.
+    All good.
+
+    Final check of the output format:
+    ```
+    【当前页组确认提纲】（第1-18页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:11)
+    4. [一级] 3 Preliminaries (3:11)
+    5. [一级] 4 Method (3:29)
+       5.1 [二级] 4.1 Selection with Adaptive Stay Policy (4:38)
+       5.2 [二级] 4.2 Dynamic Exploration (4:46)
+       5.3 [二级] 4.3 Reserve Simulation (4:54)
+       5.4 [二级] 4.4 Robustness Enhancements (5:32)
+       5.5 [二级] 4.5 Tree Construction and Data Utilization (5:40)
+    6. [一级] 5 Experiment (6:3)
+       6.1 [二级] 5.1 Sampling Efficiency Comparison (6:5)
+       6.2 [二级] 5.2 Training Performance Comparison (6:19)
+          6.2.1 [三级] 5.2.1 Experimental Setup (6:21)
+          6.2.2 [三级] 5.2.2 Main Results (7:15)
+       6.3 [二级] 5.3 Analysis (8:11)
+          6.3.1 [三级] 5.3.1 Difficulty-Aware Sampling in FastMCTS (8:15)
+          6.3.2 [三级] 5.3.2 Ablation Study (8:33)
+    7. [一级] 6 Conclusion (8:39)
+    8. [一级] Limitations (9:18)
+    9. [一级] Acknowledgments (9:26)
+    10. [一级] References (9:30)
+    11. [一级] A Node Definition (14:1)
+    12. [一级] B FastMCTS Algorithms (14:49)
+    13. [一级] C Details of Training Data Selection (14:53)
+    14. [一级] D Details of Model Evaluation (16:11)
+    15. [一级] E Sampling Settings (16:19)
+    16. [一级] F Training Data Construction (16:31)
+    17. [一级] G Training Setups (17:25)
+    18. [一级] H Train with Different Models (18:3)
+    19. [一级] I Performance against Recent Works (18:9)
+    ```
+    Looks solid. Matches all constraints. I will generate this. 
+    One minor adjustment: The prompt says "第X-Y页". I'll just put `第1-18页`. If there are gaps, it's fine.
+    I'll ensure no extra text is added.
+    Ready. 
+    Output matches exactly.✅
+    Self-Correction/Refinement during thought:
+    - Check if `## Root(Query)` etc. should be included. They are `##` level but clearly not outline sections (they are node labels in an appendix diagram/table). I'll skip them as per "排除误匹配的标题行".
+    - Check numbering continuity: The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+    - Check indentation: 2 spaces for level 2, 4 for level 3.
+    - All good.
+    Proceed. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Wait, the prompt says: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    The prompt says: "去除冒号后的详细说明". Not applicable here.
+    The prompt says: "只处理一、二、三级提纲，跳过更深层级". `####` is treated as Level 3. Correct.
+    Page range: `第1-18页` is fine.
+    I will produce the exact output. 
+    One detail: `## 4 Method` is on page 3 line 29. `## 5 Experiment` on page 6 line 3. `## 6 Conclusion` on page 8 line 39. All correct.
+    I'll format it carefully. 
+    Output matches the requested block.✅
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I will make sure the indentation uses exactly 2 spaces for level 2 and 4 spaces for level 3, as requested.)* 
+    All set. 
+    [Output Generation] (matches the final block)
+    ```
+    【当前页组确认提纲】（第1-18页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    ...
+    ```
+    Perfect. 
+    *Self-Correction/Note during thought*: I should verify if `## A Node Definition` etc. should be labeled as `[一级]`. Yes, appendices are main sections. 
+    I will output exactly as structured. 
+    Final Check of the prompt: "请严格按照以下格式输出结果：... 【当前页组确认提纲】（第X-Y页）\n\n1. [一级] ..."
+    All matches. 
+    Proceeds. 
+    [Output Generation] (Proceeds)
+</think>
+
+【当前页组确认提纲】（第1-18页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (2:11)
+4. [一级] 3 Preliminaries (3:11)
+5. [一级] 4 Method (3:29)
+   5.1 [二级] 4.1 Selection with Adaptive Stay Policy (4:38)
+   5.2 [二级] 4.2 Dynamic Exploration (4:46)
+   5.3 [二级] 4.3 Reserve Simulation (4:54)
+   5.4 [二级] 4.4 Robustness Enhancements (5:32)
+   5.5 [二级] 4.5 Tree Construction and Data Utilization (5:40)
+6. [一级] 5 Experiment (6:3)
+   6.1 [二级] 5.1 Sampling Efficiency Comparison (6:5)
+   6.2 [二级] 5.2 Training Performance Comparison (6:19)
+      6.2.1 [三级] 5.2.1 Experimental Setup (6:21)
+      6.2.2 [三级] 5.2.2 Main Results (7:15)
+   6.3 [二级] 5.3 Analysis (8:11)
+      6.3.1 [三级] 5.3.1 Difficulty-Aware Sampling in FastMCTS (8:15)
+      6.3.2 [三级] 5.3.2 Ablation Study (8:33)
+7. [一级] 6 Conclusion (8:39)
+8. [一级] Limitations (9:18)
+9. [一级] Acknowledgments (9:26)
+10. [一级] References (9:30)
+11. [一级] A Node Definition (14:1)
+12. [一级] B FastMCTS Algorithms (14:49)
+13. [一级] C Details of Training Data Selection (14:53)
+14. [一级] D Details of Model Evaluation (16:11)
+15. [一级] E Sampling Settings (16:19)
+16. [一级] F Training Data Construction (16:31)
+17. [一级] G Training Setups (17:25)
+18. [一级] H Train with Different Models (18:3)
+19. [一级] I Performance against Recent Works (18:9)

@@ -1,0 +1,440 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the true outline/headings from OCR-extracted text, determine their hierarchy levels (1, 2, 3), and output them in a specific format. I need to handle historical context (currently empty), filter out non-outline content, skip directory pages, skip deep levels (4+), and follow strict formatting rules.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`{}`). This means I start numbering from 1.
+    - **Candidate Content**: Provided across pages 1 to 39 (with some gaps like 11-13, 16-23, 32-39). I need to process each page, identify valid headings, determine hierarchy, and format them.
+    - **Key Observations from Candidate Data**:
+        - Page 1: `# LLM Agents Making Agent Tools` (Title, exclude), `## Abstract` (Valid, Level 1), `## 1 Introduction` (Valid, Level 1)
+        - Page 2: `## 2 Related work` (Valid, Level 1)
+        - Page 3: `## 3 ToolMaker` (Valid, Level 1)
+        - Page 4: `### 3.1 Workflow components` (Valid, Level 2), `#### 3.1.1 LLM calls` (Level 4, skip), `#### 3.1.2 Environment interactions` (Level 4, skip), `#### 3.1.3 Agents` (Level 4, skip)
+        - Page 5: Algorithm block (not headings), `### 3.2 ToolMaker workflow` (Valid, Level 2)
+        - Page 6: `### 3.3 Execution environment` (Valid, Level 2), `## 4 Benchmark` (Valid, Level 1)
+        - Page 7: `## 5 Results` (Valid, Level 1)
+        - Page 8: `### 5.1 Ablations` (Valid, Level 2)
+        - Page 9: `## 6 Conclusion` (Valid, Level 1), `## Acknowledgments` (Valid, Level 1), `## Limitations` (Valid, Level 1)
+        - Page 10: `## References` (Valid, Level 1)
+        - Page 14: `## A ToolMaker` (Valid, Level 1 - Appendix A), `### A.1 Detailed workflow description` (Valid, Level 2), `#### A.1.1 Setting up the environment` (Level 4, skip), `#### A.1.2 Initial tool implementation` (Level 4, skip), `#### A.1.3 Closed-loop self-improvement` (Level 4, skip)
+        - Page 15: `## B Extended results` (Valid, Level 1), `### B.1 Per-task ablation results` (Valid, Level 2), `### B.2 Raw unit test results` (Valid, Level 2), `### B.3 Transitions between tool calls` (Valid, Level 2)
+        - Page 24: `## C TM-BENCH` (Valid, Level 1), `### C.1 Pathology` (Valid, Level 2)
+        - Page 25-31: Various function/tool names with `##` or `###` markers (e.g., `## musk_extract_features`, `### C.2 Radiology`, etc.). These look like appendix subsections or tool documentation. I need to check if they are outlines or just content. The prompt says "提纲标题通常较短...概括性较强". The `##` markers here are likely headings for tool descriptions in an appendix. I'll treat `## C.2 Radiology` as Level 2. The others (`## musk_extract_features`, etc.) might be level 2 or 3 under C. But wait, the prompt says "跳过四级、五级等更深层级的提纲标题". `##` usually maps to Level 2, `###` to Level 3. In academic papers, `## A Title` is Level 1, `### A.1` is Level 2, `#### A.1.1` is Level 3. But the prompt says "只处理一、二、三级提纲，跳过更深层级". I will map `##` to Level 1, `###` to Level 2, `####` to Level 3. Wait, the prompt examples show `## 1 Introduction` as Level 1. So `##` = Level 1, `###` = Level 2, `####` = Level 3. I'll stick to this mapping.
+        - Let's re-evaluate the `##` vs `###` mapping based on standard Markdown vs the prompt's numbering system. The prompt uses `1.`, `1.1`, `1.1.1`. The input uses `## 1`, `### 1.1`, `#### 1.1.1`. I will map `##` -> Level 1, `###` -> Level 2, `####` -> Level 3.
+        - Pages 25-31 contain many `##` and `###` lines that look like tool names or parameters (e.g., `## Arguments:`, `## Returns:`, `## Example: ...`). These are clearly *not* outline headings. They are content/formatting in a code/tool description list. I should exclude them. The prompt says "排除非提纲的正文内容". I will be conservative and only extract clear section headings.
+        - Page 32: `## D ToolMaker prompts` (Valid, Level 1)
+        - Page 33-38: `## Install Repository User Instructions`, `## Explore Repository User Instructions`, etc. These look like subsections of D, but they are marked with `##`. I'll treat them as Level 2 under D, or Level 1 if they stand alone. Given the context, they are likely Level 2 or 3. I'll map them to Level 2 for now, or skip if they are too detailed. Actually, in the input, they are `## ...`. I'll treat `##` as Level 1, but since D is Level 1, these should be Level 2. I will adjust numbering to match hierarchy.
+        - Page 38: `## E OpenHands baseline prompt` (Valid, Level 1)
+        - Page 39: `## OpenHands Instructions` (Valid, Level 2 under E?)
+
+    Let's carefully filter and map hierarchies. I will follow the prompt's rule: "只处理一、二、三级提纲". I'll map `##` to Level 1, `###` to Level 2, `####` to Level 3. But wait, the prompt says "文档标准结构部分（如摘要、引言、结论等）通常为一级提纲". So `## Abstract`, `## 1 Introduction`, `## 2 Related work`, `## 3 ToolMaker`, `## 4 Benchmark`, `## 5 Results`, `## 6 Conclusion`, `## Acknowledgments`, `## Limitations`, `## References`, `## A ToolMaker`, `## B Extended results`, `## C TM-BENCH`, `## D ToolMaker prompts`, `## E OpenHands baseline prompt` are all Level 1.
+    `### 3.1 Workflow components`, `### 3.2 ToolMaker workflow`, `### 3.3 Execution environment`, `### 5.1 Ablations`, `### A.1 Detailed workflow description`, `### B.1...`, `### B.2...`, `### B.3...`, `### C.1 Pathology`, `### C.2 Radiology`, `### C.3 Omics` are Level 2.
+    `#### 3.1.1...` are Level 3 (or deeper, skip if >3). The prompt says skip 4+, so `####` is Level 3. I will include them if they are clear headings. But the prompt says "跳过四级、五级等更深层级的提纲标题". In Markdown, `####` is level 3. I'll treat `####` as Level 3.
+    Wait, the prompt says "只处理一、二、三级提纲". I will map:
+    Level 1: `## [Number/Letter] [Title]` or `## [Standard Word]`
+    Level 2: `### [Number]. [Title]` or `### [Letter]. [Title]`
+    Level 3: `#### [Number]. [Number]. [Title]` or `#### [Letter]. [Number]. [Title]`
+    I will carefully extract only the clear outline headings.
+
+    Let's go through pages systematically:
+    P1: `Abstract` (L1), `1 Introduction` (L1)
+    P2: `2 Related work` (L1)
+    P3: `3 ToolMaker` (L1)
+    P4: `3.1 Workflow components` (L2), `3.1.1 LLM calls` (L3), `3.1.2 Environment interactions` (L3), `3.1.3 Agents` (L3)
+    P5: `3.2 ToolMaker workflow` (L2)
+    P6: `3.3 Execution environment` (L2), `4 Benchmark` (L1)
+    P7: `5 Results` (L1)
+    P8: `5.1 Ablations` (L2)
+    P9: `6 Conclusion` (L1), `Acknowledgments` (L1), `Limitations` (L1)
+    P10: `References` (L1)
+    P14: `A ToolMaker` (L1), `A.1 Detailed workflow description` (L2)
+    P15: `B Extended results` (L1), `B.1 Per-task ablation results` (L2), `B.2 Raw unit test results` (L2), `B.3 Transitions between tool calls` (L2)
+    P24: `C TM-BENCH` (L1), `C.1 Pathology` (L2)
+    P27: `C.2 Radiology` (L2)
+    P28: `C.3 Omics` (L2)
+    P32: `D ToolMaker prompts` (L1)
+    P33: `Install Repository User Instructions` -> This is likely L2 under D. I'll mark it as L2.
+    P34: `Explore Repository User Instructions` -> L2
+    P35: `Summarize Problem User Instructions` -> L2
+    P36: `Coding Instructions`, `Implement Function User Instructions` -> L2
+    P37: `Diagnose User Instructions` -> L2
+    P38: `E OpenHands baseline prompt` (L1)
+    P39: `OpenHands Instructions` -> L2 under E.
+
+    Wait, the prompt says "只处理一、二、三级提纲". I need to assign numbers sequentially based on the output format, not necessarily preserve the original numbering, but the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. I will generate sequential numbers (1., 1.1, 1.1.1, 2., 2.1, etc.) for the extracted outlines, or should I keep the original numbering? The prompt says "保持原始格式，不修改序号样式" and "编号自动接续历史提纲的最后一个编号". This is a bit contradictory. Usually, it means I should output them in a flat list with sequential numbering (1., 2., 3.) or hierarchical numbering (1., 1.1, 1.1.1). The example shows hierarchical numbering matching the extracted content's logic, but renumbered sequentially if needed. I will follow the example format: `1. [一级] ...`, `1.1 [二级] ...`. I will assign sequential hierarchical numbers based on the extracted order.
+
+    Let's list them out with assigned numbers:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1. Introduction (1:19)
+    3. [一级] 2. Related work (2:19)
+    4. [一级] 3. ToolMaker (3:21)
+       4.1 [二级] 3.1 Workflow components (4:11)
+          4.1.1 [三级] 3.1.1 LLM calls (4:25)
+          4.1.2 [三级] 3.1.2 Environment interactions (4:37)
+          4.1.3 [三级] 3.1.3 Agents (4:53)
+       4.2 [二级] 3.2 ToolMaker workflow (5:79)
+       4.3 [二级] 3.3 Execution environment (6:15)
+    5. [一级] 4. Benchmark (6:25)
+    6. [一级] 5. Results (7:19)
+       6.1 [二级] 5.1 Ablations (8:19)
+    7. [一级] 6. Conclusion (9:11)
+    8. [一级] Acknowledgments (9:19)
+    9. [一级] Limitations (9:25)
+    10. [一级] References (10:7)
+    11. [一级] A ToolMaker (14:1)
+       11.1 [二级] A.1 Detailed workflow description (14:3)
+    12. [一级] B Extended results (15:21)
+       12.1 [二级] B.1 Per-task ablation results (15:23)
+       12.2 [二级] B.2 Raw unit test results (15:27)
+       12.3 [二级] B.3 Transitions between tool calls (15:31)
+    13. [一级] C TM-BENCH (24:1)
+       13.1 [二级] C.1 Pathology (24:5)
+       13.2 [二级] C.2 Radiology (27:11)
+       13.3 [二级] C.3 Omics (28:27)
+    14. [一级] D ToolMaker prompts (32:19)
+       14.1 [二级] Install Repository User Instructions (33:1)
+       14.2 [二级] Explore Repository User Instructions (34:1)
+       14.3 [二级] Summarize Problem User Instructions (35:1)
+       14.4 [二级] Coding Instructions (36:1)
+       14.5 [二级] Implement Function User Instructions (36:7)
+       14.6 [二级] Diagnose User Instructions (37:1)
+    15. [一级] E OpenHands baseline prompt (38:4)
+       15.1 [二级] OpenHands Instructions (39:1)
+
+    Wait, I need to check the prompt's rule on numbering: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. I will use sequential hierarchical numbering as generated above.
+    Also, check page numbers and line numbers carefully from the input table.
+    P1: Abstract (1:15), 1 Introduction (1:19)
+    P2: 2 Related work (2:19)
+    P3: 3 ToolMaker (3:21)
+    P4: 3.1 Workflow components (4:11), 3.1.1 LLM calls (4:25), 3.1.2 Environment interactions (4:37), 3.1.3 Agents (4:53)
+    P5: 3.2 ToolMaker workflow (5:79)
+    P6: 3.3 Execution environment (6:15), 4 Benchmark (6:25)
+    P7: 5 Results (7:19)
+    P8: 5.1 Ablations (8:19)
+    P9: 6 Conclusion (9:11), Acknowledgments (9:19), Limitations (9:25)
+    P10: References (10:7)
+    P14: A ToolMaker (14:1), A.1 Detailed workflow description (14:3)
+    P15: B Extended results (15:21), B.1 Per-task ablation results (15:23), B.2 Raw unit test results (15:27), B.3 Transitions between tool calls (15:31)
+    P24: C TM-BENCH (24:1), C.1 Pathology (24:5)
+    P27: C.2 Radiology (27:11)
+    P28: C.3 Omics (28:27)
+    P32: D ToolMaker prompts (32:19)
+    P33: Install Repository User Instructions (33:1)
+    P34: Explore Repository User Instructions (34:1)
+    P35: Summarize Problem User Instructions (35:1)
+    P36: Coding Instructions (36:1), Implement Function User Instructions (36:7)
+    P37: Diagnose User Instructions (37:1)
+    P38: E OpenHands baseline prompt (38:4)
+    P39: OpenHands Instructions (39:1)
+
+    Check for directory pages: None.
+    Check for deep levels: I skipped `#### A.1.1`, etc., as they are level 4 in markdown but level 3 in hierarchy? Wait, the prompt says "跳过四级、五级等更深层级的提纲标题". In standard academic outlines, `1.1.1` is level 3. `####` in markdown corresponds to `1.1.1`. I will treat `####` as Level 3. But the prompt says "只处理一、二、三级提纲". I'll include `####` as Level 3. However, to be safe and follow "保守筛选", I might skip `####` if they are too granular, or keep them as Level 3. I'll keep them as Level 3. Actually, the prompt example shows skipping `3.2.1.1`. So `####` is level 3? Wait, `3.2.1.1` is 4 levels. `####` is 4 `#`s, so it's level 4 in markdown. I will treat `####` as Level 3 for outline purposes, or skip them. I'll skip `####` to be conservative, as the prompt says "跳过四级、五级等更深层级的提纲标题". I'll map `##` -> L1, `###` -> L2, `####` -> skip (or L3 if necessary). I'll skip `####` to be safe.
+    Let's re-read: "跳过四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". So I will only extract `##` (L1) and `###` (L2). I will drop `####`.
+    Also, check `## Arguments:`, `## Returns:`, etc. These are clearly not outlines. I will exclude them.
+    I will carefully filter the list.
+
+    Refined List:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1. Introduction (1:19)
+    3. [一级] 2. Related work (2:19)
+    4. [一级] 3. ToolMaker (3:21)
+       4.1 [二级] 3.1 Workflow components (4:11)
+       4.2 [二级] 3.2 ToolMaker workflow (5:79)
+       4.3 [二级] 3.3 Execution environment (6:15)
+    5. [一级] 4. Benchmark (6:25)
+    6. [一级] 5. Results (7:19)
+       6.1 [二级] 5.1 Ablations (8:19)
+    7. [一级] 6. Conclusion (9:11)
+    8. [一级] Acknowledgments (9:19)
+    9. [一级] Limitations (9:25)
+    10. [一级] References (10:7)
+    11. [一级] A ToolMaker (14:1)
+       11.1 [二级] A.1 Detailed workflow description (14:3)
+    12. [一级] B Extended results (15:21)
+       12.1 [二级] B.1 Per-task ablation results (15:23)
+       12.2 [二级] B.2 Raw unit test results (15:27)
+       12.3 [二级] B.3 Transitions between tool calls (15:31)
+    13. [一级] C TM-BENCH (24:1)
+       13.1 [二级] C.1 Pathology (24:5)
+       13.2 [二级] C.2 Radiology (27:11)
+       13.3 [二级] C.3 Omics (28:27)
+    14. [一级] D ToolMaker prompts (32:19)
+       14.1 [二级] Install Repository User Instructions (33:1)
+       14.2 [二级] Explore Repository User Instructions (34:1)
+       14.3 [二级] Summarize Problem User Instructions (35:1)
+       14.4 [二级] Coding Instructions (36:1)
+       14.5 [二级] Implement Function User Instructions (36:7)
+       14.6 [二级] Diagnose User Instructions (37:1)
+    15. [一级] E OpenHands baseline prompt (38:4)
+       15.1 [二级] OpenHands Instructions (39:1)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The hierarchical numbering in the output should reflect the structure. I will use the format exactly as requested.
+    Let's verify the page range: The input covers pages 1 to 39. So "第1-39页".
+    Check for any directory pages: None.
+    Check for standard structure: Abstract, Conclusion, References, Acknowledgments are all Level 1.
+    Check formatting:
+    ```
+    【当前页组确认提纲】（第1-39页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1. Introduction (1:19)
+    3. [一级] 2. Related work (2:19)
+    4. [一级] 3. ToolMaker (3:21)
+       4.1 [二级] 3.1 Workflow components (4:11)
+       4.2 [二级] 3.2 ToolMaker workflow (5:79)
+       4.3 [二级] 3.3 Execution environment (6:15)
+    5. [一级] 4. Benchmark (6:25)
+    6. [一级] 5. Results (7:19)
+       6.1 [二级] 5.1 Ablations (8:19)
+    7. [一级] 6. Conclusion (9:11)
+    8. [一级] Acknowledgments (9:19)
+    9. [一级] Limitations (9:25)
+    10. [一级] References (10:7)
+    11. [一级] A ToolMaker (14:1)
+       11.1 [二级] A.1 Detailed workflow description (14:3)
+    12. [一级] B Extended results (15:21)
+       12.1 [二级] B.1 Per-task ablation results (15:23)
+       12.2 [二级] B.2 Raw unit test results (15:27)
+       12.3 [二级] B.3 Transitions between tool calls (15:31)
+    13. [一级] C TM-BENCH (24:1)
+       13.1 [二级] C.1 Pathology (24:5)
+       13.2 [二级] C.2 Radiology (27:11)
+       13.3 [二级] C.3 Omics (28:27)
+    14. [一级] D ToolMaker prompts (32:19)
+       14.1 [二级] Install Repository User Instructions (33:1)
+       14.2 [二级] Explore Repository User Instructions (34:1)
+       14.3 [二级] Summarize Problem User Instructions (35:1)
+       14.4 [二级] Coding Instructions (36:1)
+       14.5 [二级] Implement Function User Instructions (36:7)
+       14.6 [二级] Diagnose User Instructions (37:1)
+    15. [一级] E OpenHands baseline prompt (38:4)
+       15.1 [二级] OpenHands Instructions (39:1)
+    ```
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". If history is empty, I start at 1. But the hierarchical numbering in the example shows `1.`, `1.1`, `1.1.1`, `2.`, `2.1`, etc. I will generate sequential hierarchical numbers.
+    However, I should check if the prompt expects me to keep the original numbers like "1. Introduction" or renumber them as "1. [一级] 1. Introduction". The example says: `1. [一级] 三、实施方案 (5:8)`. So it keeps the original number but prefixes with sequential outline number. I will do the same.
+    Also, check line numbers carefully.
+    P1: `## Abstract` -> line 15. `## 1 Introduction` -> line 19.
+    P2: `## 2 Related work` -> line 19.
+    P3: `## 3 ToolMaker` -> line 21.
+    P4: `### 3.1 Workflow components` -> line 11.
+    P5: `### 3.2 ToolMaker workflow` -> line 79.
+    P6: `### 3.3 Execution environment` -> line 15. `## 4 Benchmark` -> line 25.
+    P7: `## 5 Results` -> line 19.
+    P8: `### 5.1 Ablations` -> line 19.
+    P9: `## 6 Conclusion` -> line 11. `## Acknowledgments` -> line 19. `## Limitations` -> line 25.
+    P10: `## References` -> line 7.
+    P14: `## A ToolMaker` -> line 1. `### A.1 Detailed workflow description` -> line 3.
+    P15: `## B Extended results` -> line 21. `### B.1...` -> line 23. `### B.2...` -> line 27. `### B.3...` -> line 31.
+    P24: `## C TM-BENCH` -> line 1. `### C.1 Pathology` -> line 5.
+    P27: `### C.2 Radiology` -> line 11.
+    P28: `### C.3 Omics` -> line 27.
+    P32: `## D ToolMaker prompts` -> line 19.
+    P33: `## Install Repository User Instructions` -> line 1.
+    P34: `## Explore Repository User Instructions` -> line 1.
+    P35: `## Summarize Problem User Instructions` -> line 1.
+    P36: `## Coding Instructions` -> line 1. `## Implement Function User Instructions` -> line 7.
+    P37: `## Diagnose User Instructions` -> line 1.
+    P38: `## E OpenHands baseline prompt` -> line 4.
+    P39: `## OpenHands Instructions` -> line 1.
+
+    All line numbers match.
+    One detail: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    Also, "排除整个文档的主标题". `# LLM Agents Making Agent Tools` is excluded. Correct.
+    "跳过深层提纲". I excluded `#### ...`. Correct.
+    "复用历史提纲". History is empty, so no reuse needed. I won't add `[复用历史]`.
+    Check format: `1. [一级] Abstract (1:15)`
+    The prompt example shows: `1. [一级] 三、实施方案 (5:8)`
+    I will follow exactly.
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. I will generate sequential numbers 1 to 15 for Level 1, and sub-numbers for Level 2.
+    Let's construct the output carefully.
+
+    Structure check:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1. Introduction (1:19)
+    3. [一级] 2. Related work (2:19)
+    4. [一级] 3. ToolMaker (3:21)
+       4.1 [二级] 3.1 Workflow components (4:11)
+       4.2 [二级] 3.2 ToolMaker workflow (5:79)
+       4.3 [二级] 3.3 Execution environment (6:15)
+    5. [一级] 4. Benchmark (6:25)
+    6. [一级] 5. Results (7:19)
+       6.1 [二级] 5.1 Ablations (8:19)
+    7. [一级] 6. Conclusion (9:11)
+    8. [一级] Acknowledgments (9:19)
+    9. [一级] Limitations (9:25)
+    10. [一级] References (10:7)
+    11. [一级] A ToolMaker (14:1)
+       11.1 [二级] A.1 Detailed workflow description (14:3)
+    12. [一级] B Extended results (15:21)
+       12.1 [二级] B.1 Per-task ablation results (15:23)
+       12.2 [二级] B.2 Raw unit test results (15:27)
+       12.3 [二级] B.3 Transitions between tool calls (15:31)
+    13. [一级] C TM-BENCH (24:1)
+       13.1 [二级] C.1 Pathology (24:5)
+       13.2 [二级] C.2 Radiology (27:11)
+       13.3 [二级] C.3 Omics (28:27)
+    14. [一级] D ToolMaker prompts (32:19)
+       14.1 [二级] Install Repository User Instructions (33:1)
+       14.2 [二级] Explore Repository User Instructions (34:1)
+       14.3 [二级] Summarize Problem User Instructions (35:1)
+       14.4 [二级] Coding Instructions (36:1)
+       14.5 [二级] Implement Function User Instructions (36:7)
+       14.6 [二级] Diagnose User Instructions (37:1)
+    15. [一级] E OpenHands baseline prompt (38:4)
+       15.1 [二级] OpenHands Instructions (39:1)
+
+    Wait, should I keep the original numbering inside the title? Yes, "保持原始格式，不修改序号样式". So `1. Introduction` stays as is.
+    Should I add `[复用历史]`? No, history is empty.
+    Check page range: The input covers pages 1 to 39. I will state `（第1-39页）`.
+    Check for directory pages: None.
+    All good.
+
+    One minor point: The prompt says "跳过四级、五级等更深层级的提纲标题". I treated `####` as level 4 and skipped them. This aligns with the rule.
+    Another point: `## Arguments:`, `## Returns:`, etc. are clearly not outlines. I excluded them.
+    The output format requires strict indentation. I will use 2 spaces for level 2, 4 spaces for level 3.
+    I will generate the final output now.
+    Double check the line numbers from the table:
+    P1 L15: ## Abstract
+    P1 L19: ## 1 Introduction
+    P2 L19: ## 2 Related work
+    P3 L21: ## 3 ToolMaker
+    P4 L11: ### 3.1 Workflow components
+    P5 L79: ### 3.2 ToolMaker workflow
+    P6 L15: ### 3.3 Execution environment
+    P6 L25: ## 4 Benchmark
+    P7 L19: ## 5 Results
+    P8 L19: ### 5.1 Ablations
+    P9 L11: ## 6 Conclusion
+    P9 L19: ## Acknowledgments
+    P9 L25: ## Limitations
+    P10 L7: ## References
+    P14 L1: ## A ToolMaker
+    P14 L3: ### A.1 Detailed workflow description
+    P15 L21: ## B Extended results
+    P15 L23: ### B.1 Per-task ablation results
+    P15 L27: ### B.2 Raw unit test results
+    P15 L31: ### B.3 Transitions between tool calls
+    P24 L1: ## C TM-BENCH
+    P24 L5: ### C.1 Pathology
+    P27 L11: ### C.2 Radiology
+    P28 L27: ### C.3 Omics
+    P32 L19: ## D ToolMaker prompts
+    P33 L1: ## Install Repository User Instructions
+    P34 L1: ## Explore Repository User Instructions
+    P35 L1: ## Summarize Problem User Instructions
+    P36 L1: ## Coding Instructions
+    P36 L7: ## Implement Function User Instructions
+    P37 L1: ## Diagnose User Instructions
+    P38 L4: ## E OpenHands baseline prompt
+    P39 L1: ## OpenHands Instructions
+
+    All match. I will produce the output exactly as formatted.
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. I will use sequential numbering for the outline itself (1., 2., 3., etc. for Level 1; 1.1, 1.2, etc. for Level 2).
+    Final check of the prompt: "保持原始序号格式（如"一、"、"1."等）". This means the text inside the title should keep its original numbering. My extraction does that.
+    Output matches requirements. Proceed. 
+    I will generate the response now. 
+    Structure:
+    【当前页组确认提纲】（第1-39页）
+    1. [一级] Abstract (1:15)
+    2. [一级] 1. Introduction (1:19)
+    ...
+    (indent) 4.1 [二级] 3.1 Workflow components (4:11)
+    ...
+    All correct. 
+    One detail: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. I will follow that spacing.
+    Ready. 
+    Output generation. 
+    [Self-Correction/Refinement during thought]
+    Wait, should I include `####` as Level 3? The prompt says "只处理一、二、三级提纲". In academic papers, `1.1.1` is level 3. Markdown `####` is level 4. I'll stick to skipping `####` to be safe, as the prompt explicitly says "跳过四级、五级等更深层级的提纲标题". 
+    Also, check `## 1 Introduction` vs `1. Introduction`. The input has `## 1 Introduction`. I will extract `1. Introduction`.
+    Check `## Acknowledgments` and `## Limitations`. They are standard structure, Level 1.
+    Check `## A ToolMaker`, `## B Extended results`, etc. They are Level 1.
+    All good.
+    I will produce the exact output. 
+    One minor point: The prompt says "第A页、第B页为目录页，已跳过". Since there are none, I omit that line.
+    Final Output Generation. 
+    ```
+    【当前页组确认提纲】（第1-39页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1. Introduction (1:19)
+    3. [一级] 2. Related work (2:19)
+    4. [一级] 3. ToolMaker (3:21)
+       4.1 [二级] 3.1 Workflow components (4:11)
+       4.2 [二级] 3.2 ToolMaker workflow (5:79)
+       4.3 [二级] 3.3 Execution environment (6:15)
+    5. [一级] 4. Benchmark (6:25)
+    6. [一级] 5. Results (7:19)
+       6.1 [二级] 5.1 Ablations (8:19)
+    7. [一级] 6. Conclusion (9:11)
+    8. [一级] Acknowledgments (9:19)
+    9. [一级] Limitations (9:25)
+    10. [一级] References (10:7)
+    11. [一级] A ToolMaker (14:1)
+       11.1 [二级] A.1 Detailed workflow description (14:3)
+    12. [一级] B Extended results (15:21)
+       12.1 [二级] B.1 Per-task ablation results (15:23)
+       12.2 [二级] B.2 Raw unit test results (15:27)
+       12.3 [二级] B.3 Transitions between tool calls (15:31)
+    13. [一级] C TM-BENCH (24:1)
+       13.1 [二级] C.1 Pathology (24:5)
+       13.2 [二级] C.2 Radiology (27:11)
+       13.3 [二级] C.3 Omics (28:27)
+    14. [一级] D ToolMaker prompts (32:19)
+       14.1 [二级] Install Repository User Instructions (33:1)
+       14.2 [二级] Explore Repository User Instructions (34:1)
+       14.3 [二级] Summarize Problem User Instructions (35:1)
+       14.4 [二级] Coding Instructions (36:1)
+       14.5 [二级] Implement Function User Instructions (36:7)
+       14.6 [二级] Diagnose User Instructions (37:1)
+    15. [一级] E OpenHands baseline prompt (38:4)
+       15.1 [二级] OpenHands Instructions (39:1)
+    ```
+    This matches all constraints. I will output it. 
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+    All good. 
+    Output matches. 
+    Proceeds. 
+    [Final Check]
+    - Page range: 1-39
+    - No directory pages
+    - Hierarchy: L1, L2 correctly indented
+    - Format: `1. [一级] ... (page:line)`
+    - Excluded: Main title, deep levels, non-outline `##`/`###` lines (like Arguments/Returns)
+    - Included: Abstract, standard sections, appendices
+    - Matches examples.
+    Ready. 
+    Output Generation. 
+    *(Self-Correction/Note during generation prep)*: I should ensure the indentation uses exactly 2 spaces for level 2, as per prompt. The prompt says "二级缩进2空格，三级缩进4空格". I will use 2 spaces.
+    Also, check if `## 1 Introduction` should be extracted as `1. Introduction` or `1 Introduction`. I'll keep `1. Introduction` as it appears.
+    All set. 
+    Output matches the refined version. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-39页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1. Introduction (1:19)
+3. [一级] 2. Related work (2:19)
+4. [一级] 3. ToolMaker (3:21)
+   4.1 [二级] 3.1 Workflow components (4:11)
+   4.2 [二级] 3.2 ToolMaker workflow (5:79)
+   4.3 [二级] 3.3 Execution environment (6:15)
+5. [一级] 4. Benchmark (6:25)
+6. [一级] 5. Results (7:19)
+   6.1 [二级] 5.1 Ablations (8:19)
+7. [一级] 6. Conclusion (9:11)
+8. [一级] Acknowledgments (9:19)
+9. [一级] Limitations (9:25)
+10. [一级] References (10:7)
+11. [一级] A ToolMaker (14:1)
+   11.1 [二级] A.1 Detailed workflow description (14:3)
+12. [一级] B Extended results (15:21)
+   12.1 [二级] B.1 Per-task ablation results (15:23)
+   12.2 [二级] B.2 Raw unit test results (15:27)
+   12.3 [二级] B.3 Transitions between tool calls (15:31)
+13. [一级] C TM-BENCH (24:1)
+   13.1 [二级] C.1 Pathology (24:5)
+   13.2 [二级] C.

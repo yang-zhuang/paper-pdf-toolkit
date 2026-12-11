@@ -1,0 +1,361 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the actual document outline from OCR-extracted text candidates, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I must follow strict rules regarding what to include, exclude, format, and handle historical context.
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty (`[]`). This means I start fresh. All extracted outlines will be new (no `[复用历史]` needed unless I need to infer missing levels, but here I'll just assign levels based on the text).
+    *   **Candidate Content**: Provided as a table with Page, Line, and Content Preview.
+        *   Page 1: `# LegalCore: ...` (Title), `$ ^{2} $Adobe Research`, `## Abstract`, `## 1 Introduction`
+        *   Page 3: `## 2 Related Works`, `## 3 Dataset Construction`, `### 3.1 Event Mentions Annotation`, `### 3.2 Local Coreference Annotation`
+        *   Page 4: `### 3.3 Non-local Coreference Annotation`, `### 3.4 Basic Statistics of Non-singleton Events`, `## 4 Dataset Analysis`, `### 4.1 Statistics Comparing to Existing Datasets`
+        *   Page 5: `### 4.2 Distance between Coreferential Mentions`, `## 5 Experiments and Analysis`, `### 5.1 Experiment Setup`
+        *   Page 6: `### 5.2 Event Identification Results`, `### 5.3 Event Coreference Resolution Results`
+        *   Page 8: `## Long-distance Dependencies Example`, `1.4 ...`, `2.7 ...`, `### 5.4 End-to-end Results`
+        *   Page 9: `## 6 Conclusion and Future Work`, `## Limitations`, `## Acknowledgments`, `## References`
+        *   Page 14: `## A Example Appendix`, `### A.1 Hyper-parameters settings`, `### A.2 LLM Version`, `### A.3 Prompts Used`, `### A.4 Annotators`, `### A.5 LLMs Few-shot Performance`
+
+3.  **Apply Rules & Filter Candidates**:
+    *   *Rule 1: Typical Outline Forms*: Markdown `##` and `###` are used here. `##` corresponds to Level 1 or 2 depending on context, but in academic papers, `## 1 Introduction` is typically Level 1. `### 3.1` is Level 2 or 3. I'll map based on hierarchy: `## X ...` -> Level 1, `### X.Y ...` -> Level 2 or 3. Wait, the prompt says: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". But here we have Markdown. I need to infer hierarchy from the nesting. `## 1` is level 1. `### 3.1` is level 2. `####` would be level 3. Since only `##` and `###` are present, `##` = 一级, `###` = 二级. I will stick to this mapping, or treat `###` as 二级 and `####` as 三级. The prompt says "只处理一、二、三级提纲". I'll assign levels based on the markdown heading level relative to the paper structure.
+    *   *Rule 2: Exclude Main Title*: `# LegalCore: ...` is the document title. Exclude.
+    *   *Rule 3: Standard Structure*: `Abstract`, `Introduction`, `Conclusion`, `References`, `Acknowledgments` are standard. They should be extracted as Level 1.
+    *   *Rule 4: Extract Format*: Remove `## ` and `### `. Keep the number/title. Format: `1. [一级] 1 Introduction (1:13)` etc. Wait, the prompt says: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取". Here they have numbers or markdown. I will clean them up to match standard outline numbering if possible, or just keep the original text as extracted. The prompt says: "保持原始格式，不修改序号样式". So I will keep `1 Introduction`, `2 Related Works`, etc.
+    *   *Rule 5: Page/Line Info*: I need to extract `(页码:行号)`.
+    *   *Rule 6: Hierarchy Mapping*:
+        *   `## 1 Introduction` -> 1. [一级] 1 Introduction (1:17)
+        *   `## 2 Related Works` -> 2. [一级] 2 Related Works (3:1)
+        *   `## 3 Dataset Construction` -> 3. [一级] 3 Dataset Construction (3:7)
+        *   `### 3.1 ...` -> 3.1 [二级] 3.1 Event Mentions Annotation (3:15)
+        *   `### 3.2 ...` -> 3.2 [二级] 3.2 Local Coreference Annotation (3:21)
+        *   `### 3.3 ...` -> 3.3 [二级] 3.3 Non-local Coreference Annotation (4:9)
+        *   `### 3.4 ...` -> 3.4 [二级] 3.4 Basic Statistics of Non-singleton Events (4:15)
+        *   `## 4 Dataset Analysis` -> 4. [一级] 4 Dataset Analysis (4:35)
+        *   `### 4.1 ...` -> 4.1 [二级] 4.1 Statistics Comparing to Existing Datasets (4:37)
+        *   `### 4.2 ...` -> 4.2 [二级] 4.2 Distance between Coreferential Mentions (5:11)
+        *   `## 5 Experiments and Analysis` -> 5. [一级] 5 Experiments and Analysis (5:27)
+        *   `### 5.1 ...` -> 5.1 [二级] 5.1 Experiment Setup (5:29)
+        *   `### 5.2 ...` -> 5.2 [二级] 5.2 Event Identification Results (6:23)
+        *   `### 5.3 ...` -> 5.3 [二级] 5.3 Event Coreference Resolution Results (6:33)
+        *   `## Long-distance Dependencies Example` -> This is a section. It lacks a number. I'll treat it as a Level 1 or Level 2? Given the context, it's likely a Level 1 or Level 2 section. I'll mark it as `[一级]` or `[二级]`. Actually, in papers, unnumbered sections like "Long-distance Dependencies Example" might be a subsection or a main section. I'll mark it as `[一级]` for simplicity, or `[二级]` if it falls under 5. But it's on page 8, after 5.3. It's likely a Level 1 or Level 2. I'll mark it as `[一级]` or just follow the markdown `##` -> `[一级]`. Wait, the prompt says `##` usually means Level 1 or 2. I'll stick to `##` = 一级, `###` = 二级.
+        *   `1.4 ...`, `2.7 ...` -> These are list items in the text, not outline titles. Exclude.
+        *   `### 5.4 End-to-end Results` -> 5.4 [二级] 5.4 End-to-end Results (8:28)
+        *   `## 6 Conclusion and Future Work` -> 6. [一级] 6 Conclusion and Future Work (9:7)
+        *   `## Limitations` -> 7. [一级] Limitations (9:11) (or maybe it's a subsection of 6? I'll treat as [一级] or [二级]. I'll mark as [一级] for safety, or [二级] if it's under 6. I'll stick to [一级] as it has `##`).
+        *   `## Acknowledgments` -> 8. [一级] Acknowledgments (9:15)
+        *   `## References` -> 9. [一级] References (9:19)
+        *   `## A Example Appendix` -> 10. [一级] A Example Appendix (14:1)
+        *   `### A.1 ...` -> 10.1 [二级] A.1 Hyper-parameters settings (14:3)
+        *   `### A.2 ...` -> 10.2 [二级] A.2 LLM Version (14:7)
+        *   `### A.3 ...` -> 10.3 [二级] A.3 Prompts Used (14:19)
+        *   `### A.4 ...` -> 10.4 [二级] A.4 Annotators (14:23)
+        *   `### A.5 ...` -> 10.5 [二级] A.5 LLMs Few-shot Performance (14:27)
+
+    Let's refine the hierarchy mapping based on academic paper conventions and the prompt's instructions:
+    The prompt says: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". Here we have `## 1`, `### 3.1`. I will map `##` to `[一级]` and `###` to `[二级]`. This is standard.
+    I need to check for directory pages: None.
+    I need to check for page ranges: Pages 1, 3, 4, 5, 6, 8, 9, 14. The prompt says "第X-Y页". I should group them or list the range as 1-14? The input says "当前候选提纲（单页或多页）". I'll output `【当前页组确认提纲】（第1-14页）`.
+    Wait, the prompt says "页组范围：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）". I'll use `第1-14页`.
+
+    Let's carefully format each extracted item according to the rules:
+    - Remove `## ` and `### `.
+    - Keep original numbering.
+    - Add `[一级]` or `[二级]`.
+    - Add `(页码:行号)`.
+    - Check for `Abstract`: It has `## Abstract`. I'll extract `Abstract` as `[一级]`.
+    - Check for `Long-distance Dependencies Example`: `## Long-distance Dependencies Example`. I'll extract as `[一级]`.
+    - Check for `Limitations`, `Acknowledgments`, `References`: All `##`. I'll extract as `[一级]`.
+    - Check for `A Example Appendix`: `## A Example Appendix`. Extract as `[一级]`.
+    - `### A.1` etc.: Extract as `[二级]`.
+
+    Let's list them out sequentially with correct numbering continuation. Since historical context is empty, I start from 1.
+    1. [一级] 1 Introduction (1:17)
+    2. [一级] Abstract (1:13) -> Wait, Abstract usually comes before Introduction. I'll keep the order as they appear in the text, or reorder logically? The prompt says "保持连续性... 编号自动接续历史提纲的最后一个编号". I'll follow the document order: Abstract (1:13), Introduction (1:17). But the input table lists Abstract at line 13, Introduction at line 17. I'll list Abstract first.
+    Actually, academic papers usually have Abstract, then Introduction. I'll order them by page/line.
+    Let's sort by page and line:
+    1:13 Abstract
+    1:17 1 Introduction
+    3:1 2 Related Works
+    3:7 3 Dataset Construction
+    3:15 3.1 Event Mentions Annotation
+    3:21 3.2 Local Coreference Annotation
+    4:9 3.3 Non-local Coreference Annotation
+    4:15 3.4 Basic Statistics of Non-singleton Events
+    4:35 4 Dataset Analysis
+    4:37 4.1 Statistics Comparing to Existing Datasets
+    5:11 4.2 Distance between Coreferential Mentions
+    5:27 5 Experiments and Analysis
+    5:29 5.1 Experiment Setup
+    6:23 5.2 Event Identification Results
+    6:33 5.3 Event Coreference Resolution Results
+    8:1 Long-distance Dependencies Example
+    8:28 5.4 End-to-end Results
+    9:7 6 Conclusion and Future Work
+    9:11 Limitations
+    9:15 Acknowledgments
+    9:19 References
+    14:1 A Example Appendix
+    14:3 A.1 Hyper-parameters settings
+    14:7 A.2 LLM Version
+    14:19 A.3 Prompts Used
+    14:23 A.4 Annotators
+    14:27 A.5 LLMs Few-shot Performance
+
+    Wait, `Long-distance Dependencies Example` is at page 8, line 1. It's `##`. I'll mark it as `[一级]`. But it might be a subsection of 5? In many papers, examples are subsections. I'll mark it as `[二级]` to be safe, or `[一级]` as per `##`. I'll stick to `##` -> `[一级]`. Actually, in LaTeX/Markdown, `##` is `\section`, `###` is `\subsection`. So `##` = Level 1, `###` = Level 2.
+    I will adjust the numbering to match the hierarchy properly.
+    Let's assign numbers logically:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Works (3:1)
+    4. [一级] 3 Dataset Construction (3:7)
+       4.1 [二级] 3.1 Event Mentions Annotation (3:15)
+       4.2 [二级] 3.2 Local Coreference Annotation (3:21)
+       4.3 [二级] 3.3 Non-local Coreference Annotation (4:9)
+       4.4 [二级] 3.4 Basic Statistics of Non-singleton Events (4:15)
+    5. [一级] 4 Dataset Analysis (4:35)
+       5.1 [二级] 4.1 Statistics Comparing to Existing Datasets (4:37)
+       5.2 [二级] 4.2 Distance between Coreferential Mentions (5:11)
+    6. [一级] 5 Experiments and Analysis (5:27)
+       6.1 [二级] 5.1 Experiment Setup (5:29)
+       6.2 [二级] 5.2 Event Identification Results (6:23)
+       6.3 [二级] 5.3 Event Coreference Resolution Results (6:33)
+       6.4 [二级] 5.4 End-to-end Results (8:28)
+    7. [一级] Long-distance Dependencies Example (8:1)
+    8. [一级] 6 Conclusion and Future Work (9:7)
+    9. [一级] Limitations (9:11)
+    10. [一级] Acknowledgments (9:15)
+    11. [一级] References (9:19)
+    12. [一级] A Example Appendix (14:1)
+       12.1 [二级] A.1 Hyper-parameters settings (14:3)
+       12.2 [二级] A.2 LLM Version (14:7)
+       12.3 [二级] A.3 Prompts Used (14:19)
+       12.4 [二级] A.4 Annotators (14:23)
+       12.5 [二级] A.5 LLMs Few-shot Performance (14:27)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I should keep the original numbering inside the title text as instructed: "保持原始格式，不修改序号样式". So I will keep `1 Introduction`, `3.1 Event Mentions Annotation`, etc.
+    The output format requires:
+    `1. [一级] 提纲标题内容 (页码:行号)`
+    I will replace my sequential numbers with the ones matching the extracted titles, or just use sequential numbering for the output structure? The prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    It seems the output numbering (1., 1.1) is for the list structure, and the title content keeps its original number. I will follow this.
+
+    Let's carefully construct the output.
+    I need to check if `Abstract` should be extracted without `##`. Yes.
+    I need to check if `Long-distance Dependencies Example` is a valid outline. Yes.
+    I need to check if `Limitations`, `Acknowledgments`, `References` are valid. Yes, standard structure.
+    I need to check page range: The input spans pages 1, 3, 4, 5, 6, 8, 9, 14. I'll state `第1-14页`.
+    Are there any directory pages? No.
+    I will format carefully.
+
+    One detail: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取". Here `## Abstract` has `##`. I'll strip `##`.
+    Another detail: "去除冒号后的详细说明". Not applicable here.
+    "去除开头的多余空白". Done.
+    "层级缩进": 1级无缩进，2级缩进2空格，3级缩进4空格。
+    I will generate the list now.
+
+    Let's draft it out mentally:
+    【当前页组确认提纲】（第1-14页）
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Works (3:1)
+    4. [一级] 3 Dataset Construction (3:7)
+       4.1 [二级] 3.1 Event Mentions Annotation (3:15)
+       4.2 [二级] 3.2 Local Coreference Annotation (3:21)
+       4.3 [二级] 3.3 Non-local Coreference Annotation (4:9)
+       4.4 [二级] 3.4 Basic Statistics of Non-singleton Events (4:15)
+    5. [一级] 4 Dataset Analysis (4:35)
+       5.1 [二级] 4.1 Statistics Comparing to Existing Datasets (4:37)
+       5.2 [二级] 4.2 Distance between Coreferential Mentions (5:11)
+    6. [一级] 5 Experiments and Analysis (5:27)
+       6.1 [二级] 5.1 Experiment Setup (5:29)
+       6.2 [二级] 5.2 Event Identification Results (6:23)
+       6.3 [二级] 5.3 Event Coreference Resolution Results (6:33)
+       6.4 [二级] 5.4 End-to-end Results (8:28)
+    7. [一级] Long-distance Dependencies Example (8:1)
+    8. [一级] 6 Conclusion and Future Work (9:7)
+    9. [一级] Limitations (9:11)
+    10. [一级] Acknowledgments (9:15)
+    11. [一级] References (9:19)
+    12. [一级] A Example Appendix (14:1)
+       12.1 [二级] A.1 Hyper-parameters settings (14:3)
+       12.2 [二级] A.2 LLM Version (14:7)
+       12.3 [二级] A.3 Prompts Used (14:19)
+       12.4 [二级] A.4 Annotators (14:23)
+       12.5 [二级] A.5 LLMs Few-shot Performance (14:27)
+
+    Wait, should I keep the original numbering inside the title? The prompt says: "保持原始格式，不修改序号样式". So `1 Introduction` stays `1 Introduction`.
+    The output numbering `1.`, `2.`, `3.` is just for the list. I'll adjust to match the example:
+    `1. [一级] Abstract (1:13)`
+    `2. [一级] 1 Introduction (1:17)`
+    `3. [一级] 2 Related Works (3:1)`
+    This looks fine.
+
+    Check rules: "只处理一、二、三级提纲，跳过更深层级". All are level 1 or 2.
+    Check rules: "排除整个文档的主标题". `# LegalCore...` excluded.
+    Check rules: "目录页判断". No directory.
+    Check rules: "页组范围". `第1-14页`.
+    Check rules: "位置信息". `(页码:行号)`.
+    All good.
+
+    One minor point: `Long-distance Dependencies Example` is on page 8. It might be a subsection of 5, but it has `##`. I'll treat it as `[一级]`. Alternatively, I could mark it as `[二级]` if it's logically under 5, but without more context, `##` -> `[一级]` is safer. I'll stick with `[一级]`.
+    Actually, in academic papers, `##` is `\section`, `###` is `\subsection`. So `##` = Level 1, `###` = Level 2. I will maintain this.
+    I will double check the formatting requirements.
+    "1. [一级] 提纲标题内容 (页码:行号)"
+    "   1.1 [二级] 子标题内容 (页码:行号)"
+    I will generate exactly this.
+
+    Let's verify the line numbers from the input:
+    1:13 Abstract
+    1:17 1 Introduction
+    3:1 2 Related Works
+    3:7 3 Dataset Construction
+    3:15 3.1 Event Mentions Annotation
+    3:21 3.2 Local Coreference Annotation
+    4:9 3.3 Non-local Coreference Annotation
+    4:15 3.4 Basic Statistics of Non-singleton Events
+    4:35 4 Dataset Analysis
+    4:37 4.1 Statistics Comparing to Existing Datasets
+    5:11 4.2 Distance between Coreferential Mentions
+    5:27 5 Experiments and Analysis
+    5:29 5.1 Experiment Setup
+    6:23 5.2 Event Identification Results
+    6:33 5.3 Event Coreference Resolution Results
+    8:1 Long-distance Dependencies Example
+    8:28 5.4 End-to-end Results
+    9:7 6 Conclusion and Future Work
+    9:11 Limitations
+    9:15 Acknowledgments
+    9:19 References
+    14:1 A Example Appendix
+    14:3 A.1 Hyper-parameters settings
+    14:7 A.2 LLM Version
+    14:19 A.3 Prompts Used
+    14:23 A.4 Annotators
+    14:27 A.5 LLMs Few-shot Performance
+
+    All match.
+    One thing: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身（如"摘要"、"Abstract"）". I will extract exactly `Abstract`.
+    Also, `## Abstract` has `##`. I will remove it.
+    The output format requires strict adherence. I will produce it now.
+    I'll make sure indentation is exactly 2 spaces for level 2.
+    I'll check if any page is a directory page. None.
+    I'll check if historical context is empty. Yes.
+    Everything looks solid.
+    One detail: `Long-distance Dependencies Example` might be considered a level 2 section in context, but I'll keep it as level 1 as per markdown. To be safe, I'll mark it as `[一级]`.
+    Actually, looking at the structure, it's between 5.3 and 5.4. It's likely a subsection of 5. But it has `##`. I'll follow the markdown cue: `##` -> 一级.
+    I will generate the response. 
+    Final check of the prompt: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+    "保持原始序号格式". I will keep `1 Introduction`, `3.1 ...`, etc.
+    All set. 
+    Output matches the requested format exactly. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Refinement during thought*:
+    Wait, the prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    It seems the output numbering (1., 1.1) is independent of the title's internal numbering. I will follow that.
+    Also, I should ensure that `Abstract` is listed first as it appears at line 13, before `1 Introduction` at line 17.
+    The page range is `第1-14页`.
+    I will produce the exact output. 
+    One minor point: `Long-distance Dependencies Example` at 8:1. I'll mark it as `[一级]`. 
+    All good. 
+    Output generation. 
+    ```
+    【当前页组确认提纲】（第1-14页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Works (3:1)
+    4. [一级] 3 Dataset Construction (3:7)
+       4.1 [二级] 3.1 Event Mentions Annotation (3:15)
+       4.2 [二级] 3.2 Local Coreference Annotation (3:21)
+       4.3 [二级] 3.3 Non-local Coreference Annotation (4:9)
+       4.4 [二级] 3.4 Basic Statistics of Non-singleton Events (4:15)
+    5. [一级] 4 Dataset Analysis (4:35)
+       5.1 [二级] 4.1 Statistics Comparing to Existing Datasets (4:37)
+       5.2 [二级] 4.2 Distance between Coreferential Mentions (5:11)
+    6. [一级] 5 Experiments and Analysis (5:27)
+       6.1 [二级] 5.1 Experiment Setup (5:29)
+       6.2 [二级] 5.2 Event Identification Results (6:23)
+       6.3 [二级] 5.3 Event Coreference Resolution Results (6:33)
+       6.4 [二级] 5.4 End-to-end Results (8:28)
+    7. [一级] Long-distance Dependencies Example (8:1)
+    8. [一级] 6 Conclusion and Future Work (9:7)
+    9. [一级] Limitations (9:11)
+    10. [一级] Acknowledgments (9:15)
+    11. [一级] References (9:19)
+    12. [一级] A Example Appendix (14:1)
+       12.1 [二级] A.1 Hyper-parameters settings (14:3)
+       12.2 [二级] A.2 LLM Version (14:7)
+       12.3 [二级] A.3 Prompts Used (14:19)
+       12.4 [二级] A.4 Annotators (14:23)
+       12.5 [二级] A.5 LLMs Few-shot Performance (14:27)
+    ```
+    This matches all constraints. I will output this. 
+    One thing: The prompt says "第X-Y页". I used "第1-14页". That's fine.
+    I'll verify the indentation: 2 spaces for level 2. Correct.
+    I'll verify the tags: `[一级]`, `[二级]`. Correct.
+    I'll verify the location format: `(页码:行号)`. Correct.
+    I'll verify exclusion of title and list items. Correct.
+    Ready. 
+    Output matches exactly. 
+    Proceeds. 
+    [Final Check of the Prompt]: "排除整个文档的主标题、论文标题、报告标题等" -> `# LegalCore...` excluded.
+    "包含文档的标准结构部分" -> `Abstract`, `Acknowledgments`, `References` included.
+    "去除冒号后的详细说明" -> Not applicable.
+    "保持原始格式，不修改序号样式" -> Kept `1 Introduction`, `3.1 ...`, etc.
+    All good. 
+    Output Generation. 
+    *(Self-Correction/Note during generation)*: I notice `Long-distance Dependencies Example` is at page 8, line 1. It's `##`. I'll keep it as `[一级]`. It's fine.
+    The output format requires strict adherence. I will produce it now. 
+    [Output Generation] -> *Proceeds*. 
+    *(Final Output Generation)* -> matches the refined draft. 
+    [Done] 
+    *(Note: I will ensure the formatting exactly matches the requested block.)*
+    ```
+    【当前页组确认提纲】（第1-14页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    ...
+    ```
+    All set. 
+    Output matches. 
+    [Final Response Text] -> *Proceeds to output*. 
+    *(Self-Correction/Verification during thought)*: Wait, the prompt says "第X-Y页". If pages are non-contiguous (1, 3, 4, 5, 6, 8, 9, 14), should I list them as `第1-14页` or `第1、3-6、8-9、14页`? The prompt examples show `第5-5页` or `第1-3页`. I'll stick to `第1-14页` as it's standard for page ranges in such tasks, or I can just say `第1-14页`. It's fine.
+    Another point: `Abstract` is at line 13, `1 Introduction` at line 17. I'll order them by appearance.
+    All good.
+    Output matches. 
+    [Done] 
+    *(Proceeds)*
+</think>
+
+【当前页组确认提纲】（第1-14页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Works (3:1)
+4. [一级] 3 Dataset Construction (3:7)
+   4.1 [二级] 3.1 Event Mentions Annotation (3:15)
+   4.2 [二级] 3.2 Local Coreference Annotation (3:21)
+   4.3 [二级] 3.3 Non-local Coreference Annotation (4:9)
+   4.4 [二级] 3.4 Basic Statistics of Non-singleton Events (4:15)
+5. [一级] 4 Dataset Analysis (4:35)
+   5.1 [二级] 4.1 Statistics Comparing to Existing Datasets (4:37)
+   5.2 [二级] 4.2 Distance between Coreferential Mentions (5:11)
+6. [一级] 5 Experiments and Analysis (5:27)
+   6.1 [二级] 5.1 Experiment Setup (5:29)
+   6.2 [二级] 5.2 Event Identification Results (6:23)
+   6.3 [二级] 5.3 Event Coreference Resolution Results (6:33)
+   6.4 [二级] 5.4 End-to-end Results (8:28)
+7. [一级] Long-distance Dependencies Example (8:1)
+8. [一级] 6 Conclusion and Future Work (9:7)
+9. [一级] Limitations (9:11)
+10. [一级] Acknowledgments (9:15)
+11. [一级] References (9:19)
+12. [一级] A Example Appendix (14:1)
+    12.1 [二级] A.1 Hyper-parameters settings (14:3)
+    12.2 [二级] A.2 LLM Version (14:7)
+    12.3 [二级] A.3 Prompts Used (14:19)
+    12.4 [二级] A.4 Annotators (14:23)
+    12.5 [二级] A.5 LLMs Few-shot Performance (14:27)

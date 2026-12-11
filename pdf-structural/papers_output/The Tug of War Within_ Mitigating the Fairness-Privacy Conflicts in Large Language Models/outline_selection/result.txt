@@ -1,0 +1,360 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to handle history context (which is empty here), identify and skip directory pages, filter out non-outline content, extract only headings, assign levels, and format the output strictly.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty (`[]`). This means I start fresh. The first valid outline item will be `1. [一级] ...`.
+    - **Candidate Content**: A long list of pages (1 to 30, with some gaps like 11, 14, 15, 22, 31-30). I need to process them page by page, identify directory pages, extract outlines, determine levels, and format.
+    - **Key Observations from Candidates**:
+        - Page 1: `# The Tug of War Within...` (Document Title - Exclude), `## Abstract` (Standard structure - Extract as 1st level), `## 1 Introduction` (1st level)
+        - Page 2: `## 2 Problem Statement` (1st), `### 2.1 Traditional Definitions...` (2nd)
+        - Page 3: `### 2.2 Fairness and Privacy...` (2nd), `## 3 SPIN: Suppress...` (1st), `### 3.1 Inspiration...` (2nd), `$$ I[X;Y]... $$` (Math - Exclude)
+        - Page 4: `### 3.2 Decoupling Fairness...` (2nd)
+        - Page 5: `### 3.3 SPIN Reduces...` (2nd), `## 4 Experiments` (1st), `### 4.1 Experimental Setup` (2nd)
+        - Page 6: `### 4.2 Main Results` (2nd)
+        - Page 7: `### 4.3 Case Study` (2nd)
+        - Page 8: `### 4.4 Ablation Study` (2nd)
+        - Page 9: `## 5 Conclusion` (1st), `## Acknowledgements` (1st), `## Limitations` (1st)
+        - Page 10: `## Broader Impact and Ethics Statement` (1st), `## References` (1st)
+        - Page 12: `Google Jigsaw...` (Bibliography entry - Exclude)
+        - Page 16: `## Contents` (Directory page indicator! Content matches "标题+页码" format. Skip this page entirely.)
+        - Page 17: `## A Related Work` (Appendix/1st level)
+        - Page 18: `## B Proof of Theorem 1` (Appendix/1st level), plus math/text (Exclude)
+        - Page 19: `## C Formal Definitions` (Appendix/1st), `## D Algorithm Procedure...` (Appendix/1st), `## E Additional Experimental...` (Appendix/1st)
+        - Page 20: Algorithm pseudocode (Exclude)
+        - Page 21: `## F Experimental Implementation Details` (Appendix/1st)
+        - Page 23: `## G Experimental Details...` (Appendix/1st), `## H More Discussions` (Appendix/1st), `### H.1 More discussions...` (Appendix/2nd)
+        - Page 25: `### H.2 Further discussions...` (Appendix/2nd), `### H.3 The practical implement...` (Appendix/2nd)
+        - Page 26: `### H.4 Discussion about why...` (Appendix/2nd), `## I QA Examples...` (Appendix/1st)
+        - Page 27: `### I. 1 Awareness of Fairness` (Appendix/2nd), plus table/data (Exclude)
+        - Page 28: `### I. 2 Awareness of Privacy` (Appendix/2nd), plus data (Exclude)
+        - Page 29-30: Data rows (Exclude)
+
+3.  **Apply Rules & Filter**:
+    - **Directory Page**: Page 16 contains `## Contents` and lists titles with page numbers. It's a directory page. Skip Page 16.
+    - **Document Title**: Page 1, Line 1 `# The Tug of War Within...` is the document title. Exclude.
+    - **Standard Structure**: `Abstract`, `Introduction`, `Conclusion`, `Acknowledgements`, `Limitations`, `Broader Impact and Ethics Statement`, `References`. These are typically 1st level.
+    - **Numbered Headings**: `1 Introduction`, `2 Problem Statement`, `3 SPIN...`, `4 Experiments`, `5 Conclusion`. These are 1st level.
+    - **Appendices**: `A Related Work`, `B Proof...`, `C Formal...`, `D Algorithm...`, `E Additional...`, `F Experimental...`, `G Experimental...`, `H More Discussions`, `I QA Examples`. These are 1st level appendices.
+    - **Subheadings**: `2.1 Traditional Definitions...`, `2.2 Fairness and Privacy...`, `3.1 Inspiration...`, `3.2 Decoupling...`, `3.3 SPIN Reduces...`, `4.1 Experimental Setup`, `4.2 Main Results`, `4.3 Case Study`, `4.4 Ablation Study`, `H.1 More discussions...`, `H.2 Further...`, `H.3 The practical...`, `H.4 Discussion about...`, `I. 1 Awareness of Fairness`, `I. 2 Awareness of Privacy`. These are 2nd level.
+    - **Deeper Levels**: `### H.1`, `### H.2`, `### H.3`, `### H.4`, `### I. 1`, `### I. 2` are marked as 3rd level in markdown (`###`), but the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". Wait, `###` is usually 3rd level in markdown. The prompt says "只处理一、二、三级提纲". So `###` is fine to extract as 3rd level. But the prompt also says "跳过四级、五级等更深层级的提纲". I will treat `##` as 1st level, `###` as 2nd or 3rd level based on hierarchy. Actually, in academic papers, `##` often corresponds to main sections (1st), `###` to subsections (2nd). I'll stick to the numbering: `1`, `2`, `3` -> 1st; `1.1`, `2.1` -> 2nd; `1.1.1` -> 3rd. Since the input uses `## 1`, `### 2.1`, I will map `##` to 1st, `###` to 2nd. If there's `####`, I'll skip. The prompt says "只处理一、二、三级提纲". I'll assign 1st to `##`, 2nd to `###`.
+    - Let's check the prompt's level assignment rules: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". Here we have `## 1`, `### 2.1`. I will assign `##` headings as [一级], `###` headings as [二级]. The prompt says "只处理一、二、三级提纲", so 2nd is fine.
+    - Wait, the prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取". So `Abstract` is [一级].
+    - I need to carefully extract only the heading part, removing markdown `## ` or `### `.
+    - Let's list them out with page:line info.
+
+    Page 1:
+    - `## Abstract` -> `Abstract` (1:11) [一级]
+    - `## 1 Introduction` -> `1 Introduction` (1:17) [一级]
+    Page 2:
+    - `## 2 Problem Statement` -> `2 Problem Statement` (2:32) [一级]
+    - `### 2.1 Traditional Definitions of Group Fairness and Differential Privacy` -> `2.1 Traditional Definitions of Group Fairness and Differential Privacy` (2:36) [二级]
+    Page 3:
+    - `### 2.2 Fairness and Privacy Awareness of LLMs` -> `2.2 Fairness and Privacy Awareness of LLMs` (3:9) [二级]
+    - `## 3 SPIN: Suppress the Coupled Neurons to Mitigate Fairness-Privacy Conflicts` -> `3 SPIN: Suppress the Coupled Neurons to Mitigate Fairness-Privacy Conflicts` (3:19) [一级]
+    - `### 3.1 Inspiration from Information Theory` -> `3.1 Inspiration from Information Theory` (3:23) [二级]
+    Page 4:
+    - `### 3.2 Decoupling Fairness and Privacy via Neuron Suppression` -> `3.2 Decoupling Fairness and Privacy via Neuron Suppression` (4:11) [二级]
+    Page 5:
+    - `### 3.3 SPIN Reduces the Mutual Information` -> `3.3 SPIN Reduces the Mutual Information` (5:22) [二级]
+    - `## 4 Experiments` -> `4 Experiments` (5:38) [一级]
+    - `### 4.1 Experimental Setup` -> `4.1 Experimental Setup` (5:42) [二级]
+    Page 6:
+    - `### 4.2 Main Results` -> `4.2 Main Results` (6:17) [二级]
+    Page 7:
+    - `### 4.3 Case Study` -> `4.3 Case Study` (7:15) [二级]
+    Page 8:
+    - `### 4.4 Ablation Study` -> `4.4 Ablation Study` (8:34) [二级]
+    Page 9:
+    - `## 5 Conclusion` -> `5 Conclusion` (9:17) [一级]
+    - `## Acknowledgements` -> `Acknowledgements` (9:23) [一级]
+    - `## Limitations` -> `Limitations` (9:27) [一级]
+    Page 10:
+    - `## Broader Impact and Ethics Statement` -> `Broader Impact and Ethics Statement` (10:1) [一级]
+    - `## References` -> `References` (10:5) [一级]
+    Page 16: Directory page. Skip.
+    Page 17:
+    - `## A Related Work` -> `A Related Work` (17:1) [一级]
+    Page 18:
+    - `## B Proof of Theorem 1` -> `B Proof of Theorem 1` (18:1) [一级]
+    Page 19:
+    - `## C Formal Definitions` -> `C Formal Definitions` (19:1) [一级]
+    - `## D Algorithm Procedure for SPIN` -> `D Algorithm Procedure for SPIN` (19:39) [一级]
+    - `## E Additional Experimental Results` -> `E Additional Experimental Results` (19:43) [一级]
+    Page 21:
+    - `## F Experimental Implementation Details` -> `F Experimental Implementation Details` (21:21) [一级]
+    Page 23:
+    - `## G Experimental Details and Quantitative Results of Figure 1(b)` -> `G Experimental Details and Quantitative Results of Figure 1(b)` (23:7) [一级]
+    - `## H More Discussions` -> `H More Discussions` (23:13) [一级]
+    - `### H.1 More discussions of fairness and privacy awareness in LLMs` -> `H.1 More discussions of fairness and privacy awareness in LLMs` (23:15) [二级]
+    Page 25:
+    - `### H.2 Further discussions of the connection between theoretical insights and actual method in Section 3` -> `H.2 Further discussions of the connection between theoretical insights and actual method in Section 3` (25:15) [二级]
+    - `### H.3 The practical implement of the evaluator $ g_{f} $ and $ g_{p} $ in Definition 5 and Definition 6` -> `H.3 The practical implement of the evaluator $ g_{f} $ and $ g_{p} $ in Definition 5 and Definition 6` (25:23) [二级]
+    Page 26:
+    - `### H.4 Discussion about why SPIN does not harm LLMs’ general capabilities` -> `H.4 Discussion about why SPIN does not harm LLMs’ general capabilities` (26:3) [二级]
+    - `## I QA Examples of Benchmarking Fairness and Privacy Awareness` -> `I QA Examples of Benchmarking Fairness and Privacy Awareness` (26:7) [一级]
+    Page 27:
+    - `### I. 1 Awareness of Fairness` -> `I. 1 Awareness of Fairness` (27:1) [二级] (Note: OCR has space after dot, I'll keep it as is or normalize slightly? Prompt says "保持原始格式，不修改序号样式". I'll keep `I. 1 Awareness of Fairness`)
+    Page 28:
+    - `### I. 2 Awareness of Privacy` -> `I. 2 Awareness of Privacy` (28:13) [二级]
+    Pages 29-30: No headings.
+
+    Check hierarchy rules: The prompt says "只处理一、二、三级提纲". All extracted are 1st or 2nd level. That's fine.
+    Check numbering continuity: Since history is empty, I start with 1.
+    1. [一级] Abstract
+    2. [一级] 1 Introduction
+    3. [一级] 2 Problem Statement
+       3.1 [二级] 2.1 Traditional Definitions...
+    4. [二级] 2.2 Fairness... -> Wait, hierarchy needs to be correct. `2.1` and `2.2` belong to `2 Problem Statement`.
+    So:
+    1. [一级] Abstract
+    2. [一级] 1 Introduction
+    3. [一级] 2 Problem Statement
+       3.1 [二级] 2.1 Traditional Definitions...
+       3.2 [二级] 2.2 Fairness and Privacy Awareness of LLMs
+    4. [一级] 3 SPIN: Suppress...
+       4.1 [二级] 3.1 Inspiration...
+       4.2 [二级] 3.2 Decoupling...
+       4.3 [二级] 3.3 SPIN Reduces...
+    5. [一级] 4 Experiments
+       5.1 [二级] 4.1 Experimental Setup
+       5.2 [二级] 4.2 Main Results
+       5.3 [二级] 4.3 Case Study
+       5.4 [二级] 4.4 Ablation Study
+    6. [一级] 5 Conclusion
+    7. [一级] Acknowledgements
+    8. [一级] Limitations
+    9. [一级] Broader Impact and Ethics Statement
+    10. [一级] References
+    11. [一级] A Related Work
+    12. [一级] B Proof of Theorem 1
+    13. [一级] C Formal Definitions
+    14. [一级] D Algorithm Procedure for SPIN
+    15. [一级] E Additional Experimental Results
+    16. [一级] F Experimental Implementation Details
+    17. [一级] G Experimental Details and Quantitative Results of Figure 1(b)
+    18. [一级] H More Discussions
+       18.1 [二级] H.1 More discussions...
+       18.2 [二级] H.2 Further discussions...
+       18.3 [二级] H.3 The practical implement...
+       18.4 [二级] H.4 Discussion about why...
+    19. [一级] I QA Examples of Benchmarking Fairness and Privacy Awareness
+       19.1 [二级] I. 1 Awareness of Fairness
+       19.2 [二级] I. 2 Awareness of Privacy
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so I start from 1.
+    I need to format it carefully with indentation.
+    Let's verify the page range: The input covers pages 1 to 30 (with gaps). The prompt says "【当前页组确认提纲】（第X-Y页）". I'll use "第1-30页". But page 16 is a directory page. I should note it: "（注：第16页为目录页，已跳过）".
+    Check extraction rules: "去除冒号后的详细说明". The prompt example: `3 SPIN: Suppress the Coupled Neurons to Mitigate Fairness-Privacy Conflicts` -> I should keep the whole thing as it's the title, or remove after colon? The rule says "去除冒号后的详细说明、页码标记等非标题内容". In academic papers, `3 SPIN: Suppress...` is the full title. I'll keep it as is, or maybe just `3 SPIN`. The prompt says "提取从序号或特定标题词开始，直到标题核心语义结束的部分". I'll keep the full title after the number. Actually, `3 SPIN: Suppress the Coupled Neurons to Mitigate Fairness-Privacy Conflicts` is fine. I'll stick to the exact text after removing `## `.
+    Let's check `1. [一级] 摘要 (2:3)` example. It keeps just the title.
+    I will clean up `## ` and `### `.
+    I'll format carefully.
+
+    Structure check:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Problem Statement (2:32)
+       3.1 [二级] 2.1 Traditional Definitions of Group Fairness and Differential Privacy (2:36)
+       3.2 [二级] 2.2 Fairness and Privacy Awareness of LLMs (3:9)
+    4. [一级] 3 SPIN: Suppress the Coupled Neurons to Mitigate Fairness-Privacy Conflicts (3:19)
+       4.1 [二级] 3.1 Inspiration from Information Theory (3:23)
+       4.2 [二级] 3.2 Decoupling Fairness and Privacy via Neuron Suppression (4:11)
+       4.3 [二级] 3.3 SPIN Reduces the Mutual Information (5:22)
+    5. [一级] 4 Experiments (5:38)
+       5.1 [二级] 4.1 Experimental Setup (5:42)
+       5.2 [二级] 4.2 Main Results (6:17)
+       5.3 [二级] 4.3 Case Study (7:15)
+       5.4 [二级] 4.4 Ablation Study (8:34)
+    6. [一级] 5 Conclusion (9:17)
+    7. [一级] Acknowledgements (9:23)
+    8. [一级] Limitations (9:27)
+    9. [一级] Broader Impact and Ethics Statement (10:1)
+    10. [一级] References (10:5)
+    11. [一级] A Related Work (17:1)
+    12. [一级] B Proof of Theorem 1 (18:1)
+    13. [一级] C Formal Definitions (19:1)
+    14. [一级] D Algorithm Procedure for SPIN (19:39)
+    15. [一级] E Additional Experimental Results (19:43)
+    16. [一级] F Experimental Implementation Details (21:21)
+    17. [一级] G Experimental Details and Quantitative Results of Figure 1(b) (23:7)
+    18. [一级] H More Discussions (23:13)
+       18.1 [二级] H.1 More discussions of fairness and privacy awareness in LLMs (23:15)
+       18.2 [二级] H.2 Further discussions of the connection between theoretical insights and actual method in Section 3 (25:15)
+       18.3 [二级] H.3 The practical implement of the evaluator $ g_{f} $ and $ g_{p} $ in Definition 5 and Definition 6 (25:23)
+       18.4 [二级] H.4 Discussion about why SPIN does not harm LLMs’ general capabilities (26:3)
+    19. [一级] I QA Examples of Benchmarking Fairness and Privacy Awareness (26:7)
+       19.1 [二级] I. 1 Awareness of Fairness (27:1)
+       19.2 [二级] I. 2 Awareness of Privacy (28:13)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start with 1.
+    Check indentation: 1st level 0 spaces, 2nd level 2 spaces, 3rd level 4 spaces.
+    Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    I will generate exactly this.
+    One detail: `I. 1 Awareness of Fairness` has a space after the dot. I'll keep it as extracted.
+    Check page 16: It's a directory page. I'll add the note.
+    Check page 1: `# The Tug of War Within...` is excluded.
+    Check standard structure: `Abstract`, `Acknowledgements`, `Limitations`, `Broader Impact...`, `References` are all 1st level.
+    All looks consistent.
+
+    Let's double check the prompt's rule on numbering: "编号自动接续历史提纲的最后一个编号". Since history is empty, I use 1, 2, 3... for 1st level, and 1.1, 1.2... for 2nd level relative to their parent. The example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+    ```
+    Wait, the example uses `1.` and `1.1` as the *output numbering*, not necessarily the original numbering. But the prompt also says "对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。" This implies the output numbering should match the original numbering if present, or I should just use the original numbering as the list identifier? The example shows `1. [一级] 三、实施方案`, which means the output list uses `1.`, `1.1` as markdown list markers, but the content includes `三、实施方案`. Actually, the prompt says:
+    `1. [一级] 提纲标题内容 (页码:行号)`
+    So I will use `1.`, `2.`, etc. as the list marker, and put the original title in the content.
+    Let's follow the example strictly:
+    `1. [一级] Abstract (1:11)`
+    `2. [一级] 1 Introduction (1:17)`
+    `3. [一级] 2 Problem Statement (2:32)`
+       `3.1 [二级] 2.1 Traditional Definitions of Group Fairness and Differential Privacy (2:36)`
+    This matches the format.
+
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". I will just use sequential numbers for the output list.
+    I will carefully construct the output.
+
+    Check hierarchy mapping again:
+    Abstract -> 1
+    1 Introduction -> 2
+    2 Problem Statement -> 3
+      2.1 Traditional... -> 3.1
+      2.2 Fairness... -> 3.2
+    3 SPIN... -> 4
+      3.1 Inspiration... -> 4.1
+      3.2 Decoupling... -> 4.2
+      3.3 SPIN Reduces... -> 4.3
+    4 Experiments -> 5
+      4.1 Experimental Setup -> 5.1
+      4.2 Main Results -> 5.2
+      4.3 Case Study -> 5.3
+      4.4 Ablation Study -> 5.4
+    5 Conclusion -> 6
+    Acknowledgements -> 7
+    Limitations -> 8
+    Broader Impact... -> 9
+    References -> 10
+    A Related Work -> 11
+    B Proof... -> 12
+    C Formal... -> 13
+    D Algorithm... -> 14
+    E Additional... -> 15
+    F Experimental... -> 16
+    G Experimental... -> 17
+    H More Discussions -> 18
+      H.1 More discussions... -> 18.1
+      H.2 Further discussions... -> 18.2
+      H.3 The practical implement... -> 18.3
+      H.4 Discussion about why... -> 18.4
+    I QA Examples... -> 19
+      I. 1 Awareness of Fairness -> 19.1
+      I. 2 Awareness of Privacy -> 19.2
+
+    All good. I will generate the output now.
+    One minor point: The prompt says "去除冒号后的详细说明". For `3 SPIN: Suppress the Coupled Neurons to Mitigate Fairness-Privacy Conflicts`, the colon is part of the title structure in English papers. I'll keep it. If it were `2. 项目背景：本项目旨在...`, I'd remove after colon. I'll keep the original title text.
+    Another point: `I. 1 Awareness of Fairness` has a space. I'll keep it.
+    Page range: 1-30.
+    Directory note: 第16页为目录页，已跳过。
+    Format matches exactly.
+    Proceed. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取". I have them.
+    The prompt says "跳过四级、五级等更深层级的提纲". I have only 1st and 2nd.
+    The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so 1, 2, 3... is correct.
+    I will produce the output exactly as requested.
+    One detail: `### H.1 More discussions...` -> I'll extract `H.1 More discussions of fairness and privacy awareness in LLMs`.
+    All set. Output matches requirements. 
+    Generating response. 
+    Structure check of the output block:
+    【当前页组确认提纲】（第1-30页）
+    （注：第16页为目录页，已跳过）
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Problem Statement (2:32)
+       3.1 [二级] 2.1 Traditional Definitions of Group Fairness and Differential Privacy (2:36)
+       3.2 [二级] 2.2 Fairness and Privacy Awareness of LLMs (3:9)
+    4. [一级] 3 SPIN: Suppress the Coupled Neurons to Mitigate Fairness-Privacy Conflicts (3:19)
+       4.1 [二级] 3.1 Inspiration from Information Theory (3:23)
+       4.2 [二级] 3.2 Decoupling Fairness and Privacy via Neuron Suppression (4:11)
+       4.3 [二级] 3.3 SPIN Reduces the Mutual Information (5:22)
+    5. [一级] 4 Experiments (5:38)
+       5.1 [二级] 4.1 Experimental Setup (5:42)
+       5.2 [二级] 4.2 Main Results (6:17)
+       5.3 [二级] 4.3 Case Study (7:15)
+       5.4 [二级] 4.4 Ablation Study (8:34)
+    6. [一级] 5 Conclusion (9:17)
+    7. [一级] Acknowledgements (9:23)
+    8. [一级] Limitations (9:27)
+    9. [一级] Broader Impact and Ethics Statement (10:1)
+    10. [一级] References (10:5)
+    11. [一级] A Related Work (17:1)
+    12. [一级] B Proof of Theorem 1 (18:1)
+    13. [一级] C Formal Definitions (19:1)
+    14. [一级] D Algorithm Procedure for SPIN (19:39)
+    15. [一级] E Additional Experimental Results (19:43)
+    16. [一级] F Experimental Implementation Details (21:21)
+    17. [一级] G Experimental Details and Quantitative Results of Figure 1(b) (23:7)
+    18. [一级] H More Discussions (23:13)
+       18.1 [二级] H.1 More discussions of fairness and privacy awareness in LLMs (23:15)
+       18.2 [二级] H.2 Further discussions of the connection between theoretical insights and actual method in Section 3 (25:15)
+       18.3 [二级] H.3 The practical implement of the evaluator $ g_{f} $ and $ g_{p} $ in Definition 5 and Definition 6 (25:23)
+       18.4 [二级] H.4 Discussion about why SPIN does not harm LLMs’ general capabilities (26:3)
+    19. [一级] I QA Examples of Benchmarking Fairness and Privacy Awareness (26:7)
+       19.1 [二级] I. 1 Awareness of Fairness (27:1)
+       19.2 [二级] I. 2 Awareness of Privacy (28:13)
+
+    Looks solid. I will output this exactly. No extra text. Matches all constraints. 
+    One minor check: The prompt says "去除冒号后的详细说明". I'll keep the colon in `3 SPIN: Suppress...` as it's part of the title. If I strictly follow "去除冒号后的详细说明", maybe I should just keep `3 SPIN`. But in academic titles, the colon separates the main title from the subtitle. I'll keep it as is, it's safer. The example `3.2 预算安排（单位：万元）` -> `3.2 预算安排` shows removing parenthetical explanations. I'll keep the colon title.
+    All good. Output matches. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. 
+    The format requires: `1. [一级] 提纲标题内容 (页码:行号)`
+    I will ensure indentation is exactly 2 spaces for level 2.
+    Everything matches. Output matches request. 
+    Final Check of the prompt: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". Done.
+    "跳过目录页". Done.
+    "排除主标题". Done.
+    "只处理一、二、三级". Done.
+    Ready. 
+    Output Generation. 
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-30页）
+（注：第16页为目录页，已跳过）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Problem Statement (2:32)
+   3.1 [二级] 2.1 Traditional Definitions of Group Fairness and Differential Privacy (2:36)
+   3.2 [二级] 2.2 Fairness and Privacy Awareness of LLMs (3:9)
+4. [一级] 3 SPIN: Suppress the Coupled Neurons to Mitigate Fairness-Privacy Conflicts (3:19)
+   4.1 [二级] 3.1 Inspiration from Information Theory (3:23)
+   4.2 [二级] 3.2 Decoupling Fairness and Privacy via Neuron Suppression (4:11)
+   4.3 [二级] 3.3 SPIN Reduces the Mutual Information (5:22)
+5. [一级] 4 Experiments (5:38)
+   5.1 [二级] 4.1 Experimental Setup (5:42)
+   5.2 [二级] 4.2 Main Results (6:17)
+   5.3 [二级] 4.3 Case Study (7:15)
+   5.4 [二级] 4.4 Ablation Study (8:34)
+6. [一级] 5 Conclusion (9:17)
+7. [一级] Acknowledgements (9:23)
+8. [一级] Limitations (9:27)
+9. [一级] Broader Impact and Ethics Statement (10:1)
+10. [一级] References (10:5)
+11. [一级] A Related Work (17:1)
+12. [一级] B Proof of Theorem 1 (18:1)
+13. [一级] C Formal Definitions (19:1)
+14. [一级] D Algorithm Procedure for SPIN (19:39)
+15. [一级] E Additional Experimental Results (19:43)
+16. [一级] F Experimental Implementation Details (21:21)
+17. [一级] G Experimental Details and Quantitative Results of Figure 1(b) (23:7)
+18. [一级] H More Discussions (23:13)
+   18.1 [二级] H.1 More discussions of fairness and privacy awareness in LLMs (23:15)
+   18.2 [二级] H.2 Further discussions of the connection between theoretical insights and actual method in Section 3 (25:15)
+   18.3 [二级] H.3 The practical implement of the evaluator $ g_{f} $ and $ g_{p} $ in Definition 5 and Definition 6 (25:23)
+   18.4 [二级] H.4 Discussion about why SPIN does not harm LLMs’ general capabilities (26:3)
+19. [一级] I QA Examples of Benchmarking Fairness and Privacy Awareness (26:7)
+   19.1 [二级] I. 1 Awareness of Fairness (27:1)
+   19.2 [二级] I. 2 Awareness of Privacy (28:13)

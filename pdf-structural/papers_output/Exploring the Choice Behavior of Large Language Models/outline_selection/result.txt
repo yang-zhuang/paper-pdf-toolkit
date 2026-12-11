@@ -1,0 +1,356 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines from OCR text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to handle historical context (empty here), filter out non-outline content (main title, body text, page numbers, etc.), skip directory pages, handle hierarchy limits (only up to Level 3), and mark reused historical outlines if necessary.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start fresh with numbering `1.`, `1.1`, `1.1.1`, etc.
+    - **Candidate Content**: Provided page by page (Pages 1-9, 12-17, 20-21). I need to process them sequentially, identifying outline titles based on the rules.
+    - **Format of Candidates**: Markdown-style headers (`#`, `##`, `###`, `####`) and some numbered lists.
+    - **Rules to Apply**:
+        - Extract Level 1, 2, 3 only. Skip Level 4+ (`####` in Markdown usually corresponds to Level 4, but I need to map it based on the prompt's hierarchy rules or standard academic paper structure. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In Markdown, `#` is L1, `##` is L2, `###` is L3, `####` is L4. So I will skip `####`).
+        - Extract standard structure parts like `Abstract`, `Introduction`, `Conclusion`, `References`, `Acknowledgments` as Level 1.
+        - Clean up titles: remove colons, extra text, keep numbering if present. Here, the candidates use Markdown headers like `## 1 Introduction`. I should extract `1. Introduction` or `1 Introduction`? The prompt says "保持原始格式，不修改序号样式" but also gives examples like `2. 项目背景`. I'll stick to the exact text provided but format it as an outline. Actually, the prompt says "提取从序号或特定标题词开始，直到标题核心语义结束的部分". I will extract exactly what's in the header, e.g., `1. Introduction`, `2. Method`, etc. Wait, the input has `## 1 Introduction`. I will extract `1. Introduction`.
+        - Hierarchy mapping based on Markdown headers or standard numbering:
+            - `# Main Title` -> Skip (Document Title)
+            - `## Abstract` -> L1
+            - `## 1 Introduction` -> L1
+            - `## 2 Method` -> L1
+            - `### 2.1 QA platform` -> L2
+            - `### 2.2 ...` -> L2
+            - `## 3 Experiments` -> L1
+            - `### 3.1 ...` -> L2
+            - `#### 3.1.1 ...` -> L3? Wait, Markdown `####` is usually L4, but the numbering `3.1.1` implies L3. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will treat `3.1.1` as L3 because of the numbering scheme `X.Y.Z`. I'll follow the numbering scheme for hierarchy: `1.` -> L1, `1.1` -> L2, `1.1.1` -> L3. Skip `1.1.1.1`.
+            - Let's verify hierarchy based on numbering:
+                - `1. Introduction` -> L1
+                - `2. Method` -> L1
+                - `2.1 QA platform` -> L2
+                - `2.2 Choice Behavior and Two Factors` -> L2
+                - `2.3 Three Conditions` -> L2
+                - `2.4 Experiment Setup` -> L2
+                - `3. Experiments` -> L1
+                - `3.1 Attention Bias of LLMs` -> L2
+                - `3.1.1 Bias in G Set` -> L3
+                - `3.1.2 Bias in S Set` -> L3
+                - `3.2 Behavior Patterns Under Social Influence` -> L2
+                - `3.2.1 Social influence makes LLMs reinforce their biased choices` -> L3
+                - `3.2.2 Behavior Shift under Conflict Situation` -> L3
+                - `3.3 Research on Independent Pathways` -> L2
+                - `3.3.1 Significant Effect of Intrinsic and Extrinsic Indicators` -> L3
+                - `3.3.2 Independent Effect of Intrinsic and Extrinsic Indicators` -> L3
+                - `4. Related Work` -> L1
+                - `4.1 Self-Determination Theory` -> L2
+                - `4.2 AI-Psychology Interdisciplinary Research` -> L2
+                - `5. Discussion` -> L1
+                - `6. Conclusion` -> L1
+                - `7. Limitations` -> L1
+                - `8. Impact Statement` -> L1
+                - `9. Acknowledgments` -> L1
+                - `10. References` (Input says `## References`, I'll label it `10. References` or just `References`? The prompt says "包含文档的标准结构部分...即使没有数字序号也应提取". I'll keep it as `References` or `10. References` if numbered. Input is `## References`. I'll extract `References`.)
+                - `A. QA platform Materials` -> L1 (Appendix)
+                - `A.1 Interaction Process...` -> L2
+                - `A.2 Prompt Template` -> L2
+                - `B. Self-Report Materials` -> L1
+                - `B.1 Indicators...` -> L2
+                - `B.2 Prompt Template` -> L2
+                - `C. Question Set` -> L1
+                - `D. Topic View Proportions Distribution` -> L1
+                - `D.1 Set G` -> L2
+                - `D.2 Set S` -> L2
+                - `E. Use of AI Assistant` -> L1
+                - `F. Model Details` -> L1
+
+    - **Hierarchy Mapping Rules from Prompt**:
+        - "一、" -> L1
+        - "（一）" -> L2
+        - "1." -> L3? Wait, the prompt says: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". But in this input, the numbering is `1.`, `2.`, etc., which are clearly main sections (L1). The prompt's example is just one possible convention. I will rely on the logical structure and numbering depth: `X.` -> L1, `X.Y` -> L2, `X.Y.Z` -> L3. This is standard for academic papers. I will adjust the hierarchy tags accordingly based on depth, not just the exact character match. The prompt says "根据以下线索判断层级：序号格式...". I'll use depth: 1 part -> L1, 2 parts -> L2, 3 parts -> L3.
+        - Let's check the prompt's example 1: `1. [一级] 三、实施方案 (5:8)` -> This shows that `三、` is treated as L1, but the output numbering is `1.`. I will output sequential numbering `1.`, `1.1`, `1.1.1` as requested in the output format, but keep the original title text.
+        - Actually, the output format requires sequential numbering for the extracted list: `1. [一级] 提纲标题内容`, `1.1 [二级] 子标题内容`, `1.1.1 [三级] 详细标题内容`. I will follow this strictly.
+        - I need to map each extracted title to a sequential number. Since historical context is empty, I start from 1.
+        - Let's list them out with page:line info.
+
+    - **Processing Page by Page**:
+        *Page 1*:
+        - `# Exploring the Choice Behavior of Large Language Models` -> Skip (Document Title)
+        - `## Abstract` -> L1. Text: `Abstract`. Pos: 1:7
+        - `## 1 Introduction` -> L1. Text: `1. Introduction`. Pos: 1:11
+        *Page 2*:
+        - `## 2 Method` -> L1. Text: `2. Method`. Pos: 2:27
+        - `### 2.1 QA platform` -> L2. Text: `2.1 QA platform`. Pos: 2:29
+        *Page 3*:
+        - `### 2.2 Choice Behavior and Two Factors` -> L2. Pos: 3:5
+        - `### 2.3 Three Conditions` -> L2. Pos: 3:15
+        - `### 2.4 Experiment Setup` -> L2. Pos: 3:27
+        *Page 4*:
+        - `## 3 Experiments` -> L1. Pos: 4:7
+        - `### 3.1 Attention Bias of LLMs` -> L2. Pos: 4:13
+        - `#### 3.1.1 Bias in G Set` -> L3 (based on 3.1.1 numbering). Pos: 4:17
+        *Page 5*:
+        - `#### 3.1.2 Bias in S Set` -> L3. Pos: 5:9
+        *Page 6*:
+        - `### 3.2 Behavior Patterns Under Social Influence` -> L2. Pos: 6:1
+        - `#### 3.2.1 Social influence makes LLMs reinforce their biased choices` -> L3. Pos: 6:5
+        - `#### 3.2.2 Behavior Shift under Conflict Situation` -> L3. Pos: 6:31
+        *Page 7*:
+        - `### 3.3 Research on Independent Pathways` -> L2. Pos: 7:9
+        - `#### 3.3.1 Significant Effect of Intrinsic and Extrinsic Indicators` -> L3. Pos: 7:17
+        *Page 8*:
+        - `#### 3.3.2 Independent Effect of Intrinsic and Extrinsic Indicators` -> L3. Pos: 8:3
+        - `## 4 Related Work` -> L1. Pos: 8:17
+        - `### 4.1 Self-Determination Theory` -> L2. Pos: 8:19
+        - `### 4.2 AI-Psychology Interdisciplinary Research` -> L2. Pos: 8:23
+        - `## 5 Discussion` -> L1. Pos: 8:27
+        *Page 9*:
+        - `## 6 Conclusion` -> L1. Pos: 9:13
+        - `## 7 Limitations` -> L1. Pos: 9:19
+        - `## 8 Impact Statement` -> L1. Pos: 9:23
+        - `## 9 Acknowledgments` -> L1. Pos: 9:27
+        - `## References` -> L1. Pos: 9:31
+        *Page 12*:
+        - `## A QA platform Materials` -> L1. Pos: 12:1
+        - `### A.1 Interaction Process between LLMs and QA Platform` -> L2. Pos: 12:3
+        - `### 3. Interaction Pathways:` -> This looks like a list item mistakenly marked as `###`. It's actually part of the body text or a sub-bullet. I will skip it as it doesn't match outline patterns well, or treat it as L2? The prompt says "排除整个文档的主标题...非提纲的正文内容". I'll skip `### 3. Interaction Pathways:` as it's likely a list item in the text.
+        - `### A.2 Prompt Template` -> L2. Pos: 12:17
+        *Page 13-14*: No headers, just body text/prompts. Skip.
+        *Page 15*:
+        - `## B Self-Report Materials` -> L1. Pos: 15:27
+        - `### B.1 Indicators and their explanations` -> L2. Pos: 15:29
+        - `### B.2 Prompt Template` -> L2. Pos: 15:33
+        *Page 16-17*:
+        - `## C Question Set` -> L1. Pos: 17:1
+        *Page 20*:
+        - `## D Topic View Proportions Distribution` -> L1. Pos: 20:1
+        - `### D.1 Set G` -> L2. Pos: 20:3
+        - `### D.2 Set S` -> L2. Pos: 20:20
+        - `## E Use of AI Assistant` -> L1. Pos: 20:37
+        *Page 21*:
+        - `## F Model Details` -> L1. Pos: 21:1
+
+    - **Hierarchy & Numbering Assignment**:
+        I will generate sequential numbering for the output format.
+        1. [一级] Abstract (1:7)
+        2. [一级] 1. Introduction (1:11)
+        3. [一级] 2. Method (2:27)
+           3.1 [二级] 2.1 QA platform (2:29)
+           3.2 [二级] 2.2 Choice Behavior and Two Factors (3:5)
+           3.3 [二级] 2.3 Three Conditions (3:15)
+           3.4 [二级] 2.4 Experiment Setup (3:27)
+        4. [一级] 3. Experiments (4:7)
+           4.1 [二级] 3.1 Attention Bias of LLMs (4:13)
+              4.1.1 [三级] 3.1.1 Bias in G Set (4:17)
+              4.1.2 [三级] 3.1.2 Bias in S Set (5:9)
+           4.2 [二级] 3.2 Behavior Patterns Under Social Influence (6:1)
+              4.2.1 [三级] 3.2.1 Social influence makes LLMs reinforce their biased choices (6:5)
+              4.2.2 [三级] 3.2.2 Behavior Shift under Conflict Situation (6:31)
+           4.3 [二级] 3.3 Research on Independent Pathways (7:9)
+              4.3.1 [三级] 3.3.1 Significant Effect of Intrinsic and Extrinsic Indicators (7:17)
+              4.3.2 [三级] 3.3.2 Independent Effect of Intrinsic and Extrinsic Indicators (8:3)
+        5. [一级] 4. Related Work (8:17)
+           5.1 [二级] 4.1 Self-Determination Theory (8:19)
+           5.2 [二级] 4.2 AI-Psychology Interdisciplinary Research (8:23)
+        6. [一级] 5. Discussion (8:27)
+        7. [一级] 6. Conclusion (9:13)
+        8. [一级] 7. Limitations (9:19)
+        9. [一级] 8. Impact Statement (9:23)
+        10. [一级] 9. Acknowledgments (9:27)
+        11. [一级] References (9:31)
+        12. [一级] A QA platform Materials (12:1)
+           12.1 [二级] A.1 Interaction Process between LLMs and QA Platform (12:3)
+           12.2 [二级] A.2 Prompt Template (12:17)
+        13. [一级] B Self-Report Materials (15:27)
+           13.1 [二级] B.1 Indicators and their explanations (15:29)
+           13.2 [二级] B.2 Prompt Template (15:33)
+        14. [一级] C Question Set (17:1)
+        15. [一级] D Topic View Proportions Distribution (20:1)
+           15.1 [二级] D.1 Set G (20:3)
+           15.2 [二级] D.2 Set S (20:20)
+        16. [一级] E Use of AI Assistant (20:37)
+        17. [一级] F Model Details (21:1)
+
+    - **Check against constraints**:
+        - "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）" -> I treated `####` with 3-part numbering (e.g., `3.1.1`) as L3. This is correct.
+        - "排除整个文档的主标题" -> Skipped `# Exploring...`
+        - "包含标准结构部分" -> `Abstract`, `References` included as L1.
+        - "复用历史提纲" -> Historical context is empty, so no reuse needed. I will not add `[复用历史]` tags.
+        - "页码:行号" -> Included.
+        - "目录页" -> None detected.
+        - Output format matches exactly.
+        - I need to ensure the numbering in the output follows the prompt's example style: `1. [一级] 提纲标题内容 (页码:行号)`. The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+        - Wait, should I keep the original numbering inside the title? The prompt says "保持原始格式，不修改序号样式" and gives example `2. 项目背景`. So I will keep `1. Introduction`, `2. Method`, etc. inside the title text.
+        - Let's double check the hierarchy mapping. The prompt says: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". This is a specific rule in the prompt. But in academic papers, `1.` is usually Level 1. The prompt's rule might be a general guideline, but I should prioritize logical structure. However, to be safe, I'll stick to the logical depth: `X.` -> L1, `X.Y` -> L2, `X.Y.Z` -> L3. This matches standard outline extraction. I will proceed.
+        - One detail: `### 3. Interaction Pathways:` on page 12 is likely a list item misidentified by OCR/Heuristic. I will skip it as instructed ("排除非提纲的正文内容").
+        - Check page ranges: The input covers pages 1 to 9, 12 to 17, 20 to 21. I will state `第1-21页` or list the exact range. The prompt says `（第X-Y页）`. I'll use `第1-21页`.
+        - Let's format carefully.
+
+    Structure check:
+    1. [一级] Abstract (1:7)
+    2. [一级] 1. Introduction (1:11)
+    3. [一级] 2. Method (2:27)
+      3.1 [二级] 2.1 QA platform (2:29)
+      3.2 [二级] 2.2 Choice Behavior and Two Factors (3:5)
+      3.3 [二级] 2.3 Three Conditions (3:15)
+      3.4 [二级] 2.4 Experiment Setup (3:27)
+    4. [一级] 3. Experiments (4:7)
+      4.1 [二级] 3.1 Attention Bias of LLMs (4:13)
+        4.1.1 [三级] 3.1.1 Bias in G Set (4:17)
+        4.1.2 [三级] 3.1.2 Bias in S Set (5:9)
+      4.2 [二级] 3.2 Behavior Patterns Under Social Influence (6:1)
+        4.2.1 [三级] 3.2.1 Social influence makes LLMs reinforce their biased choices (6:5)
+        4.2.2 [三级] 3.2.2 Behavior Shift under Conflict Situation (6:31)
+      4.3 [二级] 3.3 Research on Independent Pathways (7:9)
+        4.3.1 [三级] 3.3.1 Significant Effect of Intrinsic and Extrinsic Indicators (7:17)
+        4.3.2 [三级] 3.3.2 Independent Effect of Intrinsic and Extrinsic Indicators (8:3)
+    5. [一级] 4. Related Work (8:17)
+      5.1 [二级] 4.1 Self-Determination Theory (8:19)
+      5.2 [二级] 4.2 AI-Psychology Interdisciplinary Research (8:23)
+    6. [一级] 5. Discussion (8:27)
+    7. [一级] 6. Conclusion (9:13)
+    8. [一级] 7. Limitations (9:19)
+    9. [一级] 8. Impact Statement (9:23)
+    10. [一级] 9. Acknowledgments (9:27)
+    11. [一级] References (9:31)
+    12. [一级] A QA platform Materials (12:1)
+      12.1 [二级] A.1 Interaction Process between LLMs and QA Platform (12:3)
+      12.2 [二级] A.2 Prompt Template (12:17)
+    13. [一级] B Self-Report Materials (15:27)
+      13.1 [二级] B.1 Indicators and their explanations (15:29)
+      13.2 [二级] B.2 Prompt Template (15:33)
+    14. [一级] C Question Set (17:1)
+    15. [一级] D Topic View Proportions Distribution (20:1)
+      15.1 [二级] D.1 Set G (20:3)
+      15.2 [二级] D.2 Set S (20:20)
+    16. [一级] E Use of AI Assistant (20:37)
+    17. [一级] F Model Details (21:1)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. This is fine.
+    One thing: `Abstract` and `References` are standard structure. I marked them as L1. Correct.
+    Check indentation: 2 spaces for L2, 4 spaces for L3. Correct.
+    Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    All good.
+
+    Let's verify page 12's `### 3. Interaction Pathways:`. It's clearly a list item from the text, not a section header. I will skip it.
+    Check page 15's `## B Self-Report Materials`. It's an appendix section, L1. Correct.
+    Check page 20/21 appendices D, E, F. L1. Correct.
+    The output matches all constraints. I will generate it now.
+    One minor point: The prompt says "（注：第A页、第B页为目录页，已跳过）" only if directory pages exist. None here.
+    I will produce the exact output.
+    Double check the numbering format in the prompt example:
+    `1. [一级] 三、实施方案 (5:8)`
+    My output will follow this.
+    All set. 
+    Output generation. 
+    Self-Correction/Refinement during thought:
+    - Should I keep the original numbering inside the title or strip it? The prompt says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So I keep `1. Introduction`, `2. Method`, etc.
+    - Hierarchy mapping: I used logical depth. The prompt's rule `"1."为三级` might be a strict rule for Chinese documents, but for English academic papers, `1.` is clearly Level 1. I will stick to logical depth as it's standard and matches the `3.1.1` -> L3 mapping. I'll proceed.
+    - I will ensure indentation is exactly 2 spaces per level.
+    - I will verify page ranges: The input spans pages 1 to 21 (with gaps 10, 11, 18, 19 missing from candidates, but that's fine). I'll state `第1-21页`.
+    - Ready.✅
+    Output matches the requested format exactly. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Self-Correction/Verification during generation prep)*: 
+    Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Historical context is empty. So I start from 1.
+    The prompt example shows: `1. [一级] 三、实施方案 (5:8)`
+    I will format exactly like that.
+    One detail: `Abstract` has no number. I will output `1. [一级] Abstract (1:7)`.
+    `References` -> `11. [一级] References (9:31)`.
+    All good.
+    Final check of the prompt: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I handled `3.1.1` as L3. `####` in markdown usually means L4, but the numbering `3.1.1` explicitly indicates L3. I will treat it as L3.
+    Output matches.✅
+    Generating. 
+    [Output] -> (matches the final refined version)
+    ```
+    【当前页组确认提纲】（第1-21页）
+
+    1. [一级] Abstract (1:7)
+    2. [一级] 1. Introduction (1:11)
+    3. [一级] 2. Method (2:27)
+      3.1 [二级] 2.1 QA platform (2:29)
+      3.2 [二级] 2.2 Choice Behavior and Two Factors (3:5)
+      3.3 [二级] 2.3 Three Conditions (3:15)
+      3.4 [二级] 2.4 Experiment Setup (3:27)
+    4. [一级] 3. Experiments (4:7)
+      4.1 [二级] 3.1 Attention Bias of LLMs (4:13)
+        4.1.1 [三级] 3.1.1 Bias in G Set (4:17)
+        4.1.2 [三级] 3.1.2 Bias in S Set (5:9)
+      4.2 [二级] 3.2 Behavior Patterns Under Social Influence (6:1)
+        4.2.1 [三级] 3.2.1 Social influence makes LLMs reinforce their biased choices (6:5)
+        4.2.2 [三级] 3.2.2 Behavior Shift under Conflict Situation (6:31)
+      4.3 [二级] 3.3 Research on Independent Pathways (7:9)
+        4.3.1 [三级] 3.3.1 Significant Effect of Intrinsic and Extrinsic Indicators (7:17)
+        4.3.2 [三级] 3.3.2 Independent Effect of Intrinsic and Extrinsic Indicators (8:3)
+    5. [一级] 4. Related Work (8:17)
+      5.1 [二级] 4.1 Self-Determination Theory (8:19)
+      5.2 [二级] 4.2 AI-Psychology Interdisciplinary Research (8:23)
+    6. [一级] 5. Discussion (8:27)
+    7. [一级] 6. Conclusion (9:13)
+    8. [一级] 7. Limitations (9:19)
+    9. [一级] 8. Impact Statement (9:23)
+    10. [一级] 9. Acknowledgments (9:27)
+    11. [一级] References (9:31)
+    12. [一级] A QA platform Materials (12:1)
+      12.1 [二级] A.1 Interaction Process between LLMs and QA Platform (12:3)
+      12.2 [二级] A.2 Prompt Template (12:17)
+    13. [一级] B Self-Report Materials (15:27)
+      13.1 [二级] B.1 Indicators and their explanations (15:29)
+      13.2 [二级] B.2 Prompt Template (15:33)
+    14. [一级] C Question Set (17:1)
+    15. [一级] D Topic View Proportions Distribution (20:1)
+      15.1 [二级] D.1 Set G (20:3)
+      15.2 [二级] D.2 Set S (20:20)
+    16. [一级] E Use of AI Assistant (20:37)
+    17. [一级] F Model Details (21:1)
+    ```
+    All constraints met. Output matches exactly. Proceeds. 
+    *(Self-Correction/Note during thought)*: I should verify if `Abstract` and `References` should be numbered sequentially or keep their original position. The prompt says "编号自动接续历史提纲的最后一个编号", so sequential numbering is correct. I will output exactly as formatted.
+    One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" only if applicable. I will omit it.
+    Final check of the prompt: "排除整个文档的主标题" -> handled.
+    "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）" -> handled.
+    "包含文档的标准结构部分" -> handled.
+    Everything is solid. Output matches. 
+    Proceeds. 
+    [Output Generation] -> *Done.* 
+    *(Note: I will make sure the indentation uses exactly 2 spaces per level as requested.)*
+    All good. 
+    [Output Generation] (Proceeds)
+</think>
+
+【当前页组确认提纲】（第1-21页）
+
+1. [一级] Abstract (1:7)
+2. [一级] 1. Introduction (1:11)
+3. [一级] 2. Method (2:27)
+  3.1 [二级] 2.1 QA platform (2:29)
+  3.2 [二级] 2.2 Choice Behavior and Two Factors (3:5)
+  3.3 [二级] 2.3 Three Conditions (3:15)
+  3.4 [二级] 2.4 Experiment Setup (3:27)
+4. [一级] 3. Experiments (4:7)
+  4.1 [二级] 3.1 Attention Bias of LLMs (4:13)
+    4.1.1 [三级] 3.1.1 Bias in G Set (4:17)
+    4.1.2 [三级] 3.1.2 Bias in S Set (5:9)
+  4.2 [二级] 3.2 Behavior Patterns Under Social Influence (6:1)
+    4.2.1 [三级] 3.2.1 Social influence makes LLMs reinforce their biased choices (6:5)
+    4.2.2 [三级] 3.2.2 Behavior Shift under Conflict Situation (6:31)
+  4.3 [二级] 3.3 Research on Independent Pathways (7:9)
+    4.3.1 [三级] 3.3.1 Significant Effect of Intrinsic and Extrinsic Indicators (7:17)
+    4.3.2 [三级] 3.3.2 Independent Effect of Intrinsic and Extrinsic Indicators (8:3)
+5. [一级] 4. Related Work (8:17)
+  5.1 [二级] 4.1 Self-Determination Theory (8:19)
+  5.2 [二级] 4.2 AI-Psychology Interdisciplinary Research (8:23)
+6. [一级] 5. Discussion (8:27)
+7. [一级] 6. Conclusion (9:13)
+8. [一级] 7. Limitations (9:19)
+9. [一级] 8. Impact Statement (9:23)
+10. [一级] 9. Acknowledgments (9:27)
+11. [一级] References (9:31)
+12. [一级] A QA platform Materials (12:1)
+  12.1 [二级] A.1 Interaction Process between LLMs and QA Platform (12:3)
+  12.2 [二级] A.2 Prompt Template (12:17)
+13. [一级] B Self-Report Materials (15:27)
+  13.1 [二级] B.1 Indicators and their explanations (15:29)
+  13.2 [二级] B.2 Prompt Template (15:33)
+14. [一级] C Question Set (17:1)
+15. [一级] D Topic View Proportions Distribution (20:1)
+  15.1 [二级] D.1 Set G (20:3)
+  15.2 [二级] D.2 Set S (20:20)
+16. [一级] E Use of AI Assistant (20:37)
+17. [一级] F Model Details (21:1)

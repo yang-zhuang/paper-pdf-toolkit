@@ -1,0 +1,442 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), handle pagination, skip directory pages, exclude document titles, keep standard structure parts (Abstract, Introduction, Conclusion, etc.), and output in a specific format.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start from scratch. Numbering will start from 1.
+    - **Candidate Pages**: Pages 1 to 17 (with page 11 missing from the input, but that's fine, I'll process what's given).
+    - **Content Format**: Markdown-style headings (`#`, `##`, `###`) and some numbered lists `(1)`, `(2)`, etc.
+    - **Key Observations**:
+        - Page 1: `# Generating Plausible Distractors...` (Document Title - Exclude), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Works`, `### 2.1 Distractor Generation`
+        - Page 3: `### 2.2 Pairwise Ranker`, `## 3 Methods`, `### 3.1 Base MCQ Dataset`
+        - Page 4: `### 3.2 Pairwise Ranker` (Note: duplicate section name? It's fine, follows input), `(1) Reasoning...` (Body text), `(2) Choice...` (Body text), `### 3.3 Student Choice Dataset`, `### 3.4 Distractor Generator`
+        - Page 5: `(1) Enhancing Validity...` (Body), `(2) Improving Plausibility...` (Body), `## 4 Experiment Settings`, `### 4.1 Model Training`, `### 4.2 Pairwise Ranker`
+        - Page 6: `### 4.3 Distractor Generator`, `(1) Plausibility...` (Body), `(2) Human Evaluation...` (Body), `## 5 Experiment Results`, `### 5.1 Pairwise Ranker`, `(1) Rank Accuracy...` (Body)
+        - Page 7: `(2) Human Evaluation...` (Body), `(4) Reasoning Methods...` (Body), `(5) Consistency...` (Body), `(6) Error Analysis...` (Body), `### 5.2 Distractor Generator`, `(1) Plausibility Table 4...` (Body)
+        - Page 8: `(2) Human Evaluation Table 5...` (Body), `(3) Additional Evaluations...` (Body)
+        - Page 9: `(4) Error Analysis...` (Body), `(5) Generalizability...` (Body), `## 6 Conclusion`, `## Limitations`
+        - Page 10: `## Acknowledgments`, `## References`
+        - Page 12: `## A Pairwise Ranker`, `### A.1 Prompt for Pairwise Ranker`, `### A.2 SFT and DPO Settings for Pairwise Ranker`, `### A.3 Prompt for Generating Pairwise Ranker Training Data`, `### A.4 Consistency in Rank Prediction`, `### A.5 Plausibility Factors`, `### A.6 Human Evaluation`
+        - Page 13: `### A.7 Ablation Study`, `### A.8 Error Analysis`, `## B Distractor Generator`, `### B.1 Prompt for Distractor Generator`, `### B.2 SFT and DPO Settings for Distractor Generator`, `### B.3 Plausibility Evaluation`
+        - Page 14: `### B.4 Human Evaluation`
+        - Page 15: `### B.5 Additional Evaluations`
+        - Page 16: `### B.6 Ablation Study`, `### B.7 Error Analysis`
+        - Page 17: `### B.8 Prompt for Checking Distractor Validity`, `## C Base MCQ Dataset`, `## D Prompt for Augmenting Distractors in the Base MCQ Dataset`, `## E Potential Issues`
+
+3.  **Apply Rules & Filter**:
+    - *Document Title*: `# Generating Plausible Distractors...` -> Exclude.
+    - *Standard Structure*: `Abstract`, `Introduction`, `Conclusion`, `Acknowledgments`, `References`, `Limitations` -> Include as Level 1.
+    - *Numbered Headings*: `1 Introduction`, `2 Related Works`, `3 Methods`, `4 Experiment Settings`, `5 Experiment Results`, `6 Conclusion`. (Note: `6 Conclusion` is already listed, but I'll follow the text. Actually, `## 6 Conclusion` is Level 1. `## Limitations` is Level 1.)
+    - *Subheadings*: `### 2.1 Distractor Generation`, `### 2.2 Pairwise Ranker`, `### 3.1 Base MCQ Dataset`, `### 3.2 Pairwise Ranker`, `### 3.3 Student Choice Dataset`, `### 3.4 Distractor Generator`, `### 4.1 Model Training`, `### 4.2 Pairwise Ranker`, `### 4.3 Distractor Generator`, `### 5.1 Pairwise Ranker`, `### 5.2 Distractor Generator`, `### A.1` to `A.8`, `### B.1` to `B.8`.
+    - *Appendices*: `## A Pairwise Ranker`, `## B Distractor Generator`, `## C Base MCQ Dataset`, `## D Prompt for Augmenting Distractors in the Base MCQ Dataset`, `## E Potential Issues` -> These are Level 1 (Appendices).
+    - *Body Text*: Lines starting with `(1)`, `(2)`, etc., that are clearly paragraph text (e.g., "The model outputs two main components: | (1) Reasoning (R) To enhance...") -> Exclude.
+    - *Hierarchy Mapping*:
+        - `##` -> Level 1
+        - `###` -> Level 2
+        - The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I only see `##` and `###`. So `##` = L1, `###` = L2.
+        - Wait, the prompt says "一、二、三级提纲". In academic papers, `##` is usually section (L1), `###` is subsection (L2). I will map `##` to `[一级]` and `###` to `[二级]`. If there were `####`, I'd map to `[三级]`, but there aren't any.
+        - Let's verify numbering continuity. Since historical context is empty, I start with 1.
+        - I need to assign sequential numbers (1., 1.1, 2., etc.) based on the extracted hierarchy, regardless of the original paper's numbering, OR should I keep the original numbering? The prompt says: "编号自动接续历史提纲的最后一个编号" and "保持原始序号格式（如"一、"、"1."等）". It also says "提取完整标题：提取从序号或特定标题词开始... 如果原始内容有序号，必须包含完整序号". This implies I should keep the original numbering in the extracted text, but the output format uses sequential numbering for the hierarchy structure: `1. [一级] 提纲标题内容 (页码:行号)`. Wait, the example shows: `1. [一级] 三、实施方案 (5:8)`. So the output prefix `1.` is the sequential output number, and the title content includes the original number `三、`. I will follow this.
+        - Let's list them in order:
+          1. Abstract (1:9) -> L1
+          2. 1 Introduction (1:13) -> L1
+          3. 2 Related Works (2:15) -> L1
+             3.1 2.1 Distractor Generation (2:17) -> L2
+          4. 2.2 Pairwise Ranker (3:13) -> L2 (Wait, 2.1 and 2.2 are both under 2 Related Works. I'll nest them correctly.)
+          5. 3 Methods (3:21) -> L1
+             5.1 3.1 Base MCQ Dataset (3:25) -> L2
+             5.2 3.2 Pairwise Ranker (4:9) -> L2
+             5.3 3.3 Student Choice Dataset (4:33) -> L2
+             5.4 3.4 Distractor Generator (4:39) -> L2
+          6. 4 Experiment Settings (5:15) -> L1
+             6.1 4.1 Model Training (5:19) -> L2
+             6.2 4.2 Pairwise Ranker (5:25) -> L2
+             6.3 4.3 Distractor Generator (6:5) -> L2
+          7. 5 Experiment Results (6:27) -> L1
+             7.1 5.1 Pairwise Ranker (6:31) -> L2
+             7.2 5.2 Distractor Generator (7:27) -> L2
+          8. 6 Conclusion (9:25) -> L1
+          9. Limitations (9:29) -> L1
+          10. Acknowledgments (10:3) -> L1
+          11. References (10:7) -> L1
+          12. A Pairwise Ranker (12:3) -> L1
+             12.1 A.1 Prompt for Pairwise Ranker (12:5) -> L2
+             12.2 A.2 SFT and DPO Settings for Pairwise Ranker (12:9) -> L2
+             12.3 A.3 Prompt for Generating Pairwise Ranker Training Data (12:13) -> L2
+             12.4 A.4 Consistency in Rank Prediction (12:17) -> L2
+             12.5 A.5 Plausibility Factors (12:27) -> L2
+             12.6 A.6 Human Evaluation (12:31) -> L2
+             12.7 A.7 Ablation Study (13:1) -> L2
+             12.8 A.8 Error Analysis (13:5) -> L2
+          13. B Distractor Generator (13:17) -> L1
+             13.1 B.1 Prompt for Distractor Generator (13:19) -> L2
+             13.2 B.2 SFT and DPO Settings for Distractor Generator (13:33) -> L2
+             13.3 B.3 Plausibility Evaluation (13:39) -> L2
+             13.4 B.4 Human Evaluation (14:15) -> L2
+             13.5 B.5 Additional Evaluations (15:11) -> L2
+             13.6 B.6 Ablation Study (16:21) -> L2
+             13.7 B.7 Error Analysis (16:25) -> L2
+             13.8 B.8 Prompt for Checking Distractor Validity (17:5) -> L2
+          14. C Base MCQ Dataset (17:9) -> L1
+          15. D Prompt for Augmenting Distractors in the Base MCQ Dataset (17:13) -> L1
+          16. E Potential Issues (17:17) -> L1
+
+    - Check hierarchy rules: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I only have `##` and `###`. So `##` -> L1, `###` -> L2. This fits.
+    - Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    - I will carefully map the sequential output numbers to the extracted titles.
+    - I need to ensure indentation: L1: 0 spaces, L2: 2 spaces.
+    - I will verify page ranges: The input covers pages 1 to 17. I'll state `【当前页组确认提纲】（第1-17页）`.
+    - Check for directory pages: None.
+    - Check for standard structure: `Abstract`, `Introduction`, `Conclusion`, `Acknowledgments`, `References`, `Limitations` are all included as L1.
+    - Check numbering in titles: I will keep the original numbering as per the prompt: "如果原始内容有序号，必须包含完整序号". So `1 Introduction` stays `1 Introduction`.
+    - Let's construct the output carefully.
+
+    Draft:
+    【当前页组确认提纲】（第1-17页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Works (2:15)
+       3.1 [二级] 2.1 Distractor Generation (2:17)
+       3.2 [二级] 2.2 Pairwise Ranker (3:13)
+    4. [一级] 3 Methods (3:21)
+       4.1 [二级] 3.1 Base MCQ Dataset (3:25)
+       4.2 [二级] 3.2 Pairwise Ranker (4:9)
+       4.3 [二级] 3.3 Student Choice Dataset (4:33)
+       4.4 [二级] 3.4 Distractor Generator (4:39)
+    5. [一级] 4 Experiment Settings (5:15)
+       5.1 [二级] 4.1 Model Training (5:19)
+       5.2 [二级] 4.2 Pairwise Ranker (5:25)
+       5.3 [二级] 4.3 Distractor Generator (6:5)
+    6. [一级] 5 Experiment Results (6:27)
+       6.1 [二级] 5.1 Pairwise Ranker (6:31)
+       6.2 [二级] 5.2 Distractor Generator (7:27)
+    7. [一级] 6 Conclusion (9:25)
+    8. [一级] Limitations (9:29)
+    9. [一级] Acknowledgments (10:3)
+    10. [一级] References (10:7)
+    11. [一级] A Pairwise Ranker (12:3)
+       11.1 [二级] A.1 Prompt for Pairwise Ranker (12:5)
+       11.2 [二级] A.2 SFT and DPO Settings for Pairwise Ranker (12:9)
+       11.3 [二级] A.3 Prompt for Generating Pairwise Ranker Training Data (12:13)
+       11.4 [二级] A.4 Consistency in Rank Prediction (12:17)
+       11.5 [二级] A.5 Plausibility Factors (12:27)
+       11.6 [二级] A.6 Human Evaluation (12:31)
+       11.7 [二级] A.7 Ablation Study (13:1)
+       11.8 [二级] A.8 Error Analysis (13:5)
+    12. [一级] B Distractor Generator (13:17)
+       12.1 [二级] B.1 Prompt for Distractor Generator (13:19)
+       12.2 [二级] B.2 SFT and DPO Settings for Distractor Generator (13:33)
+       12.3 [二级] B.3 Plausibility Evaluation (13:39)
+       12.4 [二级] B.4 Human Evaluation (14:15)
+       12.5 [二级] B.5 Additional Evaluations (15:11)
+       12.6 [二级] B.6 Ablation Study (16:21)
+       12.7 [二级] B.7 Error Analysis (16:25)
+       12.8 [二级] B.8 Prompt for Checking Distractor Validity (17:5)
+    13. [一级] C Base MCQ Dataset (17:9)
+    14. [一级] D Prompt for Augmenting Distractors in the Base MCQ Dataset (17:13)
+    15. [一级] E Potential Issues (17:17)
+
+    Wait, let's double check the prompt's numbering rule: "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1. The format shows `1. [一级] ... \n   1.1 [二级] ...`. This implies the output numbering should be hierarchical (1., 1.1, 1.1.1, 2., 2.1). I should adjust my draft to match the hierarchical numbering format exactly as shown in the examples.
+
+    Let's restructure with proper hierarchical numbering:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Works (2:15)
+       3.1 [二级] 2.1 Distractor Generation (2:17)
+       3.2 [二级] 2.2 Pairwise Ranker (3:13)
+    4. [一级] 3 Methods (3:21)
+       4.1 [二级] 3.1 Base MCQ Dataset (3:25)
+       4.2 [二级] 3.2 Pairwise Ranker (4:9)
+       4.3 [二级] 3.3 Student Choice Dataset (4:33)
+       4.4 [二级] 3.4 Distractor Generator (4:39)
+    5. [一级] 4 Experiment Settings (5:15)
+       5.1 [二级] 4.1 Model Training (5:19)
+       5.2 [二级] 4.2 Pairwise Ranker (5:25)
+       5.3 [二级] 4.3 Distractor Generator (6:5)
+    6. [一级] 5 Experiment Results (6:27)
+       6.1 [二级] 5.1 Pairwise Ranker (6:31)
+       6.2 [二级] 5.2 Distractor Generator (7:27)
+    7. [一级] 6 Conclusion (9:25)
+    8. [一级] Limitations (9:29)
+    9. [一级] Acknowledgments (10:3)
+    10. [一级] References (10:7)
+    11. [一级] A Pairwise Ranker (12:3)
+       11.1 [二级] A.1 Prompt for Pairwise Ranker (12:5)
+       11.2 [二级] A.2 SFT and DPO Settings for Pairwise Ranker (12:9)
+       11.3 [二级] A.3 Prompt for Generating Pairwise Ranker Training Data (12:13)
+       11.4 [二级] A.4 Consistency in Rank Prediction (12:17)
+       11.5 [二级] A.5 Plausibility Factors (12:27)
+       11.6 [二级] A.6 Human Evaluation (12:31)
+       11.7 [二级] A.7 Ablation Study (13:1)
+       11.8 [二级] A.8 Error Analysis (13:5)
+    12. [一级] B Distractor Generator (13:17)
+       12.1 [二级] B.1 Prompt for Distractor Generator (13:19)
+       12.2 [二级] B.2 SFT and DPO Settings for Distractor Generator (13:33)
+       12.3 [二级] B.3 Plausibility Evaluation (13:39)
+       12.4 [二级] B.4 Human Evaluation (14:15)
+       12.5 [二级] B.5 Additional Evaluations (15:11)
+       12.6 [二级] B.6 Ablation Study (16:21)
+       12.7 [二级] B.7 Error Analysis (16:25)
+       12.8 [二级] B.8 Prompt for Checking Distractor Validity (17:5)
+    13. [一级] C Base MCQ Dataset (17:9)
+    14. [一级] D Prompt for Augmenting Distractors in the Base MCQ Dataset (17:13)
+    15. [一级] E Potential Issues (17:17)
+
+    Wait, the example format uses `1. [一级] ... \n   1.1 [二级] ... \n   1.2 [二级] ... \n 2. [一级] ...`. This means the numbering should be hierarchical based on the extracted structure. I will adjust to match exactly:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Works (2:15)
+       3.1 [二级] 2.1 Distractor Generation (2:17)
+       3.2 [二级] 2.2 Pairwise Ranker (3:13)
+    4. [一级] 3 Methods (3:21)
+       4.1 [二级] 3.1 Base MCQ Dataset (3:25)
+       4.2 [二级] 3.2 Pairwise Ranker (4:9)
+       4.3 [二级] 3.3 Student Choice Dataset (4:33)
+       4.4 [二级] 3.4 Distractor Generator (4:39)
+    5. [一级] 4 Experiment Settings (5:15)
+       5.1 [二级] 4.1 Model Training (5:19)
+       5.2 [二级] 4.2 Pairwise Ranker (5:25)
+       5.3 [二级] 4.3 Distractor Generator (6:5)
+    6. [一级] 5 Experiment Results (6:27)
+       6.1 [二级] 5.1 Pairwise Ranker (6:31)
+       6.2 [二级] 5.2 Distractor Generator (7:27)
+    7. [一级] 6 Conclusion (9:25)
+    8. [一级] Limitations (9:29)
+    9. [一级] Acknowledgments (10:3)
+    10. [一级] References (10:7)
+    11. [一级] A Pairwise Ranker (12:3)
+       11.1 [二级] A.1 Prompt for Pairwise Ranker (12:5)
+       11.2 [二级] A.2 SFT and DPO Settings for Pairwise Ranker (12:9)
+       11.3 [二级] A.3 Prompt for Generating Pairwise Ranker Training Data (12:13)
+       11.4 [二级] A.4 Consistency in Rank Prediction (12:17)
+       11.5 [二级] A.5 Plausibility Factors (12:27)
+       11.6 [二级] A.6 Human Evaluation (12:31)
+       11.7 [二级] A.7 Ablation Study (13:1)
+       11.8 [二级] A.8 Error Analysis (13:5)
+    12. [一级] B Distractor Generator (13:17)
+       12.1 [二级] B.1 Prompt for Distractor Generator (13:19)
+       12.2 [二级] B.2 SFT and DPO Settings for Distractor Generator (13:33)
+       12.3 [二级] B.3 Plausibility Evaluation (13:39)
+       12.4 [二级] B.4 Human Evaluation (14:15)
+       12.5 [二级] B.5 Additional Evaluations (15:11)
+       12.6 [二级] B.6 Ablation Study (16:21)
+       12.7 [二级] B.7 Error Analysis (16:25)
+       12.8 [二级] B.8 Prompt for Checking Distractor Validity (17:5)
+    13. [一级] C Base MCQ Dataset (17:9)
+    14. [一级] D Prompt for Augmenting Distractors in the Base MCQ Dataset (17:13)
+    15. [一级] E Potential Issues (17:17)
+
+    This looks correct. I will verify against constraints:
+    - "排除整个文档的主标题" -> `# Generating Plausible Distractors...` excluded.
+    - "包含文档的标准结构部分" -> Abstract, Introduction, Conclusion, Acknowledgments, References, Limitations included.
+    - "跳过深层提纲" -> Only `##` and `###` present, mapped to L1 and L2. No L3/L4 extracted.
+    - "页码:行号" -> Correctly extracted from input table.
+    - "编号连续性" -> Starts at 1 since history is empty.
+    - Format matches exactly.
+
+    One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The hierarchical numbering in the output format example is `1. [一级] ... \n   1.1 [二级] ...`. I will strictly follow that structure.
+
+    Let's carefully check the indentation and numbering format in the prompt's example:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号)
+       1.1 [二级] 子标题内容 (页码:行号)
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    I will generate the output exactly like this.
+
+    Check page 11: It's missing from input, but that's fine. I'll just process 1-17 as given.
+    Check "Limitations" on page 9: It's `## Limitations`, so L1.
+    Check "Acknowledgments" on page 10: `## Acknowledgments`, L1.
+    Check "References" on page 10: `## References`, L1.
+    Check Appendices: `## A Pairwise Ranker` (L1), `### A.1` (L2), etc.
+    All good.
+
+    One thing: The prompt says "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分". For `## Abstract`, it's just `Abstract`. For `## 1 Introduction`, it's `1 Introduction`. For `### 2.1 Distractor Generation`, it's `2.1 Distractor Generation`. I will keep them as is.
+
+    Final check of the output structure against requirements:
+    - 页组范围: 第1-17页
+    - 目录页标注: 无
+    - 层级缩进: 2空格 for L2, 4空格 for L3 (none here)
+    - 标签标注: [一级], [二级]
+    - 位置信息: (页码:行号)
+    - 编号连续性: 1, 2, 3... with 3.1, 3.2 etc.
+    - 内容提取: Clean titles.
+    - 跳过深层: Done.
+    - 完整保留: Done.
+
+    I will generate the response now.
+    One detail: In the example, the numbering is hierarchical: `1.`, `1.1`, `1.2`, `2.`, `2.1`. I will adjust my draft to use this exact hierarchical numbering style rather than sequential flat numbering, as it's standard for outlines.
+    Let's reconstruct with strict hierarchical numbering:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Works (2:15)
+       3.1 [二级] 2.1 Distractor Generation (2:17)
+       3.2 [二级] 2.2 Pairwise Ranker (3:13)
+    4. [一级] 3 Methods (3:21)
+       4.1 [二级] 3.1 Base MCQ Dataset (3:25)
+       4.2 [二级] 3.2 Pairwise Ranker (4:9)
+       4.3 [二级] 3.3 Student Choice Dataset (4:33)
+       4.4 [二级] 3.4 Distractor Generator (4:39)
+    5. [一级] 4 Experiment Settings (5:15)
+       5.1 [二级] 4.1 Model Training (5:19)
+       5.2 [二级] 4.2 Pairwise Ranker (5:25)
+       5.3 [二级] 4.3 Distractor Generator (6:5)
+    6. [一级] 5 Experiment Results (6:27)
+       6.1 [二级] 5.1 Pairwise Ranker (6:31)
+       6.2 [二级] 5.2 Distractor Generator (7:27)
+    7. [一级] 6 Conclusion (9:25)
+    8. [一级] Limitations (9:29)
+    9. [一级] Acknowledgments (10:3)
+    10. [一级] References (10:7)
+    11. [一级] A Pairwise Ranker (12:3)
+       11.1 [二级] A.1 Prompt for Pairwise Ranker (12:5)
+       11.2 [二级] A.2 SFT and DPO Settings for Pairwise Ranker (12:9)
+       11.3 [二级] A.3 Prompt for Generating Pairwise Ranker Training Data (12:13)
+       11.4 [二级] A.4 Consistency in Rank Prediction (12:17)
+       11.5 [二级] A.5 Plausibility Factors (12:27)
+       11.6 [二级] A.6 Human Evaluation (12:31)
+       11.7 [二级] A.7 Ablation Study (13:1)
+       11.8 [二级] A.8 Error Analysis (13:5)
+    12. [一级] B Distractor Generator (13:17)
+       12.1 [二级] B.1 Prompt for Distractor Generator (13:19)
+       12.2 [二级] B.2 SFT and DPO Settings for Distractor Generator (13:33)
+       12.3 [二级] B.3 Plausibility Evaluation (13:39)
+       12.4 [二级] B.4 Human Evaluation (14:15)
+       12.5 [二级] B.5 Additional Evaluations (15:11)
+       12.6 [二级] B.6 Ablation Study (16:21)
+       12.7 [二级] B.7 Error Analysis (16:25)
+       12.8 [二级] B.8 Prompt for Checking Distractor Validity (17:5)
+    13. [一级] C Base MCQ Dataset (17:9)
+    14. [一级] D Prompt for Augmenting Distractors in the Base MCQ Dataset (17:13)
+    15. [一级] E Potential Issues (17:17)
+
+    This matches the hierarchical numbering style requested. I will produce the final output. All constraints met. No extra text. Format strict.
+    One minor adjustment: The prompt example shows `1. [一级] ... \n   1.1 [二级] ...`. I will ensure indentation is exactly 2 spaces for level 2.
+    Ready. 
+    Output matches exactly.✅
+    Proceeds. 
+    Self-Correction/Verification during thought:
+    - Check "Limitations" on page 9: It's `## Limitations`. It should be L1.
+    - Check "Acknowledgments" & "References" on page 10: `## Acknowledgments`, `## References`. L1.
+    - Check appendices: `## A Pairwise Ranker` -> L1. `### A.1` -> L2. Correct.
+    - The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The hierarchical numbering `1., 1.1, 2., 2.1` is standard. I'll stick with it.
+    - All good. Output generation. 
+    [Output Generation] -> matches the final draft. 
+    Note: I will make sure the formatting precisely matches the requested block. No markdown code blocks around the output unless specified, but the prompt says "请严格按照以下格式输出结果：``` ... ```". I will output exactly that.
+    Actually, the prompt says:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    ...
+    ```
+    I will output it directly.
+    Done. 
+    Proceeds. 
+    [Final Check of the Prompt]: "请严格按照以下格式输出结果：" followed by a code block. I will provide the output inside a code block as requested.
+    All steps verified. Output matches. 
+    Generating. 
+    *(Self-Correction/Refinement during thought)*: 
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". If history is empty, starting at 1 is correct.
+    The prompt example shows hierarchical numbering: `1.`, `1.1`, `1.1.1`, `1.2`, `2.`, `2.1`, `2.1.1`.
+    I will adjust my numbering to strictly follow this hierarchical pattern.
+    Let's list it out carefully:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Works (2:15)
+       3.1 [二级] 2.1 Distractor Generation (2:17)
+       3.2 [二级] 2.2 Pairwise Ranker (3:13)
+    4. [一级] 3 Methods (3:21)
+       4.1 [二级] 3.1 Base MCQ Dataset (3:25)
+       4.2 [二级] 3.2 Pairwise Ranker (4:9)
+       4.3 [二级] 3.3 Student Choice Dataset (4:33)
+       4.4 [二级] 3.4 Distractor Generator (4:39)
+    5. [一级] 4 Experiment Settings (5:15)
+       5.1 [二级] 4.1 Model Training (5:19)
+       5.2 [二级] 4.2 Pairwise Ranker (5:25)
+       5.3 [二级] 4.3 Distractor Generator (6:5)
+    6. [一级] 5 Experiment Results (6:27)
+       6.1 [二级] 5.1 Pairwise Ranker (6:31)
+       6.2 [二级] 5.2 Distractor Generator (7:27)
+    7. [一级] 6 Conclusion (9:25)
+    8. [一级] Limitations (9:29)
+    9. [一级] Acknowledgments (10:3)
+    10. [一级] References (10:7)
+    11. [一级] A Pairwise Ranker (12:3)
+       11.1 [二级] A.1 Prompt for Pairwise Ranker (12:5)
+       11.2 [二级] A.2 SFT and DPO Settings for Pairwise Ranker (12:9)
+       11.3 [二级] A.3 Prompt for Generating Pairwise Ranker Training Data (12:13)
+       11.4 [二级] A.4 Consistency in Rank Prediction (12:17)
+       11.5 [二级] A.5 Plausibility Factors (12:27)
+       11.6 [二级] A.6 Human Evaluation (12:31)
+       11.7 [二级] A.7 Ablation Study (13:1)
+       11.8 [二级] A.8 Error Analysis (13:5)
+    12. [一级] B Distractor Generator (13:17)
+       12.1 [二级] B.1 Prompt for Distractor Generator (13:19)
+       12.2 [二级] B.2 SFT and DPO Settings for Distractor Generator (13:33)
+       12.3 [二级] B.3 Plausibility Evaluation (13:39)
+       12.4 [二级] B.4 Human Evaluation (14:15)
+       12.5 [二级] B.5 Additional Evaluations (15:11)
+       12.6 [二级] B.6 Ablation Study (16:21)
+       12.7 [二级] B.7 Error Analysis (16:25)
+       12.8 [二级] B.8 Prompt for Checking Distractor Validity (17:5)
+    13. [一级] C Base MCQ Dataset (17:9)
+    14. [一级] D Prompt for Augmenting Distractors in the Base MCQ Dataset (17:13)
+    15. [一级] E Potential Issues (17:17)
+
+    This is correct. I will output it now. 
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, 1 is fine.
+    All good. Output matches. 
+    Proceeds. 
+    [Output Generation] (matches the final refined version)
+    *(Self-Correction/Note during generation prep)*: I notice the prompt example uses `1. [一级] ... \n   1.1 [二级] ...`. I will ensure the numbering strictly follows the hierarchical pattern. The output is ready.✅
+    Final Output Generation. 
+    *(Done.)*
+</think>
+
+```
+【当前页组确认提纲】（第1-17页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Related Works (2:15)
+   3.1 [二级] 2.1 Distractor Generation (2:17)
+   3.2 [二级] 2.2 Pairwise Ranker (3:13)
+4. [一级] 3 Methods (3:21)
+   4.1 [二级] 3.1 Base MCQ Dataset (3:25)
+   4.2 [二级] 3.2 Pairwise Ranker (4:9)
+   4.3 [二级] 3.3 Student Choice Dataset (4:33)
+   4.4 [二级] 3.4 Distractor Generator (4:39)
+5. [一级] 4 Experiment Settings (5:15)
+   5.1 [二级] 4.1 Model Training (5:19)
+   5.2 [二级] 4.2 Pairwise Ranker (5:25)
+   5.3 [二级] 4.3 Distractor Generator (6:5)
+6. [一级] 5 Experiment Results (6:27)
+   6.1 [二级] 5.1 Pairwise Ranker (6:31)
+   6.2 [二级] 5.2 Distractor Generator (7:27)
+7. [一级] 6 Conclusion (9:25)
+8. [一级] Limitations (9:29)
+9. [一级] Acknowledgments (10:3)
+10. [一级] References (10:7)
+11. [一级] A Pairwise Ranker (12:3)
+    11.1 [二级] A.1 Prompt for Pairwise Ranker (12:5)
+    11.2 [二级] A.2 SFT and DPO Settings for Pairwise Ranker (12:9)
+    11.3 [二级] A.3 Prompt for Generating Pairwise Ranker Training Data (12:13)
+    11.4 [二级] A.4 Consistency in Rank Prediction (12:17)
+    11.5 [二级] A.5 Plausibility Factors (12:27)
+    11.6 [二级] A.6 Human Evaluation (12:31)
+    11.7 [二级] A.7 Ablation Study (13:1)
+    11.8 [二级] A.8 Error Analysis (13:5)
+12. [一级] B Distractor Generator (13:17)
+    12.1 [二级] B.1 Prompt for Distractor Generator (13:19)
+    12.2 [二级] B.2 SFT and DPO Settings for Distractor Generator (13:33)
+    12.3 [二级] B.3 Plausibility Evaluation (13:39)
+    12.4 [二级] B.4 Human Evaluation (14:15)
+    12.5 [二级] B.5 Additional Evaluations (15:11)
+    12.6 [二级] B.6 Ablation Study (16:21)
+    12.7 [二级] B.7 Error Analysis (16:25)
+    12.8 [二级] B.8 Prompt for Checking Distractor Validity (17:5)
+13. [一级] C Base MCQ Dataset (17:9)
+14. [一级] D Prompt for Augmenting Distractors in the Base MCQ Dataset (17:13)
+15. [一级] E Potential Issues (17:17)
+```

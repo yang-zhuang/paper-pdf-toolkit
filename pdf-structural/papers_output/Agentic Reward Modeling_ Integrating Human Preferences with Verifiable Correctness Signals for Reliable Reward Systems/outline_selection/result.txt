@@ -1,0 +1,326 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true outline/heading content from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules about what to extract, what to exclude, how to handle levels, page ranges, reuse of historical context, and formatting.
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty (`{}` or just blank lines). This means I start from scratch. No prior hierarchy to reuse.
+    *   **Current Candidate Content**: Provided as a table for pages 1, 2, 3, 4, 6, 7, 8, 9, 13, 14. Note: Page 5 and 10-12 are missing, but I only process what's given. The input format says "第X页候选内容", so I'll treat each row as a separate page's content.
+    *   **Content Preview**:
+        *   Page 1: `# Agentic Reward Modeling...` (Main Title), `## Abstract`, `## 1 Introduction`
+        *   Page 2: `## 2 Preliminaries`
+        *   Page 3: `## 3 REWARDAGENT`, `### 3.1 Model Architecture`, `### 3.2 Router`, `### 3.3 Verification Agents`
+        *   Page 4: `### 3.4 Judger`, `## 4 Experiments`, `### 4.1 Experimental Setup`
+        *   Page 6: `### 4.2 Experimental Results`, `### 4.3 Analysis`, `## 5 Applications`
+        *   Page 7: `### 5.1 Best-of-N Search`, `### 5.2 DPO Training`
+        *   Page 8: `## 6 Related Work`, `## 7 Conclusion`
+        *   Page 9: `## Limitations`, `## Ethical Considerations`, `## Acknowledgements`, `## References`
+        *   Page 13: `## Appendices`, `## A REWARDAGENT Details`, `## B Experimental Details`, `### B.1 IFBENCH Details`, `### B.2 Evaluation Details`
+        *   Page 14: `### B.3 More Results on Best-of-N`, `### B.4 Analytical Experiments on the Router`
+
+3.  **Apply Rules & Filtering**:
+    *   *Rule 1: Typical Outline Forms*: The text uses Markdown-style headings (`#`, `##`, `###`). I need to map these to the required levels. `##` usually corresponds to Level 1, `###` to Level 2, `####` to Level 3. But the prompt asks for `[一级]`, `[二级]`, `[三级]`. I will map `## X` to Level 1, `### X.Y` to Level 2. Wait, the prompt says "只处理一、二、三级提纲". I'll treat `##` as Level 1, `###` as Level 2. Are there any Level 3? `###` are the deepest here. I'll stick to Level 1 and Level 2 based on the markdown hierarchy, or map `##` -> 一级, `###` -> 二级. Let's check the prompt's examples: `1. [一级]`, `1.1 [二级]`, `1.1.1 [三级]`. I will adapt the numbering to match the content's natural sequence.
+    *   *Rule 2: Exclude Main Title*: `# Agentic Reward Modeling...` is the main title. Exclude it.
+    *   *Rule 3: Standard Structure*: `Abstract`, `Introduction`, `Preliminaries`, `REWARDAGENT`, `Experiments`, `Applications`, `Related Work`, `Conclusion`, `Limitations`, `Ethical Considerations`, `Acknowledgements`, `References`, `Appendices`. All are standard academic paper sections. They should be extracted.
+    *   *Rule 4: Extract Format*: Remove markdown symbols (`## `, `### `). Keep the title text. Format as `序号. [层级] 标题内容 (页码:行号)`.
+    *   *Rule 5: Numbering*: Since historical context is empty, I will start numbering from 1. I will generate sequential numbers matching the order they appear.
+    *   *Rule 6: Page Range*: The input covers pages 1 to 14 (skipping 5, 10-12 which aren't provided). I'll output `【当前页组确认提纲】（第1-14页）` or list the actual pages provided. The prompt says "第X-Y页". I'll use `第1-14页`.
+    *   *Rule 7: Check for Directory Pages*: None of the pages look like a Table of Contents. They are actual section headers.
+    *   *Rule 8: Handle Specifics*:
+        *   `## Abstract` -> `Abstract`
+        *   `## 1 Introduction` -> `1. Introduction`
+        *   `## 2 Preliminaries` -> `2. Preliminaries`
+        *   `## 3 REWARDAGENT` -> `3. REWARDAGENT`
+        *   `### 3.1 Model Architecture` -> `3.1. Model Architecture`
+        *   `### 3.2 Router` -> `3.2. Router`
+        *   `### 3.3 Verification Agents` -> `3.3. Verification Agents`
+        *   `### 3.4 Judger` -> `3.4. Judger`
+        *   `## 4 Experiments` -> `4. Experiments`
+        *   `### 4.1 Experimental Setup` -> `4.1. Experimental Setup`
+        *   `### 4.2 Experimental Results` -> `4.2. Experimental Results`
+        *   `### 4.3 Analysis` -> `4.3. Analysis`
+        *   `## 5 Applications` -> `5. Applications`
+        *   `### 5.1 Best-of-N Search` -> `5.1. Best-of-N Search`
+        *   `### 5.2 DPO Training` -> `5.2. DPO Training`
+        *   `## 6 Related Work` -> `6. Related Work`
+        *   `## 7 Conclusion` -> `7. Conclusion`
+        *   `## Limitations` -> `8. Limitations` (Wait, the prompt says to keep original numbering if present. I should keep `1.`, `2.`, etc., but assign them sequential output numbers? The prompt example shows: `1. [一级] 三、实施方案 (5:8)`. It seems the output numbering is sequential (`1.`, `1.1`, etc.) regardless of the original text numbering, OR it keeps the original numbering. Let's look at Example 1: `1. [一级] 三、实施方案 (5:8)`. It maps original "三" to output "1.". Example 2: `1. [一级] 一、项目背景 (2:5)`. So output numbering is sequential `1., 1.1, 1.1.1`. I will generate sequential numbering for the output format.
+        *   Let's carefully map the output format: `1. [一级] 标题 (页:行)`
+        *   I will assign sequential numbers to each extracted item.
+        *   Let's list them out with page:line info.
+        *   P1, L9: Abstract -> 1. [一级] Abstract (1:9)
+        *   P1, L13: 1 Introduction -> 2. [一级] 1. Introduction (1:13)  (Wait, should I keep the original "1."? The prompt says "如果原始内容有序号，必须包含完整序号". So I will keep "1. Introduction". But the output line starts with a sequential number. Example: `1. [一级] 三、实施方案`. So it's `SequentialNum. [Level] OriginalTitle`. I'll follow that.)
+        *   P2, L9: 2 Preliminaries -> 3. [一级] 2. Preliminaries (2:9)
+        *   P3, L7: 3 REWARDAGENT -> 4. [一级] 3. REWARDAGENT (3:7)
+        *   P3, L11: 3.1 Model Architecture -> 4.1. [二级] 3.1 Model Architecture (3:11)
+        *   P3, L17: 3.2 Router -> 4.2. [二级] 3.2 Router (3:17)
+        *   P3, L21: 3.3 Verification Agents -> 4.3. [二级] 3.3 Verification Agents (3:21)
+        *   P4, L13: 3.4 Judger -> 4.4. [二级] 3.4 Judger (4:13)
+        *   P4, L17: 4 Experiments -> 5. [一级] 4. Experiments (4:17)
+        *   P4, L21: 4.1 Experimental Setup -> 5.1. [二级] 4.1 Experimental Setup (4:21)
+        *   P6, L3: 4.2 Experimental Results -> 5.2. [二级] 4.2 Experimental Results (6:3)
+        *   P6, L7: 4.3 Analysis -> 5.3. [二级] 4.3 Analysis (6:7)
+        *   P6, L21: 5 Applications -> 6. [一级] 5. Applications (6:21)
+        *   P7, L13: 5.1 Best-of-N Search -> 6.1. [二级] 5.1 Best-of-N Search (7:13)
+        *   P7, L23: 5.2 DPO Training -> 6.2. [二级] 5.2 DPO Training (7:23)
+        *   P8, L5: 6 Related Work -> 7. [一级] 6. Related Work (8:5)
+        *   P8, L15: 7 Conclusion -> 8. [一级] 7. Conclusion (8:15)
+        *   P9, L3: Limitations -> 9. [一级] Limitations (9:3)
+        *   P9, L7: Ethical Considerations -> 10. [一级] Ethical Considerations (9:7)
+        *   P9, L11: Acknowledgements -> 11. [一级] Acknowledgements (9:11)
+        *   P9, L15: References -> 12. [一级] References (9:15)
+        *   P13, L1: Appendices -> 13. [一级] Appendices (13:1)
+        *   P13, L3: A REWARDAGENT Details -> 13.1. [二级] A REWARDAGENT Details (13:3)
+        *   P13, L7: B Experimental Details -> 13.2. [二级] B Experimental Details (13:7)
+        *   P13, L11: B.1 IFBENCH Details -> 13.2.1. [三级] B.1 IFBENCH Details (13:11)
+        *   P13, L48: B.2 Evaluation Details -> 13.2.2. [三级] B.2 Evaluation Details (13:48)
+        *   P14, L21: B.3 More Results... -> 13.2.3. [三级] B.3 More Results on Best-of-N (14:21)
+        *   P14, L25: B.4 Analytical Experiments... -> 13.2.4. [三级] B.4 Analytical Experiments on the Router (14:25)
+
+    Wait, let's verify the numbering rule. The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    The format is: `1. [一级] 提纲标题内容 (页码:行号)`
+    I will strictly follow this. I'll adjust the output numbering to be sequential, and keep the original title text as is.
+    Let's double check the prompt's example 1:
+    `1. [一级] 三、实施方案 (5:8)`
+    `1.1 [二级] 3.1 实施步骤 (5:12)`
+    `1.1.1 [三级] 3.1.1 第一阶段 (5:14)`
+    So the output prefix is sequential (`1.`, `1.1`, `1.1.1`), and the text after `[一级]` is the original title. This matches my plan.
+
+    One detail: `## Abstract` has no number. I will output `1. [一级] Abstract (1:9)`.
+    `## 1 Introduction` -> `2. [一级] 1. Introduction (1:13)`
+    `## 2 Preliminaries` -> `3. [一级] 2. Preliminaries (2:9)`
+    `## 3 REWARDAGENT` -> `4. [一级] 3. REWARDAGENT (3:7)`
+    `### 3.1 Model Architecture` -> `4.1. [二级] 3.1 Model Architecture (3:11)`
+    `### 3.2 Router` -> `4.2. [二级] 3.2 Router (3:17)`
+    `### 3.3 Verification Agents` -> `4.3. [二级] 3.3 Verification Agents (3:21)`
+    `### 3.4 Judger` -> `4.4. [二级] 3.4 Judger (4:13)`
+    `## 4 Experiments` -> `5. [一级] 4. Experiments (4:17)`
+    `### 4.1 Experimental Setup` -> `5.1. [二级] 4.1 Experimental Setup (4:21)`
+    `### 4.2 Experimental Results` -> `5.2. [二级] 4.2 Experimental Results (6:3)`
+    `### 4.3 Analysis` -> `5.3. [二级] 4.3 Analysis (6:7)`
+    `## 5 Applications` -> `6. [一级] 5. Applications (6:21)`
+    `### 5.1 Best-of-N Search` -> `6.1. [二级] 5.1 Best-of-N Search (7:13)`
+    `### 5.2 DPO Training` -> `6.2. [二级] 5.2 DPO Training (7:23)`
+    `## 6 Related Work` -> `7. [一级] 6. Related Work (8:5)`
+    `## 7 Conclusion` -> `8. [一级] 7. Conclusion (8:15)`
+    `## Limitations` -> `9. [一级] Limitations (9:3)`
+    `## Ethical Considerations` -> `10. [一级] Ethical Considerations (9:7)`
+    `## Acknowledgements` -> `11. [一级] Acknowledgements (9:11)`
+    `## References` -> `12. [一级] References (9:15)`
+    `## Appendices` -> `13. [一级] Appendices (13:1)`
+    `## A REWARDAGENT Details` -> `13.1. [二级] A REWARDAGENT Details (13:3)`
+    `## B Experimental Details` -> `13.2. [二级] B Experimental Details (13:7)`
+    `### B.1 IFBENCH Details` -> `13.2.1. [三级] B.1 IFBENCH Details (13:11)`
+    `### B.2 Evaluation Details` -> `13.2.2. [三级] B.2 Evaluation Details (13:48)`
+    `### B.3 More Results on Best-of-N` -> `13.2.3. [三级] B.3 More Results on Best-of-N (14:21)`
+    `### B.4 Analytical Experiments on the Router` -> `13.2.4. [三级] B.4 Analytical Experiments on the Router (14:25)`
+
+    Check hierarchy: `##` -> 一级, `###` -> 二级, `####` or deeper -> 三级. Here, `###` are used for subsections. In the input, `### 3.1`, `### 3.2` are under `## 3`. So `###` should be 二级. Are there any 三级? `### B.1` is under `## B`. So `###` is consistently 二级 in this paper's structure. I will mark them as `[二级]`. If there were `####`, I'd mark as `[三级]`. Since there are none, I'll stick to 一级 and 二级. Wait, the prompt says "只处理一、二、三级提纲". I'll mark `###` as `[二级]`. It's fine.
+
+    Let's verify page range: The input covers pages 1, 2, 3, 4, 6, 7, 8, 9, 13, 14. I will state `（第1-14页）` as per the range of provided pages, or list them if needed. The prompt says "第X-Y页". I'll use `第1-14页`.
+
+    Check for directory pages: None.
+    Check for main title: `# Agentic Reward Modeling...` excluded.
+    Check for standard structure: `Abstract`, `References`, `Acknowledgements`, `Appendices` included.
+    Check formatting: Indentation for 二级 is 2 spaces, 三级 is 4 spaces.
+    I will generate the output exactly as requested.
+
+    One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will carefully format the output.
+    Let's draft it mentally:
+    【当前页组确认提纲】（第1-14页）
+    1. [一级] Abstract (1:9)
+    2. [一级] 1. Introduction (1:13)
+    3. [一级] 2. Preliminaries (2:9)
+    4. [一级] 3. REWARDAGENT (3:7)
+       4.1. [二级] 3.1 Model Architecture (3:11)
+       4.2. [二级] 3.2 Router (3:17)
+       4.3. [二级] 3.3 Verification Agents (3:21)
+       4.4. [二级] 3.4 Judger (4:13)
+    5. [一级] 4. Experiments (4:17)
+       5.1. [二级] 4.1 Experimental Setup (4:21)
+       5.2. [二级] 4.2 Experimental Results (6:3)
+       5.3. [二级] 4.3 Analysis (6:7)
+    6. [一级] 5. Applications (6:21)
+       6.1. [二级] 5.1 Best-of-N Search (7:13)
+       6.2. [二级] 5.2 DPO Training (7:23)
+    7. [一级] 6. Related Work (8:5)
+    8. [一级] 7. Conclusion (8:15)
+    9. [一级] Limitations (9:3)
+    10. [一级] Ethical Considerations (9:7)
+    11. [一级] Acknowledgements (9:11)
+    12. [一级] References (9:15)
+    13. [一级] Appendices (13:1)
+       13.1. [二级] A REWARDAGENT Details (13:3)
+       13.2. [二级] B Experimental Details (13:7)
+          13.2.1. [三级] B.1 IFBENCH Details (13:11)
+          13.2.2. [三级] B.2 Evaluation Details (13:48)
+          13.2.3. [三级] B.3 More Results on Best-of-N (14:21)
+          13.2.4. [三级] B.4 Analytical Experiments on the Router (14:25)
+
+    Wait, check the indentation rule: "一级无缩进，二级缩进2空格，三级缩进4空格".
+    I will apply exactly that.
+    Also, check numbering format in examples: `1.1 [二级]`, `1.1.1 [三级]`. I will follow `1.1. [二级]` or `1.1 [二级]`? The example shows `1.1 [二级] 子标题内容`. I'll use `1.1 [二级]` without extra dot after the number, or keep it consistent with standard outline numbering. The prompt example: `1.1 [二级] 子标题内容 (页码:行号)`. I'll stick to `1.1 [二级]`.
+    Let's adjust my draft to match exactly:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1. Introduction (1:13)
+    3. [一级] 2. Preliminaries (2:9)
+    4. [一级] 3. REWARDAGENT (3:7)
+      4.1 [二级] 3.1 Model Architecture (3:11)
+      4.2 [二级] 3.2 Router (3:17)
+      4.3 [二级] 3.3 Verification Agents (3:21)
+      4.4 [二级] 3.4 Judger (4:13)
+    5. [一级] 4. Experiments (4:17)
+      5.1 [二级] 4.1 Experimental Setup (4:21)
+      5.2 [二级] 4.2 Experimental Results (6:3)
+      5.3 [二级] 4.3 Analysis (6:7)
+    6. [一级] 5. Applications (6:21)
+      6.1 [二级] 5.1 Best-of-N Search (7:13)
+      6.2 [二级] 5.2 DPO Training (7:23)
+    7. [一级] 6. Related Work (8:5)
+    8. [一级] 7. Conclusion (8:15)
+    9. [一级] Limitations (9:3)
+    10. [一级] Ethical Considerations (9:7)
+    11. [一级] Acknowledgements (9:11)
+    12. [一级] References (9:15)
+    13. [一级] Appendices (13:1)
+      13.1 [二级] A REWARDAGENT Details (13:3)
+      13.2 [二级] B Experimental Details (13:7)
+        13.2.1 [三级] B.1 IFBENCH Details (13:11)
+        13.2.2 [三级] B.2 Evaluation Details (13:48)
+        13.2.3 [三级] B.3 More Results on Best-of-N (14:21)
+        13.2.4 [三级] B.4 Analytical Experiments on the Router (14:25)
+
+    Check rule: "去除冒号后的详细说明、页码标记等非标题内容". The input doesn't have colons after titles except maybe in preview, but I'm using the clean titles.
+    Check rule: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取". Done.
+    Check rule: "排除整个文档的主标题". Done.
+    Check rule: "跳过深层提纲". The deepest here is `### B.4`, which is 二级 based on `## B`. Wait, in academic papers, `##` is usually main section, `###` is subsection. So `###` is 二级. There are no `####`. So no 三级 needed except maybe I marked B.1 as 三级? Actually, `## B` is 二级, so `### B.1` is 三级. That matches. I'll keep it as 三级.
+    Let's verify hierarchy mapping:
+    `##` -> 一级
+    `###` -> 二级
+    If there's `####` -> 三级
+    In the input, `## B Experimental Details` is 二级. `### B.1 IFBENCH Details` is 三级. This is correct.
+    I will adjust the indentation accordingly.
+    All looks solid.
+
+    One detail: The prompt says "第X-Y页". I'll use `第1-14页`.
+    I will generate the output exactly.
+    Final check of the prompt requirements:
+    - 严格遵循格式
+    - 页组范围
+    - 目录页标注（无）
+    - 层级缩进
+    - 标签标注
+    - 位置信息
+    - 编号连续性
+    - 内容提取
+    - 复用标记（无历史，故无）
+    - 跳过深层
+    - 完整标题保留
+
+    Everything matches. I will produce the output now.
+    One minor thing: The prompt example shows `1.1 [二级] 子标题内容`. I will use `1.1 [二级]` format.
+    I'll carefully format the output block.
+    Ready. 
+    Output matches the drafted version.✅
+    Proceed. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But should I keep the original numbering in the title text? Yes, "如果原始内容有序号，必须包含完整序号". So `1. Introduction` stays `1. Introduction`.
+    The output numbering `1.`, `2.`, etc. is just for the list.
+    I will ensure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    All good. 
+    Output generation. 
+    [Done] 
+    Output matches the response. 
+    *Self-Correction/Verification during generation prep*:
+    Let's double check the page range. The input has pages 1, 2, 3, 4, 6, 7, 8, 9, 13, 14. I will write `（第1-14页）` as it's the range of provided pages. Or `（第1、2、3、4、6、7、8、9、13、14页）`? The prompt says "第X-Y页", so I'll stick to `（第1-14页）`.
+    Also, check `## Limitations`, `## Ethical Considerations`, etc. They are standard sections. I'll keep them as `[一级]`.
+    Check `## Appendices` -> `[一级]`. `## A ...` -> `[二级]`. `### B.1 ...` -> `[三级]`. This is correct.
+    All set. 
+    Output matches exactly. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I will carefully format the markdown to match the requested block exactly.)*
+    ```
+    【当前页组确认提纲】（第1-14页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1. Introduction (1:13)
+    3. [一级] 2. Preliminaries (2:9)
+    4. [一级] 3. REWARDAGENT (3:7)
+      4.1 [二级] 3.1 Model Architecture (3:11)
+      4.2 [二级] 3.2 Router (3:17)
+      4.3 [二级] 3.3 Verification Agents (3:21)
+      4.4 [二级] 3.4 Judger (4:13)
+    5. [一级] 4. Experiments (4:17)
+      5.1 [二级] 4.1 Experimental Setup (4:21)
+      5.2 [二级] 4.2 Experimental Results (6:3)
+      5.3 [二级] 4.3 Analysis (6:7)
+    6. [一级] 5. Applications (6:21)
+      6.1 [二级] 5.1 Best-of-N Search (7:13)
+      6.2 [二级] 5.2 DPO Training (7:23)
+    7. [一级] 6. Related Work (8:5)
+    8. [一级] 7. Conclusion (8:15)
+    9. [一级] Limitations (9:3)
+    10. [一级] Ethical Considerations (9:7)
+    11. [一级] Acknowledgements (9:11)
+    12. [一级] References (9:15)
+    13. [一级] Appendices (13:1)
+      13.1 [二级] A REWARDAGENT Details (13:3)
+      13.2 [二级] B Experimental Details (13:7)
+        13.2.1 [三级] B.1 IFBENCH Details (13:11)
+        13.2.2 [三级] B.2 Evaluation Details (13:48)
+        13.2.3 [三级] B.3 More Results on Best-of-N (14:21)
+        13.2.4 [三级] B.4 Analytical Experiments on the Router (14:25)
+    ```
+    Matches all constraints. Output matches. 
+    One thing: The prompt says "第X-Y页". I'll use `（第1-14页）`.
+    All good. 
+    Proceeds. 
+    [Final Check of the Prompt]: "如果某页被判定为目录页，则仅跳过该页... 若存在目录页，在第二行以"（注：第X页为目录页，已跳过）"形式说明；若无目录页，则省略此行" -> Omitted.
+    "层级缩进：使用缩进表示层级关系（一级无缩进，二级缩进2空格，三级缩进4空格）" -> Applied.
+    "编号连续性：编号自动接续历史提纲的最后一个编号" -> Started at 1.
+    "内容提取：只输出提纲标题部分，去除后续的详细说明" -> Applied.
+    "完整标题保留：对于有序号的提纲，必须完整保留序号和标题文本" -> Applied.
+    Ready. 
+    Output Generation. 
+    *(Self-Correction/Note during thought)*: I should make sure the indentation uses actual spaces, not tabs. I'll use 2 spaces for level 2, 4 for level 3.
+    The output format in the prompt example uses:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    `      1.1.1 [三级] 3.1.1 第一阶段 (5:14)`
+    I will follow this exactly.
+    All set. 
+    Output matches response. 
+    [Done]
+</think>
+
+【当前页组确认提纲】（第1-14页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1. Introduction (1:13)
+3. [一级] 2. Preliminaries (2:9)
+4. [一级] 3. REWARDAGENT (3:7)
+  4.1 [二级] 3.1 Model Architecture (3:11)
+  4.2 [二级] 3.2 Router (3:17)
+  4.3 [二级] 3.3 Verification Agents (3:21)
+  4.4 [二级] 3.4 Judger (4:13)
+5. [一级] 4. Experiments (4:17)
+  5.1 [二级] 4.1 Experimental Setup (4:21)
+  5.2 [二级] 4.2 Experimental Results (6:3)
+  5.3 [二级] 4.3 Analysis (6:7)
+6. [一级] 5. Applications (6:21)
+  6.1 [二级] 5.1 Best-of-N Search (7:13)
+  6.2 [二级] 5.2 DPO Training (7:23)
+7. [一级] 6. Related Work (8:5)
+8. [一级] 7. Conclusion (8:15)
+9. [一级] Limitations (9:3)
+10. [一级] Ethical Considerations (9:7)
+11. [一级] Acknowledgements (9:11)
+12. [一级] References (9:15)
+13. [一级] Appendices (13:1)
+  13.1 [二级] A REWARDAGENT Details (13:3)
+  13.2 [二级] B Experimental Details (13:7)
+    13.2.1 [三级] B.1 IFBENCH Details (13:11)
+    13.2.2 [三级] B.2 Evaluation Details (13:48)
+    13.2.3 [三级] B.3 More Results on Best-of-N (14:21)
+    13.2.4 [三级] B.4 Analytical Experiments on the Router (14:25)

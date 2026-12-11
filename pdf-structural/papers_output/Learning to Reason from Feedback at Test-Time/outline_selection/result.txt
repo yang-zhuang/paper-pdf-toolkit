@@ -1,0 +1,280 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text, determine its hierarchical levels (1, 2, 3), and output it in a specific format. I need to follow strict rules about what constitutes an outline, how to handle hierarchy, skip directories, exclude main titles, handle standard sections (Abstract, Introduction, etc.), and reuse history if needed.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty. So I start from scratch. The first valid outline item will be `1. [一级] ...`
+    - **Candidate Pages**:
+        - Page 1: `# Learning to Reason from Feedback at Test-Time` (Title), `## Abstract` (Abstract), `## 1 Introduction` (Section 1)
+        - Page 2: `## 2 Feedback-based Test-Time Training`, `### 2.1 The Test-Time Training Task`, `### 2.2 Self-Reflected Feedback`
+        - Page 3: Algorithm text, `## 3 A Learnable Test-Time Optimizer`, `### 3.1 The Learning to Optimize Problem`
+        - Page 4: `### 3.2 A Parameter-Efficient Architecture in The Gradient Space`, `## 4 Experiments`, `### 4.1 Setup`
+        - Page 6: `### 4.2 Test-Time Scaling Results`, `### 4.3 Fine-Tuning Results`
+        - Page 7: `### 4.4 Analysis`
+        - Page 8: Text content, `## 5 Related Work`
+        - Page 9: `## 6 Conclusion`, `## Limitations`, `## Acknowledgments`, `## References`
+        - Page 12: `## A Hyperparameter Settings`
+        - Page 13: `## B Prompts`, `## C Training Curves`, `## D Transferability`
+
+3.  **Apply Rules & Filter Candidates**:
+    - *Rule: Skip Directory Pages*: None explicitly marked as directory. The format is Markdown-style headings (`#`, `##`, `###`).
+    - *Rule: Exclude Main Title*: `# Learning to Reason from Feedback at Test-Time` is the main title. Exclude.
+    - *Rule: Include Standard Sections*: `Abstract` is a standard section. `Introduction` is standard. `Conclusion`, `Limitations`, `Acknowledgments`, `References` are standard.
+    - *Rule: Hierarchy*: The input uses Markdown headings. `##` corresponds to Level 1 in outline terms (since `#` is title). `###` corresponds to Level 2. Wait, the prompt says: "以数字序号开头... 以特定词语开头... 带有明显的层级标记". The input uses `## 1 Introduction`, `### 2.1 ...`. I need to map these to the requested `[一级]`, `[二级]`, `[三级]`.
+    - Let's map Markdown `##` to Level 1, `###` to Level 2. There are no `####` or deeper in the candidates.
+    - Let's list candidates with page:line info:
+        - P1 L9: `## Abstract` -> Abstract
+        - P1 L13: `## 1 Introduction` -> 1 Introduction
+        - P2 L18: `## 2 Feedback-based Test-Time Training` -> 2 Feedback-based Test-Time Training
+        - P2 L20: `### 2.1 The Test-Time Training Task` -> 2.1 The Test-Time Training Task
+        - P2 L32: `### 2.2 Self-Reflected Feedback` -> 2.2 Self-Reflected Feedback
+        - P3 L60: `## 3 A Learnable Test-Time Optimizer` -> 3 A Learnable Test-Time Optimizer
+        - P3 L62: `### 3.1 The Learning to Optimize Problem` -> 3.1 The Learning to Optimize Problem
+        - P4 L9: `### 3.2 A Parameter-Efficient Architecture in The Gradient Space` -> 3.2 A Parameter-Efficient Architecture in The Gradient Space
+        - P4 L39: `## 4 Experiments` -> 4 Experiments
+        - P4 L41: `### 4.1 Setup` -> 4.1 Setup
+        - P6 L7: `### 4.2 Test-Time Scaling Results` -> 4.2 Test-Time Scaling Results
+        - P6 L17: `### 4.3 Fine-Tuning Results` -> 4.3 Fine-Tuning Results
+        - P7 L36: `### 4.4 Analysis` -> 4.4 Analysis
+        - P8 L46: `## 5 Related Work` -> 5 Related Work
+        - P9 L1: `## 6 Conclusion` -> 6 Conclusion
+        - P9 L5: `## Limitations` -> Limitations
+        - P9 L9: `## Acknowledgments` -> Acknowledgments
+        - P9 L13: `## References` -> References
+        - P12 L31: `## A Hyperparameter Settings` -> A Hyperparameter Settings
+        - P13 L9: `## B Prompts` -> B Prompts
+        - P13 L19: `## C Training Curves` -> C Training Curves
+        - P13 L31: `## D Transferability` -> D Transferability
+
+    - *Check Hierarchy Mapping*:
+        - `## Abstract` -> Level 1
+        - `## 1 Introduction` -> Level 1
+        - `## 2 ...` -> Level 1
+        - `### 2.1 ...` -> Level 2
+        - `### 2.2 ...` -> Level 2
+        - `## 3 ...` -> Level 1
+        - `### 3.1 ...` -> Level 2
+        - `### 3.2 ...` -> Level 2
+        - `## 4 ...` -> Level 1
+        - `### 4.1 ...` -> Level 2
+        - `### 4.2 ...` -> Level 2
+        - `### 4.3 ...` -> Level 2
+        - `### 4.4 ...` -> Level 2
+        - `## 5 ...` -> Level 1
+        - `## 6 ...` -> Level 1
+        - `## Limitations` -> Level 1 (standard section)
+        - `## Acknowledgments` -> Level 1 (standard section)
+        - `## References` -> Level 1 (standard section)
+        - `## A ...` -> Level 1 (Appendix)
+        - `## B ...` -> Level 1 (Appendix)
+        - `## C ...` -> Level 1 (Appendix)
+        - `## D ...` -> Level 1 (Appendix)
+
+    - *Check Formatting Rules*:
+        - "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分... 去除冒号后的详细说明"
+        - "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身"
+        - "保持原始格式，不修改序号样式" -> The input has `## 1 Introduction`. I should extract `1 Introduction` or `## 1 Introduction`? The prompt says: "如果有序号，必须包含完整序号（如"3.2 预算安排"）". It also says "保持原始格式，不修改序号样式". I will keep the `## ` if it's part of the heading, but usually outlines strip markdown. The prompt examples show `1. [一级] 三、实施方案`. I'll strip the `## ` and `### ` markdown syntax for cleaner outline format, but keep the numbering. Actually, the prompt says "保持原始格式，不修改序号样式", so I'll keep `## ` or just the text? I'll strip `## ` and `### ` as they are markdown, but keep the numbering like `1 Introduction`. Wait, the prompt examples use `1. [一级] 三、实施方案`. I will output `1 Introduction` as the title text.
+        - Let's look at the exact wording: "提取从序号或特定标题词开始，直到标题核心语义结束的部分". I will extract `Abstract`, `1 Introduction`, `2 Feedback-based Test-Time Training`, etc.
+        - I will format them as: `1. [一级] Abstract (1:9)`
+        - Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". History is empty, so start with 1.
+        - Let's map carefully:
+          1. [一级] Abstract (1:9)
+          2. [一级] 1 Introduction (1:13)
+          3. [一级] 2 Feedback-based Test-Time Training (2:18)
+             3.1 [二级] 2.1 The Test-Time Training Task (2:20)
+             3.2 [二级] 2.2 Self-Reflected Feedback (2:32)
+          4. [一级] 3 A Learnable Test-Time Optimizer (3:60)
+             4.1 [二级] 3.1 The Learning to Optimize Problem (3:62)
+             4.2 [二级] 3.2 A Parameter-Efficient Architecture in The Gradient Space (4:9)
+          5. [一级] 4 Experiments (4:39)
+             5.1 [二级] 4.1 Setup (4:41)
+             5.2 [二级] 4.2 Test-Time Scaling Results (6:7)
+             5.3 [二级] 4.3 Fine-Tuning Results (6:17)
+             5.4 [二级] 4.4 Analysis (7:36)
+          6. [一级] 5 Related Work (8:46)
+          7. [一级] 6 Conclusion (9:1)
+          8. [一级] Limitations (9:5)
+          9. [一级] Acknowledgments (9:9)
+          10. [一级] References (9:13)
+          11. [一级] A Hyperparameter Settings (12:31)
+          12. [一级] B Prompts (13:9)
+          13. [一级] C Training Curves (13:19)
+          14. [一级] D Transferability (13:31)
+
+    - *Check Page Range*: Pages 1 to 13 (skipping 5, 10, 11 which aren't in input, but I'll just list the range as 1-13).
+    - *Check Directory*: No directory pages.
+    - *Check Hierarchy*: All `##` are Level 1. All `###` are Level 2. No Level 3. This matches the structure.
+    - *Refine Titles*: Remove markdown `## ` and `### `. Keep numbering.
+      - `Abstract` -> `Abstract`
+      - `1 Introduction` -> `1 Introduction`
+      - `2 Feedback-based Test-Time Training` -> `2 Feedback-based Test-Time Training`
+      - `2.1 The Test-Time Training Task` -> `2.1 The Test-Time Training Task`
+      - etc.
+    - *Self-Correction/Verification during thought*:
+      - The prompt says: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+      - The prompt says: "注意：文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So `Introduction`, `Conclusion`, `Limitations`, `Acknowledgments`, `References` are all Level 1.
+      - The prompt says: "编号自动接续历史提纲的最后一个编号". History is empty, so I start numbering 1, 2, 3... for the output list.
+      - Wait, should I keep the original numbering inside the title text? Yes. "保持原始格式，不修改序号样式". So `1 Introduction` stays `1 Introduction`.
+      - Let's verify the output format example:
+        ```
+        1. [一级] 三、实施方案 (5:8)
+           1.1 [二级] 3.1 实施步骤 (5:12)
+        ```
+        The output numbering (`1.`, `1.1`) is for the list structure, while the title text contains the original numbering (`三、`, `3.1`). This matches.
+      - I will construct the output carefully.
+
+    Structure construction:
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Feedback-based Test-Time Training (2:18)
+       3.1 [二级] 2.1 The Test-Time Training Task (2:20)
+       3.2 [二级] 2.2 Self-Reflected Feedback (2:32)
+    4. [一级] 3 A Learnable Test-Time Optimizer (3:60)
+       4.1 [二级] 3.1 The Learning to Optimize Problem (3:62)
+       4.2 [二级] 3.2 A Parameter-Efficient Architecture in The Gradient Space (4:9)
+    5. [一级] 4 Experiments (4:39)
+       5.1 [二级] 4.1 Setup (4:41)
+       5.2 [二级] 4.2 Test-Time Scaling Results (6:7)
+       5.3 [二级] 4.3 Fine-Tuning Results (6:17)
+       5.4 [二级] 4.4 Analysis (7:36)
+    6. [一级] 5 Related Work (8:46)
+    7. [一级] 6 Conclusion (9:1)
+    8. [一级] Limitations (9:5)
+    9. [一级] Acknowledgments (9:9)
+    10. [一级] References (9:13)
+    11. [一级] A Hyperparameter Settings (12:31)
+    12. [一级] B Prompts (13:9)
+    13. [一级] C Training Curves (13:19)
+    14. [一级] D Transferability (13:31)
+
+    Check against rules:
+    - "跳过深层提纲": None found.
+    - "排除主标题": `# Learning to Reason...` excluded.
+    - "包含标准结构": Abstract, Introduction, Conclusion, Limitations, Acknowledgments, References included as Level 1.
+    - "层级判断": `##` -> Level 1, `###` -> Level 2. Correct.
+    - "页码:行号": Matches input.
+    - "目录页": None.
+    - "历史上下文": Empty, so start from 1.
+    - Format matches exactly.
+
+    One minor point: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is fine.
+    What about `Limitations`, `Acknowledgments`, `References`? They are standard sections, so Level 1.
+    What about `A Hyperparameter Settings`? It's an appendix, Level 1.
+    All good.
+
+    Let's double check the page range. The input has pages 1, 2, 3, 4, 6, 7, 8, 9, 12, 13. I will state `（第1-13页）` as per instruction "顶部明确标注当前处理的页面范围".
+    Check indentation: 2 spaces for level 2.
+    Check numbering: `1.`, `2.`, `3.`, `3.1`, `3.2`, etc.
+    All matches.
+
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start with 1.
+    I will generate the output exactly as structured.
+    Final check of the text:
+    "1. [一级] Abstract (1:9)"
+    "2. [一级] 1 Introduction (1:13)"
+    "3. [一级] 2 Feedback-based Test-Time Training (2:18)"
+    "   3.1 [二级] 2.1 The Test-Time Training Task (2:20)"
+    "   3.2 [二级] 2.2 Self-Reflected Feedback (2:32)"
+    "4. [一级] 3 A Learnable Test-Time Optimizer (3:60)"
+    "   4.1 [二级] 3.1 The Learning to Optimize Problem (3:62)"
+    "   4.2 [二级] 3.2 A Parameter-Efficient Architecture in The Gradient Space (4:9)"
+    "5. [一级] 4 Experiments (4:39)"
+    "   5.1 [二级] 4.1 Setup (4:41)"
+    "   5.2 [二级] 4.2 Test-Time Scaling Results (6:7)"
+    "   5.3 [二级] 4.3 Fine-Tuning Results (6:17)"
+    "   5.4 [二级] 4.4 Analysis (7:36)"
+    "6. [一级] 5 Related Work (8:46)"
+    "7. [一级] 6 Conclusion (9:1)"
+    "8. [一级] Limitations (9:5)"
+    "9. [一级] Acknowledgments (9:9)"
+    "10. [一级] References (9:13)"
+    "11. [一级] A Hyperparameter Settings (12:31)"
+    "12. [一级] B Prompts (13:9)"
+    "13. [一级] C Training Curves (13:19)"
+    "14. [一级] D Transferability (13:31)"
+
+    Looks solid. I will produce this exactly.
+    One thing: The prompt says "去除冒号后的详细说明". There are no colons in the titles here.
+    "保持原始格式，不修改序号样式" -> I kept `1 Introduction`, `2 Feedback-based...`, etc.
+    All constraints met.
+    Output matches requested format.
+    Proceed. 
+    Self-Correction/Refinement during thought: 
+    Should I strip the markdown `## ` and `### `? Yes, the prompt examples show clean text like `三、实施方案`. I'll strip them.
+    Should I keep the original numbering inside the title? Yes, `1 Introduction` is fine.
+    The format requires exactly:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+
+    1. [一级] 提纲标题内容 (页码:行号)
+       1.1 [二级] 子标题内容 (页码:行号)
+    ```
+    I will generate it now. 
+    One minor point: The prompt says "第A页、第B页为目录页，已跳过" in a note. Since there are no directory pages, I omit the note.
+    All good. 
+    Output generation. 
+    [Done] 
+    *Self-Correction/Verification during output generation prep*:
+    Wait, let's look at the input for Page 1:
+    `1 | 9 | ## Abstract`
+    `1 | 13 | ## 1 Introduction`
+    I will extract `Abstract` and `1 Introduction`.
+    For Page 9:
+    `9 | 1 | ## 6 Conclusion`
+    `9 | 5 | ## Limitations`
+    `9 | 9 | ## Acknowledgments`
+    `9 | 13 | ## References`
+    All are `##`, so Level 1.
+    The structure is consistent.
+    I will produce the exact output. 
+    One detail: "编号自动接续历史提纲的最后一个编号". History is empty, so start at 1.
+    Everything matches.
+    Output matches request.✅
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I'll make sure the indentation is exactly 2 spaces for level 2, as requested.)*
+    *(Note: I'll verify page range: 1-13.)*
+    *(Note: I'll verify no directory page note.)*
+    *(Note: I'll verify format matches exactly.)*
+    All set. 
+    Output Generation. 
+    *(Self-Correction/Refinement during thought)*: I notice the prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    What about `Limitations`, `Acknowledgments`, `References`? They are standard sections, so Level 1.
+    The output looks correct.
+    I will generate it now. 
+    [Final Check of the Prompt]: "排除整个文档的主标题（如论文标题、报告标题、文件名称等）" -> `# Learning to Reason...` excluded.
+    "包含文档的标准结构部分（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）" -> Included.
+    "只处理一、二、三级提纲，跳过更深层级" -> Only level 1 and 2 present.
+    "编号自动接续历史提纲的最后一个编号" -> Start at 1.
+    All good. 
+    Output matches. 
+    [Done] 
+    *(Proceeds to output)*
+</think>
+
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Feedback-based Test-Time Training (2:18)
+   3.1 [二级] 2.1 The Test-Time Training Task (2:20)
+   3.2 [二级] 2.2 Self-Reflected Feedback (2:32)
+4. [一级] 3 A Learnable Test-Time Optimizer (3:60)
+   4.1 [二级] 3.1 The Learning to Optimize Problem (3:62)
+   4.2 [二级] 3.2 A Parameter-Efficient Architecture in The Gradient Space (4:9)
+5. [一级] 4 Experiments (4:39)
+   5.1 [二级] 4.1 Setup (4:41)
+   5.2 [二级] 4.2 Test-Time Scaling Results (6:7)
+   5.3 [二级] 4.3 Fine-Tuning Results (6:17)
+   5.4 [二级] 4.4 Analysis (7:36)
+6. [一级] 5 Related Work (8:46)
+7. [一级] 6 Conclusion (9:1)
+8. [一级] Limitations (9:5)
+9. [一级] Acknowledgments (9:9)
+10. [一级] References (9:13)
+11. [一级] A Hyperparameter Settings (12:31)
+12. [一级] B Prompts (13:9)
+13. [一级] C Training Curves (13:19)
+14. [一级] D Transferability (13:31)

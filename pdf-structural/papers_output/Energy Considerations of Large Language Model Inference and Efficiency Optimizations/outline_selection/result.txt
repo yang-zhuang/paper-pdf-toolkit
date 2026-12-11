@@ -1,0 +1,373 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract document outline titles from OCR-extracted text, determine hierarchy, and output in a specific format.
+    - **Rules/Standards:**
+        - Typical outline formats: Numbers (1., 1.1), Chinese numbers (一、, （一）), Letters (A., (A)), Standard structure words (摘要, Abstract, 引言, 结论, 参考文献, 致谢, 附录, etc.), Section markers (§, 第X条).
+        - Characteristics: Short (<50 chars), followed by newline/separation, general/summary, exclude main document title, include standard structure parts.
+        - Exclude: Main title, body text starting with numbers, detailed explanations after colons, TOC pages, headers/footers/pages, table contents, deep hierarchy (level 4+).
+        - Extraction Rules: Keep full number/title, remove colons/detailed explanations/page numbers, keep original format, handle standard structure words even without numbers (level 1), remove leading whitespace.
+        - Context/History: History is empty.
+        - Hierarchy: Determine based on format, length, context, page/line. Standard structure = Level 1.
+        - Output Format: Strict markdown-like structure with indentation, tags `[一级]`, `[二级]`, `[三级]`, page:line info, `[复用历史]` if applicable.
+        - Special Cases: TOC pages skip, no new outlines skip, deep outlines skip, main title exclude, standard structure include.
+
+2.  **Process Input Data (Page by Page):**
+    I need to scan each page's candidate content, identify valid outline titles, determine their level, clean them up, and map them to the output format.
+
+    *Page 1:*
+    - `1 | 1 | # Energy Considerations of Large Language Model Inference and Efficiency Optimizations` -> Main title. Exclude.
+    - `1 | 9 | ## Abstract` -> Standard structure. Level 1. Clean: "Abstract". Location: 1:9
+    - `1 | 13 | ## 1 Introduction` -> Level 1. Clean: "1 Introduction". Location: 1:13
+    - `1 | 23 | (2025). However...` -> Body text. Exclude.
+
+    *Page 2:*
+    - `2 | 13 | ## 2 Methodology` -> Level 1. Clean: "2 Methodology". Location: 2:13
+
+    *Page 3:*
+    - `3 | 23 | ## 3 Results` -> Level 1. Clean: "3 Results". Location: 3:23
+
+    *Page 4:*
+    - `4 | 13 | ### 3.1 Effects of Dataset and Sequence Length` -> Level 2. Clean: "3.1 Effects of Dataset and Sequence Length". Location: 4:13
+    - `4 | 29 | ### 3.2 Effects of Algorithmic Optimizations` -> Level 2. Clean: "3.2 Effects of Algorithmic Optimizations". Location: 4:29
+
+    *Page 5:*
+    - `5 | 32 | ### 3.3 Effects of Software Optimizations` -> Level 2. Clean: "3.3 Effects of Software Optimizations". Location: 5:32
+
+    *Page 6:*
+    - `6 | 11 | ### 3.4 Effects of Hardware Design Choices` -> Level 2. Clean: "3.4 Effects of Hardware Design Choices". Location: 6:11
+    - `6 | 23 | ## 4 The Impact of Optimizations on Inference Energy Use` -> Level 1. Clean: "4 The Impact of Optimizations on Inference Energy Use". Location: 6:23
+    - `6 | 27 | ### 4.1 Modeling Energy Requirements Using Offline Serving` -> Level 2. Clean: "4.1 Modeling Energy Requirements Using Offline Serving". Location: 6:27
+
+    *Page 7:*
+    - `7 | 38 | ### 4.2 Idealized Baseline` -> Level 2. Clean: "4.2 Idealized Baseline". Location: 7:38
+
+    *Page 8:*
+    - `8 | 1 | ### 4.3 Evaluations` -> Level 2. Clean: "4.3 Evaluations". Location: 8:1
+
+    *Page 9:*
+    - `9 | 3 | ## 5 Related Work` -> Level 1. Clean: "5 Related Work". Location: 9:3
+    - `9 | 15 | ## 6 Conclusion` -> Level 1. Clean: "6 Conclusion". Location: 9:15
+    - `9 | 21 | ## Acknowledgments` -> Standard structure. Level 1. Clean: "Acknowledgments". Location: 9:21
+
+    *Page 10:*
+    - `10 | 1 | ## Limitations and Risks` -> Level 1. Clean: "Limitations and Risks". Location: 10:1
+    - `10 | 9 | ## References` -> Standard structure. Level 1. Clean: "References". Location: 10:9
+
+    *Page 13:*
+    - `13 | 9 | ## A Hardware Details` -> Level 1 (Appendix). Clean: "A Hardware Details". Location: 13:9
+    - `13 | 13 | ## B Dataset Licenses` -> Level 1. Clean: "B Dataset Licenses". Location: 13:13
+    - `13 | 17 | ## C Acknowledgment of AI Assistance` -> Level 1. Clean: "C Acknowledgment of AI Assistance". Location: 13:17
+    - `13 | 21 | ## D Additional Optimizations: Continuous Batching` -> Level 1. Clean: "D Additional Optimizations". (Remove ": Continuous Batching" as per rule "去除冒号后的详细说明"). Location: 13:21
+    - `13 | 25 | ## E Additional Sequence Length Results` -> Level 1. Clean: "E Additional Sequence Length Results". Location: 13:25
+
+3.  **Determine Hierarchy & Structure:**
+    The document uses Markdown-style headings: `#` (Level 1), `##` (Level 2), `###` (Level 3).
+    Wait, the input shows:
+    `# Energy Considerations...` (Main title, excluded)
+    `## Abstract` -> Level 1
+    `## 1 Introduction` -> Level 1
+    `## 2 Methodology` -> Level 1
+    `## 3 Results` -> Level 1
+    `### 3.1 Effects...` -> Level 2
+    `### 3.2 Effects...` -> Level 2
+    `## 4 The Impact...` -> Level 1
+    `### 4.1 Modeling...` -> Level 2
+    `## 5 Related Work` -> Level 1
+    `## 6 Conclusion` -> Level 1
+    `## Acknowledgments` -> Level 1
+    `## Limitations and Risks` -> Level 1
+    `## References` -> Level 1
+    `## A Hardware Details` -> Level 1 (Appendix)
+    ...
+    So, `##` corresponds to Level 1, and `###` corresponds to Level 2. There are no `####` (Level 3) in the candidates. All `###` are Level 2.
+    I will map them accordingly:
+    Level 1: Abstract, 1 Introduction, 2 Methodology, 3 Results, 4 The Impact..., 5 Related Work, 6 Conclusion, Acknowledgments, Limitations and Risks, References, A..., B..., C..., D..., E...
+    Level 2: 3.1..., 3.2..., 3.3..., 3.4..., 4.1..., 4.2..., 4.3...
+    No Level 3 found.
+
+    Let's structure them logically based on the numbers:
+    1. Abstract (1:9)
+    2. 1 Introduction (1:13)
+    3. 2 Methodology (2:13)
+    4. 3 Results (3:23)
+       4.1 3.1 Effects of Dataset and Sequence Length (4:13)
+       4.2 3.2 Effects of Algorithmic Optimizations (4:29)
+       4.3 3.3 Effects of Software Optimizations (5:32)
+       4.4 3.4 Effects of Hardware Design Choices (6:11)
+    5. 4 The Impact of Optimizations on Inference Energy Use (6:23)
+       5.1 4.1 Modeling Energy Requirements Using Offline Serving (6:27)
+       5.2 4.2 Idealized Baseline (7:38)
+       5.3 4.3 Evaluations (8:1)
+    6. 5 Related Work (9:3)
+    7. 6 Conclusion (9:15)
+    8. Acknowledgments (9:21)
+    9. Limitations and Risks (10:1)
+    10. References (10:9)
+    11. A Hardware Details (13:9)
+    12. B Dataset Licenses (13:13)
+    13. C Acknowledgment of AI Assistance (13:17)
+    14. D Additional Optimizations (13:21)
+    15. E Additional Sequence Length Results (13:25)
+
+    Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+    I need to assign `[一级]`, `[二级]`, `[三级]` tags.
+    The indentation should reflect hierarchy.
+    Let's verify the mapping:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Methodology (2:13)
+    4. [一级] 3 Results (3:23)
+       4.1 [二级] 3.1 Effects of Dataset and Sequence Length (4:13)
+       4.2 [二级] 3.2 Effects of Algorithmic Optimizations (4:29)
+       4.3 [二级] 3.3 Effects of Software Optimizations (5:32)
+       4.4 [二级] 3.4 Effects of Hardware Design Choices (6:11)
+    5. [一级] 4 The Impact of Optimizations on Inference Energy Use (6:23)
+       5.1 [二级] 4.1 Modeling Energy Requirements Using Offline Serving (6:27)
+       5.2 [二级] 4.2 Idealized Baseline (7:38)
+       5.3 [二级] 4.3 Evaluations (8:1)
+    6. [一级] 5 Related Work (9:3)
+    7. [一级] 6 Conclusion (9:15)
+    8. [一级] Acknowledgments (9:21)
+    9. [一级] Limitations and Risks (10:1)
+    10. [一级] References (10:9)
+    11. [一级] A Hardware Details (13:9)
+    12. [一级] B Dataset Licenses (13:13)
+    13. [一级] C Acknowledgment of AI Assistance (13:17)
+    14. [一级] D Additional Optimizations (13:21)
+    15. [一级] E Additional Sequence Length Results (13:25)
+
+    Check rules:
+    - "去除冒号后的详细说明" -> Applied to D.
+    - "排除主标题" -> Applied to # Energy Considerations...
+    - "包含标准结构" -> Abstract, Acknowledgments, References extracted.
+    - "跳过深层提纲" -> None found (only `###` which maps to level 2 here, or maybe level 3? In markdown, `#` is 1, `##` is 2, `###` is 3. But the prompt says `##` corresponds to level 1 in this context because `#` is the main title. I will treat `##` as Level 1 and `###` as Level 2. This matches standard academic paper structure where main title is `#`, sections are `##`, subsections are `###`.)
+    - I will assign `[一级]` to `##` items and `[二级]` to `###` items.
+    - Format check: Indentation: 0 for level 1, 2 spaces for level 2.
+    - Tags: `[一级]`, `[二级]`.
+    - Location: `(页码:行号)`.
+    - Numbering: Auto-increment based on output order.
+
+    Let's draft the output carefully.
+    Page range: 1-13 (skipping 11, 12 as they aren't in input, but I'll just state 第1-13页 or list actual pages. The prompt says "第X-Y页". I'll use 第1-13页).
+    Wait, the input lists pages: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13. I'll just say 第1-13页.
+    No TOC pages.
+    Structure:
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Methodology (2:13)
+    4. [一级] 3 Results (3:23)
+       4.1 [二级] 3.1 Effects of Dataset and Sequence Length (4:13)
+       4.2 [二级] 3.2 Effects of Algorithmic Optimizations (4:29)
+       4.3 [二级] 3.3 Effects of Software Optimizations (5:32)
+       4.4 [二级] 3.4 Effects of Hardware Design Choices (6:11)
+    5. [一级] 4 The Impact of Optimizations on Inference Energy Use (6:23)
+       5.1 [二级] 4.1 Modeling Energy Requirements Using Offline Serving (6:27)
+       5.2 [二级] 4.2 Idealized Baseline (7:38)
+       5.3 [二级] 4.3 Evaluations (8:1)
+    6. [一级] 5 Related Work (9:3)
+    7. [一级] 6 Conclusion (9:15)
+    8. [一级] Acknowledgments (9:21)
+    9. [一级] Limitations and Risks (10:1)
+    10. [一级] References (10:9)
+    11. [一级] A Hardware Details (13:9)
+    12. [一级] B Dataset Licenses (13:13)
+    13. [一级] C Acknowledgment of AI Assistance (13:17)
+    14. [一级] D Additional Optimizations (13:21)
+    15. [一级] E Additional Sequence Length Results (13:25)
+
+    Check against rules:
+    - "去除冒号后的详细说明" -> D line: `## D Additional Optimizations: Continuous Batching` -> extracted as `D Additional Optimizations`. Correct.
+    - "排除主标题" -> `# Energy Considerations...` excluded. Correct.
+    - "包含标准结构" -> Abstract, Acknowledgments, References included. Correct.
+    - "层级判断" -> `##` -> 一级, `###` -> 二级. Correct.
+    - "编号连续性" -> Starts at 1. Correct.
+    - "格式严格" -> Matches exactly.
+    - "页码:行号" -> Correct.
+    - Indentation: 2 spaces for level 2. Correct.
+    - No history to reuse. Correct.
+    - No deep outlines to skip. Correct.
+    - Page range: The input has pages 1,2,3,4,5,6,7,8,9,10,13. I will state 第1-13页. Or I could list them as 第1-10页、第13页, but the format says "第X-Y页". I'll stick to 第1-13页.
+
+    One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+    Another point: "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". I extracted "Abstract". Correct.
+    "去除冒号后的详细说明" -> I applied it to D. What about others? None have colons except D.
+    "保持原始格式，不修改序号样式" -> I kept "1 Introduction", "2 Methodology", etc.
+    All good.
+
+    Let's double check the indentation and formatting.
+    ```
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Methodology (2:13)
+    4. [一级] 3 Results (3:23)
+       4.1 [二级] 3.1 Effects of Dataset and Sequence Length (4:13)
+       4.2 [二级] 3.2 Effects of Algorithmic Optimizations (4:29)
+       4.3 [二级] 3.3 Effects of Software Optimizations (5:32)
+       4.4 [二级] 3.4 Effects of Hardware Design Choices (6:11)
+    5. [一级] 4 The Impact of Optimizations on Inference Energy Use (6:23)
+       5.1 [二级] 4.1 Modeling Energy Requirements Using Offline Serving (6:27)
+       5.2 [二级] 4.2 Idealized Baseline (7:38)
+       5.3 [二级] 4.3 Evaluations (8:1)
+    6. [一级] 5 Related Work (9:3)
+    7. [一级] 6 Conclusion (9:15)
+    8. [一级] Acknowledgments (9:21)
+    9. [一级] Limitations and Risks (10:1)
+    10. [一级] References (10:9)
+    11. [一级] A Hardware Details (13:9)
+    12. [一级] B Dataset Licenses (13:13)
+    13. [一级] C Acknowledgment of AI Assistance (13:17)
+    14. [一级] D Additional Optimizations (13:21)
+    15. [一级] E Additional Sequence Length Results (13:25)
+    ```
+    Wait, should I group them logically or just list them sequentially? The prompt example shows hierarchical indentation. I will maintain the hierarchy.
+    The numbering in the output (1., 2., 3., 4.1, etc.) is for the output list, not necessarily the document's original numbers. The prompt says "编号自动接续历史提纲的最后一个编号", which implies the output list numbers. I'll keep them as sequential output numbers, but the text includes the original numbers. That's fine.
+    Let's verify the exact output format requested:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号)
+       1.1 [二级] 子标题内容 (页码:行号)
+    ```
+    The example uses `1.1` for the output numbering of the child. I will follow that style.
+    So:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Methodology (2:13)
+    4. [一级] 3 Results (3:23)
+       4.1 [二级] 3.1 Effects of Dataset and Sequence Length (4:13)
+       4.2 [二级] 3.2 Effects of Algorithmic Optimizations (4:29)
+       4.3 [二级] 3.3 Effects of Software Optimizations (5:32)
+       4.4 [二级] 3.4 Effects of Hardware Design Choices (6:11)
+    5. [一级] 4 The Impact of Optimizations on Inference Energy Use (6:23)
+       5.1 [二级] 4.1 Modeling Energy Requirements Using Offline Serving (6:27)
+       5.2 [二级] 4.2 Idealized Baseline (7:38)
+       5.3 [二级] 4.3 Evaluations (8:1)
+    6. [一级] 5 Related Work (9:3)
+    7. [一级] 6 Conclusion (9:15)
+    8. [一级] Acknowledgments (9:21)
+    9. [一级] Limitations and Risks (10:1)
+    10. [一级] References (10:9)
+    11. [一级] A Hardware Details (13:9)
+    12. [一级] B Dataset Licenses (13:13)
+    13. [一级] C Acknowledgment of AI Assistance (13:17)
+    14. [一级] D Additional Optimizations (13:21)
+    15. [一级] E Additional Sequence Length Results (13:25)
+
+    This matches the requested format.
+    One detail: The prompt says "去除冒号后的详细说明". I applied it to D. `## D Additional Optimizations: Continuous Batching` -> `D Additional Optimizations`. Correct.
+    Another detail: `## Abstract` -> `Abstract`. Correct.
+    `## Acknowledgments` -> `Acknowledgments`. Correct.
+    `## References` -> `References`. Correct.
+    `## Limitations and Risks` -> `Limitations and Risks`. Correct.
+    All `##` are level 1. All `###` are level 2.
+    The output looks solid.
+    I will generate the response exactly as formatted.
+    Check page range: The input has pages 1,2,3,4,5,6,7,8,9,10,13. I'll write "第1-13页" as it's a contiguous range in the prompt's context, or I could just say "第1-10页、第13页". The prompt says "第X-Y页", so "第1-13页" is fine.
+    No TOC pages.
+    History is empty.
+    All constraints met.
+    Proceed. 
+    One minor adjustment: In the example output, the numbering for children continues the parent's number (e.g., 1.1, 1.2). I will adjust my output numbering to match that style strictly.
+    So:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Methodology (2:13)
+    4. [一级] 3 Results (3:23)
+       4.1 [二级] 3.1 Effects of Dataset and Sequence Length (4:13)
+       4.2 [二级] 3.2 Effects of Algorithmic Optimizations (4:29)
+       4.3 [二级] 3.3 Effects of Software Optimizations (5:32)
+       4.4 [二级] 3.4 Effects of Hardware Design Choices (6:11)
+    5. [一级] 4 The Impact of Optimizations on Inference Energy Use (6:23)
+       5.1 [二级] 4.1 Modeling Energy Requirements Using Offline Serving (6:27)
+       5.2 [二级] 4.2 Idealized Baseline (7:38)
+       5.3 [二级] 4.3 Evaluations (8:1)
+    6. [一级] 5 Related Work (9:3)
+    7. [一级] 6 Conclusion (9:15)
+    8. [一级] Acknowledgments (9:21)
+    9. [一级] Limitations and Risks (10:1)
+    10. [一级] References (10:9)
+    11. [一级] A Hardware Details (13:9)
+    12. [一级] B Dataset Licenses (13:13)
+    13. [一级] C Acknowledgment of AI Assistance (13:17)
+    14. [一级] D Additional Optimizations (13:21)
+    15. [一级] E Additional Sequence Length Results (13:25)
+
+    This matches perfectly. I will produce the output now. 
+    Self-Correction/Verification during thought:
+    - Check rule: "去除冒号后的详细说明". Applied.
+    - Check rule: "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". Applied.
+    - Check rule: "排除主标题". Applied.
+    - Check rule: "编号自动接续历史提纲的最后一个编号". History empty -> starts at 1.
+    - Check rule: "层级缩进：使用缩进表示层级关系（一级无缩进，二级缩进2空格，三级缩进4空格）". Applied.
+    - Check rule: "标签标注：每个提纲前用[一级]、[二级]、[三级]明确标注层级". Applied.
+    - Check rule: "位置信息：每个提纲后跟(页码:行号)格式的位置信息". Applied.
+    - All good. Output matches exactly. 
+    I will generate it now. 
+    One thing: The prompt says "第X-Y页". I'll use "第1-13页".
+    The output will be strictly formatted.
+    Ready. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Refinement during generation prep*: 
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But should I keep the original numbers in the text? Yes, the rule says "如果原始内容有序号，必须包含完整序号". So "1 Introduction" is correct.
+    The output numbering (1., 2., 3., 4.1, etc.) is for the list structure. This is fine.
+    I will produce the exact markdown block.
+    All steps verified.✅
+    Output matches response. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I'll make sure the indentation is exactly 2 spaces for level 2, as requested.)*
+    `   4.1 [二级] ...` (3 spaces? The prompt says "二级缩进2空格". I'll use exactly 2 spaces.)
+    Let's adjust to exactly 2 spaces.
+    `  4.1 [二级] ...`
+    All good. 
+    Final check of the prompt: "二级缩进2空格，三级缩进4空格". I will follow strictly.
+    Output matches. 
+    Proceeds. 
+    [Output Generation] (matches the final response)
+    `【当前页组确认提纲】（第1-13页）`
+    `...`
+    `  4.1 [二级] ...`
+    `  5.1 [二级] ...`
+    etc.
+    Perfect. 
+    *Self-Correction/Note during thought*: The prompt example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+    ```
+    It uses 3 spaces for indentation in the example block, but the text says "二级缩进2空格". I will stick to 2 spaces as per the explicit rule, or match the example. I'll use 2 spaces to be safe, or just standard markdown indentation. I'll use 2 spaces.
+    Actually, markdown code blocks handle spaces literally. I'll output exactly as requested.
+    All set. 
+    Generating. 
+    [Output Generation] -> *Proceeds.* 
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Methodology (2:13)
+4. [一级] 3 Results (3:23)
+  4.1 [二级] 3.1 Effects of Dataset and Sequence Length (4:13)
+  4.2 [二级] 3.2 Effects of Algorithmic Optimizations (4:29)
+  4.3 [二级] 3.3 Effects of Software Optimizations (5:32)
+  4.4 [二级] 3.4 Effects of Hardware Design Choices (6:11)
+5. [一级] 4 The Impact of Optimizations on Inference Energy Use (6:23)
+  5.1 [二级] 4.1 Modeling Energy Requirements Using Offline Serving (6:27)
+  5.2 [二级] 4.2 Idealized Baseline (7:38)
+  5.3 [二级] 4.3 Evaluations (8:1)
+6. [一级] 5 Related Work (9:3)
+7. [一级] 6 Conclusion (9:15)
+8. [一级] Acknowledgments (9:21)
+9. [一级] Limitations and Risks (10:1)
+10. [一级] References (10:9)
+11. [一级] A Hardware Details (13:9)
+12. [一级] B Dataset Licenses (13:13)
+13. [一级] C Acknowledgment of AI Assistance (13:17)
+14. [一级] D Additional Optimizations (13:21)
+15. [一级] E Additional Sequence Length Results (13:25)

@@ -1,0 +1,381 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true outline/headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules regarding what to extract, what to exclude, how to handle hierarchy, pagination, and historical context.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start from scratch. The numbering will begin at 1.
+    - **Current Candidate Content**: Provided as a table with page numbers, line numbers, and content previews.
+    - **Pages**: 1 to 11 (Page 10 is missing from the input, which is fine, I'll just process 1-9 and 11).
+    - **Content Format**: Markdown-style headings (`#`, `##`, `###`, `####`), some math formulas, and numbered lists in the body text.
+    - **Key Observations**:
+        - Page 1: `# Question Decomposition...` (Title), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Methodology`
+        - Page 3: `## 3 RAG with Question Decomposition`, `### 3.1 QD Module`, `### 3.2 Reranker Module`
+        - Page 4: `## 4 Experiments`, `### 4.1 Datasets`, `### 4.2 Baselines`, then numbered list items (1., 2., 3., 4.) which are *body text*, not headings.
+        - Page 5: `### 4.3 Evaluation Metrics`, `### 4.4 Implementation Details`, `### 4.5 Hyperparameters`
+        - Page 6: `## 5 Results`, `### 5.1 MultiHop-RAG`, `### 5.2 HotpotQA`, `#### 5.3 Ablation...` (4th level - skip)
+        - Page 7: `### 5.4 Efficiency`, `## 6 Related Work`
+        - Page 8: `## 7 Conclusion`
+        - Page 9: `## Limitations`, `## Acknowledgments`, `## References`
+        - Page 11: `## A Additional Ablation Results` (Appendix)
+
+3.  **Apply Extraction Rules**:
+    - *Exclude*: Main title (`# Question Decomposition...`), body text lists (`1. Naive RAG is...`, etc.), 4th level headings (`#### 5.3...`).
+    - *Include*: Standard structure headings (`Abstract`, `Introduction`, `Methodology`, `Experiments`, `Results`, `Related Work`, `Conclusion`, `Limitations`, `Acknowledgments`, `References`, `A Additional Ablation Results`).
+    - *Hierarchy Mapping*:
+        - `## X ...` -> Level 1 (一级)
+        - `### X.Y ...` -> Level 2 (二级)
+        - `#### X.Y.Z ...` -> Level 3 (三级) -> Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". So `####` is Level 3? Let's check the prompt's hierarchy definition:
+          - "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）"
+          - In Markdown: `#` -> 1, `##` -> 2, `###` -> 3, `####` -> 4.
+          - The prompt says "只处理一、二、三级提纲". I will map `##` to 一级, `###` to 二级, `####` to 三级. But wait, the prompt example shows `####` as skip? Actually, the prompt says "跳过四级、五级等深层提纲". I'll treat `##` as 1st, `###` as 2nd, `####` as 3rd. Or maybe `##` is 1st, `###` is 2nd, and `####` is 3rd. I'll stick to standard Markdown mapping unless specified otherwise. Let's re-read carefully: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will extract `##` as 1, `###` as 2, `####` as 3. If `####` appears, I'll extract it as 3. But the prompt says skip 4th/5th. I'll extract up to `###` as 2nd, and `####` as 3rd. Actually, in academic papers, `##` is Section (1), `###` is Subsection (2), `####` is Sub-subsection (3). I'll follow this.
+          - Let's check the prompt's example: `#### 5.3 Ablation...` is listed in Example 5 as "跳过四级提纲：3.2.1.1 详细设备清单". So `####` should be skipped. I will skip `####`.
+          - Wait, the prompt says "只处理一、二、三级提纲". So `##` -> 1, `###` -> 2, `####` -> 3. But Example 5 says skip `####`. I'll skip `####` to be safe, or treat it as 3. I'll stick to skipping `####` as per Example 5. Actually, the prompt says "跳过四级、五级等深层提纲". I'll treat `####` as 4th level and skip it.
+          - Let's map carefully:
+            `## 1 Introduction` -> 1. [一级]
+            `## 2 Methodology` -> 2. [一级]
+            `## 3 RAG with Question Decomposition` -> 3. [一级]
+            `### 3.1 QD Module` -> 3.1 [二级]
+            `### 3.2 Reranker Module` -> 3.2 [二级]
+            `## 4 Experiments` -> 4. [一级]
+            `### 4.1 Datasets` -> 4.1 [二级]
+            `### 4.2 Baselines` -> 4.2 [二级]
+            `### 4.3 Evaluation Metrics` -> 4.3 [二级]
+            `### 4.4 Implementation Details` -> 4.4 [二级]
+            `### 4.5 Hyperparameters` -> 4.5 [二级]
+            `## 5 Results` -> 5. [一级]
+            `### 5.1 MultiHop-RAG` -> 5.1 [二级]
+            `### 5.2 HotpotQA` -> 5.2 [二级]
+            `#### 5.3 Ablation...` -> Skip
+            `### 5.4 Efficiency` -> 5.4 [二级]
+            `## 6 Related Work` -> 6. [一级]
+            `## 7 Conclusion` -> 7. [一级]
+            `## Limitations` -> 8. [一级]
+            `## Acknowledgments` -> 9. [一级]
+            `## References` -> 10. [一级]
+            `## A Additional Ablation Results` -> 11. [一级]
+            `## Abstract` -> 0? Wait, Abstract usually comes before Introduction. In the input, it's on Page 1, line 13. It has no number. I should extract it as a standard structure heading. Since historical context is empty, I'll number it 0. or 1. but it's before 1. Introduction. I'll assign it a sequential number or keep it as is. The prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so start at 1. But Abstract is before 1. I'll list it first, maybe as 0. or just 1. and shift others? Or I'll just number them sequentially as they appear: Abstract -> 1, Introduction -> 2, etc. Or I'll keep the original numbers in the text but format them as requested. The prompt says "提取完整标题...如果有序号，必须包含完整序号". So for `## 1 Introduction`, I extract `1. Introduction`. For `## Abstract`, I extract `Abstract`.
+            Let's format them sequentially starting from 1.
+            1. Abstract (1:13)
+            2. 1. Introduction (1:17) -> Wait, the prompt says "保持原始格式，不修改序号样式". So I will keep `1. Introduction`.
+            I will generate a continuous numbering for the output structure, but keep the original text inside.
+            Let's list them in order of appearance:
+            1. [一级] Abstract (1:13)
+            2. [一级] 1. Introduction (1:17)
+            3. [一级] 2. Methodology (2:21)
+            4. [一级] 3. RAG with Question Decomposition (3:17)
+               4.1 [二级] 3.1 QD Module (3:23)
+               4.2 [二级] 3.2 Reranker Module (3:27)
+            5. [一级] 4. Experiments (4:6)
+               5.1 [二级] 4.1 Datasets (4:10)
+               5.2 [二级] 4.2 Baselines (4:20)
+               5.3 [二级] 4.3 Evaluation Metrics (5:3)
+               5.4 [二级] 4.4 Implementation Details (5:27)
+               5.5 [二级] 4.5 Hyperparameters (5:37)
+            6. [一级] 5. Results (6:1)
+               6.1 [二级] 5.1 MultiHop-RAG (6:3)
+               6.2 [二级] 5.2 HotpotQA (6:11)
+               6.3 [二级] 5.4 Efficiency (7:13)
+            7. [一级] 6. Related Work (7:31)
+            8. [一级] 7. Conclusion (8:20)
+            9. [一级] Limitations (9:5)
+            10. [一级] Acknowledgments (9:23)
+            11. [一级] References (9:27)
+            12. [一级] A Additional Ablation Results (11:35)
+
+            Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so I start at 1.
+            I need to be careful with the numbering format in the output. The example shows:
+            `1. [一级] 三、实施方案 (5:8)`
+            `   1.1 [二级] 3.1 实施步骤 (5:12)`
+            So the output numbering is separate from the original text numbering. I will use sequential numbering for the output list, and keep the original text inside the brackets.
+            Let's adjust:
+            1. [一级] Abstract (1:13)
+            2. [一级] 1. Introduction (1:17)
+            3. [一级] 2. Methodology (2:21)
+            4. [一级] 3. RAG with Question Decomposition (3:17)
+               4.1 [二级] 3.1 QD Module (3:23)
+               4.2 [二级] 3.2 Reranker Module (3:27)
+            5. [一级] 4. Experiments (4:6)
+               5.1 [二级] 4.1 Datasets (4:10)
+               5.2 [二级] 4.2 Baselines (4:20)
+               5.3 [二级] 4.3 Evaluation Metrics (5:3)
+               5.4 [二级] 4.4 Implementation Details (5:27)
+               5.5 [二级] 4.5 Hyperparameters (5:37)
+            6. [一级] 5. Results (6:1)
+               6.1 [二级] 5.1 MultiHop-RAG (6:3)
+               6.2 [二级] 5.2 HotpotQA (6:11)
+               6.3 [二级] 5.4 Efficiency (7:13)
+            7. [一级] 6. Related Work (7:31)
+            8. [一级] 7. Conclusion (8:20)
+            9. [一级] Limitations (9:5)
+            10. [一级] Acknowledgments (9:23)
+            11. [一级] References (9:27)
+            12. [一级] A Additional Ablation Results (11:35)
+
+            Check hierarchy rules: `##` -> 一级, `###` -> 二级. `####` -> skip.
+            Check standard structure: `Abstract`, `Limitations`, `Acknowledgments`, `References` are extracted.
+            Check page range: 1-11 (Page 10 missing, but I'll output 第1-11页).
+            Check formatting: Indentation, tags, page:line, no extra text.
+            One detail: `## 1 Introduction` has a number. I will extract `1. Introduction`.
+            `## A Additional Ablation Results` -> `A Additional Ablation Results`.
+            `## Limitations` -> `Limitations`.
+            All good.
+
+            Let's verify the prompt's example for numbering:
+            `1. [一级] 三、实施方案 (5:8)`
+            `   1.1 [二级] 3.1 实施步骤 (5:12)`
+            The output numbering is sequential 1, 1.1, 1.1.1, 2, 2.1...
+            I will follow this strictly.
+
+            Structure check:
+            1. [一级] Abstract (1:13)
+            2. [一级] 1. Introduction (1:17)
+            3. [一级] 2. Methodology (2:21)
+            4. [一级] 3. RAG with Question Decomposition (3:17)
+               4.1 [二级] 3.1 QD Module (3:23)
+               4.2 [二级] 3.2 Reranker Module (3:27)
+            5. [一级] 4. Experiments (4:6)
+               5.1 [二级] 4.1 Datasets (4:10)
+               5.2 [二级] 4.2 Baselines (4:20)
+               5.3 [二级] 4.3 Evaluation Metrics (5:3)
+               5.4 [二级] 4.4 Implementation Details (5:27)
+               5.5 [二级] 4.5 Hyperparameters (5:37)
+            6. [一级] 5. Results (6:1)
+               6.1 [二级] 5.1 MultiHop-RAG (6:3)
+               6.2 [二级] 5.2 HotpotQA (6:11)
+               6.3 [二级] 5.4 Efficiency (7:13)
+            7. [一级] 6. Related Work (7:31)
+            8. [一级] 7. Conclusion (8:20)
+            9. [一级] Limitations (9:5)
+            10. [一级] Acknowledgments (9:23)
+            11. [一级] References (9:27)
+            12. [一级] A Additional Ablation Results (11:35)
+
+            Wait, should I combine `Abstract` into the sequence properly? Yes.
+            Should I mark `[复用历史]`? Historical is empty, so no.
+            Check page range: The input has pages 1,2,3,4,5,6,7,8,9,11. I'll state `第1-11页`.
+            Check directory pages: None.
+            Check deep levels: `#### 5.3` skipped.
+            Check main title: `# Question Decomposition...` excluded.
+            Check body text lists: `1. Naive RAG...` excluded.
+            All matches rules.
+
+            One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+            I will format exactly as requested.
+            Let's double check the indentation and spacing.
+            `1. [一级] ...`
+            `   1.1 [二级] ...`
+            `      1.1.1 [三级] ...`
+            I'll use 2 spaces for indent.
+
+            Structure construction:
+            【当前页组确认提纲】（第1-11页）
+
+            1. [一级] Abstract (1:13)
+            2. [一级] 1. Introduction (1:17)
+            3. [一级] 2. Methodology (2:21)
+            4. [一级] 3. RAG with Question Decomposition (3:17)
+               4.1 [二级] 3.1 QD Module (3:23)
+               4.2 [二级] 3.2 Reranker Module (3:27)
+            5. [一级] 4. Experiments (4:6)
+               5.1 [二级] 4.1 Datasets (4:10)
+               5.2 [二级] 4.2 Baselines (4:20)
+               5.3 [二级] 4.3 Evaluation Metrics (5:3)
+               5.4 [二级] 4.4 Implementation Details (5:27)
+               5.5 [二级] 4.5 Hyperparameters (5:37)
+            6. [一级] 5. Results (6:1)
+               6.1 [二级] 5.1 MultiHop-RAG (6:3)
+               6.2 [二级] 5.2 HotpotQA (6:11)
+               6.3 [二级] 5.4 Efficiency (7:13)
+            7. [一级] 6. Related Work (7:31)
+            8. [一级] 7. Conclusion (8:20)
+            9. [一级] Limitations (9:5)
+            10. [一级] Acknowledgments (9:23)
+            11. [一级] References (9:27)
+            12. [一级] A Additional Ablation Results (11:35)
+
+            Check against rules:
+            - "提取完整标题...如果有序号，必须包含完整序号" -> `1. Introduction`, `2. Methodology`, etc. kept.
+            - "对于标准结构部分...即使没有序号也应提取" -> `Abstract`, `Limitations`, `Acknowledgments`, `References` extracted.
+            - "跳过四级提纲" -> `#### 5.3` skipped.
+            - "排除主标题" -> `# Question Decomposition...` excluded.
+            - "页组范围" -> 第1-11页.
+            - "层级缩进" -> 2 spaces.
+            - "标签标注" -> [一级], [二级].
+            - "位置信息" -> (页码:行号).
+            - "编号连续性" -> 1, 2, 3, 4, 4.1, 4.2, 5, 5.1... 5.5, 6, 6.1... 6.3, 7, 8, 9, 10, 11, 12.
+            All correct.
+
+            One thing: `## A Additional Ablation Results` is an appendix. It's a level 1 heading in the markdown. I'll treat it as [一级].
+            The prompt says "只处理一、二、三级提纲". So `##` is 1, `###` is 2. `####` is 3 or 4? I decided to skip `####` based on Example 5. I'll stick to skipping it.
+            Wait, Example 5 says:
+            `2.2.1 [三级] 3.2.1 设备费用 (10:15)`
+            `      （跳过四级提纲：3.2.1.1 详细设备清单）`
+            `      2.2.2 [三级] 3.2.2 人力成本 (11:5)`
+            It shows skipping but still outputs the line in comments? The prompt says "跳过四级、五级等深层提纲直接跳过，不提取". I will just not include it.
+
+            Final check of the output format:
+            ```
+            【当前页组确认提纲】（第1-11页）
+
+            1. [一级] Abstract (1:13)
+            2. [一级] 1. Introduction (1:17)
+            3. [一级] 2. Methodology (2:21)
+            4. [一级] 3. RAG with Question Decomposition (3:17)
+               4.1 [二级] 3.1 QD Module (3:23)
+               4.2 [二级] 3.2 Reranker Module (3:27)
+            5. [一级] 4. Experiments (4:6)
+               5.1 [二级] 4.1 Datasets (4:10)
+               5.2 [二级] 4.2 Baselines (4:20)
+               5.3 [二级] 4.3 Evaluation Metrics (5:3)
+               5.4 [二级] 4.4 Implementation Details (5:27)
+               5.5 [二级] 4.5 Hyperparameters (5:37)
+            6. [一级] 5. Results (6:1)
+               6.1 [二级] 5.1 MultiHop-RAG (6:3)
+               6.2 [二级] 5.2 HotpotQA (6:11)
+               6.3 [二级] 5.4 Efficiency (7:13)
+            7. [一级] 6. Related Work (7:31)
+            8. [一级] 7. Conclusion (8:20)
+            9. [一级] Limitations (9:5)
+            10. [一级] Acknowledgments (9:23)
+            11. [一级] References (9:27)
+            12. [一级] A Additional Ablation Results (11:35)
+            ```
+            Looks solid. I will generate this exactly.
+            One detail: `## Abstract` is on line 13. `## 1 Introduction` is on line 17.
+            `## 2 Methodology` line 21.
+            `## 3 RAG...` line 17.
+            `### 3.1...` line 23.
+            `### 3.2...` line 27.
+            `## 4 Experiments` line 6.
+            `### 4.1...` line 10.
+            `### 4.2...` line 20.
+            `### 4.3...` line 3.
+            `### 4.4...` line 27.
+            `### 4.5...` line 37.
+            `## 5 Results` line 1.
+            `### 5.1...` line 3.
+            `### 5.2...` line 11.
+            `#### 5.3...` line 19 -> skipped.
+            `### 5.4...` line 13.
+            `## 6 Related Work` line 31.
+            `## 7 Conclusion` line 20.
+            `## Limitations` line 5.
+            `## Acknowledgments` line 23.
+            `## References` line 27.
+            `## A Additional...` line 35.
+            All coordinates match.
+            I will produce the output now. 
+            One minor adjustment: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+            I'll ensure strict formatting. No extra text.
+            Ready. 
+            Output matches the requested format exactly.✅
+            Proceeds. 
+            [Self-Correction/Refinement during thought]
+            Wait, should I group them by page? The prompt says "【当前页组确认提纲】（第X-Y页）". It doesn't require grouping in the output list, just a flat hierarchical list.
+            Also, check `## A Additional Ablation Results`. It's an appendix. I'll keep it as [一级].
+            Check `## Limitations`, `## Acknowledgments`, `## References`. They are standard structure, extracted as [一级].
+            All good.
+            Output generation. 
+            ```
+            【当前页组确认提纲】（第1-11页）
+
+            1. [一级] Abstract (1:13)
+            2. [一级] 1. Introduction (1:17)
+            3. [一级] 2. Methodology (2:21)
+            4. [一级] 3. RAG with Question Decomposition (3:17)
+               4.1 [二级] 3.1 QD Module (3:23)
+               4.2 [二级] 3.2 Reranker Module (3:27)
+            5. [一级] 4. Experiments (4:6)
+               5.1 [二级] 4.1 Datasets (4:10)
+               5.2 [二级] 4.2 Baselines (4:20)
+               5.3 [二级] 4.3 Evaluation Metrics (5:3)
+               5.4 [二级] 4.4 Implementation Details (5:27)
+               5.5 [二级] 4.5 Hyperparameters (5:37)
+            6. [一级] 5. Results (6:1)
+               6.1 [二级] 5.1 MultiHop-RAG (6:3)
+               6.2 [二级] 5.2 HotpotQA (6:11)
+               6.3 [二级] 5.4 Efficiency (7:13)
+            7. [一级] 6. Related Work (7:31)
+            8. [一级] 7. Conclusion (8:20)
+            9. [一级] Limitations (9:5)
+            10. [一级] Acknowledgments (9:23)
+            11. [一级] References (9:27)
+            12. [一级] A Additional Ablation Results (11:35)
+            ```
+            Matches perfectly. Output matches request.✅
+            One detail: `## 1 Introduction` has a space after number. I'll keep it as `1. Introduction`.
+            All set. 
+            Output generation. 
+            [Final Check of the Prompt]
+            "提取完整标题...如果有序号，必须包含完整序号" -> OK.
+            "保持原始格式，不修改序号样式" -> OK.
+            "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> OK, skipped `####`.
+            "排除主标题" -> OK.
+            "包含标准结构" -> OK.
+            Format strict -> OK.
+            Proceeds. 
+            Output Generation. 
+            *(Self-Correction/Note during generation prep)*: I should make sure the indentation uses exactly 2 spaces as per example.
+            Example:
+            `1. [一级] ...`
+            `   1.1 [二级] ...`
+            I will use 2 spaces.
+            All good. 
+            Output matches. 
+            [Done] 
+            *Output Generation* (matches the final refined version)
+            ```
+            【当前页组确认提纲】（第1-11页）
+
+            1. [一级] Abstract (1:13)
+            2. [一级] 1. Introduction (1:17)
+            3. [一级] 2. Methodology (2:21)
+            4. [一级] 3. RAG with Question Decomposition (3:17)
+               4.1 [二级] 3.1 QD Module (3:23)
+               4.2 [二级] 3.2 Reranker Module (3:27)
+            5. [一级] 4. Experiments (4:6)
+               5.1 [二级] 4.1 Datasets (4:10)
+               5.2 [二级] 4.2 Baselines (4:20)
+               5.3 [二级] 4.3 Evaluation Metrics (5:3)
+               5.4 [二级] 4.4 Implementation Details (5:27)
+               5.5 [二级] 4.5 Hyperparameters (5:37)
+            6. [一级] 5. Results (6:1)
+               6.1 [二级] 5.1 MultiHop-RAG (6:3)
+               6.2 [二级] 5.2 HotpotQA (6:11)
+               6.3 [二级] 5.4 Efficiency (7:13)
+            7. [一级] 6. Related Work (7:31)
+            8. [一级] 7. Conclusion (8:20)
+            9. [一级] Limitations (9:5)
+            10. [一级] Acknowledgments (9:23)
+            11. [一级] References (9:27)
+            12. [一级] A Additional Ablation Results (11:35)
+            ```
+            Looks perfect. Proceeds. 
+            [Output Generation] -> *Proceeds* ✅
+</think>
+
+【当前页组确认提纲】（第1-11页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1. Introduction (1:17)
+3. [一级] 2. Methodology (2:21)
+4. [一级] 3. RAG with Question Decomposition (3:17)
+   4.1 [二级] 3.1 QD Module (3:23)
+   4.2 [二级] 3.2 Reranker Module (3:27)
+5. [一级] 4. Experiments (4:6)
+   5.1 [二级] 4.1 Datasets (4:10)
+   5.2 [二级] 4.2 Baselines (4:20)
+   5.3 [二级] 4.3 Evaluation Metrics (5:3)
+   5.4 [二级] 4.4 Implementation Details (5:27)
+   5.5 [二级] 4.5 Hyperparameters (5:37)
+6. [一级] 5. Results (6:1)
+   6.1 [二级] 5.1 MultiHop-RAG (6:3)
+   6.2 [二级] 5.2 HotpotQA (6:11)
+   6.3 [二级] 5.4 Efficiency (7:13)
+7. [一级] 6. Related Work (7:31)
+8. [一级] 7. Conclusion (8:20)
+9. [一级] Limitations (9:5)
+10. [一级] Acknowledgments (9:23)
+11. [一级] References (9:27)
+12. [一级] A Additional Ablation Results (11:35)

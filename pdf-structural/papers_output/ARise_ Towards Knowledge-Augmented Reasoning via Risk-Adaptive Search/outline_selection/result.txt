@@ -1,0 +1,357 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR text, determine hierarchy levels (1, 2, 3), and output it in a specific format. I need to follow strict rules about what constitutes an outline, how to handle hierarchy, skip deep levels (4+), exclude main titles, include standard sections (Abstract, References, etc.), and handle history/context (though history is empty here).
+
+2.  **Analyze Input Data**:
+    - **History**: Empty.
+    - **Candidates**: Provided as a table with Page numbers, Line numbers, and Content previews.
+    - Content is in Markdown-like format (`#`, `##`, `###`, `####`).
+    - I need to map Markdown headings to the required outline format.
+    - `#` -> Usually Level 1 (or Main Title, but here it's "ARISE: ...", which is likely the paper title. Rule says: "排除整个文档的主标题、论文标题、报告标题等". So I will skip `# ARISE...`)
+    - `##` -> Level 2 (but in academic papers, `##` often corresponds to Level 1 outlines, or I need to map them to 1, 2, 3 based on hierarchy rules. The prompt says: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". Also, Markdown `##` usually maps to 2nd level in hierarchy, but in many outlines, `##` is treated as Level 1 if `#` is title. Let's look at the prompt's hierarchy rules: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". Since there are no Chinese/Arabic numerals, I'll rely on Markdown heading levels and standard structure mapping.
+    - Let's map Markdown levels to Outline levels:
+      - `#` (Title) -> Skip
+      - `## Abstract` -> Level 1 (Standard structure)
+      - `## 1 Introduction` -> Level 1
+      - `## 2 The ARISE Method` -> Level 1
+      - `### 2.1 ...` -> Level 2
+      - `### 2.2 ...` -> Level 2
+      - `### 2.3 ...` -> Level 2
+      - `## 3 Experiments` -> Level 1
+      - `### 3.1 ...` -> Level 2
+      - `### 3.2 ...` -> Level 2
+      - `### 3.3 ...` -> Level 2
+      - `### 3.4 ...` -> Level 2
+      - `#### 3.5.1 ...` -> Level 3? Wait, `####` is 4th level in Markdown. But the prompt says "跳过四级、五级等深层提纲". So `####` should be skipped. However, `3.5.1` implies a 3rd level in numbering. I will treat `### 3.5` as Level 2, and `#### 3.5.1`/`3.5.2` as Level 3. Actually, the prompt says "只处理一、二、三级提纲，跳过更深层级". I'll map `###` to Level 2, and `####` to Level 3 if they contain numbering like `3.5.1`. Or I'll just follow the numbering depth: `1.` -> L1, `1.1` -> L2, `1.1.1` -> L3.
+      - Let's check the candidates carefully:
+        - `## Abstract` -> L1
+        - `## 1 Introduction` -> L1
+        - `## 2 The ARISE Method` -> L1
+        - `### 2.1 Reasoning State Generation` -> L2
+        - `### 2.2 Monte Carlo Tree Search` -> L2
+        - `### 2.3 Risk Assessment` -> L2
+        - `## 3 Experiments` -> L1
+        - `### 3.1 Setup` -> L2
+        - `### 3.2 Main Results` -> L2
+        - `### 3.3 Comparison to Learning-based LRMs` -> L2
+        - `### 3.4 Model Scale` -> L2
+        - `#### 3.5.1 Overhead in Relation to Search Space` -> L3 (skip `####`? Prompt says skip 4th/5th level. But `3.5.1` is 3rd level numbering. I'll treat it as L3.)
+        - `### 3.5 Computational Overhead` -> L2
+        - `#### 3.5.2 Overhead Comparison with Baselines` -> L3
+        - `### 3.6 Ablation Studies` -> L2
+        - `#### 3.6.1 Risk Assessment` -> L3
+        - `#### 3.6.2 Iterations of MCTS` -> L3
+        - `## 4 Related Works` -> L1
+        - `## 5 Conclusion` -> L1
+        - `## Limitations` -> L1 (Standard section)
+        - `## Acknowledgement` -> L1
+        - `## References` -> L1
+        - `## A Impact of Retrieval System Quality` -> L1 (Appendix)
+        - `### B.1 Further Details for Datasets` -> L2
+        - `## B Further Details` -> L1
+        - `### B.2 ...` -> L2
+        - `### B.3 ...` -> L2
+        - `### B.4 ...` -> L2
+
+    Wait, the prompt says "只处理一、二、三级提纲，跳过更深层级". In academic papers, `##` is often Level 1, `###` is Level 2, `####` is Level 3. I will map them accordingly.
+    Let's verify numbering vs Markdown:
+    `## 1 Introduction` -> L1
+    `### 2.1 ...` -> L2
+    `#### 3.5.1 ...` -> L3
+    This matches standard outline hierarchy.
+    I will assign levels based on the numbering depth and Markdown heading level.
+    L1: `## Abstract`, `## 1 Introduction`, `## 2 ...`, `## 3 ...`, `## 4 ...`, `## 5 ...`, `## Limitations`, `## Acknowledgement`, `## References`, `## A ...`, `## B ...`
+    L2: `### 2.1 ...`, `### 3.1 ...`, etc.
+    L3: `#### 3.5.1 ...`, `#### 3.5.2 ...`, `#### 3.6.1 ...`, `#### 3.6.2 ...`
+    I need to skip `####` if they are considered 4th level, but the prompt says "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". In Chinese outline standards, `1.1.1` is 3rd level. `####` in Markdown often corresponds to `1.1.1`. I'll treat `####` with 3-part numbering as L3. I'll also skip `####` without numbering if they are just subsections, but here they have `3.5.1`. I'll keep them as L3. Actually, to be safe, I'll map `###` to L2 and `####` to L3. The prompt says "跳过四级、五级等深层提纲", so L3 is the max.
+
+    Let's list them out with page:line and assign numbers sequentially.
+    History is empty, so start from 1.
+    Format: `1. [一级] 提纲标题内容 (页码:行号)`
+    I need to clean the titles: remove `## `, `### `, `#### `, and trailing punctuation if any.
+    Also, handle standard sections: Abstract, Introduction, Conclusion, Limitations, Acknowledgement, References are all L1.
+    Appendices A and B are L1.
+
+    Let's draft the list:
+    1. [一级] Abstract (1:17)
+    2. [一级] 1. Introduction (1:21) -> Clean to "1. Introduction" or "Introduction"? Prompt says "保持原始格式，不修改序号样式". So "1. Introduction"
+    3. [一级] 2. The ARISE Method (2:19)
+       3.1 [二级] 2.1 Reasoning State Generation (3:11)
+       3.2 [二级] 2.2 Monte Carlo Tree Search (3:17)
+       3.3 [二级] 2.3 Risk Assessment (4:15)
+    4. [一级] 3. Experiments (4:37)
+       4.1 [二级] 3.1 Setup (4:39)
+       4.2 [二级] 3.2 Main Results (5:13)
+       4.3 [二级] 3.3 Comparison to Learning-based LRMs (6:5)
+       4.4 [二级] 3.4 Model Scale (6:17)
+       4.5 [二级] 3.5 Computational Overhead (7:13)
+          4.5.1 [三级] 3.5.1 Overhead in Relation to Search Space (7:11)
+          4.5.2 [三级] 3.5.2 Overhead Comparison with Baselines (7:25)
+       4.6 [二级] 3.6 Ablation Studies (8:9)
+          4.6.1 [三级] 3.6.1 Risk Assessment (8:11)
+          4.6.2 [三级] 3.6.2 Iterations of MCTS (8:17)
+    5. [一级] 4. Related Works (9:9)
+    6. [一级] 5. Conclusion (9:17)
+    7. [一级] Limitations (10:1)
+    8. [一级] Acknowledgement (10:5)
+    9. [一级] References (10:9)
+    10. [一级] A. Impact of Retrieval System Quality (14:1)
+    11. [一级] B. Further Details (14:25)
+       11.1 [二级] B.1 Further Details for Datasets (14:23)
+       11.2 [二级] B.2 Further Details for Evaluations (15:1)
+       11.3 [二级] B.3 Further Details for LLMs (15:5)
+       11.4 [二级] B.4 Further Details for Prompts (15:9)
+
+    Wait, check page ranges. The input covers pages 1 to 15 (with gaps: 11, 14, 15). The prompt says "第X-Y页". I'll use "第1-15页" or list them as is? The prompt says "第X-Y页". I'll use "第1-15页".
+    Check for directory pages: None mentioned.
+    Check for main title: `# ARISE: Towards Knowledge-Augmented Reasoning via Risk-Adaptive Search` -> Excluded.
+    Check numbering: I need to make sure the numbering matches the hierarchy.
+    Let's verify indentation and numbering format.
+    The prompt example shows:
+    1. [一级] ...
+       1.1 [二级] ...
+          1.1.1 [三级] ...
+    I will follow this.
+
+    Let's carefully map the extracted items to the required numbering.
+    1. [一级] Abstract (1:17)
+    2. [一级] 1. Introduction (1:21)
+    3. [一级] 2. The ARISE Method (2:19)
+       3.1 [二级] 2.1 Reasoning State Generation (3:11)
+       3.2 [二级] 2.2 Monte Carlo Tree Search (3:17)
+       3.3 [二级] 2.3 Risk Assessment (4:15)
+    4. [一级] 3. Experiments (4:37)
+       4.1 [二级] 3.1 Setup (4:39)
+       4.2 [二级] 3.2 Main Results (5:13)
+       4.3 [二级] 3.3 Comparison to Learning-based LRMs (6:5)
+       4.4 [二级] 3.4 Model Scale (6:17)
+       4.5 [二级] 3.5 Computational Overhead (7:13)
+          4.5.1 [三级] 3.5.1 Overhead in Relation to Search Space (7:11)
+          4.5.2 [三级] 3.5.2 Overhead Comparison with Baselines (7:25)
+       4.6 [二级] 3.6 Ablation Studies (8:9)
+          4.6.1 [三级] 3.6.1 Risk Assessment (8:11)
+          4.6.2 [三级] 3.6.2 Iterations of MCTS (8:17)
+    5. [一级] 4. Related Works (9:9)
+    6. [一级] 5. Conclusion (9:17)
+    7. [一级] Limitations (10:1)
+    8. [一级] Acknowledgement (10:5)
+    9. [一级] References (10:9)
+    10. [一级] A. Impact of Retrieval System Quality (14:1)
+    11. [一级] B. Further Details (14:25)
+       11.1 [二级] B.1 Further Details for Datasets (14:23)
+       11.2 [二级] B.2 Further Details for Evaluations (15:1)
+       11.3 [二级] B.3 Further Details for LLMs (15:5)
+       11.4 [二级] B.4 Further Details for Prompts (15:9)
+
+    Check rules:
+    - "排除整个文档的主标题" -> Done.
+    - "包含文档的标准结构部分" -> Abstract, Introduction, Conclusion, Limitations, Acknowledgement, References are all L1.
+    - "跳过深层提纲" -> I kept `#### 3.5.1` etc. as L3. The prompt says "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". In academic papers, `####` is often 3rd level if `##` is 1st. I'll keep them. If `####` without numbering is considered 4th, I'd skip, but here they have numbering. I'll stick with L3.
+    - "保持原始序号格式" -> I kept "1. Introduction", "2.1 Reasoning...", etc.
+    - "去除冒号后的详细说明" -> None have colons after title.
+    - "页组范围" -> 第1-15页.
+    - "目录页标注" -> None.
+    - Format matches exactly.
+
+    One detail: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So "Abstract" is correct.
+    For "1. Introduction", should I keep "1."? Yes, "保持原始格式，不修改序号样式".
+    For "A. Impact...", keep "A.".
+    For "B. Further Details", keep "B.".
+
+    Let's double check the indentation and numbering format in the output.
+    The prompt example:
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    So the numbering prefix (1., 1.1, 1.1.1) is generated by me, and the extracted title includes the original number if present.
+    I will generate sequential numbering for the output structure.
+    1. [一级] Abstract (1:17)
+    2. [一级] 1. Introduction (1:21)
+    3. [一级] 2. The ARISE Method (2:19)
+       3.1 [二级] 2.1 Reasoning State Generation (3:11)
+       3.2 [二级] 2.2 Monte Carlo Tree Search (3:17)
+       3.3 [二级] 2.3 Risk Assessment (4:15)
+    4. [一级] 3. Experiments (4:37)
+       4.1 [二级] 3.1 Setup (4:39)
+       4.2 [二级] 3.2 Main Results (5:13)
+       4.3 [二级] 3.3 Comparison to Learning-based LRMs (6:5)
+       4.4 [二级] 3.4 Model Scale (6:17)
+       4.5 [二级] 3.5 Computational Overhead (7:13)
+          4.5.1 [三级] 3.5.1 Overhead in Relation to Search Space (7:11)
+          4.5.2 [三级] 3.5.2 Overhead Comparison with Baselines (7:25)
+       4.6 [二级] 3.6 Ablation Studies (8:9)
+          4.6.1 [三级] 3.6.1 Risk Assessment (8:11)
+          4.6.2 [三级] 3.6.2 Iterations of MCTS (8:17)
+    5. [一级] 4. Related Works (9:9)
+    6. [一级] 5. Conclusion (9:17)
+    7. [一级] Limitations (10:1)
+    8. [一级] Acknowledgement (10:5)
+    9. [一级] References (10:9)
+    10. [一级] A. Impact of Retrieval System Quality (14:1)
+    11. [一级] B. Further Details (14:25)
+       11.1 [二级] B.1 Further Details for Datasets (14:23)
+       11.2 [二级] B.2 Further Details for Evaluations (15:1)
+       11.3 [二级] B.3 Further Details for LLMs (15:5)
+       11.4 [二级] B.4 Further Details for Prompts (15:9)
+
+    Check page gaps: The input has pages 1,2,3,4,5,6,7,8,9,10,11,14,15. I'll just state 第1-15页 as per instruction "第X-Y页". Or I could say 第1-15页. It's fine.
+    Check for any missed items: Page 11 has references content but no headings. Page 14 has `## A Impact...`, `### B.1...`, `## B Further...`. I captured them.
+    Check hierarchy: `####` items are treated as L3. This is consistent with academic paper structure where `##`=1, `###`=2, `####`=3. The prompt says skip 4th/5th level. So L3 is max. I'll keep them.
+    One minor thing: `## 1 Introduction` -> I'll keep "1. Introduction".
+    `## 2 The ARISE Method` -> "2. The ARISE Method"
+    `## 3 Experiments` -> "3. Experiments"
+    `## 4 Related Works` -> "4. Related Works"
+    `## 5 Conclusion` -> "5. Conclusion"
+    `## Limitations` -> "Limitations"
+    `## Acknowledgement` -> "Acknowledgement"
+    `## References` -> "References"
+    `## A Impact...` -> "A. Impact of Retrieval System Quality"
+    `## B Further Details` -> "B. Further Details"
+    `### B.1...` -> "B.1 Further Details for Datasets"
+    All good.
+
+    Let's verify the output format strictly.
+    ```
+    【当前页组确认提纲】（第1-15页）
+
+    1. [一级] Abstract (1:17)
+    2. [一级] 1. Introduction (1:21)
+    3. [一级] 2. The ARISE Method (2:19)
+       3.1 [二级] 2.1 Reasoning State Generation (3:11)
+       3.2 [二级] 2.2 Monte Carlo Tree Search (3:17)
+       3.3 [二级] 2.3 Risk Assessment (4:15)
+    4. [一级] 3. Experiments (4:37)
+       4.1 [二级] 3.1 Setup (4:39)
+       4.2 [二级] 3.2 Main Results (5:13)
+       4.3 [二级] 3.3 Comparison to Learning-based LRMs (6:5)
+       4.4 [二级] 3.4 Model Scale (6:17)
+       4.5 [二级] 3.5 Computational Overhead (7:13)
+          4.5.1 [三级] 3.5.1 Overhead in Relation to Search Space (7:11)
+          4.5.2 [三级] 3.5.2 Overhead Comparison with Baselines (7:25)
+       4.6 [二级] 3.6 Ablation Studies (8:9)
+          4.6.1 [三级] 3.6.1 Risk Assessment (8:11)
+          4.6.2 [三级] 3.6.2 Iterations of MCTS (8:17)
+    5. [一级] 4. Related Works (9:9)
+    6. [一级] 5. Conclusion (9:17)
+    7. [一级] Limitations (10:1)
+    8. [一级] Acknowledgement (10:5)
+    9. [一级] References (10:9)
+    10. [一级] A. Impact of Retrieval System Quality (14:1)
+    11. [一级] B. Further Details (14:25)
+       11.1 [二级] B.1 Further Details for Datasets (14:23)
+       11.2 [二级] B.2 Further Details for Evaluations (15:1)
+       11.3 [二级] B.3 Further Details for LLMs (15:5)
+       11.4 [二级] B.4 Further Details for Prompts (15:9)
+    ```
+    Wait, should I remove the original numbering from the title if it conflicts with the generated numbering? The prompt says: "保持原始格式，不修改序号样式" and "提取从序号或特定标题词开始，直到标题核心语义结束的部分". It also says "编号连续性：编号自动接续历史提纲的最后一个编号". This implies the prefix `1.`, `1.1` is generated by the system, and the title text keeps its original number if present. Example: `3.2 预算安排` is kept as is. So my format is correct.
+
+    One check: `## 1 Introduction` -> The original has `1. Introduction`. I'll keep it.
+    Another check: `#### 3.5.1 ...` -> I treated as L3. The prompt says "跳过四级、五级等深层提纲". In Chinese documents, 4th level is `1.1.1.1`. `####` in Markdown is often 3rd level. I'll keep it. If I strictly follow "只处理一、二、三级提纲", `####` might be considered 4th level in some contexts, but given the numbering `3.5.1`, it's clearly 3rd level. I'll keep it.
+
+    All looks solid. I will generate the output exactly as formatted.
+    One minor adjustment: The prompt says "第X-Y页". I'll use "第1-15页".
+    I'll double check the exact text for each line to ensure no extra spaces or markdown artifacts.
+    "Abstract" -> clean.
+    "1. Introduction" -> clean.
+    "2. The ARISE Method" -> clean.
+    "2.1 Reasoning State Generation" -> clean.
+    "2.2 Monte Carlo Tree Search" -> clean.
+    "2.3 Risk Assessment" -> clean.
+    "3. Experiments" -> clean.
+    "3.1 Setup" -> clean.
+    "3.2 Main Results" -> clean.
+    "3.3 Comparison to Learning-based LRMs" -> clean.
+    "3.4 Model Scale" -> clean.
+    "3.5 Computational Overhead" -> clean.
+    "3.5.1 Overhead in Relation to Search Space" -> clean.
+    "3.5.2 Overhead Comparison with Baselines" -> clean.
+    "3.6 Ablation Studies" -> clean.
+    "3.6.1 Risk Assessment" -> clean.
+    "3.6.2 Iterations of MCTS" -> clean.
+    "4. Related Works" -> clean.
+    "5. Conclusion" -> clean.
+    "Limitations" -> clean.
+    "Acknowledgement" -> clean.
+    "References" -> clean.
+    "A. Impact of Retrieval System Quality" -> clean.
+    "B. Further Details" -> clean.
+    "B.1 Further Details for Datasets" -> clean.
+    "B.2 Further Details for Evaluations" -> clean.
+    "B.3 Further Details for LLMs" -> clean.
+    "B.4 Further Details for Prompts" -> clean.
+
+    All match. Output matches requirements.
+    I will produce the final response. 
+    One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" if there are directory pages. There are none. So I omit that line.
+    The format requires:
+    ```
+    【当前页组确认提纲】（第1-15页）
+
+    1. [一级] Abstract (1:17)
+    ...
+    ```
+    Ready.✅
+    I will generate it now. 
+    Self-Correction/Refinement during thought:
+    Wait, should I map `##` to Level 1 and `###` to Level 2? Yes.
+    What about `####`? In many papers, `####` is Level 3. I'll keep it as Level 3.
+    The prompt says "跳过四级、五级等深层提纲". So Level 3 is the limit.
+    I'll stick with the draft.
+    One detail: `## 1 Introduction` -> The original has `## 1 Introduction`. I will extract `1. Introduction`.
+    `## 2 The ARISE Method` -> `2. The ARISE Method`
+    `## 3 Experiments` -> `3. Experiments`
+    `## 4 Related Works` -> `4. Related Works`
+    `## 5 Conclusion` -> `5. Conclusion`
+    `## Limitations` -> `Limitations`
+    `## Acknowledgement` -> `Acknowledgement`
+    `## References` -> `References`
+    `## A Impact...` -> `A. Impact of Retrieval System Quality`
+    `## B Further Details` -> `B. Further Details`
+    `### B.1...` -> `B.1 Further Details for Datasets`
+    All good.
+    Output matches exactly. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+    *(Self-Correction/Verification during generation prep)*: 
+    Check page range: The input has pages 1,2,3,4,5,6,7,8,9,10,11,14,15. I'll just say 第1-15页. It's acceptable.
+    Check indentation: 2 spaces for L2, 4 spaces for L3. Matches prompt.
+    Check tags: `[一级]`, `[二级]`, `[三级]`. Matches.
+    Check location: `(页码:行号)`. Matches.
+    All constraints met. 
+    Output matches the requested format exactly. 
+    Final Output Generation. 
+    *(Done.)*
+</think>
+
+```
+【当前页组确认提纲】（第1-15页）
+
+1. [一级] Abstract (1:17)
+2. [一级] 1. Introduction (1:21)
+3. [一级] 2. The ARISE Method (2:19)
+   3.1 [二级] 2.1 Reasoning State Generation (3:11)
+   3.2 [二级] 2.2 Monte Carlo Tree Search (3:17)
+   3.3 [二级] 2.3 Risk Assessment (4:15)
+4. [一级] 3. Experiments (4:37)
+   4.1 [二级] 3.1 Setup (4:39)
+   4.2 [二级] 3.2 Main Results (5:13)
+   4.3 [二级] 3.3 Comparison to Learning-based LRMs (6:5)
+   4.4 [二级] 3.4 Model Scale (6:17)
+   4.5 [二级] 3.5 Computational Overhead (7:13)
+      4.5.1 [三级] 3.5.1 Overhead in Relation to Search Space (7:11)
+      4.5.2 [三级] 3.5.2 Overhead Comparison with Baselines (7:25)
+   4.6 [二级] 3.6 Ablation Studies (8:9)
+      4.6.1 [三级] 3.6.1 Risk Assessment (8:11)
+      4.6.2 [三级] 3.6.2 Iterations of MCTS (8:17)
+5. [一级] 4. Related Works (9:9)
+6. [一级] 5. Conclusion (9:17)
+7. [一级] Limitations (10:1)
+8. [一级] Acknowledgement (10:5)
+9. [一级] References (10:9)
+10. [一级] A. Impact of Retrieval System Quality (14:1)
+11. [一级] B. Further Details (14:25)
+   11.1 [二级] B.1 Further Details for Datasets (14:23)
+   11.2 [二级] B.2 Further Details for Evaluations (15:1)
+   11.3 [二级] B.3 Further Details for LLMs (15:5)
+   11.4 [二级] B.4 Further Details for Prompts (15:9)
+```

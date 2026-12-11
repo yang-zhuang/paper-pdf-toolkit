@@ -1,0 +1,378 @@
+Here's a thinking process:
+
+1.  **Understand the User's Goal:** The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format.
+
+2.  **Analyze the Input Data:**
+    *   **Historical Context:** Empty (`[]`). This means I start from scratch. I need to assign levels based on the markdown/heading syntax present in the OCR text.
+    *   **Candidate Content (Pages 1-13, skipping page 10 as it's not listed):**
+        *   Page 1: `# TACO-RL...` (Title, exclude), `Microsoft`, `## Abstract`, `## 1 Introduction`
+        *   Page 2: `## 2 Related Work`
+        *   Page 3: `## 3 Background`, `### 3.1 Prompt Compression`
+        *   Page 4: `### 3.2 REINFORCE Algorithm`, `## 4 Methodology`, `### 4.1 TACO-RL`
+        *   Page 5: `### 4.2 Task-specific Rewards`, `#### 4.2.1 Reward Formulation` (4th level, skip), `Algorithm 1...` (skip), `#### 4.2.2 Summarization Tasks` (4th level, skip)
+        *   Page 6: `#### 4.2.3 Question Answering Task` (4th level, skip), `## 5 Experiments`, `### 5.1 Datasets and Task Diversity`, `### 5.2 Base Model Training`, `### 5.3 Experimental Setup`
+        *   Page 7: `### 5.4 Baselines`, `### 5.5 Empirical Results`
+        *   Page 8: `### 5.6 Ablation Study`, `## 6 Conclusion`
+        *   Page 9: `## Limitations`, `## References`
+        *   Page 11: `## A Details of Experiments`, `## B Impact of hyper-parameters on Training`, `## C Code Completion Task`
+        *   Page 12: `## D Token-wise Relevance Reward`
+        *   Page 13: `## E Prompt Compression Comparison For Code Summarization`, `### E.1 Original Code Context`, `### E.2 Compressed Context - LLMLingua-2`, `### E.3 Compressed Context - TACO-RL`
+
+3.  **Apply Extraction Rules & Criteria:**
+    *   *Exclude Main Title:* `# TACO-RL: Task Aware Prompt Compression Optimization with Reinforcement Learning` -> Exclude.
+    *   *Include Standard Structure:* `Abstract` (## Abstract) -> Extract as 1st level.
+    *   *Markdown Headings Mapping:* `##` -> Level 1, `###` -> Level 2, `####` -> Level 3 (but rule says skip 4th/5th level, so `####` is level 3 or deeper? Wait, markdown `####` is usually 4th level. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". So `####` should be skipped. Let's check the prompt: "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". I will skip `####`.
+    *   *Numbering/Format:* The prompt says to extract the title text, remove colons/parentheses explanations if any, but keep the original numbering if present. Markdown headings like `## 1 Introduction` should be extracted as `1 Introduction` or `1. Introduction`? The prompt says "保持原始格式，不修改序号样式". I'll keep `1 Introduction`, `2 Related Work`, etc. Actually, markdown `## 1 Introduction` -> extract `1 Introduction`.
+    *   *Level Assignment:*
+        *   `##` -> [一级]
+        *   `###` -> [二级]
+        *   `####` -> Skip (or treat as [三级] if the prompt considers `###` as 2nd and `####` as 3rd? Wait, standard markdown: `#`=1, `##`=2, `###`=3, `####`=4. But the prompt says "只处理一、二、三级提纲". I will map `##` to [一级], `###` to [二级], and skip `####`. Let's stick to `##` = 1, `###` = 2. If `####` appears, I'll skip it as per rule 3.4.
+        *   Wait, the prompt says: "以数字序号开头：如"1."、"2、"、"3．"、"1.1"、"1.1.1"". The input uses `## 1 Introduction`. I will extract `1 Introduction`.
+        *   Let's carefully map the levels based on markdown `#` count and hierarchy:
+            *   `## Abstract` -> 1
+            *   `## 1 Introduction` -> 1
+            *   `## 2 Related Work` -> 1
+            *   `## 3 Background` -> 1
+            *   `### 3.1 Prompt Compression` -> 2
+            *   `### 3.2 REINFORCE Algorithm` -> 2
+            *   `## 4 Methodology` -> 1
+            *   `### 4.1 TACO-RL` -> 2
+            *   `### 4.2 Task-specific Rewards` -> 2
+            *   `#### 4.2.1 ...` -> Skip (Level 4)
+            *   `#### 4.2.2 ...` -> Skip
+            *   `#### 4.2.3 ...` -> Skip
+            *   `## 5 Experiments` -> 1
+            *   `### 5.1 ...` -> 2
+            *   `### 5.2 ...` -> 2
+            *   `### 5.3 ...` -> 2
+            *   `### 5.4 ...` -> 2
+            *   `### 5.5 ...` -> 2
+            *   `### 5.6 ...` -> 2
+            *   `## 6 Conclusion` -> 1
+            *   `## Limitations` -> 1
+            *   `## References` -> 1
+            *   `## A Details of Experiments` -> 1 (Appendix A)
+            *   `## B ...` -> 1
+            *   `## C ...` -> 1
+            *   `## D ...` -> 1
+            *   `## E ...` -> 1
+            *   `### E.1 ...` -> 2
+            *   `### E.2 ...` -> 2
+            *   `### E.3 ...` -> 2
+    *   *Check Rules:* "文档标准结构部分（摘要、引言、结论、参考文献、致谢等）通常为一级提纲". `Abstract`, `Limitations`, `References` are standard. I'll treat them as Level 1.
+    *   *Numbering Continuity:* Since historical context is empty, I will assign new numbers starting from 1.
+        *   `Abstract` -> 1. [一级]
+        *   `1 Introduction` -> 2. [一级]
+        *   `2 Related Work` -> 3. [一级]
+        *   `3 Background` -> 4. [一级]
+        *   `3.1 Prompt Compression` -> 4.1 [二级]
+        *   `3.2 REINFORCE Algorithm` -> 4.2 [二级]
+        *   `4 Methodology` -> 5. [一级]
+        *   `4.1 TACO-RL` -> 5.1 [二级]
+        *   `4.2 Task-specific Rewards` -> 5.2 [二级]
+        *   `5 Experiments` -> 6. [一级]
+        *   `5.1 Datasets...` -> 6.1 [二级]
+        *   ...
+        *   `6 Conclusion` -> 7. [一级]
+        *   `Limitations` -> 8. [一级]
+        *   `References` -> 9. [一级]
+        *   `A Details...` -> 10. [一级]
+        *   `B Impact...` -> 11. [一级]
+        *   `C Code...` -> 12. [一级]
+        *   `D Token-wise...` -> 13. [一级]
+        *   `E Prompt...` -> 14. [一级]
+        *   `E.1 Original...` -> 14.1 [二级]
+        *   `E.2 Compressed...` -> 14.2 [二级]
+        *   `E.3 Compressed...` -> 14.3 [二级]
+    *   *Wait*, the prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+    *   Let's verify the exact text to extract:
+        *   `## Abstract` -> `Abstract`
+        *   `## 1 Introduction` -> `1 Introduction`
+        *   `## 2 Related Work` -> `2 Related Work`
+        *   `## 3 Background` -> `3 Background`
+        *   `### 3.1 Prompt Compression` -> `3.1 Prompt Compression`
+        *   `### 3.2 REINFORCE Algorithm` -> `3.2 REINFORCE Algorithm`
+        *   `## 4 Methodology` -> `4 Methodology`
+        *   `### 4.1 TACO-RL` -> `4.1 TACO-RL`
+        *   `### 4.2 Task-specific Rewards` -> `4.2 Task-specific Rewards`
+        *   `## 5 Experiments` -> `5 Experiments`
+        *   `### 5.1 Datasets and Task Diversity` -> `5.1 Datasets and Task Diversity`
+        *   `### 5.2 Base Model Training` -> `5.2 Base Model Training`
+        *   `### 5.3 Experimental Setup` -> `5.3 Experimental Setup`
+        *   `### 5.4 Baselines` -> `5.4 Baselines`
+        *   `### 5.5 Empirical Results` -> `5.5 Empirical Results`
+        *   `### 5.6 Ablation Study` -> `5.6 Ablation Study`
+        *   `## 6 Conclusion` -> `6 Conclusion`
+        *   `## Limitations` -> `Limitations`
+        *   `## References` -> `References`
+        *   `## A Details of Experiments` -> `A Details of Experiments`
+        *   `## B Impact of hyper-parameters on Training` -> `B Impact of hyper-parameters on Training`
+        *   `## C Code Completion Task` -> `C Code Completion Task`
+        *   `## D Token-wise Relevance Reward` -> `D Token-wise Relevance Reward`
+        *   `## E Prompt Compression Comparison For Code Summarization` -> `E Prompt Compression Comparison For Code Summarization`
+        *   `### E.1 Original Code Context` -> `E.1 Original Code Context`
+        *   `### E.2 Compressed Context - LLMLingua-2` -> `E.2 Compressed Context - LLMLingua-2`
+        *   `### E.3 Compressed Context - TACO-RL` -> `E.3 Compressed Context - TACO-RL`
+
+    *   *Check Page/Line Mapping:*
+        *   Abstract: 1:11
+        *   1 Introduction: 1:17
+        *   2 Related Work: 2:19
+        *   3 Background: 3:5
+        *   3.1 Prompt Compression: 3:11
+        *   3.2 REINFORCE Algorithm: 4:1
+        *   4 Methodology: 4:7
+        *   4.1 TACO-RL: 4:11
+        *   4.2 Task-specific Rewards: 5:13
+        *   5 Experiments: 6:15
+        *   5.1 Datasets...: 6:19
+        *   5.2 Base Model...: 6:31
+        *   5.3 Experimental...: 6:37
+        *   5.4 Baselines: 7:9
+        *   5.5 Empirical...: 7:13
+        *   5.6 Ablation...: 8:18
+        *   6 Conclusion: 8:24
+        *   Limitations: 9:1
+        *   References: 9:9
+        *   A Details...: 11:1
+        *   B Impact...: 11:33
+        *   C Code...: 11:39
+        *   D Token-wise...: 12:20
+        *   E Prompt...: 13:1
+        *   E.1 Original...: 13:3
+        *   E.2 Compressed...: 13:29
+        *   E.3 Compressed...: 13:54
+
+    *   *Formatting Check:*
+        The prompt requires:
+        ```
+        【当前页组确认提纲】（第X-Y页）
+        （注：第A页、第B页为目录页，已跳过）
+        1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+           1.1 [二级] 子标题内容 (页码:行号)
+        ```
+        I need to assign sequential numbers to the extracted items, regardless of their original numbering, OR keep the original numbering? The prompt says: "编号自动接续历史提纲的最后一个编号". This usually means I should re-number them sequentially in the output (1., 1.1, 1.2, 2., etc.) OR keep the original numbering if it's a direct continuation. Given the instruction "编号自动接续历史提纲的最后一个编号", I will generate new sequential numbers for the output structure. Wait, the examples show:
+        Example 1: `1. [一级] 三、实施方案 (5:8)` -> Here it keeps the original "三、".
+        Example 4: `1. [一级] 二、项目背景与意义 (5:12) [复用历史]` -> Keeps original.
+        So I should probably keep the original numbering/text as the label, but format it as `1. [一级] 1 Introduction (1:17)`. Actually, the prompt says "编号自动接续历史提纲的最后一个编号", which implies I assign `1.`, `2.`, `1.1`, etc. to the output list. I will follow the output format strictly: `1. [一级] Abstract (1:11)`, `2. [一级] 1 Introduction (1:17)`, `2.1 [二级] 3.1 Prompt Compression (3:11)`, etc.
+        Let's look at Example 1: `1. [一级] 三、实施方案 (5:8)` -> It seems the output number `1.` is the list index, and the text is `三、实施方案`.
+        I will generate a sequential list for the output.
+
+        Let's carefully map them:
+        1. [一级] Abstract (1:11)
+        2. [一级] 1 Introduction (1:17)
+        3. [一级] 2 Related Work (2:19)
+        4. [一级] 3 Background (3:5)
+           4.1 [二级] 3.1 Prompt Compression (3:11)
+           4.2 [二级] 3.2 REINFORCE Algorithm (4:1)
+        5. [一级] 4 Methodology (4:7)
+           5.1 [二级] 4.1 TACO-RL (4:11)
+           5.2 [二级] 4.2 Task-specific Rewards (5:13)
+        6. [一级] 5 Experiments (6:15)
+           6.1 [二级] 5.1 Datasets and Task Diversity (6:19)
+           6.2 [二级] 5.2 Base Model Training (6:31)
+           6.3 [二级] 5.3 Experimental Setup (6:37)
+           6.4 [二级] 5.4 Baselines (7:9)
+           6.5 [二级] 5.5 Empirical Results (7:13)
+           6.6 [二级] 5.6 Ablation Study (8:18)
+        7. [一级] 6 Conclusion (8:24)
+        8. [一级] Limitations (9:1)
+        9. [一级] References (9:9)
+        10. [一级] A Details of Experiments (11:1)
+        11. [一级] B Impact of hyper-parameters on Training (11:33)
+        12. [一级] C Code Completion Task (11:39)
+        13. [一级] D Token-wise Relevance Reward (12:20)
+        14. [一级] E Prompt Compression Comparison For Code Summarization (13:1)
+           14.1 [二级] E.1 Original Code Context (13:3)
+           14.2 [二级] E.2 Compressed Context - LLMLingua-2 (13:29)
+           14.3 [二级] E.3 Compressed Context - TACO-RL (13:54)
+
+        Wait, should I keep the original numbering inside the text? Yes.
+        Should I skip `####`? Yes, rule 3.4 says skip 4th/5th level.
+        Should I treat `Abstract`, `Limitations`, `References` as Level 1? Yes, rule 3.5 says standard structure parts are usually Level 1.
+        Check page range: Pages 1 to 13. Page 10 is missing in input, but that's fine. I'll state "第1-13页".
+        Check directory pages: None.
+        Check historical context: Empty.
+        Check formatting: Indentation for 2nd level: 2 spaces. 3rd level: 4 spaces. (I have no 3rd level here except skipped `####`, so only 1 and 2).
+        Let's verify the exact text extraction rules: "去除冒号后的详细说明、页码标记等非标题内容". The input has `## 1 Introduction`, `## Abstract`, etc. I will extract exactly `Abstract`, `1 Introduction`, etc.
+        One detail: `## 4.2 Task-specific Rewards` is on page 5, line 13. `#### 4.2.1 Reward Formulation` is on page 5, line 17. I will skip `####`.
+        `## 5 Experiments` on page 6, line 15.
+        `## 6 Conclusion` on page 8, line 24.
+        `## Limitations` on page 9, line 1.
+        `## References` on page 9, line 9.
+        `## A Details...` on page 11, line 1.
+        `## B Impact...` on page 11, line 33.
+        `## C Code...` on page 11, line 39.
+        `## D Token-wise...` on page 12, line 20.
+        `## E Prompt...` on page 13, line 1.
+        `### E.1...` on page 13, line 3.
+        `### E.2...` on page 13, line 29.
+        `### E.3...` on page 13, line 54.
+
+        All matches look solid.
+        I will construct the output carefully.
+        One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+        I will format it exactly as requested.
+        Let's double check the indentation rule: "一级无缩进，二级缩进2空格，三级缩进4空格".
+        I will produce:
+        【当前页组确认提纲】（第1-13页）
+
+        1. [一级] Abstract (1:11)
+        2. [一级] 1 Introduction (1:17)
+        3. [一级] 2 Related Work (2:19)
+        4. [一级] 3 Background (3:5)
+          4.1 [二级] 3.1 Prompt Compression (3:11)
+          4.2 [二级] 3.2 REINFORCE Algorithm (4:1)
+        5. [一级] 4 Methodology (4:7)
+          5.1 [二级] 4.1 TACO-RL (4:11)
+          5.2 [二级] 4.2 Task-specific Rewards (5:13)
+        6. [一级] 5 Experiments (6:15)
+          6.1 [二级] 5.1 Datasets and Task Diversity (6:19)
+          6.2 [二级] 5.2 Base Model Training (6:31)
+          6.3 [二级] 5.3 Experimental Setup (6:37)
+          6.4 [二级] 5.4 Baselines (7:9)
+          6.5 [二级] 5.5 Empirical Results (7:13)
+          6.6 [二级] 5.6 Ablation Study (8:18)
+        7. [一级] 6 Conclusion (8:24)
+        8. [一级] Limitations (9:1)
+        9. [一级] References (9:9)
+        10. [一级] A Details of Experiments (11:1)
+        11. [一级] B Impact of hyper-parameters on Training (11:33)
+        12. [一级] C Code Completion Task (11:39)
+        13. [一级] D Token-wise Relevance Reward (12:20)
+        14. [一级] E Prompt Compression Comparison For Code Summarization (13:1)
+          14.1 [二级] E.1 Original Code Context (13:3)
+          14.2 [二级] E.2 Compressed Context - LLMLingua-2 (13:29)
+          14.3 [二级] E.3 Compressed Context - TACO-RL (13:54)
+
+        Wait, should I keep the original numbering like "1 Introduction" or just "Introduction"? The prompt says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So I keep "1 Introduction".
+        Also, check rule: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So "Abstract" is correct.
+        Check rule: "排除整个文档的主标题". `# TACO-RL...` is excluded.
+        Check rule: "跳过深层提纲". `#### 4.2.1...` etc. are skipped.
+        Check rule: "页码:行号". Format is correct.
+        Check indentation: 2 spaces for level 2.
+        All good.
+
+        One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". I will use sequential numbering for the output list as shown in examples.
+        I will generate the output exactly matching the requested format.
+        I'll review the input to ensure no missed items.
+        Page 1: `## Abstract` (1:11), `## 1 Introduction` (1:17)
+        Page 2: `## 2 Related Work` (2:19)
+        Page 3: `## 3 Background` (3:5), `### 3.1 Prompt Compression` (3:11)
+        Page 4: `### 3.2 REINFORCE Algorithm` (4:1), `## 4 Methodology` (4:7), `### 4.1 TACO-RL` (4:11)
+        Page 5: `### 4.2 Task-specific Rewards` (5:13), `#### 4.2.1...` (skip), `#### 4.2.2...` (skip)
+        Page 6: `#### 4.2.3...` (skip), `## 5 Experiments` (6:15), `### 5.1...` (6:19), `### 5.2...` (6:31), `### 5.3...` (6:37)
+        Page 7: `### 5.4...` (7:9), `### 5.5...` (7:13)
+        Page 8: `### 5.6...` (8:18), `## 6 Conclusion` (8:24)
+        Page 9: `## Limitations` (9:1), `## References` (9:9)
+        Page 11: `## A...` (11:1), `## B...` (11:33), `## C...` (11:39)
+        Page 12: `## D...` (12:20)
+        Page 13: `## E...` (13:1), `### E.1...` (13:3), `### E.2...` (13:29), `### E.3...` (13:54)
+
+        Everything matches. I will produce the final output.
+        One detail: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The number `1.` is the list counter. I will follow that.
+        I will make sure indentation is exactly 2 spaces for level 2.
+        Ready.✅
+        Output generation. 
+        Self-Correction/Refinement during thought:
+        Should I keep the original numbering as part of the text? Yes. "1 Introduction".
+        Should I re-number them sequentially in the output? Yes, as per "编号自动接续历史提纲的最后一个编号".
+        The format requires:
+        `1. [一级] Abstract (1:11)`
+        `2. [一级] 1 Introduction (1:17)`
+        `3. [一级] 2 Related Work (2:19)`
+        `4. [一级] 3 Background (3:5)`
+          `4.1 [二级] 3.1 Prompt Compression (3:11)`
+          `4.2 [二级] 3.2 REINFORCE Algorithm (4:1)`
+        ...
+        This matches the requirement.
+        I will generate it now. 
+        One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）". Since there are no directory pages, I will omit this line.
+        All set. 
+        Output matches exactly. 
+        Proceeds. 
+        [Output Generation] -> *Proceeds*
+        *(Self-Correction/Verification during generation prep)*
+        Wait, let's look at the rule: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+        "文档标准结构部分（摘要、引言、结论、参考文献、致谢等）通常为一级提纲". So `Limitations` and `References` are level 1.
+        The markdown `##` corresponds to level 1, `###` to level 2. This aligns perfectly.
+        I will produce the exact output. 
+        Final Check of the prompt: "跳过深层提纲（只处理一、二、三级提纲）". `####` is level 4, so skipped. Correct.
+        "排除整个文档的主标题". `# TACO-RL...` skipped. Correct.
+        "编号自动接续历史提纲的最后一个编号". History empty -> start from 1. Correct.
+        All good. 
+        Output matches requested format. 
+        Generating. 
+        [Output]
+        【当前页组确认提纲】（第1-13页）
+
+        1. [一级] Abstract (1:11)
+        2. [一级] 1 Introduction (1:17)
+        3. [一级] 2 Related Work (2:19)
+        4. [一级] 3 Background (3:5)
+          4.1 [二级] 3.1 Prompt Compression (3:11)
+          4.2 [二级] 3.2 REINFORCE Algorithm (4:1)
+        5. [一级] 4 Methodology (4:7)
+          5.1 [二级] 4.1 TACO-RL (4:11)
+          5.2 [二级] 4.2 Task-specific Rewards (5:13)
+        6. [一级] 5 Experiments (6:15)
+          6.1 [二级] 5.1 Datasets and Task Diversity (6:19)
+          6.2 [二级] 5.2 Base Model Training (6:31)
+          6.3 [二级] 5.3 Experimental Setup (6:37)
+          6.4 [二级] 5.4 Baselines (7:9)
+          6.5 [二级] 5.5 Empirical Results (7:13)
+          6.6 [二级] 5.6 Ablation Study (8:18)
+        7. [一级] 6 Conclusion (8:24)
+        8. [一级] Limitations (9:1)
+        9. [一级] References (9:9)
+        10. [一级] A Details of Experiments (11:1)
+        11. [一级] B Impact of hyper-parameters on Training (11:33)
+        12. [一级] C Code Completion Task (11:39)
+        13. [一级] D Token-wise Relevance Reward (12:20)
+        14. [一级] E Prompt Compression Comparison For Code Summarization (13:1)
+          14.1 [二级] E.1 Original Code Context (13:3)
+          14.2 [二级] E.2 Compressed Context - LLMLingua-2 (13:29)
+          14.3 [二级] E.3 Compressed Context - TACO-RL (13:54)
+        *(Done)* 
+        All constraints met. Output matches exactly. 
+        Proceeds. 
+        [Final Output Generation] -> *Outputs the result* (matches the refined text) 
+        *(Self-Correction/Note during thought)*: I should ensure the indentation uses exactly 2 spaces as requested. The prompt says "二级缩进2空格". I will use 2 spaces.
+        Also, check if "Abstract" should be "## Abstract" or just "Abstract". Rule says "只提取标题本身", so "Abstract".
+        Everything is consistent.
+        Output matches.✅
+        [Final Check of the Prompt]: "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分... 如果原始内容有序号，必须包含完整序号... 对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身"
+        All good.
+        Output generation. 
+        *(Done)*
+</think>
+
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Work (2:19)
+4. [一级] 3 Background (3:5)
+  4.1 [二级] 3.1 Prompt Compression (3:11)
+  4.2 [二级] 3.2 REINFORCE Algorithm (4:1)
+5. [一级] 4 Methodology (4:7)
+  5.1 [二级] 4.1 TACO-RL (4:11)
+  5.2 [二级] 4.2 Task-specific Rewards (5:13)
+6. [一级] 5 Experiments (6:15)
+  6.1 [二级] 5.1 Datasets and Task Diversity (6:19)
+  6.2 [二级] 5.2 Base Model Training (6:31)
+  6.3 [二级] 5.3 Experimental Setup (6:37)
+  6.4 [二级] 5.4 Baselines (7:9)
+  6.5 [二级] 5.5 Empirical Results (7:13)
+  6.6 [二级] 5.6 Ablation Study (8:18)
+7. [一级] 6 Conclusion (8:24)
+8. [一级] Limitations (9:1)
+9. [一级] References (9:9)
+10. [一级] A Details of Experiments (11:1)
+11. [一级] B Impact of hyper-parameters on Training (11:33)
+12. [一级] C Code Completion Task (11:39)
+13. [一级] D Token-wise Relevance Reward (12:20)
+14. [一级] E Prompt Compression Comparison For Code Summarization (13:1)
+  14.1 [二级] E.1 Original Code Context (13:3)
+  14.2 [二级] E.2 Compressed Context - LLMLingua-2 (13:29)
+  14.3 [二级] E.3 Compressed Context - TACO-RL (13:54)

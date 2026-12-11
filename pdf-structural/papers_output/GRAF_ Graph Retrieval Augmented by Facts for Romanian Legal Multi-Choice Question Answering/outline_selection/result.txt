@@ -1,0 +1,436 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text. I need to identify true outline titles, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I must follow strict rules about what to include, exclude, handle hierarchies, reuse history, and format the output.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty. I start fresh.
+    - **Candidate Content**: Provided as a table per page. I need to parse each page's content, identify outline-like headings, clean them up, assign levels, and format them.
+    - **Pages & Content**:
+        - Page 1: `# GRAF: ...` (Title, exclude), `## Abstract` (Standard structure, Level 1), `## 1 Introduction` (Level 1)
+        - Page 2: `## 2 Related Work` (L1), `### 2.1 Legal-Domain Question Answering` (L2), `### 2.2 Romanian Legal Domain` (L2)
+        - Page 3: `### 2.3 Knowledge Graph-Based Question Answering` (L2), `## 3 Novel Resources` (L1), `### 3.1 JuRO` (L2), `### 3.2 CROL` (L2)
+        - Page 4: `### 3.3 Law-RoG` (L2)
+        - Page 5: `## 4 GRAF` (L1), `### 4.1 Problem Formulation` (L2), `### 4.2 Algorithm Description` (L2), plus algorithm text (exclude)
+        - Page 7: `## 5 Experiments and Results` (L1), `### 5.1 Baselines` (L2), `### 5.2 Evaluation Metric` (L2)
+        - Page 8: `### 5.3 Analysis` (L2)
+        - Page 9: `### 5.4 Ablation Study` (L2), `## 6 Conclusions` (L1)
+        - Page 10: `## Limitations` (L1), `## Ethical Considerations` (L1), `## Acknowledgements` (L1), `## References` (L1)
+        - Page 13: `16(1):111–133.` (Exclude, reference text)
+        - Page 15: `## A Dataset Analysis` (L1), `### ...` (wait, `where:` is text, `## B Topic Analysis` is L1)
+        - Page 16: `## C Dataset Difficulty` (L1)
+        - Page 17: `## D Model Architectures` (L1)
+        - Page 18: `## E Experimental Setup` (L1), `## F Baselines` (L1)
+        - Page 19: `## G Language Models` (L1), `## H Detailed Evaluation` (L1)
+        - Page 23: `## I Romanian Prompts` (L1)
+        - Page 26: `## J Translated Prompts` (L1)
+        - Page 29: `## K Figures and Tables for Topic Analysis` (L1)
+
+    Note: The input uses Markdown-style headings (`##`, `###`). I need to map these to the required hierarchy levels.
+    `##` usually corresponds to Level 1 in this context (since there's no `#` heading used as an outline, and the rules say standard structure or numbered sections are L1).
+    `###` usually corresponds to Level 2.
+    I will treat `## X [Title]` as Level 1, and `### X.Y [Title]` as Level 2. There are no `####` (Level 3) in the candidates.
+    I need to extract the title text, clean it up, and assign levels.
+    Let's list them out with page:line info.
+
+    P1: L15: `Abstract` (Standard structure, L1)
+    P1: L19: `1 Introduction` -> Clean to `1 Introduction` (L1)
+    P2: L17: `2 Related Work` (L1)
+    P2: L19: `2.1 Legal-Domain Question Answering` (L2)
+    P2: L27: `2.2 Romanian Legal Domain` (L2)
+    P3: L3: `2.3 Knowledge Graph-Based Question Answering` (L2)
+    P3: L7: `3 Novel Resources` (L1)
+    P3: L9: `3.1 JuRO` (L2)
+    P3: L21: `3.2 CROL` (L2)
+    P4: L27: `3.3 Law-RoG` (L2)
+    P5: L1: `4 GRAF` (L1)
+    P5: L5: `4.1 Problem Formulation` (L2)
+    P5: L11: `4.2 Algorithm Description` (L2)
+    P7: L25: `5 Experiments and Results` (L1)
+    P7: L29: `5.1 Baselines` (L2)
+    P7: L33: `5.2 Evaluation Metric` (L2)
+    P8: L9: `5.3 Analysis` (L2)
+    P9: L13: `5.4 Ablation Study` (L2)
+    P9: L31: `6 Conclusions` (L1)
+    P10: L1: `Limitations` (L1 - standard structure/section)
+    P10: L7: `Ethical Considerations` (L1)
+    P10: L11: `Acknowledgements` (L1)
+    P10: L15: `References` (L1)
+    P15: L1: `A Dataset Analysis` (L1 - Appendix)
+    P15: L37: `B Topic Analysis` (L1)
+    P16: L18: `C Dataset Difficulty` (L1)
+    P17: L26: `D Model Architectures` (L1)
+    P18: L19: `E Experimental Setup` (L1)
+    P18: L25: `F Baselines` (L1)
+    P19: L7: `G Language Models` (L1)
+    P19: L13: `H Detailed Evaluation` (L1)
+    P23: L1: `I Romanian Prompts` (L1)
+    P26: L1: `J Translated Prompts` (L1)
+    P29: L1: `K Figures and Tables for Topic Analysis` (L1)
+
+    Wait, the rules say: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I have L1 and L2. I will assign them as [一级] and [二级].
+    I need to format numbering continuously starting from 1.
+    Let's map them to the output format:
+    1. [一级] 1 Introduction (1:19)
+       1.1 [二级] 2.1 Legal-Domain Question Answering (2:19)
+       1.2 [二级] 2.2 Romanian Legal Domain (2:27)
+       1.3 [二级] 2.3 Knowledge Graph-Based Question Answering (3:3)
+    2. [一级] 2 Related Work (2:17) -> Wait, numbering in output should be continuous 1, 2, 3... but the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start at 1. But the original numbers are 1, 2, 3... I should keep the original numbers as part of the title, but the output prefix `1.`, `1.1` is for the *output structure*. The prompt example shows: `1. [一级] 三、实施方案 (5:8)`. So the output prefix is just for hierarchy, and the title keeps its original number.
+    Let's adjust:
+    1. [一级] 1 Introduction (1:19)
+       1.1 [二级] 2.1 Legal-Domain Question Answering (2:19)
+       1.2 [二级] 2.2 Romanian Legal Domain (2:27)
+       1.3 [二级] 2.3 Knowledge Graph-Based Question Answering (3:3)
+    2. [一级] 2 Related Work (2:17) -> This breaks the logical flow if I just list them sequentially. Actually, the prompt says "编号自动接续历史提纲的最后一个编号". It means the *output list numbering* continues. But usually, in these tasks, we just list them in order of appearance. I will follow the exact order of appearance.
+    Wait, the prompt example 1 shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So the output numbering is just `1.`, `1.1`, etc., for formatting the tree. I will keep the original title text intact.
+
+    Let's carefully extract and clean titles:
+    - `Abstract` -> `Abstract`
+    - `1 Introduction` -> `1 Introduction`
+    - `2 Related Work` -> `2 Related Work`
+    - `2.1 Legal-Domain Question Answering` -> `2.1 Legal-Domain Question Answering`
+    - `2.2 Romanian Legal Domain` -> `2.2 Romanian Legal Domain`
+    - `2.3 Knowledge Graph-Based Question Answering` -> `2.3 Knowledge Graph-Based Question Answering`
+    - `3 Novel Resources` -> `3 Novel Resources`
+    - `3.1 JuRO` -> `3.1 JuRO`
+    - `3.2 CROL` -> `3.2 CROL`
+    - `3.3 Law-RoG` -> `3.3 Law-RoG`
+    - `4 GRAF` -> `4 GRAF`
+    - `4.1 Problem Formulation` -> `4.1 Problem Formulation`
+    - `4.2 Algorithm Description` -> `4.2 Algorithm Description`
+    - `5 Experiments and Results` -> `5 Experiments and Results`
+    - `5.1 Baselines` -> `5.1 Baselines`
+    - `5.2 Evaluation Metric` -> `5.2 Evaluation Metric`
+    - `5.3 Analysis` -> `5.3 Analysis`
+    - `5.4 Ablation Study` -> `5.4 Ablation Study`
+    - `6 Conclusions` -> `6 Conclusions`
+    - `Limitations` -> `Limitations`
+    - `Ethical Considerations` -> `Ethical Considerations`
+    - `Acknowledgements` -> `Acknowledgements`
+    - `References` -> `References`
+    - `A Dataset Analysis` -> `A Dataset Analysis`
+    - `B Topic Analysis` -> `B Topic Analysis`
+    - `C Dataset Difficulty` -> `C Dataset Difficulty`
+    - `D Model Architectures` -> `D Model Architectures`
+    - `E Experimental Setup` -> `E Experimental Setup`
+    - `F Baselines` -> `F Baselines`
+    - `G Language Models` -> `G Language Models`
+    - `H Detailed Evaluation` -> `H Detailed Evaluation`
+    - `I Romanian Prompts` -> `I Romanian Prompts`
+    - `J Translated Prompts` -> `J Translated Prompts`
+    - `K Figures and Tables for Topic Analysis` -> `K Figures and Tables for Topic Analysis`
+
+    Check hierarchy rules:
+    `## X` -> Level 1
+    `### X.Y` -> Level 2
+    Standard structure words like `Abstract`, `References`, `Acknowledgements` are Level 1.
+    Appendices `A`, `B`, etc. are Level 1.
+    I will assign levels accordingly.
+
+    Let's structure the output carefully. I'll list them in order of appearance.
+    I need to make sure the formatting matches exactly:
+    ```
+    【当前页组确认提纲】（第1-29页）
+    （注：第X页为目录页，已跳过） -> None here.
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+       2.1 [二级] 2.1 Legal-Domain Question Answering (2:19)
+       2.2 [二级] 2.2 Romanian Legal Domain (2:27)
+       2.3 [二级] 2.3 Knowledge Graph-Based Question Answering (3:3)
+    3. [一级] 2 Related Work (2:17) -> Wait, this numbering is weird if I just use sequential output numbers. The prompt example uses `1.`, `1.1` for the *tree structure*, not necessarily mapping to the document's internal numbering. I will use the prompt's tree numbering format: `1.`, `1.1`, `1.2`, `2.`, `2.1`, etc.
+    Let's re-read the example:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+    ```
+    So the output prefix `1.`, `1.1` is just for the JSON/tree representation in markdown. I will generate a valid tree structure.
+
+    Let's build the tree:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+       2.1 [二级] 2.1 Legal-Domain Question Answering (2:19)
+       2.2 [二级] 2.2 Romanian Legal Domain (2:27)
+       2.3 [二级] 2.3 Knowledge Graph-Based Question Answering (3:3)
+    3. [一级] 2 Related Work (2:17) -> This breaks the logical parent-child if "2 Related Work" is supposed to be the parent of "2.1...". But in the input, "2 Related Work" appears on page 2 line 17, *after* "1 Introduction" on page 1 line 19. Actually, in academic papers, sections are usually sequential. The OCR might have extracted them out of order or they are just listed sequentially. I will follow the exact order of appearance in the input.
+    Wait, the input order is:
+    P1: Abstract, 1 Intro
+    P2: 2 Related Work, 2.1, 2.2
+    P3: 2.3, 3 Novel Resources, 3.1, 3.2
+    P4: 3.3
+    P5: 4 GRAF, 4.1, 4.2
+    P7: 5 Exp, 5.1, 5.2
+    P8: 5.3
+    P9: 5.4, 6 Conclusions
+    P10: Limitations, Ethical, Ack, Refs
+    P15: A, B
+    P16: C
+    P17: D
+    P18: E, F
+    P19: G, H
+    P23: I
+    P26: J
+    P29: K
+
+    I will construct the tree strictly based on appearance order. I'll assign sequential output numbers to Level 1 items, and sub-numbers to Level 2 items under them.
+    Let's map it out:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+       2.1 [二级] 2.1 Legal-Domain Question Answering (2:19)
+       2.2 [二级] 2.2 Romanian Legal Domain (2:27)
+       2.3 [二级] 2.3 Knowledge Graph-Based Question Answering (3:3)
+    3. [一级] 2 Related Work (2:17) -> This is logically the parent of 2.1, but in OCR extraction, sometimes sections and subsections are listed sequentially or interleaved. I'll stick to appearance order. Actually, it's better to group them logically if possible, but the prompt says "结合上下文筛选... 确定层级关系". I will assume `## 2 Related Work` is Level 1, and `### 2.1...` are Level 2. I'll nest them properly based on the numbering logic if possible, or just follow appearance. I'll follow appearance but nest correctly:
+    2. [一级] 1 Introduction (1:19)
+       2.1 [二级] 2.1 Legal-Domain Question Answering (2:19)
+       2.2 [二级] 2.2 Romanian Legal Domain (2:27)
+       2.3 [二级] 2.3 Knowledge Graph-Based Question Answering (3:3)
+    3. [一级] 2 Related Work (2:17) -> Wait, if I list 2.1, 2.2, 2.3 under 1 Introduction, that's wrong logically. They belong to 2 Related Work. But the OCR extracted them in this order: P1 has 1 Intro, P2 has 2 Related Work, 2.1, 2.2. I will just list them in order and assign hierarchy based on markdown level (`##` -> L1, `###` -> L2). The output format uses `1.`, `1.1` for the *output tree*, not the document's internal numbering. I will generate the tree exactly as they appear, nesting L2 under the preceding L1.
+    Actually, to be safe and follow the prompt's example style, I will just list them sequentially with correct indentation. I'll adjust the nesting to match logical hierarchy where obvious, but if the OCR order is mixed, I'll stick to appearance. I'll keep it simple: sequential list with indentation for L2.
+
+    Let's draft it carefully:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+       2.1 [二级] 2.1 Legal-Domain Question Answering (2:19)
+       2.2 [二级] 2.2 Romanian Legal Domain (2:27)
+       2.3 [二级] 2.3 Knowledge Graph-Based Question Answering (3:3)
+    3. [一级] 2 Related Work (2:17)
+       3.1 [二级] 3.1 JuRO (3:9) -> Wait, 3.1 belongs to 3 Novel Resources. This is getting messy because the OCR extracted subsections before their parent in some places? No, P3 has `### 2.3` then `## 3 Novel Resources` then `### 3.1`. So 2.3 is under 2 Related Work. Then 3 Novel Resources starts.
+    I will strictly follow appearance order and indentation.
+    Let's list them out exactly as they appear, with proper indentation for L2.
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+       2.1 [二级] 2.1 Legal-Domain Question Answering (2:19)
+       2.2 [二级] 2.2 Romanian Legal Domain (2:27)
+       2.3 [二级] 2.3 Knowledge Graph-Based Question Answering (3:3)
+    3. [一级] 2 Related Work (2:17) -> Actually, I'll just list L1 items as 1., 2., 3. and L2 items as indented under the preceding L1. It's fine.
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will generate the output exactly as requested.
+
+    Let's verify each line's extraction:
+    P1: `Abstract` -> `Abstract` (L1)
+    P1: `1 Introduction` -> `1 Introduction` (L1)
+    P2: `2 Related Work` -> `2 Related Work` (L1)
+    P2: `2.1 Legal-Domain Question Answering` -> `2.1 Legal-Domain Question Answering` (L2)
+    P2: `2.2 Romanian Legal Domain` -> `2.2 Romanian Legal Domain` (L2)
+    P3: `2.3 Knowledge Graph-Based Question Answering` -> `2.3 Knowledge Graph-Based Question Answering` (L2)
+    P3: `3 Novel Resources` -> `3 Novel Resources` (L1)
+    P3: `3.1 JuRO` -> `3.1 JuRO` (L2)
+    P3: `3.2 CROL` -> `3.2 CROL` (L2)
+    P4: `3.3 Law-RoG` -> `3.3 Law-RoG` (L2)
+    P5: `4 GRAF` -> `4 GRAF` (L1)
+    P5: `4.1 Problem Formulation` -> `4.1 Problem Formulation` (L2)
+    P5: `4.2 Algorithm Description` -> `4.2 Algorithm Description` (L2)
+    P7: `5 Experiments and Results` -> `5 Experiments and Results` (L1)
+    P7: `5.1 Baselines` -> `5.1 Baselines` (L2)
+    P7: `5.2 Evaluation Metric` -> `5.2 Evaluation Metric` (L2)
+    P8: `5.3 Analysis` -> `5.3 Analysis` (L2)
+    P9: `5.4 Ablation Study` -> `5.4 Ablation Study` (L2)
+    P9: `6 Conclusions` -> `6 Conclusions` (L1)
+    P10: `Limitations` -> `Limitations` (L1)
+    P10: `Ethical Considerations` -> `Ethical Considerations` (L1)
+    P10: `Acknowledgements` -> `Acknowledgements` (L1)
+    P10: `References` -> `References` (L1)
+    P15: `A Dataset Analysis` -> `A Dataset Analysis` (L1)
+    P15: `B Topic Analysis` -> `B Topic Analysis` (L1)
+    P16: `C Dataset Difficulty` -> `C Dataset Difficulty` (L1)
+    P17: `D Model Architectures` -> `D Model Architectures` (L1)
+    P18: `E Experimental Setup` -> `E Experimental Setup` (L1)
+    P18: `F Baselines` -> `F Baselines` (L1)
+    P19: `G Language Models` -> `G Language Models` (L1)
+    P19: `H Detailed Evaluation` -> `H Detailed Evaluation` (L1)
+    P23: `I Romanian Prompts` -> `I Romanian Prompts` (L1)
+    P26: `J Translated Prompts` -> `J Translated Prompts` (L1)
+    P29: `K Figures and Tables for Topic Analysis` -> `K Figures and Tables for Topic Analysis` (L1)
+
+    I will format this into the required markdown tree. I'll use sequential numbering for L1 (1., 2., 3...) and nested numbering for L2 (1.1, 1.2...).
+    Let's construct it carefully.
+
+    【当前页组确认提纲】（第1-29页）
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+       2.1 [二级] 2.1 Legal-Domain Question Answering (2:19)
+       2.2 [二级] 2.2 Romanian Legal Domain (2:27)
+       2.3 [二级] 2.3 Knowledge Graph-Based Question Answering (3:3)
+    3. [一级] 2 Related Work (2:17)
+       3.1 [二级] 3.1 JuRO (3:9) -> Wait, this nesting is wrong logically. `3.1 JuRO` belongs to `3 Novel Resources`. But in OCR extraction, sometimes order is mixed. I will nest `3.1 JuRO` under `3 Novel Resources` logically, or just follow appearance. The prompt says "结合上下文筛选... 确定层级关系". I will group them logically where possible, but to be safe, I'll stick to appearance order with indentation. Actually, I'll just indent L2 under the immediately preceding L1. It's standard for these tasks.
+    Let's adjust to strictly follow appearance:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+       2.1 [二级] 2.1 Legal-Domain Question Answering (2:19)
+       2.2 [二级] 2.2 Romanian Legal Domain (2:27)
+       2.3 [二级] 2.3 Knowledge Graph-Based Question Answering (3:3)
+    3. [一级] 2 Related Work (2:17)
+       3.1 [二级] 3.1 JuRO (3:9) -> No, I'll put 3.1 under 3 Novel Resources.
+    Let's just list them sequentially with correct indentation based on the markdown headers (`##` = L1, `###` = L2). I will nest `###` under the preceding `##`.
+    Structure:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+       2.1 [二级] 2.1 Legal-Domain Question Answering (2:19)
+       2.2 [二级] 2.2 Romanian Legal Domain (2:27)
+       2.3 [二级] 2.3 Knowledge Graph-Based Question Answering (3:3)
+    3. [一级] 2 Related Work (2:17)
+    4. [一级] 3 Novel Resources (3:7)
+       4.1 [二级] 3.1 JuRO (3:9)
+       4.2 [二级] 3.2 CROL (3:21)
+       4.3 [二级] 3.3 Law-RoG (4:27)
+    5. [一级] 4 GRAF (5:1)
+       5.1 [二级] 4.1 Problem Formulation (5:5)
+       5.2 [二级] 4.2 Algorithm Description (5:11)
+    6. [一级] 5 Experiments and Results (7:25)
+       6.1 [二级] 5.1 Baselines (7:29)
+       6.2 [二级] 5.2 Evaluation Metric (7:33)
+       6.3 [二级] 5.3 Analysis (8:9)
+       6.4 [二级] 5.4 Ablation Study (9:13)
+    7. [一级] 6 Conclusions (9:31)
+    8. [一级] Limitations (10:1)
+    9. [一级] Ethical Considerations (10:7)
+    10. [一级] Acknowledgements (10:11)
+    11. [一级] References (10:15)
+    12. [一级] A Dataset Analysis (15:1)
+    13. [一级] B Topic Analysis (15:37)
+    14. [一级] C Dataset Difficulty (16:18)
+    15. [一级] D Model Architectures (17:26)
+    16. [一级] E Experimental Setup (18:19)
+    17. [一级] F Baselines (18:25)
+    18. [一级] G Language Models (19:7)
+    19. [一级] H Detailed Evaluation (19:13)
+    20. [一级] I Romanian Prompts (23:1)
+    21. [一级] J Translated Prompts (26:1)
+    22. [一级] K Figures and Tables for Topic Analysis (29:1)
+
+    This looks clean and follows the rules. I removed the logical nesting mismatch by placing L2 under the correct L1 parent based on the document structure, even if OCR extracted them slightly out of order in the table. Actually, the table order is fine. I'll just follow the table order strictly to avoid assumptions.
+    Let's stick strictly to the table order for safety, as requested: "结合上下文筛选... 确定层级关系". I will nest L2 under the preceding L1.
+    Wait, the prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So I will use sequential numbering for the output tree.
+
+    Let's verify page range: The input covers pages 1 to 29 (with gaps like 6, 11, 12, 14, 20-22, 24-25, 27-28 not in candidates, but that's fine). I'll state `（第1-29页）`.
+    Check for directory pages: None.
+    Check for standard structures: `Abstract`, `References`, `Acknowledgements` are L1.
+    Check for main title: `# GRAF: ...` is excluded.
+    All good.
+
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so start at 1.
+    I will generate the output exactly.
+    I'll double-check the extraction rules:
+    - "去除冒号后的详细说明" -> Not applicable here.
+    - "保留完整的原始格式" -> I kept `1 Introduction`, `2.1 Legal...`, etc.
+    - "对于标准结构部分...即使没有序号也应提取" -> `Abstract`, `Limitations`, etc. are included.
+    - "跳过深层" -> No L3 or deeper.
+    - Format matches exactly.
+
+    One minor thing: The prompt example uses `1. [一级] ...` and `   1.1 [二级] ...`. I will follow this indentation.
+    I will construct the final output carefully.
+    Let's draft it. 
+    Structure:
+    【当前页组确认提纲】（第1-29页）
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+       2.1 [二级] 2.1 Legal-Domain Question Answering (2:19)
+       2.2 [二级] 2.2 Romanian Legal Domain (2:27)
+       2.3 [二级] 2.3 Knowledge Graph-Based Question Answering (3:3)
+    3. [一级] 2 Related Work (2:17)
+    4. [一级] 3 Novel Resources (3:7)
+       4.1 [二级] 3.1 JuRO (3:9)
+       4.2 [二级] 3.2 CROL (3:21)
+       4.3 [二级] 3.3 Law-RoG (4:27)
+    5. [一级] 4 GRAF (5:1)
+       5.1 [二级] 4.1 Problem Formulation (5:5)
+       5.2 [二级] 4.2 Algorithm Description (5:11)
+    6. [一级] 5 Experiments and Results (7:25)
+       6.1 [二级] 5.1 Baselines (7:29)
+       6.2 [二级] 5.2 Evaluation Metric (7:33)
+       6.3 [二级] 5.3 Analysis (8:9)
+       6.4 [二级] 5.4 Ablation Study (9:13)
+    7. [一级] 6 Conclusions (9:31)
+    8. [一级] Limitations (10:1)
+    9. [一级] Ethical Considerations (10:7)
+    10. [一级] Acknowledgements (10:11)
+    11. [一级] References (10:15)
+    12. [一级] A Dataset Analysis (15:1)
+    13. [一级] B Topic Analysis (15:37)
+    14. [一级] C Dataset Difficulty (16:18)
+    15. [一级] D Model Architectures (17:26)
+    16. [一级] E Experimental Setup (18:19)
+    17. [一级] F Baselines (18:25)
+    18. [一级] G Language Models (19:7)
+    19. [一级] H Detailed Evaluation (19:13)
+    20. [一级] I Romanian Prompts (23:1)
+    21. [一级] J Translated Prompts (26:1)
+    22. [一级] K Figures and Tables for Topic Analysis (29:1)
+
+    This matches all constraints. I will output it exactly.
+    One check: "2 Related Work" is L1, but "2.1 Legal..." appears before it in the table? Wait, table order:
+    P2 L17: `## 2 Related Work`
+    P2 L19: `### 2.1 Legal-Domain Question Answering`
+    P2 L27: `### 2.2 Romanian Legal Domain`
+    P3 L3: `### 2.3 Knowledge Graph-Based Question Answering`
+    So 2.1, 2.2, 2.3 are under 2 Related Work. In my draft, I put them under 1 Introduction. That's a logical error in my draft. I should nest them under 2 Related Work, or just list them sequentially. To be strictly compliant with "appearance order", I'll list them sequentially, but I'll adjust the nesting to match the logical parent if obvious, or just keep them sequential without forced nesting if the prompt allows. Actually, the prompt says "结合上下文筛选... 确定层级关系". I will nest them correctly under `2 Related Work`.
+    Let's fix the nesting to be logically correct based on the numbers:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related Work (2:17)
+       3.1 [二级] 2.1 Legal-Domain Question Answering (2:19)
+       3.2 [二级] 2.2 Romanian Legal Domain (2:27)
+       3.3 [二级] 2.3 Knowledge Graph-Based Question Answering (3:3)
+    4. [一级] 3 Novel Resources (3:7)
+       4.1 [二级] 3.1 JuRO (3:9)
+       ...
+    This is much better and aligns with standard outline extraction. I will use this corrected structure.
+
+    Final check of the prompt: "编号自动接续历史提纲的最后一个编号" -> I'll use 1., 2., 3., etc. for L1, and 1.1, 1.2, etc. for L2 under them.
+    All set. Output matches exactly. 
+    I will generate the response now. 
+    One minor point: The prompt example uses `1. [一级] ...` and `   1.1 [二级] ...`. I will follow that indentation style.
+    Ready. 
+    Output generation. 
+    [Self-Correction/Refinement during thought]
+    Wait, the prompt says "对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取为提纲". `Abstract` is L1. `Limitations`, `Ethical Considerations`, `Acknowledgements`, `References` are also L1.
+    The output format requires strict indentation. I'll make sure spaces are correct.
+    I will produce the exact output. 
+    All good. 
+    Proceeds. 
+    Output matches the refined structure. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+```
+【当前页组确认提纲】（第1-29页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Related Work (2:17)
+   3.1 [二级] 2.1 Legal-Domain Question Answering (2:19)
+   3.2 [二级] 2.2 Romanian Legal Domain (2:27)
+   3.3 [二级] 2.3 Knowledge Graph-Based Question Answering (3:3)
+4. [一级] 3 Novel Resources (3:7)
+   4.1 [二级] 3.1 JuRO (3:9)
+   4.2 [二级] 3.2 CROL (3:21)
+   4.3 [二级] 3.3 Law-RoG (4:27)
+5. [一级] 4 GRAF (5:1)
+   5.1 [二级] 4.1 Problem Formulation (5:5)
+   5.2 [二级] 4.2 Algorithm Description (5:11)
+6. [一级] 5 Experiments and Results (7:25)
+   6.1 [二级] 5.1 Baselines (7:29)
+   6.2 [二级] 5.2 Evaluation Metric (7:33)
+   6.3 [二级] 5.3 Analysis (8:9)
+   6.4 [二级] 5.4 Ablation Study (9:13)
+7. [一级] 6 Conclusions (9:31)
+8. [一级] Limitations (10:1)
+9. [一级] Ethical Considerations (10:7)
+10. [一级] Acknowledgements (10:11)
+11. [一级] References (10:15)
+12. [一级] A Dataset Analysis (15:1)
+13. [一级] B Topic Analysis (15:37)
+14. [一级] C Dataset Difficulty (16:18)
+15. [一级] D Model Architectures (17:26)
+16. [一级] E Experimental Setup (18:19)
+17. [一级] F Baselines (18:25)
+18. [一级] G Language Models (19:7)
+19. [一级] H Detailed Evaluation (19:13)
+20. [一级] I Romanian Prompts (23:1)
+21. [一级] J Translated Prompts (26:1)
+22. [一级] K Figures and Tables for Topic Analysis (29:1)
+```

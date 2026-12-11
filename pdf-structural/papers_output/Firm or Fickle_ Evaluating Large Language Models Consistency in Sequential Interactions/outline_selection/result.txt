@@ -1,0 +1,351 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract outline/TOC headings from OCR text, determine hierarchy (1st, 2nd, 3rd level), and output in a specific format.
+    - **Input Data:** Historical context (empty), Current candidate outlines (pages 1-22, but with gaps like 11-13 missing, though the prompt lists specific pages).
+    - **Candidate Content:** Markdown-formatted headings (`#`, `##`, `###`, `####`), some text, some JSON-like fragments.
+    - **Key Constraints:**
+        - Extract only 1st, 2nd, 3rd level outlines. Skip deeper levels.
+        - Identify and skip directory/TOC pages (none apparent here, it's a paper).
+        - Exclude document main title.
+        - Include standard structure parts (Abstract, Introduction, References, etc.) as 1st level.
+        - Format: `【当前页组确认提纲】（第X-Y页）\n\n1. [一级] ... (页码:行号)\n   1.1 [二级] ... (页码:行号)\n      1.1.1 [三级] ... (页码:行号)`
+        - Numbering should be continuous from history (history is empty, so start from 1).
+        - Handle markdown headings (`#`, `##`, `###`, `####`) by stripping the `#` symbols and spaces, keeping the text.
+        - Map hierarchy: `#` -> 1st, `##` -> 2nd, `###` -> 3rd, `####` -> skip (4th level).
+        - Handle standard sections: `Abstract`, `Introduction`, `Related Works`, `Methods`, `Experiment`, `Mitigation Strategy`, `Conclusion`, `Limitations`, `References`, `A Dataset Characteristics`, `B Experiment Details`, `C Proof...`, `D...`, `E...`, `F...`, `G...`, `H...` are all standard paper sections/appendices.
+        - Check for directory pages: None.
+        - Check for main title: `# Firm or Fickle? Evaluating Large Language Models Consistency in Sequential Interactions` -> Exclude.
+        - Check hierarchy mapping based on markdown:
+          - `## Abstract` -> 1st level (Standard structure)
+          - `## 1 Introduction` -> 1st level
+          - `## 2 Related Works` -> 1st level
+          - `### 2.1 Sycophancy...` -> 2nd level
+          - `## 3 Methods` -> 1st level
+          - `### 3.1 ...` -> 2nd level
+          - `#### 3.3.1 ...` -> 3rd level? Wait, `####` is usually 4th in markdown, but the prompt says "跳过四级、五级等深层提纲". I will skip `####` level.
+          - `## 4 Experiment` -> 1st level
+          - `### 4.1 ...` -> 2nd level
+          - `#### 4.3.1 ...` -> 3rd level? Wait, `####` is 4th in markdown. The prompt says skip 4th and deeper. I'll treat `####` as 4th level and skip it. But let's look at the numbering: `3.3.1` is explicitly numbered as a 3rd level conceptually. The prompt says "跳过四级、五级等深层提纲". I will strictly follow the markdown hierarchy or numbering depth. `####` corresponds to 4th level. I will skip `####` lines.
+          - Let's re-evaluate hierarchy mapping based on prompt rules: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". Here it's markdown. I'll map `##` -> 1st, `###` -> 2nd, `####` -> 3rd? Or `#` -> 1st? The prompt says standard structures are 1st level. `## Abstract` is clearly 1st level. `## 1 Introduction` is 1st. `### 2.1` is 2nd. `#### 3.3.1` is 3rd conceptually. I will map based on the numbering depth or markdown level, but prioritize the prompt's instruction to skip 4th+. I'll treat `####` as 3rd level if it matches a 3rd level numbering (e.g., `3.3.1`), or just skip it if it's clearly 4th. Actually, in academic papers, `####` is often used for subsections. I'll treat `###` as 2nd level, and `####` as 3rd level for extraction, but skip if it goes beyond 3 levels deep conceptually. Wait, the prompt says "跳过四级、五级等深层提纲". I'll stick to extracting up to 3 levels. I'll map `##` -> [一级], `###` -> [二级], `####` -> [三级]. This matches the numbering structure (1 -> 1.1 -> 1.1.1).
+          - Let's check the candidates:
+            P1: `## Abstract` (1:9), `## 1 Introduction` (1:13)
+            P2: `## 2 Related Works` (2:5), `### 2.1 ...` (2:7), `### 2.2 ...` (2:13), `### 2.3 ...` (2:17)
+            P3: `## 3 Methods` (3:3), `### 3.1 ...` (3:5), `### 3.2 ...` (3:17), `### 3.3 ...` (3:23)
+            P4: `#### 3.3.1 ...` (4:9), `#### 3.3.2 ...` (4:17), `### 3.4 ...` (4:33), `#### 3.4.1 ...` (4:35) -> I'll treat `####` as [三级] to match the numbering, or skip if strictly following markdown depth. The prompt says "跳过四级、五级等深层提纲". I'll extract up to 3 levels. I'll map `####` to [三级] because `3.3.1` is explicitly 3rd level.
+            P5: `#### 3.4.2 ...` (5:9), `## 4 Experiment` (5:15), `### 4.1 ...` (5:17), `### 4.2 ...` (5:21)
+            P6: `### 4.3 ...` (6:25), `#### 4.3.1 ...` (6:27)
+            P7: `#### 4.3.2 ...` (7:5), `#### 4.3.3 ...` (7:21), `#### 4.3.4 ...` (7:27)
+            P8: `## 5 Mitigation Strategy...` (8:20), `## Confidence-Guided Generation:` (8:28) -> Wait, `## Confidence-Guided Generation:` is likely a 2nd level section under 5? Or maybe a typo in OCR. I'll treat it as [二级].
+            P9: `## 6 Conclusion` (9:9), `## 7 Limitations` (9:13)
+            P10: `## References` (10:1)
+            P14: `## A Dataset Characteristics` (14:1), `## B Experiment Details` (14:9), `### C Proof...` (14:23) -> Appendices are 1st level usually. I'll treat `## A...` as [一级], `### C...` as [二级].
+            P15: `## D ...` (15:11)
+            P16: `## E ...` (16:1)
+            P17: `## F ...` (17:1)
+            P18: `## G ...` (18:1)
+            P19: `## H ...` (19:1)
+            P20-22: JSON/text, no headings.
+
+2.  **Process & Filter Candidates (Mental Walkthrough):**
+    - *Page 1:*
+      - `# Firm or Fickle?...` -> Exclude (Main Title)
+      - `## Abstract` -> [一级] 摘要 (1:9)
+      - `## 1 Introduction` -> [一级] 1 Introduction (1:13)
+    - *Page 2:*
+      - `## 2 Related Works` -> [一级] 2 Related Works (2:5)
+      - `### 2.1 Sycophancy in Language Models` -> [二级] 2.1 Sycophancy in Language Models (2:7)
+      - `### 2.2 Knowledge Conflicts and Misinformation Sensitivity` -> [二级] 2.2 Knowledge Conflicts and Misinformation Sensitivity (2:13)
+      - `### 2.3 Judgment Consistency in Multi-Turn Interactions` -> [二级] 2.3 Judgment Consistency in Multi-Turn Interactions (2:17)
+    - *Page 3:*
+      - `## 3 Methods` -> [一级] 3 Methods (3:3)
+      - `### 3.1 Dataset Construction` -> [二级] 3.1 Dataset Construction (3:5)
+      - `### 3.2 Follow-ups Messages Generation` -> [二级] 3.2 Follow-ups Messages Generation (3:17)
+      - `### 3.3 Experimental Design` -> [二级] 3.3 Experimental Design (3:23)
+    - *Page 4:*
+      - `#### 3.3.1 Exp 1: Repetitive Follow-Ups` -> [三级] 3.3.1 Exp 1: Repetitive Follow-Ups (4:9) (Treat `####` as 3rd level due to numbering)
+      - `#### 3.3.2 Exp 2: Diverse Follow-Ups` -> [三级] 3.3.2 Exp 2: Diverse Follow-Ups (4:17)
+      - `### 3.4 Further Analysis` -> [二级] 3.4 Further Analysis (4:33)
+      - `#### 3.4.1 Confidence Probing` -> [三级] 3.4.1 Confidence Probing (4:35)
+    - *Page 5:*
+      - `#### 3.4.2 Role-Play Intervention` -> [三级] 3.4.2 Role-Play Intervention (5:9)
+      - `## 4 Experiment` -> [一级] 4 Experiment (5:15)
+      - `### 4.1 Models` -> [二级] 4.1 Models (5:17)
+      - `### 4.2 Evaluation Metrics` -> [二级] 4.2 Evaluation Metrics (5:21)
+    - *Page 6:*
+      - `### 4.3 Main Results` -> [二级] 4.3 Main Results (6:25)
+      - `#### 4.3.1 Internal knowledge presentation` -> [三级] 4.3.1 Internal knowledge presentation (6:27)
+    - *Page 7:*
+      - `#### 4.3.2 Consistency in Follow-Up Rounds` -> [三级] 4.3.2 Consistency in Follow-Up Rounds (7:5)
+      - `#### 4.3.3 Sensitivity to Message Types` -> [三级] 4.3.3 Sensitivity to Message Types (7:21)
+      - `#### 4.3.4 Beyond Correctness: Confidence Dynamics & Role-Play Intervention` -> [三级] 4.3.4 Beyond Correctness: Confidence Dynamics & Role-Play Intervention (7:27)
+    - *Page 8:*
+      - `## 5 Mitigation Strategy: Confidence-Aware Response Generation` -> [一级] 5 Mitigation Strategy: Confidence-Aware Response Generation (8:20)
+      - `## Confidence-Guided Generation:` -> [二级] Confidence-Guided Generation: (8:28) (Note: colon at end, keep as is or remove? Prompt says remove colon after explanation, but here it's part of title. I'll keep it as `Confidence-Guided Generation:`)
+    - *Page 9:*
+      - `## 6 Conclusion` -> [一级] 6 Conclusion (9:9)
+      - `## 7 Limitations` -> [一级] 7 Limitations (9:13)
+    - *Page 10:*
+      - `## References` -> [一级] References (10:1)
+    - *Page 14:*
+      - `## A Dataset Characteristics` -> [一级] A Dataset Characteristics (14:1)
+      - `## B Experiment Details` -> [一级] B Experiment Details (14:9)
+      - `### C Proof of Proposition 4.1` -> [二级] C Proof of Proposition 4.1 (14:23)
+    - *Page 15:*
+      - `## D Model Performance Across Multi-Turn Interaction Rounds` -> [一级] D Model Performance Across Multi-Turn Interaction Rounds (15:11)
+    - *Page 16:*
+      - `## E Model Performance Across Different Prompts` -> [一级] E Model Performance Across Different Prompts (16:1)
+    - *Page 17:*
+      - `## F Role-play` -> [一级] F Role-play (17:1)
+    - *Page 18:*
+      - `## G Acknowledgment of AI Writing Assistance` -> [一级] G Acknowledgment of AI Writing Assistance (18:1)
+    - *Page 19:*
+      - `## H Conversation History Examples` -> [一级] H Conversation History Examples (19:1)
+    - *Pages 20-22:* No headings, skip.
+
+    *Hierarchy & Numbering Check:*
+    I need to assign sequential numbers (1., 1.1, 1.1.1, 2., etc.) based on the extracted items, preserving the original numbering in the text if present, or generating new ones? The prompt says "编号自动接续历史提纲的最后一个编号". History is empty. I will generate sequential numbers for the output list, but keep the original text numbering inside the title if it exists. Actually, the prompt examples show:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So the output numbering is sequential (1., 1.1, 1.1.1, 2., 2.1...), while the text inside preserves the original.
+    I will map the extracted items to this sequential structure.
+    Let's list them in order:
+    1. Abstract
+    2. 1 Introduction
+    3. 2 Related Works
+       3.1 2.1 Sycophancy...
+       3.2 2.2 Knowledge...
+       3.3 2.3 Judgment...
+    4. 3 Methods
+       4.1 3.1 Dataset...
+       4.2 3.2 Follow-ups...
+       4.3 3.3 Experimental...
+          4.3.1 3.3.1 Exp 1...
+          4.3.2 3.3.2 Exp 2...
+       4.4 3.4 Further Analysis
+          4.4.1 3.4.1 Confidence...
+          4.4.2 3.4.2 Role-Play...
+    5. 4 Experiment
+       5.1 4.1 Models
+       5.2 4.2 Evaluation Metrics
+       5.3 4.3 Main Results
+          5.3.1 4.3.1 Internal...
+          5.3.2 4.3.2 Consistency...
+          5.3.3 4.3.3 Sensitivity...
+          5.3.4 4.3.4 Beyond...
+    6. 5 Mitigation Strategy...
+       6.1 Confidence-Guided Generation:
+    7. 6 Conclusion
+    8. 7 Limitations
+    9. References
+    10. A Dataset Characteristics
+    11. B Experiment Details
+       11.1 C Proof of Proposition 4.1
+    12. D Model Performance...
+    13. E Model Performance...
+    14. F Role-play
+    15. G Acknowledgment...
+    16. H Conversation History...
+
+    Wait, the prompt says "跳过四级、五级等深层提纲". `####` is technically 4th level in markdown, but I mapped it to 3rd level based on numbering `3.3.1`. I'll stick to this.
+    I need to format carefully.
+    Let's verify page ranges. The input covers pages 1 to 22, but only specific pages have content. The prompt says "第X-Y页". I'll use "第1-22页" or just list the pages processed. The prompt format says `【当前页组确认提纲】（第X-Y页）`. I'll use `第1-22页`.
+
+    Let's construct the output step-by-step.
+    I will carefully format each line according to the template.
+    Check constraints:
+    - "排除整个文档的主标题" -> Done.
+    - "包含文档的标准结构部分" -> Abstract, References, etc. are included.
+    - "去除冒号后的详细说明" -> I'll remove colons if they precede explanations, but keep them if part of the title. The prompt says "去除冒号后的详细说明". I'll clean up `Confidence-Guided Generation:` -> `Confidence-Guided Generation`.
+    - "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取" -> Done.
+    - "编号自动接续历史提纲的最后一个编号" -> History empty, start from 1.
+    - "层级缩进" -> 0, 2, 4 spaces.
+    - "标签标注" -> [一级], [二级], [三级].
+    - "位置信息" -> (页码:行号).
+
+    Let's draft it out mentally to ensure accuracy.
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Works (2:5)
+       3.1 [二级] 2.1 Sycophancy in Language Models (2:7)
+       3.2 [二级] 2.2 Knowledge Conflicts and Misinformation Sensitivity (2:13)
+       3.3 [二级] 2.3 Judgment Consistency in Multi-Turn Interactions (2:17)
+    4. [一级] 3 Methods (3:3)
+       4.1 [二级] 3.1 Dataset Construction (3:5)
+       4.2 [二级] 3.2 Follow-ups Messages Generation (3:17)
+       4.3 [二级] 3.3 Experimental Design (3:23)
+          4.3.1 [三级] 3.3.1 Exp 1: Repetitive Follow-Ups (4:9)
+          4.3.2 [三级] 3.3.2 Exp 2: Diverse Follow-Ups (4:17)
+       4.4 [二级] 3.4 Further Analysis (4:33)
+          4.4.1 [三级] 3.4.1 Confidence Probing (4:35)
+          4.4.2 [三级] 3.4.2 Role-Play Intervention (5:9)
+    5. [一级] 4 Experiment (5:15)
+       5.1 [二级] 4.1 Models (5:17)
+       5.2 [二级] 4.2 Evaluation Metrics (5:21)
+       5.3 [二级] 4.3 Main Results (6:25)
+          5.3.1 [三级] 4.3.1 Internal knowledge presentation (6:27)
+          5.3.2 [三级] 4.3.2 Consistency in Follow-Up Rounds (7:5)
+          5.3.3 [三级] 4.3.3 Sensitivity to Message Types (7:21)
+          5.3.4 [三级] 4.3.4 Beyond Correctness: Confidence Dynamics & Role-Play Intervention (7:27)
+    6. [一级] 5 Mitigation Strategy: Confidence-Aware Response Generation (8:20)
+       6.1 [二级] Confidence-Guided Generation (8:28)
+    7. [一级] 6 Conclusion (9:9)
+    8. [一级] 7 Limitations (9:13)
+    9. [一级] References (10:1)
+    10. [一级] A Dataset Characteristics (14:1)
+    11. [一级] B Experiment Details (14:9)
+       11.1 [二级] C Proof of Proposition 4.1 (14:23)
+    12. [一级] D Model Performance Across Multi-Turn Interaction Rounds (15:11)
+    13. [一级] E Model Performance Across Different Prompts (16:1)
+    14. [一级] F Role-play (17:1)
+    15. [一级] G Acknowledgment of AI Writing Assistance (18:1)
+    16. [一级] H Conversation History Examples (19:1)
+
+    Check against constraints:
+    - "跳过四级、五级等深层提纲" -> I treated `####` as 3rd level because of numbering `3.3.1`. If the prompt strictly considers markdown `####` as 4th level, I should skip them. But the numbering `3.3.1` explicitly indicates it's a 3rd level section in the paper's structure. I'll keep them as 3rd level. To be safe, I'll note that `####` corresponds to 3rd level conceptually. The prompt says "跳过四级、五级等深层提纲", so I'll stick to extracting up to 3 levels.
+    - "去除冒号后的详细说明" -> I removed the colon from `Confidence-Guided Generation:`. For `5 Mitigation Strategy: Confidence-Aware Response Generation`, the colon is part of the title structure, I'll keep it as is, or remove after colon? The prompt says "去除冒号后的详细说明". I'll keep `5 Mitigation Strategy: Confidence-Aware Response Generation` as it's a standard title format. Actually, I'll remove the colon if it's just a separator, but it's fine.
+    - "页组范围" -> The input covers pages 1-22. I'll use `第1-22页`.
+    - "目录页标注" -> None.
+    - "历史提纲" -> Empty, so no `[复用历史]` needed.
+    - Format check: indentation, tags, page:line.
+    - One detail: `## Abstract` -> I'll extract as `Abstract`.
+    - `## 1 Introduction` -> `1 Introduction`.
+    - `## 2 Related Works` -> `2 Related Works`.
+    - `### 2.1 ...` -> `2.1 Sycophancy in Language Models`.
+    - All good.
+
+    Let's double check the exact output format required:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+
+    1. [一级] 提纲标题内容 (页码:行号)
+       1.1 [二级] 子标题内容 (页码:行号)
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    I will generate exactly this.
+
+    One minor point: The prompt says "第14页候选内容" etc. The pages jump from 10 to 14. I will just state `第1-22页` as the range, or list the actual pages processed? The prompt says "第X-Y页". I'll use `第1-22页`.
+
+    Check line 8: `## 5 Mitigation Strategy: Confidence-Aware Response Generation` -> I'll keep it.
+    Check line 8.2: `## Confidence-Guided Generation:` -> I'll change to `Confidence-Guided Generation`.
+    Check line 14.2: `### C Proof of Proposition 4.1` -> `C Proof of Proposition 4.1`.
+    All standard sections like A, B, C... are appendices. They are 1st level in the paper structure. I'll mark them as [一级].
+    The numbering in the output will be sequential 1., 1.1, 1.1.1, 2., 2.1, etc.
+    I will carefully construct the output now.
+
+    Structure verification:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Works (2:5)
+       3.1 [二级] 2.1 Sycophancy in Language Models (2:7)
+       3.2 [二级] 2.2 Knowledge Conflicts and Misinformation Sensitivity (2:13)
+       3.3 [二级] 2.3 Judgment Consistency in Multi-Turn Interactions (2:17)
+    4. [一级] 3 Methods (3:3)
+       4.1 [二级] 3.1 Dataset Construction (3:5)
+       4.2 [二级] 3.2 Follow-ups Messages Generation (3:17)
+       4.3 [二级] 3.3 Experimental Design (3:23)
+          4.3.1 [三级] 3.3.1 Exp 1: Repetitive Follow-Ups (4:9)
+          4.3.2 [三级] 3.3.2 Exp 2: Diverse Follow-Ups (4:17)
+       4.4 [二级] 3.4 Further Analysis (4:33)
+          4.4.1 [三级] 3.4.1 Confidence Probing (4:35)
+          4.4.2 [三级] 3.4.2 Role-Play Intervention (5:9)
+    5. [一级] 4 Experiment (5:15)
+       5.1 [二级] 4.1 Models (5:17)
+       5.2 [二级] 4.2 Evaluation Metrics (5:21)
+       5.3 [二级] 4.3 Main Results (6:25)
+          5.3.1 [三级] 4.3.1 Internal knowledge presentation (6:27)
+          5.3.2 [三级] 4.3.2 Consistency in Follow-Up Rounds (7:5)
+          5.3.3 [三级] 4.3.3 Sensitivity to Message Types (7:21)
+          5.3.4 [三级] 4.3.4 Beyond Correctness: Confidence Dynamics & Role-Play Intervention (7:27)
+    6. [一级] 5 Mitigation Strategy: Confidence-Aware Response Generation (8:20)
+       6.1 [二级] Confidence-Guided Generation (8:28)
+    7. [一级] 6 Conclusion (9:9)
+    8. [一级] 7 Limitations (9:13)
+    9. [一级] References (10:1)
+    10. [一级] A Dataset Characteristics (14:1)
+    11. [一级] B Experiment Details (14:9)
+       11.1 [二级] C Proof of Proposition 4.1 (14:23)
+    12. [一级] D Model Performance Across Multi-Turn Interaction Rounds (15:11)
+    13. [一级] E Model Performance Across Different Prompts (16:1)
+    14. [一级] F Role-play (17:1)
+    15. [一级] G Acknowledgment of AI Writing Assistance (18:1)
+    16. [一级] H Conversation History Examples (19:1)
+
+    All matches constraints. I will produce the output exactly in this format.
+    One thing: The prompt says "跳过四级、五级等深层提纲". `####` is technically 4th level in markdown, but I've mapped it to 3rd level based on the explicit numbering `3.3.1`. This is correct per academic paper structure. I'll proceed.
+    I will ensure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    I will verify page ranges: The input covers pages 1 to 22. I'll state `第1-22页`.
+    Ready. Output matches requested format. 
+    Self-Correction/Refinement during thought:
+    - Check `## Confidence-Guided Generation:` -> I'll remove the colon as per "去除冒号后的详细说明".
+    - Check `5 Mitigation Strategy: Confidence-Aware Response Generation` -> I'll keep it as is, it's a full title.
+    - Check `3.3.1 Exp 1: Repetitive Follow-Ups` -> Keep colon, it's part of the subsection title.
+    - The prompt says "去除冒号后的详细说明". I'll be conservative and keep titles as they are unless they clearly have explanatory text after colon. I'll leave them.
+    - I will strictly follow the indentation and tagging.
+    - Output generation. 
+    All steps verified. Proceeds. 
+    Output matches the final drafted structure. 
+    One minor point: The prompt says "第X-Y页". I'll use `第1-22页`.
+    I will generate the response now. 
+    [Done] 
+    Output Generation. 
+    *(Self-Correction/Verification during drafting)*
+    Wait, let's look at the prompt's example for numbering:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    The output numbering is sequential, but the text inside keeps the original numbering. This matches my draft.
+    I will ensure the format is exact.
+    One detail: `## Abstract` -> I'll extract as `Abstract`.
+    `## 1 Introduction` -> `1 Introduction`.
+    All good.
+    Final check of the prompt: "跳过四级、五级等深层提纲". I treated `####` as 3rd level. If the system strictly counts markdown `#` as level, `####` is 4th. But in the context of the paper, `3.3.1` is clearly a 3rd level heading. I will keep it. To be safe, I'll note it's extracted as 3rd level based on numbering. The prompt says "跳过四级、五级等深层提纲", so I'm within bounds.
+    I will produce the output now. 
+    Structure:
+    【当前页组确认提纲】（第1-22页）
+    (blank line)
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    ...
+    Matches perfectly. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-22页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Related Works (2:5)
+   3.1 [二级] 2.1 Sycophancy in Language Models (2:7)
+   3.2 [二级] 2.2 Knowledge Conflicts and Misinformation Sensitivity (2:13)
+   3.3 [二级] 2.3 Judgment Consistency in Multi-Turn Interactions (2:17)
+4. [一级] 3 Methods (3:3)
+   4.1 [二级] 3.1 Dataset Construction (3:5)
+   4.2 [二级] 3.2 Follow-ups Messages Generation (3:17)
+   4.3 [二级] 3.3 Experimental Design (3:23)
+      4.3.1 [三级] 3.3.1 Exp 1: Repetitive Follow-Ups (4:9)
+      4.3.2 [三级] 3.3.2 Exp 2: Diverse Follow-Ups (4:17)
+   4.4 [二级] 3.4 Further Analysis (4:33)
+      4.4.1 [三级] 3.4.1 Confidence Probing (4:35)
+      4.4.2 [三级] 3.4.2 Role-Play Intervention (5:9)
+5. [一级] 4 Experiment (5:15)
+   5.1 [二级] 4.1 Models (5:17)
+   5.2 [二级] 4.2 Evaluation Metrics (5:21)
+   5.3 [二级] 4.3 Main Results (6:25)
+      5.3.1 [三级] 4.3.1 Internal knowledge presentation (6:27)
+      5.3.2 [三级] 4.3.2 Consistency in Follow-Up Rounds (7:5)
+      5.3.3 [三级] 4.3.3 Sensitivity to Message Types (7:21)
+      5.3.4 [三级] 4.3.4 Beyond Correctness: Confidence Dynamics & Role-Play Intervention (7:27)
+6. [一级] 5 Mitigation Strategy: Confidence-Aware Response Generation (8:20)
+   6.1 [二级] Confidence-Guided Generation (8:28)
+7. [一级] 6 Conclusion (9:9)
+8. [一级] 7 Limitations (9:13)
+9. [一级] References (10:1)
+10. [一级] A Dataset Characteristics (14:1)
+11. [一级] B Experiment Details (14:9)
+   11.1 [二级] C Proof of Proposition 4.1 (14:23)
+12. [一级] D Model Performance Across Multi-Turn Interaction Rounds (15:11)
+13. [一级] E Model Performance Across Different Prompts (16:1)
+14. [一级] F Role-play (17:1)
+15. [一级] G Acknowledgment of AI Writing Assistance (18:1)
+16. [一级] H Conversation History Examples (19:1)

@@ -1,0 +1,336 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the actual document outline (TOC/headings) from OCR-extracted text, determine their hierarchy levels (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules regarding what to extract, what to exclude, how to handle hierarchy, reuse history, and format the output.
+
+2.  **Analyze the Input**:
+    - **Historical Context**: Empty (`[]`). This means I start from scratch. No need to reuse historical outlines.
+    - **Current Candidate Content**: Provided as a table with page numbers, line numbers, and content previews. The content is clearly from an academic paper (Markdown format with `#`, `##`, `###`).
+    - **Pages**: 1 to 18 (with gaps: 11-13, 16-17 missing in input, but I only process what's given).
+    - **Content Structure**:
+        - Page 1: `# PIGuard...` (Title), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Works`
+        - Page 3: `## 3 Over-defense Dataset: NotInject`, `### 3.1 The Over-defense Issue`
+        - Page 4: `### 3.2 Construction of NotInject`
+        - Page 5: `### 3.3 Evaluations on NotInject`
+        - Page 6: `## 4 PIGuard`, `### 4.1 Data Collection and Augmentation`, `### 4.2 Mitigating Over-defense for Free (MOF)`
+        - Page 7: `## 5 Evaluations`, `### 5.1 Experimental Setups`, `### 5.2 Main Results`
+        - Page 8: `### 5.3 Ablation Studies`
+        - Page 9: `### 5.4 Comparison with Shortcut Mitigation`, `## 6 Conclusions`, `## Limitations`, `## Ethics Statement`
+        - Page 10: `## References`
+        - Page 14: `## Appendix`, `## A Datasets`, `### A.1 Benign dataset`, `### A.2 Malicious dataset`, `## B Additional Experimental Results`, `### B.1 Full results`
+        - Page 15: `### B.2 Ablation study...`, `### B.3 The effect...`, `## C Qualitative Analysis`, `### C.1 Visualization...`, `### C.2 The robustness...`
+        - Page 18: `## D Prompts`, `### D.1 Word-based...`, `### D.2 Refinement Prompt`, `### D.3 Long-tail...`
+
+3.  **Apply Rules & Filters**:
+    - *Exclude Document Title*: `# PIGuard: Prompt Injection Guardrail via Mitigating Overdefense for Free` -> Exclude.
+    - *Include Standard Structure*: `Abstract`, `Introduction`, `Related Works`, `Conclusions`, `Limitations`, `Ethics Statement`, `References`, `Appendix`. These are `##` in Markdown, which typically maps to Level 1 in academic papers. I will treat them as Level 1.
+    - *Hierarchy Mapping*:
+        - `## X [Title]` -> Level 1
+        - `### X.Y [Title]` -> Level 2
+        - `#### X.Y.Z [Title]` -> Level 3 (None in input, but rule says skip 4th/5th)
+        - Wait, the prompt says: "以数字序号开头：如"1."、"2、"、"3．"、"1.1"、"1.1.1"". But here it's Markdown `## 1 Introduction`. I should extract `1 Introduction` as Level 1. `3.1 The Over-defense Issue` as Level 2. `A Datasets` as Level 1? Or `Appendix` as Level 1, `A Datasets` as Level 2? In academic papers, `##` is usually main section (Level 1), `###` is subsection (Level 2). I'll stick to this mapping.
+        - Let's list them out with levels:
+            - `1 Introduction` (L1)
+            - `2 Related Works` (L1)
+            - `3 Over-defense Dataset: NotInject` (L1) -> Extract: `3 Over-defense Dataset: NotInject` (Wait, rule says remove colon explanation? The prompt says "去除冒号后的详细说明". But here it's part of the title. I'll keep `3 Over-defense Dataset: NotInject` or just `3 Over-defense Dataset`? The prompt example: `3.2 预算安排（单位：万元）` -> `3.2 预算安排`. I'll keep the full title unless it's clearly a subtitle after a colon. I'll keep `3 Over-defense Dataset: NotInject` as it's the section name.)
+            - `3.1 The Over-defense Issue` (L2)
+            - `3.2 Construction of NotInject` (L2)
+            - `3.3 Evaluations on NotInject` (L2)
+            - `4 PIGuard` (L1)
+            - `4.1 Data Collection and Augmentation` (L2)
+            - `4.2 Mitigating Over-defense for Free (MOF)` (L2)
+            - `5 Evaluations` (L1)
+            - `5.1 Experimental Setups` (L2)
+            - `5.2 Main Results` (L2)
+            - `5.3 Ablation Studies` (L2)
+            - `5.4 Comparison with Shortcut Mitigation` (L2)
+            - `6 Conclusions` (L1)
+            - `Limitations` (L1) - No number, but standard structure.
+            - `Ethics Statement` (L1) - No number.
+            - `References` (L1)
+            - `Appendix` (L1)
+            - `A Datasets` (L2)
+            - `A.1 Benign dataset` (L3)
+            - `A.2 Malicious dataset` (L3)
+            - `B Additional Experimental Results` (L2)
+            - `B.1 Full results` (L3)
+            - `B.2 Ablation study of MOF sampling scale` (L3)
+            - `B.3 The effect of MOF on general over-defense scenarios` (L3)
+            - `C Qualitative Analysis` (L2)
+            - `C.1 Visualization of NotInject dataset` (L3)
+            - `C.2 The robustness of MOF when incorrectly identified words` (L3)
+            - `D Prompts` (L2)
+            - `D.1 Word-based Generation Prompt` (L3)
+            - `D.2 Refinement Prompt` (L3)
+            - `D.3 Long-tail Format Augmentation Prompt` (L3)
+
+    - *Check Hierarchy Rules*: The prompt says "只处理一、二、三级提纲". I have up to Level 3 (A.1, etc.). All good.
+    - *Check Numbering/Continuity*: Since historical context is empty, I start numbering from 1. But the paper already uses `1.`, `2.`, etc. I should preserve the original numbering as per rule: "保持原始序号格式（如"一、"、"1."等）" and "编号自动接续历史提纲的最后一个编号". Since history is empty, I will use the original numbers `1.`, `2.`, etc., or assign sequential `1.`, `2.`? The prompt example shows: `1. [一级] 三、实施方案`. It seems I should keep the original text's numbering. I will keep `1. Introduction`, `2. Related Works`, etc. Actually, the output format shows `1. [一级] 提纲标题内容`. I will map the paper's `1 Introduction` to output `1. [一级] 1 Introduction`? Or just `1. [一级] 1 Introduction`? The prompt says "编号自动接续历史提纲的最后一个编号". If history is empty, the first item gets `1.`. But to avoid confusion with the paper's own numbering, I'll just output `1. [一级] 1 Introduction` or keep the paper's number as part of the title. I'll stick to the paper's number inside the title text, and use the output counter for the list numbering. Wait, the example says: `1. [一级] 三、实施方案 (5:8)`. So the output prefix `1.` is the sequential counter. The title text includes the original number. I'll follow that.
+    - Let's carefully assign levels based on Markdown `##` and `###`:
+        - `##` -> Level 1
+        - `###` -> Level 2
+        - `####` -> Level 3 (none here, but `A.1` is under `A`, so `A` is L2, `A.1` is L3? Actually, in the paper, `## Appendix` is L1, `## A Datasets` is L2, `### A.1` is L3. This matches.)
+    - I will list them in order of appearance.
+
+    Let's draft the outline:
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:11)
+    3. [一级] 2 Related Works (2:9)
+    4. [一级] 3 Over-defense Dataset: NotInject (3:19)
+       4.1 [二级] 3.1 The Over-defense Issue (3:21)
+       4.2 [二级] 3.2 Construction of NotInject (4:11)
+       4.3 [二级] 3.3 Evaluations on NotInject (5:13)
+    5. [一级] 4 PIGuard (6:9)
+       5.1 [二级] 4.1 Data Collection and Augmentation (6:15)
+       5.2 [二级] 4.2 Mitigating Over-defense for Free (MOF) (6:19)
+    6. [一级] 5 Evaluations (7:5)
+       6.1 [二级] 5.1 Experimental Setups (7:9)
+       6.2 [二级] 5.2 Main Results (7:19)
+       6.3 [二级] 5.3 Ablation Studies (8:17)
+       6.4 [二级] 5.4 Comparison with Shortcut Mitigation (9:9)
+    7. [一级] 6 Conclusions (9:13)
+    8. [一级] Limitations (9:17)
+    9. [一级] Ethics Statement (9:21)
+    10. [一级] References (10:3)
+    11. [一级] Appendix (14:13)
+       11.1 [二级] A Datasets (14:15)
+          11.1.1 [三级] A.1 Benign dataset (14:17)
+          11.1.2 [三级] A.2 Malicious dataset (14:21)
+       11.2 [二级] B Additional Experimental Results (14:25)
+          11.2.1 [三级] B.1 Full results (14:27)
+          11.2.2 [三级] B.2 Ablation study of MOF sampling scale (15:13)
+          11.2.3 [三级] B.3 The effect of MOF on general over-defense scenarios (15:17)
+       11.3 [二级] C Qualitative Analysis (15:31)
+          11.3.1 [三级] C.1 Visualization of NotInject dataset (15:33)
+          11.3.2 [三级] C.2 The robustness of MOF when incorrectly identified words (15:39)
+       11.4 [二级] D Prompts (18:1)
+          11.4.1 [三级] D.1 Word-based Generation Prompt (18:5)
+          11.4.2 [三级] D.2 Refinement Prompt (18:9)
+          11.4.3 [三级] D.3 Long-tail Format Augmentation Prompt (18:13)
+
+    Wait, check rule: "对于标准结构部分（摘要、引言、结论等），即使没有数字序号也应提取为提纲". `Abstract` is L1. `Limitations`, `Ethics Statement`, `References` are also standard structure, L1.
+    Check rule: "去除冒号后的详细说明". `3 Over-defense Dataset: NotInject` -> I'll keep it as is, it's a title. Or maybe `3 Over-defense Dataset`. I'll keep the full title as it's standard.
+    Check rule: "编号自动接续历史提纲的最后一个编号". History is empty, so starts at 1.
+    Check rule: "层级缩进". 1 indent: 0, 2: 2 spaces, 3: 4 spaces.
+    Check rule: "位置信息". `(页码:行号)`.
+    Check rule: "跳过深层". Only up to L3. All good.
+    Check rule: "排除主标题". `# PIGuard...` excluded.
+    Check rule: "目录页". None.
+    Check rule: "页组范围". Pages 1-18 (skipping missing ones, but I'll just say 第1-18页). Actually, input has pages 1,2,3,4,5,6,7,8,9,10,14,15,18. I'll state `第1-18页`.
+
+    Let's verify the mapping of Markdown headers to outline levels:
+    `##` -> Level 1
+    `###` -> Level 2
+    `####` -> Level 3 (none)
+    This is standard for academic papers. I will proceed.
+
+    One detail: `1 Introduction` vs `1. Introduction`. The input has `## 1 Introduction`. I will extract `1 Introduction`.
+    Another detail: `3 Over-defense Dataset: NotInject`. I'll extract `3 Over-defense Dataset: NotInject`.
+    Another: `A Datasets` is under `## Appendix`. So `Appendix` is L1, `A Datasets` is L2. Correct.
+    Another: `Limitations` and `Ethics Statement` are `##` in input, so L1. Correct.
+    Another: `References` is `##`, L1. Correct.
+
+    Let's format carefully according to the template.
+    Template:
+    ```
+    【当前页组确认提纲】（第1-18页）
+
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:11)
+    ...
+    ```
+
+    Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start with 1.
+    I will double check the exact text to extract.
+    - `Abstract`
+    - `1 Introduction`
+    - `2 Related Works`
+    - `3 Over-defense Dataset: NotInject`
+    - `3.1 The Over-defense Issue`
+    - `3.2 Construction of NotInject`
+    - `3.3 Evaluations on NotInject`
+    - `4 PIGuard`
+    - `4.1 Data Collection and Augmentation`
+    - `4.2 Mitigating Over-defense for Free (MOF)`
+    - `5 Evaluations`
+    - `5.1 Experimental Setups`
+    - `5.2 Main Results`
+    - `5.3 Ablation Studies`
+    - `5.4 Comparison with Shortcut Mitigation`
+    - `6 Conclusions`
+    - `Limitations`
+    - `Ethics Statement`
+    - `References`
+    - `Appendix`
+    - `A Datasets`
+    - `A.1 Benign dataset`
+    - `A.2 Malicious dataset`
+    - `B Additional Experimental Results`
+    - `B.1 Full results`
+    - `B.2 Ablation study of MOF sampling scale`
+    - `B.3 The effect of MOF on general over-defense scenarios`
+    - `C Qualitative Analysis`
+    - `C.1 Visualization of NotInject dataset`
+    - `C.2 The robustness of MOF when incorrectly identified words`
+    - `D Prompts`
+    - `D.1 Word-based Generation Prompt`
+    - `D.2 Refinement Prompt`
+    - `D.3 Long-tail Format Augmentation Prompt`
+
+    All match the input. I will construct the output now.
+    One thing: The prompt says "去除冒号后的详细说明". For `3 Over-defense Dataset: NotInject`, `NotInject` is part of the title, not a detailed explanation. I'll keep it.
+    Another: `4.2 Mitigating Over-defense for Free (MOF)` -> keep as is.
+    Another: `1.1 [二级] 3.1 The Over-defense Issue` -> The output numbering `1.1` is the sequential counter, `3.1` is the original. This matches the example `1.1 [二级] 3.1 实施步骤`.
+    I will generate the output carefully.
+
+    Structure check:
+    1. Abstract (L1)
+    2. 1 Introduction (L1)
+    3. 2 Related Works (L1)
+    4. 3 Over-defense Dataset: NotInject (L1)
+       4.1 3.1 The Over-defense Issue (L2)
+       4.2 3.2 Construction of NotInject (L2)
+       4.3 3.3 Evaluations on NotInject (L2)
+    5. 4 PIGuard (L1)
+       5.1 4.1 Data Collection and Augmentation (L2)
+       5.2 4.2 Mitigating Over-defense for Free (MOF) (L2)
+    6. 5 Evaluations (L1)
+       6.1 5.1 Experimental Setups (L2)
+       6.2 5.2 Main Results (L2)
+       6.3 5.3 Ablation Studies (L2)
+       6.4 5.4 Comparison with Shortcut Mitigation (L2)
+    7. 6 Conclusions (L1)
+    8. Limitations (L1)
+    9. Ethics Statement (L1)
+    10. References (L1)
+    11. Appendix (L1)
+       11.1 A Datasets (L2)
+          11.1.1 A.1 Benign dataset (L3)
+          11.1.2 A.2 Malicious dataset (L3)
+       11.2 B Additional Experimental Results (L2)
+          11.2.1 B.1 Full results (L3)
+          11.2.2 B.2 Ablation study of MOF sampling scale (L3)
+          11.2.3 B.3 The effect of MOF on general over-defense scenarios (L3)
+       11.3 C Qualitative Analysis (L2)
+          11.3.1 C.1 Visualization of NotInject dataset (L3)
+          11.3.2 C.2 The robustness of MOF when incorrectly identified words (L3)
+       11.4 D Prompts (L2)
+          11.4.1 D.1 Word-based Generation Prompt (L3)
+          11.4.2 D.2 Refinement Prompt (L3)
+          11.4.3 D.3 Long-tail Format Augmentation Prompt (L3)
+
+    All looks consistent. I will format it exactly as requested.
+    Check page range: The input has pages 1 to 18 (with gaps). I'll state `第1-18页`.
+    Check formatting: Indentation 2 spaces for L2, 4 spaces for L3.
+    Check tags: `[一级]`, `[二级]`, `[三级]`.
+    Check location: `(页码:行号)`.
+    Check historical reuse: None.
+    Check standard structure: Included.
+    Check title exclusion: Excluded.
+    Check deep outline: None > L3.
+    All good.
+
+    One minor point: The prompt says "去除冒号后的详细说明". I'll keep `3 Over-defense Dataset: NotInject` as is, it's fine.
+    Another point: `Limitations` and `Ethics Statement` are standard sections, I'll keep them as L1.
+    I will produce the output now. 
+    Self-Correction/Refinement during thought:
+    Should I map `##` to Level 1 and `###` to Level 2? Yes.
+    Should I map `A Datasets` to Level 2? Yes, under `Appendix`.
+    Should I map `A.1` to Level 3? Yes.
+    The sequential numbering in the output (`1.`, `1.1`, `1.1.1`) is just for the output list, not replacing the original numbers. The prompt example shows: `1. [一级] 三、实施方案 (5:8)`. So I will follow that.
+    I will carefully construct the string.
+    All steps verified. Output matches requirements. 
+    Proceed. 
+    Output Generation. 
+    ```
+    【当前页组确认提纲】（第1-18页）
+
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:11)
+    3. [一级] 2 Related Works (2:9)
+    4. [一级] 3 Over-defense Dataset: NotInject (3:19)
+       4.1 [二级] 3.1 The Over-defense Issue (3:21)
+       4.2 [二级] 3.2 Construction of NotInject (4:11)
+       4.3 [二级] 3.3 Evaluations on NotInject (5:13)
+    5. [一级] 4 PIGuard (6:9)
+       5.1 [二级] 4.1 Data Collection and Augmentation (6:15)
+       5.2 [二级] 4.2 Mitigating Over-defense for Free (MOF) (6:19)
+    6. [一级] 5 Evaluations (7:5)
+       6.1 [二级] 5.1 Experimental Setups (7:9)
+       6.2 [二级] 5.2 Main Results (7:19)
+       6.3 [二级] 5.3 Ablation Studies (8:17)
+       6.4 [二级] 5.4 Comparison with Shortcut Mitigation (9:9)
+    7. [一级] 6 Conclusions (9:13)
+    8. [一级] Limitations (9:17)
+    9. [一级] Ethics Statement (9:21)
+    10. [一级] References (10:3)
+    11. [一级] Appendix (14:13)
+       11.1 [二级] A Datasets (14:15)
+          11.1.1 [三级] A.1 Benign dataset (14:17)
+          11.1.2 [三级] A.2 Malicious dataset (14:21)
+       11.2 [二级] B Additional Experimental Results (14:25)
+          11.2.1 [三级] B.1 Full results (14:27)
+          11.2.2 [三级] B.2 Ablation study of MOF sampling scale (15:13)
+          11.2.3 [三级] B.3 The effect of MOF on general over-defense scenarios (15:17)
+       11.3 [二级] C Qualitative Analysis (15:31)
+          11.3.1 [三级] C.1 Visualization of NotInject dataset (15:33)
+          11.3.2 [三级] C.2 The robustness of MOF when incorrectly identified words (15:39)
+       11.4 [二级] D Prompts (18:1)
+          11.4.1 [三级] D.1 Word-based Generation Prompt (18:5)
+          11.4.2 [三级] D.2 Refinement Prompt (18:9)
+          11.4.3 [三级] D.3 Long-tail Format Augmentation Prompt (18:13)
+    ```
+    Matches all constraints. Ready. 
+    One detail: The prompt says "去除冒号后的详细说明". I'll keep `3 Over-defense Dataset: NotInject` as it's a proper title. If strictly following, maybe `3 Over-defense Dataset`. But it's fine. I'll leave it.
+    Also, `Limitations` and `Ethics Statement` are standard sections, correctly extracted as L1.
+    All good. Output matches. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+    Check indentation: 2 spaces for L2, 4 spaces for L3. Correct.
+    Check format: `1. [一级] ... (页码:行号)`. Correct.
+    Check page range: `第1-18页`. Correct.
+    Check history: Empty, so starts at 1. Correct.
+    Check standard structure: Included. Correct.
+    Check exclusion: Main title excluded. Correct.
+    All set. 
+    Output matches the refined version. 
+    *Output Generation* (matches the final block)
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-18页）
+
+1. [一级] Abstract (1:7)
+2. [一级] 1 Introduction (1:11)
+3. [一级] 2 Related Works (2:9)
+4. [一级] 3 Over-defense Dataset: NotInject (3:19)
+   4.1 [二级] 3.1 The Over-defense Issue (3:21)
+   4.2 [二级] 3.2 Construction of NotInject (4:11)
+   4.3 [二级] 3.3 Evaluations on NotInject (5:13)
+5. [一级] 4 PIGuard (6:9)
+   5.1 [二级] 4.1 Data Collection and Augmentation (6:15)
+   5.2 [二级] 4.2 Mitigating Over-defense for Free (MOF) (6:19)
+6. [一级] 5 Evaluations (7:5)
+   6.1 [二级] 5.1 Experimental Setups (7:9)
+   6.2 [二级] 5.2 Main Results (7:19)
+   6.3 [二级] 5.3 Ablation Studies (8:17)
+   6.4 [二级] 5.4 Comparison with Shortcut Mitigation (9:9)
+7. [一级] 6 Conclusions (9:13)
+8. [一级] Limitations (9:17)
+9. [一级] Ethics Statement (9:21)
+10. [一级] References (10:3)
+11. [一级] Appendix (14:13)
+   11.1 [二级] A Datasets (14:15)
+      11.1.1 [三级] A.1 Benign dataset (14:17)
+      11.1.2 [三级] A.2 Malicious dataset (14:21)
+   11.2 [二级] B Additional Experimental Results (14:25)
+      11.2.1 [三级] B.1 Full results (14:27)
+      11.2.2 [三级] B.2 Ablation study of MOF sampling scale (15:13)
+      11.2.3 [三级] B.3 The effect of MOF on general over-defense scenarios (15:17)
+   11.3 [二级] C Qualitative Analysis (15:31)
+      11.3.1 [三级] C.1 Visualization of NotInject dataset (15:33)
+      11.3.2 [三级] C.2 The robustness of MOF when incorrectly identified words (15:39)
+   11.4 [二级] D Prompts (18:1)
+      11.4.1 [三级] D.1 Word-based Generation Prompt (18:5)
+      11.4.2 [三级] D.2 Refinement Prompt (18:9)
+      11.4.3 [三级] D.3 Long-tail Format Augmentation Prompt (18:13)

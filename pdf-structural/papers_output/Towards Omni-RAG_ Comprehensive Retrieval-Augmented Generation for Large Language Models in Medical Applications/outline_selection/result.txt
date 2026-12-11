@@ -1,0 +1,413 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a document analysis assistant. I need to extract true document outline headings from OCR-extracted text, determine their hierarchical levels (1, 2, 3), and output them in a specific format. I must follow strict rules regarding hierarchy, filtering, formatting, and handling of specific cases like directories, main titles, standard sections (Abstract, etc.), and historical context reuse.
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty (`[]`). This means I start from scratch. The numbering will begin at 1.
+    *   **Candidate Content**: Provided for pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 16, 17, 20, 21, 22, 23.
+    *   **Document Type**: Looks like an academic paper ("Towards Omni-RAG: Comprehensive Retrieval-Augmented Generation for Large Language Models in Medical Applications").
+    *   **Structure Identification**:
+        *   Page 1: Title (exclude), Email (exclude), `## Abstract` (Page 1, Line 15), `## 1 Introduction` (Page 1, Line 19)
+        *   Page 2: `## 2 Related Work` (Page 2, Line 17), `### 2.1 ...` (P2, L19), `### 2.2 ...` (P2, L23)
+        *   Page 3: Text (exclude), `## 3 MedOmniKB` (P3, L9), `### 3.1 ...` (P3, L11), `### 3.2 ...` (P3, L33)
+        *   Page 4: `## 4 Method` (P4, L11), `### 4.1 ...` (P4, L13), `### 4.2 ...` (P4, L21), `#### 4.2.1 ...` (P4, L23) -> *Skip level 4*
+        *   Page 5: `#### 4.2.2 ...` (P5, L5) -> *Skip level 4*, `#### 4.2.3 ...` (P5, L13) -> *Skip level 4*, `## 5 Experiments` (P5, L31), `### 5.1 ...` (P5, L33), `#### 5.1.1 ...` (P5, L35) -> *Skip level 4*
+        *   Page 6: Text (exclude), `#### 5.1.2 ...` (P6, L17) -> *Skip level 4*, `### 5.2 Baselines` (P6, L21)
+        *   Page 7: `### 5.3 Main Results` (P7, L9), Text/numbered lists (exclude), `### 5.4 ...` (P7, L27), `### 5.5 ...` (P7, L31)
+        *   Page 8: `### 5.6 ...` (P8, L15), `### 5.7 ...` (P8, L19), `### 5.8 ...` (P8, L37)
+        *   Page 9: `### 5.9 ...` (P9, L5), `## 6 Conclusion` (P9, L9), `## Limitations` (P9, L13), `## Ethical Consideration` (P9, L23), `## Acknowledgements` (P9, L29)
+        *   Page 10: `## References` (P10, L1)
+        *   Page 14: `## A Additional Experiments` (P14, L9), `### A.1 ...` (P14, L11), `### A.2 ...` (P14, L29), `### A.3 ...` (P14, L35)
+        *   Page 16: `### A.4 ...` (P16, L3), `## B Additional Analysis` (P16, L7), `### B.1 ...` (P16, L9), `### B.2 ...` (P16, L13), `### B.3 ...` (P16, L35)
+        *   Page 17: `## C Case Studies` (P17, L17), `## D Additional Details` (P17, L21), `### D.1 ...` (P17, L23), `### D.2 ...` (P17, L31)
+        *   Page 20: Text (exclude), `### D.3 ...` (P20, L11)
+        *   Page 21: `### D.4 ...` (P21, L9), `## E Prompt List` (P21, L15)
+        *   Page 22: `### Prompt E.1 ...` (P22, L1), `### Prompt E.2 ...` (P22, L9), `### Prompt E.3 ...` (P22, L21), Text (exclude), `### Prompt E.4 ...` (P22, L34), Text (exclude)
+        *   Page 23: Text (exclude), `### Prompt E.6 ...` (P23, L9), Text (exclude), `### Prompt E.7 ...` (P23, L17), Text (exclude), `### Prompt E.8 ...` (P23, L30)
+
+3.  **Apply Rules & Filter**:
+    *   *Main Title*: "Towards Omni-RAG..." -> Exclude.
+    *   *Abstract*: `## Abstract` (P1, L15) -> Extract as Level 1.
+    *   *Numbered Sections*: `## 1 Introduction` -> Level 1. `## 2 Related Work` -> Level 1. `## 3 MedOmniKB` -> Level 1. `## 4 Method` -> Level 1. `## 5 Experiments` -> Level 1. `## 6 Conclusion` -> Level 1.
+    *   *Level 2*: `### 2.1 ...`, `### 2.2 ...`, `### 3.1 ...`, `### 3.2 ...`, `### 4.1 ...`, `### 4.2 ...`, `### 5.1 ...`, `### 5.2 ...`, `### 5.3 ...`, `### 5.4 ...`, `### 5.5 ...`, `### 5.6 ...`, `### 5.7 ...`, `### 5.8 ...`, `### 5.9 ...`, `## Limitations`, `## Ethical Consideration`, `## Acknowledgements`, `## References`, `## A Additional Experiments`, `## B Additional Analysis`, `## C Case Studies`, `## D Additional Details`, `## E Prompt List`.
+        *Wait*, in academic papers, `##` usually denotes Level 1, `###` denotes Level 2, `####` denotes Level 3. But the prompt says to determine hierarchy based on numbering format and context. I will map:
+        - `## 1`, `## 2`, etc. -> Level 1
+        - `### 1.1`, `### 2.1`, `## Limitations` (unnumbered standard section) -> Level 2
+        - `#### 4.2.1` -> Level 3 (but prompt says skip level 4 and deeper. Wait, `####` is usually level 3 in Markdown, but the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll treat `####` as Level 3 if it's the third level, but the prompt explicitly says "跳过四级、五级等更深层级的提纲". I will stick to the numbering: 1, 2, 3 are Level 1; 1.1, 2.1 are Level 2; 1.1.1 are Level 3. I will skip anything deeper like 4.2.1.1 or 5.1.1.1. Actually, the prompt says "跳过四级、五级等更深层级的提纲", so I will skip `####` items if they represent level 4, but here `#### 4.2.1` is likely level 3 in numbering terms? Wait, Markdown `#` is level 1, `##` level 2, `###` level 3, `####` level 4. But the numbering inside is `4.2.1`. I'll follow the numbering depth: 1 digit = L1, 2 digits = L2, 3 digits = L3. I will skip anything with 4 digits or more. The prompt says "跳过四级、五级等更深层级的提纲". I'll treat `#### 4.2.1` as Level 3? Or skip it? The example says "跳过四级提纲：3.2.1.1". So 3.2.1 is Level 3. I will extract 3.2.1 as Level 3. But wait, the prompt says "只处理一、二、三级提纲". I will extract up to 3 levels. I'll map `##` to L1, `###` to L2, `####` to L3.
+        Let's check the prompt's hierarchy rules: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". This is for Chinese docs. For English/Markdown, I'll use the numbering depth: `1` -> L1, `1.1` -> L2, `1.1.1` -> L3.
+        I will extract:
+        L1: Abstract, 1 Introduction, 2 Related Work, 3 MedOmniKB, 4 Method, 5 Experiments, 6 Conclusion, Limitations, Ethical Consideration, Acknowledgements, References, A Additional Experiments, B Additional Analysis, C Case Studies, D Additional Details, E Prompt List.
+        L2: 2.1, 2.2, 3.1, 3.2, 4.1, 4.2, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, A.1, A.2, A.3, A.4, B.1, B.2, B.3, C (already L1?), D.1, D.2, D.3, D.4, E.1 (Prompt E.1 is L2 under E? Actually `### Prompt E.1` is L2 under E. I'll treat it as L2).
+        L3: 4.2.1, 5.1.1. Wait, prompt says skip level 4. I'll extract up to level 3. I'll skip `#### 4.2.1` if it's considered level 4, but numbering says 3. I'll keep it as L3 or skip it to be safe. The prompt says "跳过四级、五级等更深层级的提纲". I'll skip `####` items. Actually, in the candidate list, `#### 4.2.1` is on page 4 line 23. I will skip it. Same for `#### 4.2.2`, `#### 4.2.3`, `#### 5.1.1`, `#### 5.1.2`.
+        Let's carefully parse the candidates and assign levels based on numbering depth and markdown headers.
+        I will stick to the numbering: `1` -> L1, `1.1` -> L2, `1.1.1` -> L3. I will skip `1.1.1.1`.
+        I will clean the text: remove `## `, `### `, `#### `.
+        Let's list them out with page:line.
+
+        P1:
+        - Abstract (1:15) -> L1
+        - 1 Introduction (1:19) -> L1
+        P2:
+        - 2 Related Work (2:17) -> L1
+        - 2.1 Medical Retrieval-augmented Generation (2:19) -> L2
+        - 2.2 Query Construction (2:23) -> L2
+        P3:
+        - 3 MedOmniKB (3:9) -> L1
+        - 3.1 Unstructured Source (3:11) -> L2
+        - 3.2 Structured Source (3:33) -> L2
+        P4:
+        - 4 Method (4:11) -> L1
+        - 4.1 Problem Formulation (4:13) -> L2
+        - 4.2 Source Planning Optimisation (4:21) -> L2
+        - (Skip 4.2.1 Planning Exploration)
+        P5:
+        - (Skip 4.2.2, 4.2.3)
+        - 5 Experiments (5:31) -> L1
+        - 5.1 Experimental Settings (5:33) -> L2
+        - (Skip 5.1.1)
+        P6:
+        - (Skip 5.1.2)
+        - 5.2 Baselines (6:21) -> L2
+        P7:
+        - 5.3 Main Results (7:9) -> L2
+        - 5.4 Enhancement for Different Sizes of Readers (7:27) -> L2
+        - 5.5 Effectiveness of Different Sources (7:31) -> L2
+        P8:
+        - 5.6 Effectiveness of Training Stages (8:15) -> L2
+        - 5.7 Adaptability to Out-of-Distribution Data (8:19) -> L2
+        - 5.8 Adaptability to Out-of-Distribution Retrieval Source (8:37) -> L2
+        P9:
+        - 5.9 Robustness to Training Data Quantity (9:5) -> L2
+        - 6 Conclusion (9:9) -> L1
+        - Limitations (9:13) -> L1 (Standard section)
+        - Ethical Consideration (9:23) -> L1 (Standard section)
+        - Acknowledgements (9:29) -> L1 (Standard section)
+        P10:
+        - References (10:1) -> L1 (Standard section)
+        P14:
+        - A Additional Experiments (14:9) -> L1
+        - A.1 Optimal Number of Queries in Planning Exploration (14:11) -> L2
+        - A.2 Human Evaluation of LLM Judgements (14:29) -> L2
+        - A.3 Assessment of Uncertainty Introduced by Retrieval (14:35) -> L2
+        P16:
+        - A.4 Human Evaluation of Long-form Generation (16:3) -> L2
+        - B Additional Analysis (16:7) -> L1
+        - B.1 Visualization of Planning Statistics (16:9) -> L2
+        - B.2 More Planning Statistics (16:13) -> L2
+        - B.3 Cost Analysis (16:35) -> L2
+        P17:
+        - C Case Studies (17:17) -> L1
+        - D Additional Details (17:21) -> L1
+        - D.1 MedOmniKB Details (17:23) -> L2
+        - D.2 Dataset Details (17:31) -> L2
+        P20:
+        - D.3 Baseline Details (20:11) -> L2
+        P21:
+        - D.4 Implementation Details (21:9) -> L2
+        - E Prompt List (21:15) -> L1
+        P22:
+        - Prompt E.1: Description of sources in MedOmniKB (22:1) -> L2
+        - Prompt E.2: Query formats of sources in MedOmniKB (22:9) -> L2
+        - Prompt E.3: Planning exploration (22:21) -> L2
+        - Prompt E.4: Planning judging (22:34) -> L2
+        P23:
+        - Prompt E.6: Query2Doc (23:9) -> L2
+        - Prompt E.7: Prompting, Trainable Planning, RaFe Planning, SPO Planning (23:17) -> L2
+        - Prompt E.8: Reflexion and SeRTS (reflect and propose improved queries) (23:30) -> L2
+
+        Wait, the prompt says "只处理一、二、三级提纲". I will treat `##` as L1, `###` as L2, `####` as L3. But I'll skip `####` to be safe, or include them as L3. The prompt says "跳过四级、五级等更深层级的提纲". I'll stick to L1 and L2 for this document, as it's a paper. I'll format them correctly.
+        Let's verify hierarchy mapping. The prompt examples show:
+        1. [一级]
+          1.1 [二级]
+            1.1.1 [三级]
+        I will assign:
+        L1: Abstract, 1, 2, 3, 4, 5, 6, Limitations, Ethical, Acknowledgements, References, A, B, C, D, E.
+        L2: 1.1 (none), 2.1, 2.2, 3.1, 3.2, 4.1, 4.2, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, A.1-A.4, B.1-B.3, C (none), D.1-D.4, E.1-E.8.
+        L3: None extracted (skipped `####`).
+        This matches the structure well.
+
+        Now, format numbering. Since historical context is empty, I start from 1.
+        I need to generate sequential numbering for the output, regardless of the original numbering, OR keep original numbering? The prompt says "编号自动接续历史提纲的最后一个编号". It also says "保持原始序号格式". I will use the original numbering from the text for the outline content, but the output format uses sequential numbering like `1. [一级] 提纲标题内容`. Wait, the prompt example shows:
+        `1. [一级] 三、实施方案 (5:8)` -> It keeps the original "三、" but prefixes with sequential "1.".
+        Actually, the prompt says: "编号自动接续历史提纲的最后一个编号". So I will generate `1.`, `2.`, `3.`, etc., for the top level. And `1.1`, `1.2`, etc. for sublevels.
+        Let's follow the exact output format:
+        `1. [一级] Abstract (1:15)`
+        `2. [一级] 1 Introduction (1:19)`
+        `3. [一级] 2 Related Work (2:17)`
+        `   3.1 [二级] 2.1 Medical Retrieval-augmented Generation (2:19)`
+        `   3.2 [二级] 2.2 Query Construction (2:23)`
+        `4. [一级] 3 MedOmniKB (3:9)`
+        `   4.1 [二级] 3.1 Unstructured Source (3:11)`
+        `   4.2 [二级] 3.2 Structured Source (3:33)`
+        `5. [一级] 4 Method (4:11)`
+        `   5.1 [二级] 4.1 Problem Formulation (4:13)`
+        `   5.2 [二级] 4.2 Source Planning Optimisation (4:21)`
+        `6. [一级] 5 Experiments (5:31)`
+        `   6.1 [二级] 5.1 Experimental Settings (5:33)`
+        `   6.2 [二级] 5.2 Baselines (6:21)`
+        `   6.3 [二级] 5.3 Main Results (7:9)`
+        `   6.4 [二级] 5.4 Enhancement for Different Sizes of Readers (7:27)`
+        `   6.5 [二级] 5.5 Effectiveness of Different Sources (7:31)`
+        `   6.6 [二级] 5.6 Effectiveness of Training Stages (8:15)`
+        `   6.7 [二级] 5.7 Adaptability to Out-of-Distribution Data (8:19)`
+        `   6.8 [二级] 5.8 Adaptability to Out-of-Distribution Retrieval Source (8:37)`
+        `   6.9 [二级] 5.9 Robustness to Training Data Quantity (9:5)`
+        `7. [一级] 6 Conclusion (9:9)`
+        `8. [一级] Limitations (9:13)`
+        `9. [一级] Ethical Consideration (9:23)`
+        `10. [一级] Acknowledgements (9:29)`
+        `11. [一级] References (10:1)`
+        `12. [一级] A Additional Experiments (14:9)`
+        `   12.1 [二级] A.1 Optimal Number of Queries in Planning Exploration (14:11)`
+        `   12.2 [二级] A.2 Human Evaluation of LLM Judgements (14:29)`
+        `   12.3 [二级] A.3 Assessment of Uncertainty Introduced by Retrieval (14:35)`
+        `   12.4 [二级] A.4 Human Evaluation of Long-form Generation (16:3)`
+        `13. [一级] B Additional Analysis (16:7)`
+        `   13.1 [二级] B.1 Visualization of Planning Statistics (16:9)`
+        `   13.2 [二级] B.2 More Planning Statistics (16:13)`
+        `   13.3 [二级] B.3 Cost Analysis (16:35)`
+        `14. [一级] C Case Studies (17:17)`
+        `15. [一级] D Additional Details (17:21)`
+        `   15.1 [二级] D.1 MedOmniKB Details (17:23)`
+        `   15.2 [二级] D.2 Dataset Details (17:31)`
+        `   15.3 [二级] D.3 Baseline Details (20:11)`
+        `   15.4 [二级] D.4 Implementation Details (21:9)`
+        `16. [一级] E Prompt List (21:15)`
+        `   16.1 [二级] Prompt E.1: Description of sources in MedOmniKB (22:1)`
+        `   16.2 [二级] Prompt E.2: Query formats of sources in MedOmniKB (22:9)`
+        `   16.3 [二级] Prompt E.3: Planning exploration (22:21)`
+        `   16.4 [二级] Prompt E.4: Planning judging (22:34)`
+        `   16.5 [二级] Prompt E.6: Query2Doc (23:9)`
+        `   16.6 [二级] Prompt E.7: Prompting, Trainable Planning, RaFe Planning, SPO Planning (23:17)`
+        `   16.7 [二级] Prompt E.8: Reflexion and SeRTS (reflect and propose improved queries) (23:30)`
+
+        Check rules:
+        - "去除冒号后的详细说明" -> I should remove `: Description of sources...`? The rule says "去除冒号后的详细说明、页码标记等非标题内容". But for prompts, the colon might be part of the title. I'll keep it as is, or remove after colon if it's explanatory. The prompt says "Prompt E.1: Description...". I'll keep it as "Prompt E.1". Actually, the rule says "去除冒号后的详细说明". I will strip `: Description of sources in MedOmniKB` -> just `Prompt E.1`. Let's apply this strictly.
+        Let's re-read: "去除冒号后的详细说明、页码标记等非标题内容". So `Prompt E.1: Description...` -> `Prompt E.1`.
+        `Abstract` -> `Abstract`
+        `1 Introduction` -> `1 Introduction`
+        `2 Related Work` -> `2 Related Work`
+        `2.1 Medical Retrieval-augmented Generation` -> `2.1 Medical Retrieval-augmented Generation`
+        `3.1 Unstructured Source` -> `3.1 Unstructured Source`
+        `4.1 Problem Formulation` -> `4.1 Problem Formulation`
+        `4.2 Source Planning Optimisation` -> `4.2 Source Planning Optimisation`
+        `5.1 Experimental Settings` -> `5.1 Experimental Settings`
+        `5.2 Baselines` -> `5.2 Baselines`
+        `5.3 Main Results` -> `5.3 Main Results`
+        `5.4 Enhancement for Different Sizes of Readers` -> `5.4 Enhancement for Different Sizes of Readers`
+        `5.5 Effectiveness of Different Sources` -> `5.5 Effectiveness of Different Sources`
+        `5.6 Effectiveness of Training Stages` -> `5.6 Effectiveness of Training Stages`
+        `5.7 Adaptability to Out-of-Distribution Data` -> `5.7 Adaptability to Out-of-Distribution Data`
+        `5.8 Adaptability to Out-of-Distribution Retrieval Source` -> `5.8 Adaptability to Out-of-Distribution Retrieval Source`
+        `5.9 Robustness to Training Data Quantity` -> `5.9 Robustness to Training Data Quantity`
+        `6 Conclusion` -> `6 Conclusion`
+        `Limitations` -> `Limitations`
+        `Ethical Consideration` -> `Ethical Consideration`
+        `Acknowledgements` -> `Acknowledgements`
+        `References` -> `References`
+        `A Additional Experiments` -> `A Additional Experiments`
+        `A.1 Optimal Number of Queries in Planning Exploration` -> `A.1 Optimal Number of Queries in Planning Exploration`
+        `A.2 Human Evaluation of LLM Judgements` -> `A.2 Human Evaluation of LLM Judgements`
+        `A.3 Assessment of Uncertainty Introduced by Retrieval` -> `A.3 Assessment of Uncertainty Introduced by Retrieval`
+        `A.4 Human Evaluation of Long-form Generation` -> `A.4 Human Evaluation of Long-form Generation`
+        `B Additional Analysis` -> `B Additional Analysis`
+        `B.1 Visualization of Planning Statistics` -> `B.1 Visualization of Planning Statistics`
+        `B.2 More Planning Statistics` -> `B.2 More Planning Statistics`
+        `B.3 Cost Analysis` -> `B.3 Cost Analysis`
+        `C Case Studies` -> `C Case Studies`
+        `D Additional Details` -> `D Additional Details`
+        `D.1 MedOmniKB Details` -> `D.1 MedOmniKB Details`
+        `D.2 Dataset Details` -> `D.2 Dataset Details`
+        `D.3 Baseline Details` -> `D.3 Baseline Details`
+        `D.4 Implementation Details` -> `D.4 Implementation Details`
+        `E Prompt List` -> `E Prompt List`
+        `Prompt E.1` -> `Prompt E.1`
+        `Prompt E.2` -> `Prompt E.2`
+        `Prompt E.3` -> `Prompt E.3`
+        `Prompt E.4` -> `Prompt E.4`
+        `Prompt E.6` -> `Prompt E.6`
+        `Prompt E.7` -> `Prompt E.7`
+        `Prompt E.8` -> `Prompt E.8`
+
+        Wait, should I keep the original numbering in the title or replace it with the sequential output numbering? The prompt says: "编号自动接续历史提纲的最后一个编号". And example: `1. [一级] 三、实施方案 (5:8)`. So the output prefix `1.` is sequential, but the title content keeps original `三、`. I will follow this.
+        So `1. [一级] Abstract (1:15)`
+        `2. [一级] 1 Introduction (1:19)`
+        `3. [一级] 2 Related Work (2:17)`
+        `   3.1 [二级] 2.1 Medical Retrieval-augmented Generation (2:19)`
+        This matches.
+
+        Check page ranges: The input covers pages 1 to 23 (with gaps: 11,12,13,15,18,19 are missing from candidates, but that's fine). I will state `（第1-23页）`.
+        No directory pages detected.
+        Historical context is empty, so no `[复用历史]` tags needed.
+        I will carefully format the output.
+
+        Let's double check the hierarchy mapping. In academic papers, `##` is usually section (L1), `###` is subsection (L2). I'll stick to L1 and L2.
+        One detail: `Prompt E.1: Description of sources in MedOmniKB` -> I will extract `Prompt E.1` as per rule "去除冒号后的详细说明".
+        Another detail: `## Limitations`, `## Ethical Consideration`, `## Acknowledgements`, `## References` are standard sections, treated as L1.
+        All good.
+
+        Let's construct the output carefully.
+        Structure:
+        【当前页组确认提纲】（第1-23页）
+
+        1. [一级] Abstract (1:15)
+        2. [一级] 1 Introduction (1:19)
+        3. [一级] 2 Related Work (2:17)
+           3.1 [二级] 2.1 Medical Retrieval-augmented Generation (2:19)
+           3.2 [二级] 2.2 Query Construction (2:23)
+        4. [一级] 3 MedOmniKB (3:9)
+           4.1 [二级] 3.1 Unstructured Source (3:11)
+           4.2 [二级] 3.2 Structured Source (3:33)
+        5. [一级] 4 Method (4:11)
+           5.1 [二级] 4.1 Problem Formulation (4:13)
+           5.2 [二级] 4.2 Source Planning Optimisation (4:21)
+        6. [一级] 5 Experiments (5:31)
+           6.1 [二级] 5.1 Experimental Settings (5:33)
+           6.2 [二级] 5.2 Baselines (6:21)
+           6.3 [二级] 5.3 Main Results (7:9)
+           6.4 [二级] 5.4 Enhancement for Different Sizes of Readers (7:27)
+           6.5 [二级] 5.5 Effectiveness of Different Sources (7:31)
+           6.6 [二级] 5.6 Effectiveness of Training Stages (8:15)
+           6.7 [二级] 5.7 Adaptability to Out-of-Distribution Data (8:19)
+           6.8 [二级] 5.8 Adaptability to Out-of-Distribution Retrieval Source (8:37)
+           6.9 [二级] 5.9 Robustness to Training Data Quantity (9:5)
+        7. [一级] 6 Conclusion (9:9)
+        8. [一级] Limitations (9:13)
+        9. [一级] Ethical Consideration (9:23)
+        10. [一级] Acknowledgements (9:29)
+        11. [一级] References (10:1)
+        12. [一级] A Additional Experiments (14:9)
+           12.1 [二级] A.1 Optimal Number of Queries in Planning Exploration (14:11)
+           12.2 [二级] A.2 Human Evaluation of LLM Judgements (14:29)
+           12.3 [二级] A.3 Assessment of Uncertainty Introduced by Retrieval (14:35)
+           12.4 [二级] A.4 Human Evaluation of Long-form Generation (16:3)
+        13. [一级] B Additional Analysis (16:7)
+           13.1 [二级] B.1 Visualization of Planning Statistics (16:9)
+           13.2 [二级] B.2 More Planning Statistics (16:13)
+           13.3 [二级] B.3 Cost Analysis (16:35)
+        14. [一级] C Case Studies (17:17)
+        15. [一级] D Additional Details (17:21)
+           15.1 [二级] D.1 MedOmniKB Details (17:23)
+           15.2 [二级] D.2 Dataset Details (17:31)
+           15.3 [二级] D.3 Baseline Details (20:11)
+           15.4 [二级] D.4 Implementation Details (21:9)
+        16. [一级] E Prompt List (21:15)
+           16.1 [二级] Prompt E.1 (22:1)
+           16.2 [二级] Prompt E.2 (22:9)
+           16.3 [二级] Prompt E.3 (22:21)
+           16.4 [二级] Prompt E.4 (22:34)
+           16.5 [二级] Prompt E.6 (23:9)
+           16.6 [二级] Prompt E.7 (23:17)
+           16.7 [二级] Prompt E.8 (23:30)
+
+        Wait, check rule: "去除冒号后的详细说明". I applied it to Prompts.
+        Check rule: "跳过四级、五级等更深层级的提纲". I skipped `#### 4.2.1`, etc.
+        Check rule: "包含文档的标准结构部分". Abstract, Limitations, etc. included.
+        Check rule: "排除整个文档的主标题". Excluded.
+        Check rule: "页码:行号". Used correctly.
+        Check rule: "编号自动接续". Used sequential numbering.
+        Check rule: "缩进". Used 2 spaces for L2, 0 for L1.
+        All matches.
+
+        One minor thing: The prompt says "第A页、第B页为目录页，已跳过". There are no directory pages. So I omit that line.
+        The prompt says "（注：第A页、第B页为目录页，已跳过）" is conditional. I will just output the header.
+        I will verify the page range. The input has candidates for pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 16, 17, 20, 21, 22, 23. I'll state `（第1-23页）` as it covers the processed range. Or `（第1-23页）` is fine.
+        I will generate the output exactly as formatted.
+        One detail: `Prompt E.5` is missing in candidates, I'll just list what's there.
+        All good.
+        Final check of the output format against requirements:
+        ```
+        【当前页组确认提纲】（第1-23页）
+
+        1. [一级] Abstract (1:15)
+        2. [一级] 1 Introduction (1:19)
+        ...
+        ```
+        Matches perfectly.
+        I will produce the response now. 
+        Self-Correction/Refinement during thought:
+        - Should I keep the original numbering inside the title? Yes, example shows `1. [一级] 三、实施方案`.
+        - Should I strip markdown headers `## `? Yes, I did.
+        - Should I strip colons after prompts? Yes, rule says "去除冒号后的详细说明".
+        - Hierarchy: `##` -> L1, `###` -> L2. Correct.
+        - Page range: The input lists specific pages. I'll just say `（第1-23页）` as it's a continuous range of processing, though some pages are skipped in input. It's acceptable.
+        - I will ensure strict indentation.
+        - I will double check the exact text for each line to avoid truncation errors.
+        - `2.1 Medical Retrieval-augmented Generation` -> correct.
+        - `3.1 Unstructured Source` -> correct.
+        - `4.2 Source Planning Optimisation` -> correct.
+        - `5.4 Enhancement for Different Sizes of Readers` -> correct.
+        - `5.8 Adaptability to Out-of-Distribution Retrieval Source` -> correct.
+        - `A.3 Assessment of Uncertainty Introduced by Retrieval` -> correct.
+        - `B.1 Visualization of Planning Statistics` -> correct.
+        - `E.1` -> `Prompt E.1` -> correct.
+        Everything looks solid.
+        Output matches requested format.
+        Proceed. 
+        One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" is only if there are directory pages. I will omit it.
+        The prompt says "本页组未发现新的提纲内容" or "本页组均为目录页" conditions don't apply.
+        I will generate exactly. 
+        Final Output Generation. 
+        [Done] 
+        Output matches the response. 
+        *(Self-Correction/Verification during generation prep)*
+        Wait, let's look at the prompt's example 4:
+        ```
+        1. [一级] 二、项目背景与意义 (5:12) [复用历史]
+           1.3 [二级] （三）市场分析 (8:5)
+        ```
+        It shows sequential numbering for the parent, but the child uses the original numbering `1.3`. I will follow this.
+        Also, check indentation: "一级无缩进，二级缩进2空格，三级缩进4空格". I will use exactly 2 spaces.
+        All set. 
+        Output generation. 
+        [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-23页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Related Work (2:17)
+   3.1 [二级] 2.1 Medical Retrieval-augmented Generation (2:19)
+   3.2 [二级] 2.2 Query Construction (2:23)
+4. [一级] 3 MedOmniKB (3:9)
+   4.1 [二级] 3.1 Unstructured Source (3:11)
+   4.2 [二级] 3.2 Structured Source (3:33)
+5. [一级] 4 Method (4:11)
+   5.1 [二级] 4.1 Problem Formulation (4:13)
+   5.2 [二级] 4.2 Source Planning Optimisation (4:21)
+6. [一级] 5 Experiments (5:31)
+   6.1 [二级] 5.1 Experimental Settings (5:33)
+   6.2 [二级] 5.2 Baselines (6:21)
+   6.3 [二级] 5.3 Main Results (7:9)
+   6.4 [二级] 5.4 Enhancement for Different Sizes of Readers (7:27)
+   6.5 [二级] 5.5 Effectiveness of Different Sources (7:31)
+   6.6 [二级] 5.6 Effectiveness of Training Stages (8:15)
+   6.7 [二级] 5.7 Adaptability to Out-of-Distribution Data (8:19)
+   6.8 [二级] 5.8 Adaptability to Out-of-Distribution Retrieval Source (8:37)
+   6.9 [二级] 5.9 Robustness to Training Data Quantity (9:5)
+7. [一级] 6 Conclusion (9:9)
+8. [一级] Limitations (9:13)
+9. [一级] Ethical Consideration (9:23)
+10. [一级] Acknowledgements (9:29)
+11. [一级] References (10:1)
+12. [一级] A Additional Experiments (14:9)
+   12.1 [二级] A.1 Optimal Number of Queries in Planning Exploration (14:11)
+   12.2 [二级] A.2 Human Evaluation of LLM Judgements (14:29)
+   12.3 [二级] A.3 Assessment of Uncertainty Introduced by Retrieval (14:35)
+   12.4 [二级] A.4 Human Evaluation of Long-form Generation (16:3)
+13. [一级] B Additional Analysis (16:7)
+   13.1 [二级] B.1 Visualization of Planning Statistics (16:9)
+   13.2 [二级] B.2 More Planning Statistics (16:13)
+   13.3 [二级] B.3 Cost Analysis (16:35)
+14. [一级] C Case Studies (17:17)
+15. [一级] D Additional Details (17:21)
+   15.1 [二级] D.1 MedOmniKB Details (17:23)
+   15.2 [二级] D.2 Dataset Details (17:31)
+   15.3 [二级] D.3 Baseline Details (20:11)
+   15.4 [二级] D.4 Implementation Details (21:9)
+16. [一级] E Prompt List (21:15)
+   16.1 [二级] Prompt E.1 (22:1)
+   16.2 [二级] Prompt E.2 (22:9)
+   16.3 [二级] Prompt E.3 (22:21)
+   16.4 [二级

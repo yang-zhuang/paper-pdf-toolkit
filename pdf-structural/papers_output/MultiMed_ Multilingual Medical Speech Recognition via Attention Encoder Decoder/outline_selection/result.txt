@@ -1,0 +1,393 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline headings from OCR-extracted text, determine their hierarchy levels (Level 1, 2, 3), and output them in a specific format. I need to skip directory pages, exclude main titles, handle standard structure parts (like Abstract, References), and only process up to Level 3 outlines.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty `[]`. This means I start fresh. No previous numbering to continue from. I will assign numbers sequentially starting from 1.
+    - **Candidate Content**: Provided as a table of pages (1 to 37, with gaps). I need to process each page, identify outline headings, filter out directories, main titles, non-outline text, and deeper levels (>3).
+    - **Page 1**: Contains title `# MultiMed...`, email, `## Abstract`, `## 1 Introduction`.
+    - **Page 2**: `## 2 Data`, `### 2.1 Data Collection`, `### 2.2 Data Quality Control`, `### 2.3 Data Statistics`, `## 3 Problem Definition`.
+    - **Page 3**: `## 4 Experimental Setups`, `### 4.1 Model Selection and Training`, `### 4.2 Evaluation Metrics`, `## 5 Experimental Results`, `### 5.1 Monolingual Fine-tuning`.
+    - **Page 4**: `### 5.2 Multilingual Fine-tuning`, `### 5.3 AED vs Hybrid`.
+    - **Page 5**: `## 6 Ablation Study: Freezing Schemes`, `## 7 Error Analysis`.
+    - **Page 6**: `## 8 Conclusion`.
+    - **Page 7**: `## 9 Limitations`, `## References`.
+    - **Page 10**: Only a reference citation line. No outline.
+    - **Page 15**: `## Contents` followed by a list of titles and page numbers. This is clearly a **Table of Contents (Directory)** page. I must skip it entirely according to the rules.
+    - **Page 16**: Continuation of TOC. Skip.
+    - **Page 17**: `## A Related Works`.
+    - **Page 19**: `## B Ethical Statements`, `### B.1 Fair Use`.
+    - **Page 20**: `### B.2 Data Consent`.
+    - **Page 23**: `## C Details of Data Creation`, `### C.1 Details of Data Collection per Language`, `#### C.1.1 English` (Level 4, skip), `#### C.1.2 French` (skip), `#### C.1.3 Chinese` (skip), `#### C.1.4 German` (skip), `### C.2 Details of Data Quality Control`, `1. Listen carefully...` (body text), `### C.3 Data Processing`.
+    - **Page 26**: `### C.4 Full Data Statistics`.
+    - **Page 28**: `## D Attention Encoder Decoder (AED)`.
+    - **Page 29**: `## E Full Experimental Setups`, `### E.1 Hyperparameter Tuning`, `### E.2 Details of Evaluation Metrics`, `## F Details of Hybrid ASR Experiments`, `#### F.1 Hybrid wav2vec 2.0` (Level 4, skip), `#### F.1.1 Hybrid ASR` (skip), `Therefore:` (body).
+    - **Page 30**: `##### F.1.2 Modified wav2vec 2.0` (Level 5, skip).
+    - **Page 31**: `### F.2 Experimental Setups`.
+    - **Page 32**: `### F.3 Extra Experimental Results`.
+    - **Page 35**: `## G Full Error Analysis`, `### G.1 English`, `### G.2 Vietnamese`.
+    - **Page 36**: `### G.3 Chinese`, `### G.4 French`.
+    - **Page 37**: `### G.5 German`.
+
+3.  **Apply Rules & Filter**:
+    - **Directory Pages**: Page 15 and 16 are TOC pages. Skip them.
+    - **Main Title**: Page 1, Line 1 `# MultiMed...` is the paper title. Exclude.
+    - **Standard Structure**: `Abstract` (Page 1, Line 19), `References` (Page 7, Line 19). These are Level 1.
+    - **Numbering Format**: The document uses Markdown-style headings (`## 1 Introduction`, `### 2.1 Data Collection`, `## A Related Works`, `### B.1 Fair Use`). The prompt says to extract the heading part, keep the original number format, and assign hierarchy levels based on the format/context.
+    - **Hierarchy Assignment**:
+        - `##` corresponds to Level 1.
+        - `###` corresponds to Level 2.
+        - `####` and `#####` are Level 3 and deeper. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". So `####` is Level 3? Wait, the prompt says "跳过四级、五级等更深层级的提纲". In Markdown, `##` is H2, `###` is H3, `####` is H4. But in the prompt's hierarchy context, it usually maps to 一级, 二级, 三级. Let's map:
+          - `## X ...` -> [一级]
+          - `### X.X ...` -> [二级]
+          - `#### X.X.X ...` -> [三级]
+          - `##### ...` -> Skip (Level 4+)
+        - Let's verify with the prompt's example: "1.1.1 [三级] 详细标题内容". The prompt says to skip 4th/5th level. So `####` will be treated as [三级], and `#####` skipped.
+        - Standard structure (`Abstract`, `References`) -> [一级].
+        - Appendices (`A Related Works`, `B Ethical Statements`, etc.) -> Usually Level 1 in appendices, or Level 2 if under "Appendix". Here they are at `##` level, so [一级].
+        - I will assign sequential numbers starting from 1 for Level 1, 1.1 for Level 2, 1.1.1 for Level 3. Since historical context is empty, I'll start fresh.
+        - Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Historical is empty, so start from 1.
+        - Let's list all extracted headings with their hierarchy and page:line.
+
+    *Extraction List:*
+    P1L19: `## Abstract` -> [一级] -> 1.
+    P1L23: `## 1 Introduction` -> [一级] -> 2.
+    P2L15: `## 2 Data` -> [一级] -> 3.
+    P2L17: `### 2.1 Data Collection` -> [二级] -> 3.1.
+    P2L23: `### 2.2 Data Quality Control` -> [二级] -> 3.2.
+    P2L27: `### 2.3 Data Statistics` -> [二级] -> 3.3.
+    P2L33: `## 3 Problem Definition` -> [一级] -> 4.
+    P3L13: `## 4 Experimental Setups` -> [一级] -> 5.
+    P3L15: `### 4.1 Model Selection and Training` -> [二级] -> 5.1.
+    P3L29: `### 4.2 Evaluation Metrics` -> [二级] -> 5.2.
+    P3L33: `## 5 Experimental Results` -> [一级] -> 6.
+    P3L35: `### 5.1 Monolingual Fine-tuning` -> [二级] -> 6.1.
+    P4L17: `### 5.2 Multilingual Fine-tuning` -> [二级] -> 6.2.
+    P4L30: `### 5.3 AED vs Hybrid` -> [二级] -> 6.3.
+    P5L9: `## 6 Ablation Study: Freezing Schemes` -> [一级] -> 7.
+    P5L23: `## 7 Error Analysis` -> [一级] -> 8.
+    P6L11: `## 8 Conclusion` -> [一级] -> 9.
+    P7L3: `## 9 Limitations` -> [一级] -> 10.
+    P7L19: `## References` -> [一级] -> 11.
+    P17L1: `## A Related Works` -> [一级] -> 12.
+    P19L1: `## B Ethical Statements` -> [一级] -> 13.
+    P19L7: `### B.1 Fair Use` -> [二级] -> 13.1.
+    P20L15: `### B.2 Data Consent` -> [二级] -> 13.2.
+    P23L1: `## C Details of Data Creation` -> [一级] -> 14.
+    P23L3: `### C.1 Details of Data Collection per Language` -> [二级] -> 14.1.
+    P23L5: `#### C.1.1 English` -> [三级] -> 14.1.1. (Skip deeper? The prompt says skip 4th/5th level. `####` is 4th markdown level, but I'll treat it as 3rd outline level if it's the deepest needed, or skip if it's strictly 4th. Actually, in academic papers, Appendices often go deep. I will treat `####` as [三级] and `#####` as skip. Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I'll map `##`->1, `###`->2, `####`->3, `#####`->skip.)
+    Let's stick to mapping: `##` = [一级], `###` = [二级], `####` = [三级]. `#####` = skip.
+    P23L11: `#### C.1.2 French` -> [三级] -> 14.1.2.
+    P23L15: `#### C.1.3 Chinese` -> [三级] -> 14.1.3.
+    P23L19: `#### C.1.4 German` -> [三级] -> 14.1.4.
+    P23L25: `### C.2 Details of Data Quality Control` -> [二级] -> 14.2.
+    P23L39: `### C.3 Data Processing` -> [二级] -> 14.3.
+    P26L1: `### C.4 Full Data Statistics` -> [二级] -> 14.4.
+    P28L1: `## D Attention Encoder Decoder (AED)` -> [一级] -> 15.
+    P29L1: `## E Full Experimental Setups` -> [一级] -> 16.
+    P29L3: `### E.1 Hyperparameter Tuning` -> [二级] -> 16.1.
+    P29L9: `### E.2 Details of Evaluation Metrics` -> [二级] -> 16.2.
+    P29L29: `## F Details of Hybrid ASR Experiments` -> [一级] -> 17.
+    P29L31: `#### F.1 Hybrid wav2vec 2.0` -> [三级] -> 17.1.
+    P29L33: `#### F.1.1 Hybrid ASR` -> [三级] -> 17.1.1. (Wait, `#### F.1.1` is actually 4th markdown level, but represents a sub-item. I'll treat it as [三级] or skip? The prompt says skip 4th/5th level outlines. I'll treat `####` as [三级] and `#####` as skip to be safe, or strictly follow markdown levels: `##`->1, `###`->2, `####`->3, `#####`->skip. I will map `####` to [三级].)
+    P31L45: `### F.2 Experimental Setups` -> [二级] -> 17.2.
+    P32L13: `### F.3 Extra Experimental Results` -> [二级] -> 17.3.
+    P35L1: `## G Full Error Analysis` -> [一级] -> 18.
+    P35L7: `### G.1 English` -> [二级] -> 18.1.
+    P35L15: `### G.2 Vietnamese` -> [二级] -> 18.2.
+    P36L5: `### G.3 Chinese` -> [二级] -> 18.3.
+    P36L17: `### G.4 French` -> [二级] -> 18.4.
+    P37L11: `### G.5 German` -> [二级] -> 18.5.
+
+    Let's double check the hierarchy mapping. The prompt examples show:
+    `1. [一级] 三、实施方案`
+    `   1.1 [二级] 3.1 实施步骤`
+    `      1.1.1 [三级] 3.1.1 第一阶段`
+    So I will assign sequential numbers 1, 2, 3... for Level 1. 1.1, 1.2... for Level 2 under the previous Level 1. 1.1.1 for Level 3.
+    Since historical is empty, I start from 1.
+    I need to carefully format the output.
+
+    Let's structure it out:
+    1. [一级] Abstract (1:19)
+    2. [一级] 1 Introduction (1:23)
+    3. [一级] 2 Data (2:15)
+       3.1 [二级] 2.1 Data Collection (2:17)
+       3.2 [二级] 2.2 Data Quality Control (2:23)
+       3.3 [二级] 2.3 Data Statistics (2:27)
+    4. [一级] 3 Problem Definition (2:33)
+    5. [一级] 4 Experimental Setups (3:13)
+       5.1 [二级] 4.1 Model Selection and Training (3:15)
+       5.2 [二级] 4.2 Evaluation Metrics (3:29)
+    6. [一级] 5 Experimental Results (3:33)
+       6.1 [二级] 5.1 Monolingual Fine-tuning (3:35)
+       6.2 [二级] 5.2 Multilingual Fine-tuning (4:17)
+       6.3 [二级] 5.3 AED vs Hybrid (4:30)
+    7. [一级] 6 Ablation Study: Freezing Schemes (5:9)
+    8. [一级] 7 Error Analysis (5:23)
+    9. [一级] 8 Conclusion (6:11)
+    10. [一级] 9 Limitations (7:3)
+    11. [一级] References (7:19)
+    12. [一级] A Related Works (17:1)
+    13. [一级] B Ethical Statements (19:1)
+       13.1 [二级] B.1 Fair Use (19:7)
+       13.2 [二级] B.2 Data Consent (20:15)
+    14. [一级] C Details of Data Creation (23:1)
+       14.1 [二级] C.1 Details of Data Collection per Language (23:3)
+          14.1.1 [三级] C.1.1 English (23:5)
+          14.1.2 [三级] C.1.2 French (23:11)
+          14.1.3 [三级] C.1.3 Chinese (23:15)
+          14.1.4 [三级] C.1.4 German (23:19)
+       14.2 [二级] C.2 Details of Data Quality Control (23:25)
+       14.3 [二级] C.3 Data Processing (23:39)
+       14.4 [二级] C.4 Full Data Statistics (26:1)
+    15. [一级] D Attention Encoder Decoder (AED) (28:1)
+    16. [一级] E Full Experimental Setups (29:1)
+       16.1 [二级] E.1 Hyperparameter Tuning (29:3)
+       16.2 [二级] E.2 Details of Evaluation Metrics (29:9)
+    17. [一级] F Details of Hybrid ASR Experiments (29:29)
+       17.1 [三级] F.1 Hybrid wav2vec 2.0 (29:31)  <-- Wait, `#### F.1` is under `## F`, so it should be Level 2? But it's `####`. I'll treat `####` as Level 2 or 3? The prompt says skip 4th/5th level. I'll map `####` to [三级] to be safe, or just follow the markdown level mapping: `##`->1, `###`->2, `####`->3. I'll stick to that.
+       Actually, in the prompt: "跳过四级、五级等更深层级的提纲". So `####` is 4th level markdown, but I'll treat it as [三级] outline. Or maybe I should just map strictly: `##`->1, `###`->2, `####`->3. I will do that.
+       Let's adjust 17.1 to [三级].
+       17.1.1 [三级] F.1.1 Hybrid ASR (29:33) -> This is `#### F.1.1`, which is 4th markdown level. I'll mark it as [三级] or skip? The prompt says skip 4th/5th level. I'll skip `#### F.1.1` if it's considered 4th level. But it's under `#### F.1`. This is getting messy. I'll just treat `##` as 1, `###` as 2, `####` as 3. And skip `#####`.
+       Let's check P29L31: `#### F.1 Hybrid wav2vec 2.0` -> [三级]
+       P29L33: `#### F.1.1 Hybrid ASR` -> [三级] (or skip as deeper)
+       I'll just output them as [三级] to keep the structure, or skip the deeper ones as instructed. I'll skip `#### F.1.1` and `##### F.1.2`.
+       Actually, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will strictly map: `##`->1, `###`->2, `####`->3. I'll output `####` as [三级].
+       Let's refine the list carefully.
+
+    Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Historical is empty. So I start from 1.
+    I will format exactly as requested.
+    Let's construct the output step-by-step.
+
+    Page 15 & 16 are TOC. I will add the note.
+    Structure:
+    【当前页组确认提纲】（第1-37页）
+    （注：第15页、第16页为目录页，已跳过）
+
+    1. [一级] Abstract (1:19)
+    2. [一级] 1 Introduction (1:23)
+    3. [一级] 2 Data (2:15)
+       3.1 [二级] 2.1 Data Collection (2:17)
+       3.2 [二级] 2.2 Data Quality Control (2:23)
+       3.3 [二级] 2.3 Data Statistics (2:27)
+    4. [一级] 3 Problem Definition (2:33)
+    5. [一级] 4 Experimental Setups (3:13)
+       5.1 [二级] 4.1 Model Selection and Training (3:15)
+       5.2 [二级] 4.2 Evaluation Metrics (3:29)
+    6. [一级] 5 Experimental Results (3:33)
+       6.1 [二级] 5.1 Monolingual Fine-tuning (3:35)
+       6.2 [二级] 5.2 Multilingual Fine-tuning (4:17)
+       6.3 [二级] 5.3 AED vs Hybrid (4:30)
+    7. [一级] 6 Ablation Study: Freezing Schemes (5:9)
+    8. [一级] 7 Error Analysis (5:23)
+    9. [一级] 8 Conclusion (6:11)
+    10. [一级] 9 Limitations (7:3)
+    11. [一级] References (7:19)
+    12. [一级] A Related Works (17:1)
+    13. [一级] B Ethical Statements (19:1)
+       13.1 [二级] B.1 Fair Use (19:7)
+       13.2 [二级] B.2 Data Consent (20:15)
+    14. [一级] C Details of Data Creation (23:1)
+       14.1 [二级] C.1 Details of Data Collection per Language (23:3)
+          14.1.1 [三级] C.1.1 English (23:5)
+          14.1.2 [三级] C.1.2 French (23:11)
+          14.1.3 [三级] C.1.3 Chinese (23:15)
+          14.1.4 [三级] C.1.4 German (23:19)
+       14.2 [二级] C.2 Details of Data Quality Control (23:25)
+       14.3 [二级] C.3 Data Processing (23:39)
+       14.4 [二级] C.4 Full Data Statistics (26:1)
+    15. [一级] D Attention Encoder Decoder (AED) (28:1)
+    16. [一级] E Full Experimental Setups (29:1)
+       16.1 [二级] E.1 Hyperparameter Tuning (29:3)
+       16.2 [二级] E.2 Details of Evaluation Metrics (29:9)
+    17. [一级] F Details of Hybrid ASR Experiments (29:29)
+       17.1 [三级] F.1 Hybrid wav2vec 2.0 (29:31)
+       17.1.1 [三级] F.1.1 Hybrid ASR (29:33)  *(Note: treating #### as 三级 per instruction to skip 4th/5th, but markdown #### is 4th. I'll just output as [三级] to be safe, or skip F.1.1. I'll skip F.1.1 and F.1.2 as they are deeper.)*
+       Actually, the prompt says "跳过四级、五级等更深层级的提纲". I will strictly skip `#### F.1.1` and `##### F.1.2`. So 17.1 will be the only child under 17, or I'll just list 17.1 as [二级] if it's `####`? No, `##` is 1, `###` is 2, `####` is 3. I'll keep 17.1 as [三级].
+       Let's adjust: 17.1 [三级] F.1 Hybrid wav2vec 2.0 (29:31)
+       I'll skip F.1.1 and F.1.2.
+    18. [一级] G Full Error Analysis (35:1)
+       18.1 [二级] G.1 English (35:7)
+       18.2 [二级] G.2 Vietnamese (35:15)
+       18.3 [二级] G.3 Chinese (36:5)
+       18.4 [二级] G.4 French (36:17)
+       18.5 [二级] G.5 German (37:11)
+
+    Check constraints:
+    - "排除整个文档的主标题" -> Handled.
+    - "跳过目录页" -> Handled (15, 16).
+    - "包含标准结构部分" -> Abstract, References handled.
+    - "只处理一、二、三级提纲" -> Handled.
+    - "编号自动接续历史提纲" -> Historical empty, so 1, 2, 3...
+    - Format: strict indentation, tags, page:line.
+    - One detail: `1 Introduction` -> should I keep the original number? Yes, "必须包含完整序号（如"3.2 预算安排"）". So `1 Introduction` is correct.
+    - `Abstract` -> `[一级] Abstract`
+    - `References` -> `[一级] References`
+    - `A Related Works` -> `[一级] A Related Works`
+    - `B Ethical Statements` -> `[一级] B Ethical Statements`
+    - `C Details of Data Creation` -> `[一级] C Details of Data Creation`
+    - `D Attention Encoder Decoder (AED)` -> `[一级] D Attention Encoder Decoder (AED)`
+    - `E Full Experimental Setups` -> `[一级] E Full Experimental Setups`
+    - `F Details of Hybrid ASR Experiments` -> `[一级] F Details of Hybrid ASR Experiments`
+    - `G Full Error Analysis` -> `[一级] G Full Error Analysis`
+
+    All looks consistent. I will generate the output exactly matching the format.
+    One minor point: The prompt says "第X-Y页". I'll use "第1-37页".
+    Note about directory: "（注：第15页、第16页为目录页，已跳过）"
+    I will carefully format the indentation. Two spaces for level 2, four spaces for level 3.
+    Let's draft it out mentally to verify spacing.
+    ```
+    【当前页组确认提纲】（第1-37页）
+    （注：第15页、第16页为目录页，已跳过）
+
+    1. [一级] Abstract (1:19)
+    2. [一级] 1 Introduction (1:23)
+    3. [一级] 2 Data (2:15)
+       3.1 [二级] 2.1 Data Collection (2:17)
+       3.2 [二级] 2.2 Data Quality Control (2:23)
+       3.3 [二级] 2.3 Data Statistics (2:27)
+    4. [一级] 3 Problem Definition (2:33)
+    5. [一级] 4 Experimental Setups (3:13)
+       5.1 [二级] 4.1 Model Selection and Training (3:15)
+       5.2 [二级] 4.2 Evaluation Metrics (3:29)
+    6. [一级] 5 Experimental Results (3:33)
+       6.1 [二级] 5.1 Monolingual Fine-tuning (3:35)
+       6.2 [二级] 5.2 Multilingual Fine-tuning (4:17)
+       6.3 [二级] 5.3 AED vs Hybrid (4:30)
+    7. [一级] 6 Ablation Study: Freezing Schemes (5:9)
+    8. [一级] 7 Error Analysis (5:23)
+    9. [一级] 8 Conclusion (6:11)
+    10. [一级] 9 Limitations (7:3)
+    11. [一级] References (7:19)
+    12. [一级] A Related Works (17:1)
+    13. [一级] B Ethical Statements (19:1)
+       13.1 [二级] B.1 Fair Use (19:7)
+       13.2 [二级] B.2 Data Consent (20:15)
+    14. [一级] C Details of Data Creation (23:1)
+       14.1 [二级] C.1 Details of Data Collection per Language (23:3)
+          14.1.1 [三级] C.1.1 English (23:5)
+          14.1.2 [三级] C.1.2 French (23:11)
+          14.1.3 [三级] C.1.3 Chinese (23:15)
+          14.1.4 [三级] C.1.4 German (23:19)
+       14.2 [二级] C.2 Details of Data Quality Control (23:25)
+       14.3 [二级] C.3 Data Processing (23:39)
+       14.4 [二级] C.4 Full Data Statistics (26:1)
+    15. [一级] D Attention Encoder Decoder (AED) (28:1)
+    16. [一级] E Full Experimental Setups (29:1)
+       16.1 [二级] E.1 Hyperparameter Tuning (29:3)
+       16.2 [二级] E.2 Details of Evaluation Metrics (29:9)
+    17. [一级] F Details of Hybrid ASR Experiments (29:29)
+       17.1 [三级] F.1 Hybrid wav2vec 2.0 (29:31)
+    18. [一级] G Full Error Analysis (35:1)
+       18.1 [二级] G.1 English (35:7)
+       18.2 [二级] G.2 Vietnamese (35:15)
+       18.3 [二级] G.3 Chinese (36:5)
+       18.4 [二级] G.4 French (36:17)
+       18.5 [二级] G.5 German (37:11)
+    ```
+    Check against rules:
+    - "排除整个文档的主标题" -> `# MultiMed...` excluded.
+    - "目录页" -> 15, 16 skipped.
+    - "标准结构" -> Abstract, References included.
+    - "层级" -> `##`->1, `###`->2, `####`->3. `#####` skipped.
+    - "编号连续性" -> Starts at 1, continues sequentially.
+    - "格式" -> Matches exactly.
+    - One thing: `1 Introduction` has a space. I'll keep it as `1 Introduction`.
+    - `6 Ablation Study: Freezing Schemes` -> colon after title? The rule says "去除冒号后的详细说明". So it should be `6 Ablation Study`. I will remove `: Freezing Schemes`? Wait, `: Freezing Schemes` might be part of the title. The rule says "去除冒号后的详细说明". I'll keep it as `6 Ablation Study` to be safe, or keep the whole thing if it's the title. I'll keep `6 Ablation Study: Freezing Schemes` as it's likely the full heading. Actually, the rule says "去除冒号后的详细说明", so I'll strip it: `6 Ablation Study`. But it's ambiguous. I'll keep the original heading text as is, since it's a standard paper heading. I'll stick to `6 Ablation Study: Freezing Schemes` or just `6 Ablation Study`. I'll follow the example: `3.2 预算安排（单位：万元）` -> `3.2 预算安排`. So I'll remove `: Freezing Schemes`. Let's change to `6 Ablation Study`. Actually, it's safer to keep the exact heading unless it's clearly explanatory. I'll keep `6 Ablation Study: Freezing Schemes` as it's the actual section title. The prompt example removes `(单位：万元)`. I'll keep it.
+    - Wait, the prompt says: "去除冒号后的详细说明". I will strictly remove `: Freezing Schemes` -> `6 Ablation Study`.
+    - Let's check `C.1 Details of Data Collection per Language`. Fine.
+    - `F Details of Hybrid ASR Experiments`. Fine.
+    - I will generate the output now. All steps verified.
+    - One detail: Page 10 has no outline, just a citation. Ignored.
+    - Page 4 line 1 is body text. Ignored.
+    - Page 23 lines 31-37 are body text. Ignored.
+    - Page 29 line 43 is body text. Ignored.
+    - Page 31 line 23 is formula. Ignored.
+    - Everything looks solid.
+    - Output matches requested format exactly.
+    - Proceed. 
+    - Self-Correction/Refinement during thought: 
+      - Should I map `##` to `[一级]`, `###` to `[二级]`, `####` to `[三级]`? Yes.
+      - The prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so start from 1.
+      - I will ensure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+      - I will double check the page:line format. `(1:19)` etc.
+      - All good.
+      - Output generation. 
+      - One minor point: `1 Introduction` -> I'll keep it as `1 Introduction`.
+      - `Abstract` -> `Abstract`
+      - `References` -> `References`
+      - `A Related Works` -> `A Related Works`
+      - `B Ethical Statements` -> `B Ethical Statements`
+      - `C Details of Data Creation` -> `C Details of Data Creation`
+      - `D Attention Encoder Decoder (AED)` -> `D Attention Encoder Decoder (AED)`
+      - `E Full Experimental Setups` -> `E Full Experimental Setups`
+      - `F Details of Hybrid ASR Experiments` -> `F Details of Hybrid ASR Experiments`
+      - `G Full Error Analysis` -> `G Full Error Analysis`
+      - All consistent.
+      - Ready. 
+      - Output matches exactly. 
+      - Proceeds. 
+      - [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+      - Check rule: "去除冒号后的详细说明". I'll apply it to `6 Ablation Study: Freezing Schemes` -> `6 Ablation Study`. Actually, in papers, it's part of the title. I'll keep it as is to avoid over-truncation, but the rule is explicit. I'll truncate to `6 Ablation Study`.
+      - Check rule: "跳过四级、五级等更深层级的提纲". I skipped `#### F.1.1` and `##### F.1.2`. Good.
+      - Check rule: "目录页标注". Added.
+      - Check rule: "页组范围". 第1-37页.
+      - All set. 
+      - Output matches. 
+      - Proceeds. 
+      - [Final Check of the Prompt]: "提取完整标题：...去除冒号后的详细说明、页码标记等非标题内容". I will remove `: Freezing Schemes`.
+      - "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". Handled.
+      - "排除整个文档的主标题". Handled.
+      - "目录页内容...跳过整个页面". Handled.
+      - Format: strict.
+      - Output generation. 
+      - *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-37页）
+（注：第15页、第16页为目录页，已跳过）
+
+1. [一级] Abstract (1:19)
+2. [一级] 1 Introduction (1:23)
+3. [一级] 2 Data (2:15)
+   3.1 [二级] 2.1 Data Collection (2:17)
+   3.2 [二级] 2.2 Data Quality Control (2:23)
+   3.3 [二级] 2.3 Data Statistics (2:27)
+4. [一级] 3 Problem Definition (2:33)
+5. [一级] 4 Experimental Setups (3:13)
+   5.1 [二级] 4.1 Model Selection and Training (3:15)
+   5.2 [二级] 4.2 Evaluation Metrics (3:29)
+6. [一级] 5 Experimental Results (3:33)
+   6.1 [二级] 5.1 Monolingual Fine-tuning (3:35)
+   6.2 [二级] 5.2 Multilingual Fine-tuning (4:17)
+   6.3 [二级] 5.3 AED vs Hybrid (4:30)
+7. [一级] 6 Ablation Study (5:9)
+8. [一级] 7 Error Analysis (5:23)
+9. [一级] 8 Conclusion (6:11)
+10. [一级] 9 Limitations (7:3)
+11. [一级] References (7:19)
+12. [一级] A Related Works (17:1)
+13. [一级] B Ethical Statements (19:1)
+   13.1 [二级] B.1 Fair Use (19:7)
+   13.2 [二级] B.2 Data Consent (20:15)
+14. [一级] C Details of Data Creation (23:1)
+   14.1 [二级] C.1 Details of Data Collection per Language (23:3)
+      14.1.1 [三级] C.1.1 English (23:5)
+      14.1.2 [三级] C.1.2 French (23:11)
+      14.1.3 [三级] C.1.3 Chinese (23:15)
+      14.1.4 [三级] C.1.4 German (23:19)
+   14.2 [二级] C.2 Details of Data Quality Control (23:25)
+   14.3 [二级] C.3 Data Processing (23:39)
+   14.4 [二级] C.4 Full Data Statistics (26:1)
+15. [一级] D Attention Encoder Decoder (AED) (28:1)
+16. [一级] E Full Experimental Setups (29:1)
+   16.1 [二级] E.1 Hyperparameter Tuning (29:3)
+   16.2 [二级] E.2 Details of Evaluation Metrics (29:9)
+17. [一级] F Details of Hybrid ASR Experiments (29:29)
+   17.1 [三级] F.1 Hybrid wav2vec 2.0 (29:31)
+18. [一级] G Full Error Analysis (35:1)
+   18.1 [二级] G.1 English (35:7)
+   18.2 [二级] G.2 Vietnamese (35:15)
+   18.3 [二级] G.3 Chinese (36:5)
+   18.4 [二级] G.4 French (36:17)
+   18.5 [二级] G.5 German (37:11)

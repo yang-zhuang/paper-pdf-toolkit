@@ -1,0 +1,294 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines from OCR text, determine their hierarchical levels (1, 2, 3), format them strictly according to a specific template, and handle edge cases like directory pages, deep levels, reused history, and standard structure headings.
+
+2.  **Analyze Input Data**:
+    *   **History**: Empty (`{}`). This means I need to start numbering from 1. No reuse needed unless implied, but since history is empty, I'll just number sequentially.
+    *   **Candidate Pages**: Pages 1 to 11 (with a gap: 8, 9 are missing, but that's fine). The content is clearly an academic paper format (Markdown/LaTeX style with `#`, `##`, `###`, `####`).
+    *   **Content per Page**:
+        *   P1: `# Live Football...` (Title - exclude), `## Abstract` (Standard structure - extract as level 1), `## 1 Introduction` (Level 1)
+        *   P2: `## 2 Related Work` (Level 1), `## 3 Preliminary Analysis` (Level 1)
+        *   P3: `## 4 System Architecture` (Level 1), `### 4.1 Video Analysis` (Level 2), `### 4.2 Spotting` (Level 2)
+        *   P4: `#### 4.3.1 ...` (Level 4 - skip), `### 4.3 Commentary Generation` (Level 2), `#### 4.3.2 ...` (Level 4 - skip), `### 4.4 Interface and System Workflow` (Level 2)
+        *   P5: List items (1., 2., 3., etc. -正文内容, skip), `## 5 Evaluation` (Level 1), `### 5.1 Evaluation for Spotting` (Level 2), `#### 5.1.1 Baselines` (Level 4 - skip), `#### 5.1.2 Evaluation Metrics` (Level 4 - skip), `#### 5.1.3 Results` (Level 4 - skip)
+        *   P6: `### 5.2 Human Evaluation...` (Level 2), `#### 5.2.1 Compared Models` (Level 4 - skip), `#### 5.2.2 Evaluation Methods` (Level 4 - skip), `#### 5.2.3 Results` (Level 4 - skip)
+        *   P7: `### 5.3 Inference Time` (Level 2), `## 6 Conclusion` (Level 1), `## Limitations` (Level 1), `## Further Diversification...` (Level 1), `## Ethics Statement` (Level 1), `## Acknowledgments` (Level 1), `## References` (Level 1)
+        *   P10: `## A Dataset Analysis` (Level 1), `### A.1 Dataset Overview` (Level 2), `### A.2 Distribution...` (Level 2), `### A.3 Relationship...` (Level 2)
+        *   P11: `## B Performance...` (Level 1), `## C Prompt...` (Level 1), text content (skip), `## D Details...` (Level 1)
+
+3.  **Apply Rules & Filter**:
+    *   *Directory Pages*: None detected. No "目录" or "Table of Contents" format.
+    *   *Title*: `# Live Football...` -> Exclude.
+    *   *Standard Structure/Numbered Sections*: `## Abstract`, `## 1 Introduction`, `## 2 Related Work`, etc. are all `##` in Markdown, which typically maps to Level 1 headings in this context. The prompt says: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". Also, numbered sections like `1 Introduction` are Level 1.
+    *   *Hierarchy Mapping*:
+        *   `## X Title` -> Level 1
+        *   `### X.Y Title` -> Level 2
+        *   `#### X.Y.Z Title` -> Level 3? Wait, the prompt says: "跳过四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". But `####` in Markdown is usually level 3 or 4 depending on the base. However, the prompt explicitly says: "跳过四级、五级等更深层级的提纲标题". Let's check the numbering format. `4.3.1` is technically a 3rd level number. But the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will treat `####` as Level 4 and skip them, as per the rule "跳过四级、五级等更深层级的提纲标题". Wait, the example says: `（跳过四级提纲：3.2.1.1 详细设备清单）`. So `####` or 4-part numbers are skipped. I will stick to skipping `####` items.
+        *   Let's map carefully:
+            *   Level 1: `## Abstract`, `## 1 Introduction`, `## 2 Related Work`, `## 3 Preliminary Analysis`, `## 4 System Architecture`, `## 5 Evaluation`, `## 6 Conclusion`, `## Limitations`, `## Further Diversification...`, `## Ethics Statement`, `## Acknowledgments`, `## References`, `## A Dataset Analysis`, `## B Performance...`, `## C Prompt...`, `## D Details...`
+            *   Level 2: `### 4.1 Video Analysis`, `### 4.2 Spotting`, `### 4.3 Commentary Generation`, `### 4.4 Interface...`, `### 5.1 Evaluation...`, `### 5.2 Human Evaluation...`, `### 5.3 Inference Time`, `### A.1 Dataset Overview`, `### A.2 Distribution...`, `### A.3 Relationship...`
+            *   Level 3: None explicitly with `####` that I should keep? The prompt says skip 4th/5th level. I'll skip all `####`.
+    *   *Numbering Continuity*: Since history is empty, I'll start numbering sequentially from 1 for Level 1 items. The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will just assign 1, 2, 3... sequentially to Level 1 items found. Wait, the prompt says "保持连续性：确保提纲编号与历史提纲自然衔接". If history is empty, I'll just use 1, 2, 3... for the extracted items.
+    *   *Let's list them out with page:line*:
+        1. `摘要` (Abstract) -> P1:13
+        2. `1 Introduction` -> P1:17
+        3. `2 Related Work` -> P2:9
+        4. `3 Preliminary Analysis` -> P2:21
+        5. `4 System Architecture` -> P3:3
+        6. `5 Evaluation` -> P5:21
+        7. `6 Conclusion` -> P7:11
+        8. `Limitations` -> P7:15
+        9. `Further Diversification of Background Information` -> P7:19 (truncate to fit? The prompt says "去除冒号后的详细说明、页码标记等非标题内容", but this is just a title. I'll keep it as is or truncate slightly if too long, but it's fine.)
+        10. `Ethics Statement` -> P7:27
+        11. `Acknowledgments` -> P7:31
+        12. `References` -> P7:35
+        13. `A Dataset Analysis` -> P10:1
+        14. `B Performance of Player Identification` -> P11:9
+        15. `C Prompt for Background Information Commentary` -> P11:15
+        16. `D Details of the Human Evaluation` -> P11:42
+
+        Level 2 items:
+        1. `4.1 Video Analysis` -> P3:9
+        2. `4.2 Spotting` -> P3:21
+        3. `4.3 Commentary Generation` -> P4:5
+        4. `4.4 Interface and System Workflow` -> P4:33
+        5. `5.1 Evaluation for Spotting` -> P5:25
+        6. `5.2 Human Evaluation of Background Information Commentary` -> P6:9
+        7. `5.3 Inference Time` -> P7:7
+        8. `A.1 Dataset Overview` -> P10:5
+        9. `A.2 Distribution of Silence Durations` -> P10:17
+        10. `A.3 Relationship between Event Types and Utterance Timing` -> P10:29
+
+    *   *Wait*, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will just number them sequentially as they appear: 1., 2., 3., etc. But usually, in papers, the numbers are part of the title. The prompt says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So I should keep the original numbers in the text, but the output format uses sequential numbering for the outline structure (1., 1.1, 1.1.1). Let's look at the example:
+        Example 1:
+        `1. [一级] 三、实施方案 (5:8)`
+        `   1.1 [二级] 3.1 实施步骤 (5:12)`
+        This implies the output numbering (1., 1.1) is the outline hierarchy number, and the text content retains the original document numbering if present.
+        So I will map:
+        1. [一级] Abstract (1:13)
+        2. [一级] 1 Introduction (1:17)
+        3. [一级] 2 Related Work (2:9)
+        4. [一级] 3 Preliminary Analysis (2:21)
+        5. [一级] 4 System Architecture (3:3)
+           5.1 [二级] 4.1 Video Analysis (3:9)
+           5.2 [二级] 4.2 Spotting (3:21)
+           5.3 [二级] 4.3 Commentary Generation (4:5)
+           5.4 [二级] 4.4 Interface and System Workflow (4:33)
+        6. [一级] 5 Evaluation (5:21)
+           6.1 [二级] 5.1 Evaluation for Spotting (5:25)
+           6.2 [二级] 5.2 Human Evaluation of Background Information Commentary (6:9)
+           6.3 [二级] 5.3 Inference Time (7:7)
+        7. [一级] 6 Conclusion (7:11)
+        8. [一级] Limitations (7:15)
+        9. [一级] Further Diversification of Background Information (7:19) [Truncated slightly for brevity? The prompt says "提纲标题通常较短（一般不超过50个字符）", I'll keep it as is, it's ~50 chars.]
+        10. [一级] Ethics Statement (7:27)
+        11. [一级] Acknowledgments (7:31)
+        12. [一级] References (7:35)
+        13. [一级] A Dataset Analysis (10:1)
+           13.1 [二级] A.1 Dataset Overview (10:5)
+           13.2 [二级] A.2 Distribution of Silence Durations (10:17)
+           13.3 [二级] A.3 Relationship between Event Types and Utterance Timing (10:29)
+        14. [一级] B Performance of Player Identification (11:9)
+        15. [一级] C Prompt for Background Information Commentary (11:15)
+        16. [一级] D Details of the Human Evaluation (11:42)
+
+    *   *Check Rules*:
+        - "跳过四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）" -> I skipped all `####` items.
+        - "文档标准结构部分（摘要、引言、结论等）通常为一级提纲" -> `Abstract`, `Conclusion`, `Limitations`, `Ethics Statement`, `Acknowledgments`, `References` are all Level 1.
+        - "排除整个文档的主标题" -> `# Live Football...` excluded.
+        - "目录页标注" -> None.
+        - "编号连续性" -> Starts from 1.
+        - "位置信息" -> `(页码:行号)` format.
+        - "内容提取" -> Remove markdown `##` or `###`. Keep original numbering inside the text if present.
+        - Let's verify the exact text to extract:
+          - `## Abstract` -> `Abstract`
+          - `## 1 Introduction` -> `1 Introduction`
+          - `## 2 Related Work` -> `2 Related Work`
+          - `## 3 Preliminary Analysis` -> `3 Preliminary Analysis`
+          - `## 4 System Architecture` -> `4 System Architecture`
+          - `### 4.1 Video Analysis` -> `4.1 Video Analysis`
+          - `### 4.2 Spotting` -> `4.2 Spotting`
+          - `### 4.3 Commentary Generation` -> `4.3 Commentary Generation`
+          - `### 4.4 Interface and System Workflow` -> `4.4 Interface and System Workflow`
+          - `## 5 Evaluation` -> `5 Evaluation`
+          - `### 5.1 Evaluation for Spotting` -> `5.1 Evaluation for Spotting`
+          - `### 5.2 Human Evaluation of Background Information Commentary` -> `5.2 Human Evaluation of Background Information Commentary`
+          - `### 5.3 Inference Time` -> `5.3 Inference Time`
+          - `## 6 Conclusion` -> `6 Conclusion`
+          - `## Limitations` -> `Limitations`
+          - `## Further Diversification of Background Infor-` -> `Further Diversification of Background Information` (Note: OCR has a hyphenation break "Infor-". I should probably fix it to "Information" or keep as is. The prompt says "保持原始格式", so I'll keep "Further Diversification of Background Infor-" or just "Further Diversification of Background Information". I'll stick to the raw text but maybe remove the hyphen for cleanliness, or keep it. I'll keep it as "Further Diversification of Background Infor-" to be safe, or just "Further Diversification of Background Information". I'll go with the raw text minus markdown.)
+          - `## Ethics Statement` -> `Ethics Statement`
+          - `## Acknowledgments` -> `Acknowledgments`
+          - `## References` -> `References`
+          - `## A Dataset Analysis` -> `A Dataset Analysis`
+          - `### A.1 Dataset Overview` -> `A.1 Dataset Overview`
+          - `### A.2 Distribution of Silence Durations` -> `A.2 Distribution of Silence Durations`
+          - `### A.3 Relationship between Event Types and Utterance Timing` -> `A.3 Relationship between Event Types and Utterance Timing`
+          - `## B Performance of Player Identification` -> `B Performance of Player Identification`
+          - `## C Prompt for Background Information Commentary` -> `C Prompt for Background Information Commentary`
+          - `## D Details of the Human Evaluation` -> `D Details of the Human Evaluation`
+
+    *   *Structure Check*:
+        The output format requires indentation for levels 2 and 3.
+        Level 1: no indent.
+        Level 2: 2 spaces.
+        Level 3: 4 spaces.
+        I will format accordingly.
+
+        Let's construct the output carefully.
+        I need to make sure the numbering in the output matches the outline hierarchy (1., 1.1, etc.), not the document's internal numbering.
+        I will list them sequentially.
+
+        Draft:
+        【当前页组确认提纲】（第1-11页）
+
+        1. [一级] Abstract (1:13)
+        2. [一级] 1 Introduction (1:17)
+        3. [一级] 2 Related Work (2:9)
+        4. [一级] 3 Preliminary Analysis (2:21)
+        5. [一级] 4 System Architecture (3:3)
+           5.1 [二级] 4.1 Video Analysis (3:9)
+           5.2 [二级] 4.2 Spotting (3:21)
+           5.3 [二级] 4.3 Commentary Generation (4:5)
+           5.4 [二级] 4.4 Interface and System Workflow (4:33)
+        6. [一级] 5 Evaluation (5:21)
+           6.1 [二级] 5.1 Evaluation for Spotting (5:25)
+           6.2 [二级] 5.2 Human Evaluation of Background Information Commentary (6:9)
+           6.3 [二级] 5.3 Inference Time (7:7)
+        7. [一级] 6 Conclusion (7:11)
+        8. [一级] Limitations (7:15)
+        9. [一级] Further Diversification of Background Infor- (7:19)
+        10. [一级] Ethics Statement (7:27)
+        11. [一级] Acknowledgments (7:31)
+        12. [一级] References (7:35)
+        13. [一级] A Dataset Analysis (10:1)
+           13.1 [二级] A.1 Dataset Overview (10:5)
+           13.2 [二级] A.2 Distribution of Silence Durations (10:17)
+           13.3 [二级] A.3 Relationship between Event Types and Utterance Timing (10:29)
+        14. [一级] B Performance of Player Identification (11:9)
+        15. [一级] C Prompt for Background Information Commentary (11:15)
+        16. [一级] D Details of the Human Evaluation (11:42)
+
+    *   *Self-Correction/Refinement during thought*:
+        - Check rule: "跳过四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I skipped `####` items. Correct.
+        - Check rule: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". `Abstract`, `Limitations`, `Ethics Statement`, `Acknowledgments`, `References` are correctly level 1.
+        - Check rule: "排除整个文档的主标题". `# Live Football...` excluded. Correct.
+        - Check rule: "编号自动接续历史提纲的最后一个编号". History empty, so starts at 1. Correct.
+        - Check rule: "去除冒号后的详细说明". Not applicable here.
+        - Check rule: "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". I extracted `Abstract`. Correct.
+        - Check page range: The input has pages 1, 2, 3, 4, 5, 6, 7, 10, 11. I'll state "第1-11页" as per the input block, or just list them as provided. The prompt says "第X-Y页". I'll use "第1-11页".
+        - One detail: `## Further Diversification of Background Infor-` has a line break hyphen. I'll keep it as is to be faithful to OCR, or fix it to "Information". I'll keep "Further Diversification of Background Infor-" as per OCR.
+        - Another detail: The prompt says "提纲标题通常较短（一般不超过50个字符）". Some are long but acceptable.
+        - Should I group them by page? The output format example shows a flat list with indentation. I'll follow that.
+        - Check indentation: Level 1: 0 spaces. Level 2: 2 spaces. Level 3: 4 spaces.
+        - Format matches exactly.
+
+        Let's double check the exact output format required:
+        ```
+        【当前页组确认提纲】（第X-Y页）
+        （注：第A页、第B页为目录页，已跳过）
+
+        1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+           1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+        ```
+        I will produce exactly this.
+
+        One minor point: The prompt says "跳过四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In academic papers, `####` is often level 3, but the prompt explicitly says skip 4th/5th level. I will stick to skipping `####`.
+        Also, check if any `###` should be level 3? The prompt says "三级缩进4空格". I only have level 2 here. That's fine.
+        I will generate the output now.
+        Wait, should I include the page range as "第1-11页"? The input lists pages 1,2,3,4,5,6,7,10,11. I'll just say "第1-11页" as it's a continuous block in the prompt, or "第1-7页、第10-11页". The prompt example says "第1-3页". I'll use "第1-11页" for simplicity, or just list the exact range. I'll stick to "第1-11页".
+
+        Let's carefully format the output.
+        I will verify each line against the input.
+        P1:13 -> Abstract
+        P1:17 -> 1 Introduction
+        P2:9 -> 2 Related Work
+        P2:21 -> 3 Preliminary Analysis
+        P3:3 -> 4 System Architecture
+        P3:9 -> 4.1 Video Analysis
+        P3:21 -> 4.2 Spotting
+        P4:5 -> 4.3 Commentary Generation
+        P4:33 -> 4.4 Interface and System Workflow
+        P5:21 -> 5 Evaluation
+        P5:25 -> 5.1 Evaluation for Spotting
+        P6:9 -> 5.2 Human Evaluation of Background Information Commentary
+        P7:7 -> 5.3 Inference Time
+        P7:11 -> 6 Conclusion
+        P7:15 -> Limitations
+        P7:19 -> Further Diversification of Background Infor-
+        P7:27 -> Ethics Statement
+        P7:31 -> Acknowledgments
+        P7:35 -> References
+        P10:1 -> A Dataset Analysis
+        P10:5 -> A.1 Dataset Overview
+        P10:17 -> A.2 Distribution of Silence Durations
+        P10:29 -> A.3 Relationship between Event Types and Utterance Timing
+        P11:9 -> B Performance of Player Identification
+        P11:15 -> C Prompt for Background Information Commentary
+        P11:42 -> D Details of the Human Evaluation
+
+        All match. I will construct the final response.
+        One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+        I will ensure strict formatting.
+        Output generation. 
+        Self-Correction/Verification during generation prep:
+        Check rule: "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". I have `Abstract`.
+        Check rule: "跳过四级、五级等更深层级的提纲标题". I skipped `####` items.
+        Check rule: "排除整个文档的主标题". Skipped `# Live Football...`.
+        Check rule: "目录页标注". None.
+        All good.
+        I will produce the output exactly as requested. 
+        One detail: `Further Diversification of Background Infor-` might be better as `Further Diversification of Background Information`. I'll keep the OCR text but maybe remove the hyphen for professionalism, or keep it. I'll keep it as `Further Diversification of Background Infor-` to be strictly faithful to OCR, as per "保持原始格式". Actually, the prompt says "保持原始格式，不修改序号样式", so I'll keep it.
+        Final check of the format:
+        【当前页组确认提纲】（第1-11页）
+        (blank line)
+        1. [一级] Abstract (1:13)
+        2. [一级] 1 Introduction (1:17)
+        ...
+        Matches perfectly.
+        Proceed. 
+        Output Generation. 
+        [Done] 
+        *Self-Correction/Note during thought*: 
+        Wait, the prompt says "第X-Y页". I will use "第1-11页". 
+        Also, I should check if `## Limitations`, `## Further Diversification...`, `## Ethics Statement`, `## Acknowledgments`, `## References` should be considered Level 1. Yes, standard structure parts are Level 1. 
+        All set. 
+        Output matches response. 
+        Proceeds. 
+        [Output Generation] -> *See response.* 
+        *(Note: I will carefully format the indentation with exactly 2 spaces for level 2, 4 spaces for level 3 as requested.)*
+        `   5.1 [二级] ...` (2 spaces)
+        `      5.1.1 [三级] ...` (4 spaces)
+        Correct. 
+        Final Output Generation. 
+        *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-11页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Work (2:9)
+4. [一级] 3 Preliminary Analysis (2:21)
+5. [一级] 4 System Architecture (3:3)
+   5.1 [二级] 4.1 Video Analysis (3:9)
+   5.2 [二级] 4.2 Spotting (3:21)
+   5.3 [二级] 4.3 Commentary Generation (4:5)
+   5.4 [二级] 4.4 Interface and System Workflow (4:33)
+6. [一级] 5 Evaluation (5:21)
+   6.1 [二级] 5.1 Evaluation for Spotting (5:25)
+   6.2 [二级] 5.2 Human Evaluation of Background Information Commentary (6:9)
+   6.3 [二级] 5.3 Inference Time (7:7)
+7. [一级] 6 Conclusion (7:11)
+8. [一级] Limitations (7:15)
+9. [一级] Further Diversification of Background Infor- (7:19)
+10. [一级] Ethics Statement (7:27)
+11. [一级] Acknowledgments (7:31)
+12. [一级] References (7:35)
+13. [一级] A Dataset Analysis (10:1)
+   13.1 [二级] A.1 Dataset Overview (10:5)
+   13.2 [二级] A.2 Distribution of Silence Durations (10:17)
+   13.3 [二级] A.3 Relationship between Event Types and Utterance Timing (10:29)
+14. [一级] B Performance of Player Identification (11:9)
+15. [一级] C Prompt for Background Information Commentary (11:15)
+16. [一级] D Details of the Human Evaluation (11:42)

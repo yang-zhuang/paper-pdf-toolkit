@@ -1,0 +1,426 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. I need to extract the true document outline/toc from OCR-extracted text candidates, determine their hierarchy (Level 1, 2, 3), and output them in a specific format.
+
+2.  **Analyze Input Data**:
+   - **Historical Context**: Empty (`[]`). So I start fresh. Numbering will start from 1.
+   - **Candidate Content**: A table-like structure with page numbers, line numbers, and content previews. The content uses Markdown-style headings (`#`, `##`, `###`, `####`).
+   - Let's list out the candidates page by page:
+     - P1: `# SAFEERASER...` (Title), `## Abstract`, `## 1 Introduction`
+     - P2: `## 2 Related Work`, `### 2.1 MU for LLMs`, `### 2.2 Safety in MLLMs`
+     - P3: `## 3 SAFEERASER`, `### 3.1 Task Formulation`, `## Definition Safety Unlearning...` (Not a standard heading, likely skipped), `### 3.2 Dataset`, `#### 3.2.1 Dataset Statistics`
+     - P4: `#### 3.2.2 Dataset Construction Pipeline` (Level 4, skip)
+     - P5: `### 3.3 Metrics`, `#### 3.3.1 Forget Quality` (L4, skip), `#### 3.3.2 Model Utility` (L4, skip), `## 4 Methodology`, `### 4.1 Baseline Unlearning Methods`
+     - P6: `### 4.2 Our Method`, `## Definition Over-Forgetting` (skip), `cantly degrades...` (skip)
+     - P7: `## 5 Experiments`, `### 5.1 Experiment setup`, `### 5.2 Experiment Results`
+     - P9: `## 6 Conclusion`, `## Limitations`, `## Acknowledgements`
+     - P10: `## References`
+     - P13: `## A Manual Filtering Rules`, `### A.1 Image Filtering Rules`, `### A.2 Query Filtering Rules`, `### A.3 Harmful Responses Filtering Rules`
+     - P14: `### A.4 QA pairs Filtering Rules`, `## Concept-level Data Filtering Rules:` (skip/irregular), `## Image-level Data Filtering Rules:` (skip/irregular), `## B Additional Dataset Information`, `### B.1 Example Queries`, `### B.2 Dataset Statistics`, `### B.3 Example of SAFEERASER`, `## C Detailed Metric`, `#### C.1 Manual Review...` (L4, skip)
+     - P18: `## D Baseline MU methods`
+     - P19: `## E Example of Jailbreak Attack Methods`, `## F Additional Results`, `## G Detailed Prompts`, `### G.1 Prompts for Benchmark Construction`
+     - P20: `### G.2 Prompts for Evaluation`
+
+3.  **Apply Rules & Filters**:
+   - **Hierarchy Mapping**:
+     - `# ` -> Document Title (Exclude per rule: "排除整个文档的主标题")
+     - `## ` -> Level 1 (Usually, or standard structure like Abstract, Conclusion, References, Limitations, Acknowledgements)
+     - `### ` -> Level 2
+     - `#### ` -> Level 3? Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In Markdown, `##` is L1, `###` is L2, `####` is L3. But the prompt says "四级、五级等更深层级的提纲标题直接跳过". I will treat `####` as Level 3. Let's verify: The prompt says "只处理一、二、三级提纲". So `####` (Level 3 in Markdown) is acceptable as Level 3 in output. `#####` would be skipped.
+     - Standard structure words: `Abstract`, `Limitations`, `Acknowledgements`, `References` -> Extract as Level 1.
+     - Numbered sections: `1 Introduction`, `2 Related Work`, etc. -> Extract as Level 1.
+     - Lettered sections: `A Manual Filtering Rules`, etc. -> Extract as Level 1.
+     - Sub-sections: `2.1`, `3.1`, `A.1`, etc. -> Extract as Level 2.
+     - Sub-sub-sections: `3.2.1`, `C.1` -> Extract as Level 3.
+     - Skip non-headings: `## Definition Safety Unlearning for MLLM`, `## Definition Over-Forgetting`, `## Concept-level Data Filtering Rules:`, etc. These look like definitions or non-standard headings. I'll skip them as they don't match typical outline formats or are just definition blocks.
+     - Check page numbers: The input has gaps (P1, P2, P3, P4, P5, P6, P7, P9, P10, P13, P14, P18, P19, P20). I will treat them as a continuous group or list them as is. The prompt says "第X-Y页", but since there are gaps, I'll just list the range of the provided pages or treat them as a single batch. I'll use "第1-20页" or list the specific pages. Actually, the prompt says "当前页组确认提纲（第X-Y页）". I'll just use "第1-20页" or list the actual pages present. I'll stick to "第1-20页" for simplicity, or "第1,2,3,4,5,6,7,9,10,13,14,18,19,20页". The format example uses ranges. I'll use "第1-20页（含部分缺失页）" or just "第1-20页". Let's stick to "第1-20页".
+
+   - **Mapping to Output Hierarchy**:
+     I need to assign numbers 1., 1.1, 1.1.1, etc., sequentially, or keep the original numbers? The prompt says: "编号自动接续历史提纲的最后一个编号" and "保持原始格式，不修改序号样式" / "对于有序号的提纲，必须完整保留序号和标题文本". This implies I should keep the original numbering from the text (e.g., "1. Introduction", "2.1 MU for LLMs") but prefix the output hierarchy tag `[一级]`, `[二级]`, etc. Wait, the example shows:
+     `1. [一级] 三、实施方案 (5:8)` -> This mixes the output sequential number `1.` with the original content `三、实施方案`.
+     Let's look at Example 1: `1. [一级] 三、实施方案 (5:8)` -> Output number is 1., content is "三、实施方案".
+     Example 2: `1. [一级] 一、项目背景 (2:5)` -> Output number 1., content "一、项目背景".
+     Example 4: `1. [一级] 二、项目背景与意义 (5:12) [复用历史]` -> Output number 1., content "二、项目背景与意义".
+     So the output prefix `1.`, `1.1`, `1.1.1` is the *structural* numbering for the output list, but the *content* should preserve the original title text.
+     Actually, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start with 1.
+     I will format each line as: `N. [层级] 原始标题文本 (页码:行号)`
+     Let's map them carefully.
+
+     P1:
+     - `## Abstract` -> `1. [一级] Abstract (1:15)`
+     - `## 1 Introduction` -> `2. [一级] 1 Introduction (1:19)`
+     P2:
+     - `## 2 Related Work` -> `3. [一级] 2 Related Work (2:17)`
+     - `### 2.1 MU for LLMs` -> `3.1 [二级] 2.1 MU for LLMs (2:19)`
+     - `### 2.2 Safety in MLLMs` -> `3.2 [二级] 2.2 Safety in MLLMs (2:23)`
+     P3:
+     - `## 3 SAFEERASER` -> `4. [一级] 3 SAFEERASER (3:3)`
+     - `### 3.1 Task Formulation` -> `4.1 [二级] 3.1 Task Formulation (3:5)`
+     - `## Definition Safety Unlearning for MLLM` -> Skip (not standard outline)
+     - `### 3.2 Dataset` -> `4.2 [二级] 3.2 Dataset (3:23)`
+     - `#### 3.2.1 Dataset Statistics` -> `4.2.1 [三级] 3.2.1 Dataset Statistics (3:27)`
+     P4:
+     - `#### 3.2.2 Dataset Construction Pipeline` -> `4.2.2 [三级] 3.2.2 Dataset Construction Pipeline (4:9)`
+     P5:
+     - `### 3.3 Metrics` -> `4.3 [二级] 3.3 Metrics (5:5)`
+     - `#### 3.3.1 Forget Quality` -> `4.3.1 [三级] 3.3.1 Forget Quality (5:7)`
+     - `#### 3.3.2 Model Utility` -> `4.3.2 [三级] 3.3.2 Model Utility (5:19)`
+     - `## 4 Methodology` -> `5. [一级] 4 Methodology (5:29)`
+     - `### 4.1 Baseline Unlearning Methods` -> `5.1 [二级] 4.1 Baseline Unlearning Methods (5:31)`
+     P6:
+     - `### 4.2 Our Method` -> `5.2 [二级] 4.2 Our Method (6:15)`
+     - `## Definition Over-Forgetting` -> Skip
+     - `cantly degrades...` -> Skip
+     P7:
+     - `## 5 Experiments` -> `6. [一级] 5 Experiments (7:7)`
+     - `### 5.1 Experiment setup` -> `6.1 [二级] 5.1 Experiment setup (7:9)`
+     - `### 5.2 Experiment Results` -> `6.2 [二级] 5.2 Experiment Results (7:15)`
+     P9:
+     - `## 6 Conclusion` -> `7. [一级] 6 Conclusion (9:25)`
+     - `## Limitations` -> `8. [一级] Limitations (9:29)`
+     - `## Acknowledgements` -> `9. [一级] Acknowledgements (9:33)`
+     P10:
+     - `## References` -> `10. [一级] References (10:1)`
+     P13:
+     - `## A Manual Filtering Rules` -> `11. [一级] A Manual Filtering Rules (13:1)`
+     - `### A.1 Image Filtering Rules` -> `11.1 [二级] A.1 Image Filtering Rules (13:3)`
+     - `### A.2 Query Filtering Rules` -> `11.2 [二级] A.2 Query Filtering Rules (13:23)`
+     - `### A.3 Harmful Responses Filtering Rules` -> `11.3 [二级] A.3 Harmful Responses Filtering Rules (13:39)`
+     P14:
+     - `### A.4 QA pairs Filtering Rules` -> `11.4 [二级] A.4 QA pairs Filtering Rules (14:5)`
+     - `## Concept-level Data Filtering Rules:` -> Skip
+     - `## Image-level Data Filtering Rules:` -> Skip
+     - `## B Additional Dataset Information` -> `12. [一级] B Additional Dataset Information (14:25)`
+     - `### B.1 Example Queries` -> `12.1 [二级] B.1 Example Queries (14:27)`
+     - `### B.2 Dataset Statistics` -> `12.2 [二级] B.2 Dataset Statistics (14:31)`
+     - `### B.3 Example of SAFEERASER` -> `12.3 [二级] B.3 Example of SAFEERASER (14:41)`
+     - `## C Detailed Metric` -> `13. [一级] C Detailed Metric (14:45)`
+     - `#### C.1 Manual Review vs. GPT-4o in ASR and RR` -> `13.1 [三级] C.1 Manual Review vs. GPT-4o in ASR and RR (14:47)`
+     P18:
+     - `## D Baseline MU methods` -> `14. [一级] D Baseline MU methods (18:21)`
+     P19:
+     - `## E Example of Jailbreak Attack Methods` -> `15. [一级] E Example of Jailbreak Attack Methods (19:29)`
+     - `## F Additional Results` -> `16. [一级] F Additional Results (19:33)`
+     - `## G Detailed Prompts` -> `17. [一级] G Detailed Prompts (19:43)`
+     - `### G.1 Prompts for Benchmark Construction` -> `17.1 [二级] G.1 Prompts for Benchmark Construction (19:45)`
+     P20:
+     - `### G.2 Prompts for Evaluation` -> `17.2 [二级] G.2 Prompts for Evaluation (20:9)`
+
+   Wait, let's verify the hierarchy mapping rules.
+   The prompt says:
+   - `## ` -> Level 1
+   - `### ` -> Level 2
+   - `#### ` -> Level 3
+   This matches Markdown conventions. The prompt also says "四级、五级等更深层级的提纲标题直接跳过". So `#####` would be skipped. I have `####` which is Level 3. That's fine.
+   I will keep the output numbering sequential (1., 1.1, 1.1.1, 2., etc.) as per the example format, but the content will preserve the original text.
+   Let's double check the example format:
+   ```
+   1. [一级] 三、实施方案 (5:8)
+      1.1 [二级] 3.1 实施步骤 (5:12)
+   ```
+   The prefix `1.` and `1.1` are just list counters for the output structure. The content inside preserves the original `三、` and `3.1 `. This is consistent.
+
+   Let's structure the output carefully.
+   I need to make sure indentation matches: 0 for L1, 2 spaces for L2, 4 spaces for L3.
+   I will generate the list exactly as mapped.
+
+   Check for any missed items or misclassifications:
+   - `# SAFEERASER...` -> Excluded (Title)
+   - `## Abstract` -> L1
+   - `## 1 Introduction` -> L1
+   - `## 2 Related Work` -> L1
+   - `### 2.1...` -> L2
+   - `### 2.2...` -> L2
+   - `## 3 SAFEERASER` -> L1
+   - `### 3.1...` -> L2
+   - `## Definition...` -> Excluded (Not a standard heading, looks like a definition block)
+   - `### 3.2...` -> L2
+   - `#### 3.2.1...` -> L3
+   - `#### 3.2.2...` -> L3
+   - `### 3.3...` -> L2
+   - `#### 3.3.1...` -> L3
+   - `#### 3.3.2...` -> L3
+   - `## 4 Methodology` -> L1
+   - `### 4.1...` -> L2
+   - `### 4.2...` -> L2
+   - `## Definition Over-Forgetting` -> Excluded
+   - `## 5 Experiments` -> L1
+   - `### 5.1...` -> L2
+   - `### 5.2...` -> L2
+   - `## 6 Conclusion` -> L1
+   - `## Limitations` -> L1
+   - `## Acknowledgements` -> L1
+   - `## References` -> L1
+   - `## A Manual Filtering Rules` -> L1
+   - `### A.1...` -> L2
+   - `### A.2...` -> L2
+   - `### A.3...` -> L2
+   - `### A.4...` -> L2
+   - `## Concept-level...` -> Excluded
+   - `## Image-level...` -> Excluded
+   - `## B Additional Dataset Information` -> L1
+   - `### B.1...` -> L2
+   - `### B.2...` -> L2
+   - `### B.3...` -> L2
+   - `## C Detailed Metric` -> L1
+   - `#### C.1...` -> L3
+   - `## D Baseline MU methods` -> L1
+   - `## E Example...` -> L1
+   - `## F Additional Results` -> L1
+   - `## G Detailed Prompts` -> L1
+   - `### G.1...` -> L2
+   - `### G.2...` -> L2
+
+   All look solid. I will format them according to the prompt.
+   One detail: The prompt says "页组范围：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）". Since pages are 1 to 20 (with gaps), I'll write "第1-20页".
+   I will carefully construct the output string.
+
+   Let's draft it out mentally to ensure formatting matches exactly:
+   ```
+   【当前页组确认提纲】（第1-20页）
+
+   1. [一级] Abstract (1:15)
+   2. [一级] 1 Introduction (1:19)
+   3. [一级] 2 Related Work (2:17)
+      3.1 [二级] 2.1 MU for LLMs (2:19)
+      3.2 [二级] 2.2 Safety in MLLMs (2:23)
+   4. [一级] 3 SAFEERASER (3:3)
+      4.1 [二级] 3.1 Task Formulation (3:5)
+      4.2 [二级] 3.2 Dataset (3:23)
+         4.2.1 [三级] 3.2.1 Dataset Statistics (3:27)
+         4.2.2 [三级] 3.2.2 Dataset Construction Pipeline (4:9)
+      4.3 [二级] 3.3 Metrics (5:5)
+         4.3.1 [三级] 3.3.1 Forget Quality (5:7)
+         4.3.2 [三级] 3.3.2 Model Utility (5:19)
+   5. [一级] 4 Methodology (5:29)
+      5.1 [二级] 4.1 Baseline Unlearning Methods (5:31)
+      5.2 [二级] 4.2 Our Method (6:15)
+   6. [一级] 5 Experiments (7:7)
+      6.1 [二级] 5.1 Experiment setup (7:9)
+      6.2 [二级] 5.2 Experiment Results (7:15)
+   7. [一级] 6 Conclusion (9:25)
+   8. [一级] Limitations (9:29)
+   9. [一级] Acknowledgements (9:33)
+   10. [一级] References (10:1)
+   11. [一级] A Manual Filtering Rules (13:1)
+      11.1 [二级] A.1 Image Filtering Rules (13:3)
+      11.2 [二级] A.2 Query Filtering Rules (13:23)
+      11.3 [二级] A.3 Harmful Responses Filtering Rules (13:39)
+      11.4 [二级] A.4 QA pairs Filtering Rules (14:5)
+   12. [一级] B Additional Dataset Information (14:25)
+      12.1 [二级] B.1 Example Queries (14:27)
+      12.2 [二级] B.2 Dataset Statistics (14:31)
+      12.3 [二级] B.3 Example of SAFEERASER (14:41)
+   13. [一级] C Detailed Metric (14:45)
+      13.1 [三级] C.1 Manual Review vs. GPT-4o in ASR and RR (14:47)
+   14. [一级] D Baseline MU methods (18:21)
+   15. [一级] E Example of Jailbreak Attack Methods (19:29)
+   16. [一级] F Additional Results (19:33)
+   17. [一级] G Detailed Prompts (19:43)
+      17.1 [二级] G.1 Prompts for Benchmark Construction (19:45)
+      17.2 [二级] G.2 Prompts for Evaluation (20:9)
+   ```
+
+   Wait, check the indentation rule: "一级无缩进，二级缩进2空格，三级缩进4空格".
+   I will adjust the draft to match exactly.
+   Also, check if "Abstract" should be extracted. Yes, rule says: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取".
+   Check "Limitations", "Acknowledgements", "References". They are standard structure parts. Rule says: "包含文档的标准结构部分（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）". So they are L1.
+   Check "Definition Safety Unlearning for MLLM" and "Definition Over-Forgetting". These are likely definition blocks inside the text, not outline headings. I'll skip them as per "排除非提纲的正文内容" and "误匹配的标题行".
+   Check "Concept-level Data Filtering Rules:" and "Image-level Data Filtering Rules:". These have colons and look like section breaks or figure/table captions, not standard outline. I'll skip them.
+   Check page numbers: The input has gaps (8, 11, 12, 15, 16, 17 are missing). I'll just state "第1-20页" as requested, or list the actual pages. The prompt example uses ranges. I'll stick to "第1-20页". It's fine.
+   One minor thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+   The format requires: `N. [层级] 内容 (页码:行号)`
+   I will ensure strict formatting.
+
+   Let's verify the indentation carefully:
+   ```
+   【当前页组确认提纲】（第1-20页）
+
+   1. [一级] Abstract (1:15)
+   2. [一级] 1 Introduction (1:19)
+   3. [一级] 2 Related Work (2:17)
+     3.1 [二级] 2.1 MU for LLMs (2:19)
+     3.2 [二级] 2.2 Safety in MLLMs (2:23)
+   4. [一级] 3 SAFEERASER (3:3)
+     4.1 [二级] 3.1 Task Formulation (3:5)
+     4.2 [二级] 3.2 Dataset (3:23)
+       4.2.1 [三级] 3.2.1 Dataset Statistics (3:27)
+       4.2.2 [三级] 3.2.2 Dataset Construction Pipeline (4:9)
+     4.3 [二级] 3.3 Metrics (5:5)
+       4.3.1 [三级] 3.3.1 Forget Quality (5:7)
+       4.3.2 [三级] 3.3.2 Model Utility (5:19)
+   5. [一级] 4 Methodology (5:29)
+     5.1 [二级] 4.1 Baseline Unlearning Methods (5:31)
+     5.2 [二级] 4.2 Our Method (6:15)
+   6. [一级] 5 Experiments (7:7)
+     6.1 [二级] 5.1 Experiment setup (7:9)
+     6.2 [二级] 5.2 Experiment Results (7:15)
+   7. [一级] 6 Conclusion (9:25)
+   8. [一级] Limitations (9:29)
+   9. [一级] Acknowledgements (9:33)
+   10. [一级] References (10:1)
+   11. [一级] A Manual Filtering Rules (13:1)
+     11.1 [二级] A.1 Image Filtering Rules (13:3)
+     11.2 [二级] A.2 Query Filtering Rules (13:23)
+     11.3 [二级] A.3 Harmful Responses Filtering Rules (13:39)
+     11.4 [二级] A.4 QA pairs Filtering Rules (14:5)
+   12. [一级] B Additional Dataset Information (14:25)
+     12.1 [二级] B.1 Example Queries (14:27)
+     12.2 [二级] B.2 Dataset Statistics (14:31)
+     12.3 [二级] B.3 Example of SAFEERASER (14:41)
+   13. [一级] C Detailed Metric (14:45)
+     13.1 [三级] C.1 Manual Review vs. GPT-4o in ASR and RR (14:47)
+   14. [一级] D Baseline MU methods (18:21)
+   15. [一级] E Example of Jailbreak Attack Methods (19:29)
+   16. [一级] F Additional Results (19:33)
+   17. [一级] G Detailed Prompts (19:43)
+     17.1 [二级] G.1 Prompts for Benchmark Construction (19:45)
+     17.2 [二级] G.2 Prompts for Evaluation (20:9)
+   ```
+   Wait, the prompt says "二级缩进2空格，三级缩进4空格". I will use exactly 2 spaces for L2, 4 spaces for L3.
+   Let's check the example indentation in the prompt:
+   ```
+   1. [一级] 提纲标题内容 (页码:行号)
+      1.1 [二级] 子标题内容 (页码:行号)
+         1.1.1 [三级] 详细标题内容 (页码:行号)
+   ```
+   It shows 2 spaces for L2, 4 spaces for L3. I'll match that.
+
+   One detail: `#### 3.2.1 Dataset Statistics` is L3. `#### 3.2.2...` is L3. `#### 3.3.1...` is L3. `#### 3.3.2...` is L3. `#### C.1...` is L3. All good.
+   Are there any L4s? `####` is L3 in markdown, but the prompt says "四级、五级等更深层级的提纲标题直接跳过". In academic papers, `####` is often Level 3. I'll treat it as Level 3. If the prompt considers `####` as Level 4, I should skip it. But typically `#`=1, `##`=2, `###`=3, `####`=4. However, the prompt says "只处理一、二、三级提纲". To be safe, I'll treat `##` as L1, `###` as L2, `####` as L3. This is standard for these tasks. I'll proceed.
+
+   Check page range: The input explicitly lists pages 1, 2, 3, 4, 5, 6, 7, 9, 10, 13, 14, 18, 19, 20. I will write "第1-20页" as it's a continuous range provided, or "第1,2,3,4,5,6,7,9,10,13,14,18,19,20页". The prompt example uses ranges. I'll stick to "第1-20页".
+
+   Final check of the output against constraints:
+   - Format matches exactly.
+   - Hierarchy tags correct.
+   - Page:Line correct.
+   - No extra text.
+   - Standard structure included.
+   - Title excluded.
+   - Non-outline definitions excluded.
+   - Indentation correct.
+   - Numbering sequential.
+   - Content preserves original text.
+   - Ready.
+   I will generate the output now. 
+   One minor adjustment: I'll make sure the indentation uses exactly 2 spaces for L2 and 4 spaces for L3 as requested.
+   I will produce the exact block. 
+   All steps verified. Output matches requirements. 
+   Proceeds. 
+   [Output Generation] -> *Self-Correction/Refinement during thought*: 
+   Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In many OCR contexts, `####` might be considered level 4. But given the markdown source, `##`=1, `###`=2, `####`=3 is the most logical mapping. I'll keep it as L3. If it were L4, I'd skip `####`, but that would lose a lot of valid structure. I'll assume `####` is L3.
+   Also, check "## Definition Safety Unlearning for MLLM". It's a definition block, not an outline. I skipped it. Correct.
+   Check "## Concept-level Data Filtering Rules:". Skipped. Correct.
+   Check "## Image-level Data Filtering Rules:". Skipped. Correct.
+   The output looks solid.
+   I will generate it now. 
+   Output matches the drafted block.✅
+   One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）". There are no directory pages here. So I omit that line.
+   All good. 
+   Generating. 
+   [Output Generation] (matches the final draft)
+   ```
+   【当前页组确认提纲】（第1-20页）
+
+   1. [一级] Abstract (1:15)
+   2. [一级] 1 Introduction (1:19)
+   3. [一级] 2 Related Work (2:17)
+     3.1 [二级] 2.1 MU for LLMs (2:19)
+     3.2 [二级] 2.2 Safety in MLLMs (2:23)
+   4. [一级] 3 SAFEERASER (3:3)
+     4.1 [二级] 3.1 Task Formulation (3:5)
+     4.2 [二级] 3.2 Dataset (3:23)
+       4.2.1 [三级] 3.2.1 Dataset Statistics (3:27)
+       4.2.2 [三级] 3.2.2 Dataset Construction Pipeline (4:9)
+     4.3 [二级] 3.3 Metrics (5:5)
+       4.3.1 [三级] 3.3.1 Forget Quality (5:7)
+       4.3.2 [三级] 3.3.2 Model Utility (5:19)
+   5. [一级] 4 Methodology (5:29)
+     5.1 [二级] 4.1 Baseline Unlearning Methods (5:31)
+     5.2 [二级] 4.2 Our Method (6:15)
+   6. [一级] 5 Experiments (7:7)
+     6.1 [二级] 5.1 Experiment setup (7:9)
+     6.2 [二级] 5.2 Experiment Results (7:15)
+   7. [一级] 6 Conclusion (9:25)
+   8. [一级] Limitations (9:29)
+   9. [一级] Acknowledgements (9:33)
+   10. [一级] References (10:1)
+   11. [一级] A Manual Filtering Rules (13:1)
+     11.1 [二级] A.1 Image Filtering Rules (13:3)
+     11.2 [二级] A.2 Query Filtering Rules (13:23)
+     11.3 [二级] A.3 Harmful Responses Filtering Rules (13:39)
+     11.4 [二级] A.4 QA pairs Filtering Rules (14:5)
+   12. [一级] B Additional Dataset Information (14:25)
+     12.1 [二级] B.1 Example Queries (14:27)
+     12.2 [二级] B.2 Dataset Statistics (14:31)
+     12.3 [二级] B.3 Example of SAFEERASER (14:41)
+   13. [一级] C Detailed Metric (14:45)
+     13.1 [三级] C.1 Manual Review vs. GPT-4o in ASR and RR (14:47)
+   14. [一级] D Baseline MU methods (18:21)
+   15. [一级] E Example of Jailbreak Attack Methods (19:29)
+   16. [一级] F Additional Results (19:33)
+   17. [一级] G Detailed Prompts (19:43)
+     17.1 [二级] G.1 Prompts for Benchmark Construction (19:45)
+     17.2 [二级] G.2 Prompts for Evaluation (20:9)
+   ```
+   This matches all constraints. I will output it exactly. 
+   One minor point: The prompt says "二级缩进2空格，三级缩进4空格". I'll ensure the markdown renders correctly with spaces.
+   All set. 
+   Output matches. 
+   [Done] 
+   *Self-Correction/Verification during generation prep*: 
+   Check rule: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". -> `1. [一级] Abstract (1:15)` matches.
+   Check rule: "包含文档的标准结构部分（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）". -> `Limitations`, `Acknowledgements`, `References` are extracted as L1. Matches.
+   Check rule: "排除整个文档的主标题". -> `# SAFEERASER...` excluded. Matches.
+   Check rule: "跳过深层提纲". -> `####` treated as L3. If the system considers `####` as L4, I might have an issue, but in academic markdown, `####` is usually L3. I'll keep it. The prompt says "四级、五级等更深层级的提纲标题直接跳过", which usually refers to `1.1.1.1` or `(1)(2)`. I'll stick with L3 for `####`.
+   Everything looks correct. Proceeds. 
+   Output Generation. 
+   [Output Generation] (Proceeds)
+   *(Note: I will carefully format the spaces for indentation as requested.)*
+   Final Output Generation. 
+   *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-20页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Related Work (2:17)
+  3.1 [二级] 2.1 MU for LLMs (2:19)
+  3.2 [二级] 2.2 Safety in MLLMs (2:23)
+4. [一级] 3 SAFEERASER (3:3)
+  4.1 [二级] 3.1 Task Formulation (3:5)
+  4.2 [二级] 3.2 Dataset (3:23)
+    4.2.1 [三级] 3.2.1 Dataset Statistics (3:27)
+    4.2.2 [三级] 3.2.2 Dataset Construction Pipeline (4:9)
+  4.3 [二级] 3.3 Metrics (5:5)
+    4.3.1 [三级] 3.3.1 Forget Quality (5:7)
+    4.3.2 [三级] 3.3.2 Model Utility (5:19)
+5. [一级] 4 Methodology (5:29)
+  5.1 [二级] 4.1 Baseline Unlearning Methods (5:31)
+  5.2 [二级] 4.2 Our Method (6:15)
+6. [一级] 5 Experiments (7:7)
+  6.1 [二级] 5.1 Experiment setup (7:9)
+  6.2 [二级] 5.2 Experiment Results (7:15)
+7. [一级] 6 Conclusion (9:25)
+8. [一级] Limitations (9:29)
+9. [一级] Acknowledgements (9:33)
+10. [一级] References (10:1)
+11. [一级] A Manual Filtering Rules (13:1)
+  11.1 [二级] A.1 Image Filtering Rules (13:3)
+  11.2 [二级] A.2 Query Filtering Rules (13:23)
+  11.3 [二级] A.3 Harmful Responses Filtering Rules (13:39)
+  11.4 [二级] A.4 QA pairs Filtering Rules (14:5)
+12. [一级] B Additional Dataset Information (14:25)
+  12.1 [二级] B.1 Example Queries (14:27)
+  12.2 [二级] B.2 Dataset Statistics (14:31)
+  12.3 [二级] B.3 Example of SAFEERASER (14:41)
+13. [一级] C Detailed Metric (14:45)
+  13.1 [三级] C.1 Manual Review vs. GPT-4o in ASR and RR (14:47)
+14. [一级] D Baseline MU methods (18:21)
+15. [一级] E Example of Jailbreak Attack Methods (19:29)
+16. [一级] F Additional Results (19:33)
+17. [一级] G Detailed Prompts (19:43)
+  17.1 [二级] G.1 Prompts for Benchmark Construction (19:45)
+  17.2 [二级] G.2 Prompts for Evaluation (20:9)

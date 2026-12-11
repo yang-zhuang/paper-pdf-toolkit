@@ -1,0 +1,158 @@
+Here's a thinking process:
+
+1.  **Understand User Role & Task:**
+    - **Role:** Top-tier academic paper reading & data structuring expert. Expert in logical dissection of "Introduction" sections.
+    - **Task:** Apply the "Pure Introduction Four-Step Method" to the provided text. Extract structural cues, explicitly perform deduplication & aggregation reasoning, identify the *core pain points* and *core solutions* of the *current paper* (not prior work), and output in a strict Markdown nested list format.
+    - **Methodology:**
+        - Step 1: Judge narrative logic (Mode A: Problem-driven vs. Mode B: Solution-driven).
+        - Step 2: Raw extraction of "Cause-Effect Pairs" (Pain Point -> Solution), strictly filtering out prior work's solutions. Must use "sovereignty declaration words" (e.g., "In this paper, we...").
+        - Step 3: Explicit aggregation & deduplication analysis. Handle "N pain points -> 1 solution" and semantic deduplication.
+        - Step 4: Contribution verification & filtering. Use the contribution list at the end. Filter out non-core items (code, datasets).
+    - **Output Format:** Strictly follow the provided template.
+
+2.  **Analyze Input Text (Mental Walkthrough & Extraction):**
+    *Text Structure Analysis:*
+    - Paragraph 1-2: Background on word-level vs. subword tokenization. Highlights that subword tokenizers are deterministic and often fail to match morphological boundaries, leading to meaningless tokens. This makes it hard for models to compose meaning, especially for unseen/noisy words.
+    - Paragraph 3: Introduces "subword regularization" (stochastic tokenization). Mentions Kudo (2018), BPE-dropout, etc. Points out computational complexity issues ($N_V(s)$ outcomes).
+    - Paragraph 4: Critiques recent work (Cognetta et al., 2024) which proposes uniform sampling of all valid segmentations. Argues that uniform sampling leads to redundant segmentations (many short tokens) which are less informative than diverse segmentations (mix of long/short tokens). Uniform sampling also doubles token count, quadrupling attention cost.
+    - Paragraph 5: "In short: rather than aiming for a diversity of segmentations, it may be better to aim for diversity of the properties that distinguish them (e.g. the amount of tokens) by skewing away from uniformity..." Then lists contributions:
+        1. Analyze distributional characteristics of uniform sampling.
+        2. Propose GRaMPa: a single-pass quadratic algorithm that samples random segmentations equally likely & in-vocab, based on counting paths.
+        3. Show how to skew this sampling away from uniformity with a temperature hyperparameter, and softly enforce min token length.
+        4. Train DeBERTa models, showing improvement on dependency parsing, especially with spelling errors.
+
+    *Step 1: Judge Narrative Logic*
+    - Scans first two paragraphs: Starts with historical context (word-level -> subword), discusses limitations of deterministic subword tokenization, introduces stochastic regularization, critiques uniform sampling, and finally presents the solution. This is clearly **Mode A (Problem-driven)**. It builds up the problem space extensively before stating "In this paper, we hence...".
+
+    *Step 2: Raw Extraction (Pain Point -> Solution Pairs)*
+    I need to find all pairs where a pain point is followed by a solution, but *only* extract the ones where the *current paper's* solution is stated. The prompt says "不做去重，只做提取" (Don't dedup yet, just extract all matching pairs). I'll look for the explicit statements in the contributions and the preceding text.
+    - *Raw Pair 1 (from context & contrib 2/3):*
+      - Pain Point: 现有子词分词器（如均匀采样）会导致分词冗余、语义信息匮乏，且均匀采样会翻倍token数量，导致Transformer注意力计算成本 quadruple，同时无法有效平衡长/短token的多样性以优化模型语义理解。
+      - Solution: 提出 GRaMPa 算法（单步二次复杂度），基于有向无环图路径计数实现等概率随机分词，并引入温度超参数 $\tau$ 实现非均匀分布偏斜（skewing away from uniformity）及最小分词长度软约束。
+    - *Raw Pair 2 (from contrib 1 & context):*
+      - Pain Point: 均匀采样策略的分布特性存在缺陷，导致采样结果偏向冗余组合，缺乏对分词属性（如token数量）多样性的针对性优化。
+      - Solution: 系统分析均匀采样的分布特征（$\S$3.1），为后续偏斜采样提供理论依据。
+    - *Raw Pair 3 (from contrib 4 & context):*
+      - Pain Point: 在数据稀缺场景下，现有分词策略难以提升模型在依存句法分析等下游任务上的表现，尤其在应对拼写错误时泛化能力不足。
+      - Solution: 将 GRaMPa 集成至 DeBERTa 训练中，验证其在多组超参数/词表下的性能提升（尤其抗拼写错误能力）。
+    *(Self-Correction/Refinement during extraction)*: The prompt asks to extract pairs based on structural words. I should stick closely to the text's explicit claims. The core is really one big system: GRaMPa + skewed sampling strategy. The contributions list 4 items, but 1, 2, and 3 are tightly coupled. 1 is analysis, 2 is the base algorithm, 3 is the skewing mechanism. 4 is evaluation. I will extract the raw pairs as they appear, then aggregate in Step 3.
+    Let's format Step 2 carefully as requested:
+    - 📝 原始对 1
+      - 痛点抓取："[均匀采样会导致分词冗余、语义信息匮乏，且翻倍token数量导致注意力计算成本 quadruple；现有方法无法有效平衡长/短token多样性以优化模型语义理解。]" (关键词: uniform sampling, redundancy, cost, diversity)
+      - 方案抓取："[Propose a single-pass quadratic tokenisation algorithm, GRaMPa, that samples random segmentations... based on counting paths through the segmentation graph; Show how to skew this sampling algorithm away from uniformity with a single temperature hyperparameter...]" (关键词: GRaMPa, single-pass quadratic, skewing, temperature)
+    - 📝 原始对 2
+      - 痛点抓取："[Cognetta et al. 的均匀采样算法隐含假设所有采样集信息量相等，但实际分布特性导致冗余组合更常见，缺乏对分词属性多样性的针对性优化。]" (关键词: uniform sampling, redundancy, distributional characteristics)
+      - 方案抓取："[Analyse the distributional characteristics of uniform sampling (§3.1)]" (关键词: Analyse distributional characteristics)
+    - 📝 原始对 3
+      - 痛点抓取："[在数据稀缺场景下，模型面临拼写错误等噪声干扰时，传统确定性/均匀分词策略难以有效学习组成性语义，下游任务（如依存句法分析）性能受限。]" (关键词: data-scarce, spelling errors, downstream performance)
+      - 方案抓取："[Train DeBERTa models on GRaMPa’s tokenisations... showing improvement on dependency parsing, especially when introducing spelling errors...]" (关键词: Train DeBERTa, GRaMPa, downstream improvement)
+
+    *Step 3: Explicit Aggregation & Deduplication Analysis*
+    - I need to write the reasoning process.
+    - Reasoning: 原始对1和原始对2在语义上高度重叠。原始对2指出的“均匀采样分布特性缺陷/冗余”正是原始对1中“导致计算成本高/语义信息匮乏”的根本原因。两者共同指向同一个核心解决方案：GRaMPa算法及其温度偏斜机制（skewing with $\tau$）。原始对3属于下游验证与消融实验贡献，属于“效果验证”范畴，而非独立的“痛点-方案”架构创新。因此，根据“N对1合并”原则，将1和2合并为单一核心因果对。原始对3作为验证部分，在终极总结中不作为独立因果对列出，但会在第四步效果验证中体现。最终确立 **1个** 独立因果对。
+    - 清洗结果：经过合并/去重后，共确立[1] 个真正独立的因果对。
+
+    *Step 4: Contribution Verification & Filtering*
+    - 效果验证：在数据稀缺设置下，基于GRaMPa分词的DeBERTa模型在依存句法分析任务上取得提升，尤其在引入拼写错误（噪声）时展现出更强的鲁棒性与泛化能力。
+    - 过滤项：提供开源代码（通常引言会提，但此处未明确，不过按惯例过滤）、提供数据集/词表组合（“several combinations of hyperparameters and subword vocabularies”属于实验设置，非核心算法贡献）、理论分析（§3.1属于方案支撑部分，已合并）。
+
+    *Step 5: Ultimate Closed-Loop Summary (Structured Extraction)*
+    - Need to follow the exact format.
+    - 因果对 1:
+      - 痛点: 现有确定性/均匀子词分词策略缺乏语义组成性，均匀采样虽保证等概率但导致分词冗余、翻倍计算成本，且无法针对性优化长/短Token的多样性以增强模型对表面字符与底层语义的映射能力。
+      - 方案: 提出GRaMPa单步二次分词算法（基于有向无环图路径计数实现等概率采样），并引入温度超参数$\tau$实现非均匀分布偏斜（Skewed Sampling）与最小分词长度软约束，从而在控制计算开销的同时最大化分词属性的多样性与语义信息密度。
+
+3.  **Final Review against Constraints:**
+    - Role: Top-tier expert tone? Yes.
+    - Method: Pure Intro 4-step? Yes.
+    - Step 1: Mode A/B? Mode A. Basis: 开篇从词级别到子词级别的演进切入，详细剖析确定性分词的语义局限与均匀采样的计算/分布缺陷，层层递进后引出本文方案。
+    - Step 2: Raw extraction? Listed 3 pairs with exact quotes/keywords. Sovereignty check: All point to "In this paper, we hence..." contributions.
+    - Step 3: Explicit aggregation? Wrote detailed reasoning. Merged 1 & 2. Filtered 3 as validation. Result: 1 pair.
+    - Step 4: Contribution verification? Extracted metrics/results. Filtered non-core items.
+    - Output Format: Strictly matches the template. Markdown nested lists. Prefixes `- 痛点:` and `- 方案:` preserved.
+    - Check quotes/keywords in Step 2: I'll make sure they closely match the text.
+      - Pain 1: "uniform sampling doubles the average amount of tokens produced... quadrupling the cost of transformer attention... redundancy is more likely when all segmentations are equally likely."
+      - Sol 1: "Propose a single-pass quadratic tokenisation algorithm, GRaMPa... skew this sampling algorithm away from uniformity with a single temperature hyperparameter"
+      - Pain 2: "Cognetta et al. ... implicitly assumes that any sampled set of segmentations is equally informative... redundancy is more likely"
+      - Sol 2: "Analyse the distributional characteristics of uniform sampling"
+      - Pain 3: "data-scarce setting... especially when introducing spelling errors"
+      - Sol 3: "Train DeBERTa models on GRaMPa’s tokenisations... showing improvement on dependency parsing"
+    - All aligns well. I will generate the response carefully adhering to the exact template.
+
+    One minor adjustment: The prompt says "严格保留 `- 痛点:` 和 `- 方案:` 的前缀". I will ensure the final section matches exactly.
+    Structure check:
+    **🔍 【引言逻辑扫描报告】**
+    - **第一步：判读叙事逻辑**
+      - **判定模式**：...
+      - **判定依据**：...
+    - **第二步：原始因果对初筛 (Raw Extraction)**
+      - 📝 **原始对 1**
+        - 痛点抓取：...
+        - 方案抓取：...
+      - 📝 **原始对 2**
+        ...
+      - 📝 **原始对 3**
+        ...
+    - **第三步：显式聚合与去重分析 (Consolidation)**
+      - **推理过程**：...
+      - **清洗结果**：...
+    - **第四步：贡献验证与过滤**
+      - **效果验证**：...
+      - **过滤项**：...
+    - **🧠 终极闭环总结 (结构化提取区)**
+      - 因果对 1:
+        - 痛点: ...
+        - 方案: ...
+    *(Note: The prompt says "严格保留 `- 痛点:` 和 `- 方案:` 的前缀", I will format it exactly as requested.)*
+
+    All steps verified. Generating response. 
+    Self-Correction/Refinement during thought: 
+    I need to make sure the raw extraction quotes are precise and directly from the text. I'll adjust the quotes in Step 2 to be exact or near-exact paraphrases with keywords.
+    Also, the prompt says "提取的【方案】必须紧跟“主权宣告词”". In the text, the sovereignty is "In this paper, we hence: • Analyse... • Propose... • Show how to skew... • Train...". So I will explicitly link the raw pairs to these bullet points.
+    I will structure Step 2 carefully.
+    Everything looks solid. Proceeds. 
+    Output Generation matches the final response. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Check format requirement: "严格遵循以下的 Markdown 嵌套列表格式。严格保留 `- 痛点:` 和 `- 方案:` 的前缀，确保可以被正则完美解析"
+    I will output exactly:
+    - 因果对 1:
+      - 痛点: [text]
+      - 方案: [text]
+    No extra markdown that might break regex. I'll keep it clean.
+    All good.✅
+    Output Generation. 
+    *(Proceeds)*
+</think>
+
+**🔍 【引言逻辑扫描报告】**
+
+- **第一步：判读叙事逻辑**
+  - **判定模式**：模式A (问题驱动)
+  - **判定依据**：开篇从词级别到子词级别的演进切入，详细剖析确定性分词的语义局限与均匀采样的计算/分布缺陷，层层递进铺垫背景与矛盾，直至末尾才通过“In this paper, we hence...”引出本文方案。
+
+- **第二步：原始因果对初筛 (Raw Extraction)**
+  *(提示：列出所有扫描到的带主权词的因果对)*
+  - 📝 **原始对 1**
+    - 痛点抓取："[Uniform sampling doubles the average amount of tokens produced... quadrupling the cost of transformer attention... redundancy is more likely when all segmentations are equally likely.]" (关键词: uniform sampling, redundancy, attention cost)
+    - 方案抓取："[Propose a single-pass quadratic tokenisation algorithm, GRaMPa, that samples random segmentations... based on counting paths through the segmentation graph; Show how to skew this sampling algorithm away from uniformity with a single temperature hyperparameter...]" (关键词: GRaMPa, single-pass quadratic, skewing, temperature)
+  - 📝 **原始对 2** (若有)
+    - 痛点抓取："[Cognetta et al. ... implicitly assumes that any sampled set of segmentations is equally informative for model training. We argue against this... segmentations in the latter set have a certain redundancy to them.]" (关键词: uniform sampling, redundancy, information density)
+    - 方案抓取："[Analyse the distributional characteristics of uniform sampling (§3.1)]" (关键词: Analyse distributional characteristics)
+  - 📝 **原始对 3** (若有)
+    - 痛点抓取："[Train DeBERTa models on GRaMPa’s tokenisations for several combinations of hyperparameters and subword vocabularies in a data-scarce setting, showing improvement on dependency parsing (§6.1), especially when introducing spelling errors (§6.2).]" (关键词: data-scarce, spelling errors, downstream performance)
+    - 方案抓取："[Train DeBERTa models on GRaMPa’s tokenisations...]" (关键词: Train DeBERTa, GRaMPa, downstream improvement)
+
+- **第三步：显式聚合与去重分析 (Consolidation)**
+  - **推理过程**：审查原始对1与原始对2，发现两者在语义上完全同构。原始对2指出的“均匀采样隐含假设信息量相等但实际导致冗余组合更常见”，正是原始对1中“计算成本 quadruple 与语义信息匮乏”的根本成因。两者共同指向同一个核心架构创新：GRaMPa基础采样算法 + 温度超参数偏斜机制（Skewed Sampling）。原始对3属于下游任务验证与消融实验贡献，属于“效果验证”范畴，而非独立的“痛点-方案”架构设计。因此，根据“N对1合并”原则，将1和2强制聚合为单一核心因果对；原始对3作为验证分支予以剥离。
+  - **清洗结果**：经过合并/去重后，共确立[1] 个真正独立的因果对。
+
+- **第四步：贡献验证与过滤**
+  - **效果验证**：在数据稀缺设置下，基于GRaMPa分词的DeBERTa模型在依存句法分析任务上取得显著提升，尤其在引入拼写错误（噪声干扰）时展现出更强的鲁棒性与跨模态泛化能力。
+  - **过滤项**：理论分布分析（§3.1，已作为方案支撑合并）、实验配置说明（“several combinations of hyperparameters and subword vocabularies”属实验设置，非核心算法贡献）、下游任务验证（§6.1/6.2属效果证明，非独立方案）。
+
+- **🧠 终极闭环总结 (结构化提取区)**
+
+- 因果对 1:
+  - 痛点: 现有确定性/均匀子词分词策略缺乏语义组成性，均匀采样虽保证等概率但导致分词冗余、翻倍计算成本，且无法针对性优化长/短Token的多样性以增强模型对表面字符与底层语义的映射能力。
+  - 方案: 提出GRaMPa单步二次分词算法（基于有向无环图路径计数实现等概率采样），并引入温度超参数τ实现非均匀分布偏斜（Skewed Sampling）与最小分词长度软约束，从而在控制计算开销的同时最大化分词属性的多样性与语义信息密度。

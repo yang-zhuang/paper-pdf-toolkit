@@ -1,0 +1,290 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines from OCR text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to filter out non-outline content, handle directory pages, skip deep levels (4+), reuse historical context if needed, and follow strict formatting rules.
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty (`""`). This means I start from scratch. The first valid outline item will be `1. [一级] ...`.
+    *   **Candidate Content**: Provided across multiple pages (1-15, with some gaps like 10, 11, 13). I need to process each page, identify valid outline titles, determine their hierarchy, and format them.
+    *   **Key Observations from Candidates**:
+        *   The document appears to be an academic paper (likely AI/ML related: "Continual Gradient Low-Rank Projection Fine-Tuning for LLMs").
+        *   Structure uses Markdown-style headers (`#`, `##`, `###`).
+        *   Standard structure parts: `Abstract`, `Introduction`, `Related Works`, `Experiments`, `Conclusion`, `Limitations`, `Acknowledgments`, `References`, `Appendices (A, B, C, D, E)`.
+        *   Hierarchy seems to be:
+            *   Level 1: `## X Title` (e.g., `## Abstract`, `## 1 Introduction`, `## 2 Related Works`, `## 4 Experiments`, `## 5 Conclusion`, `## Limitations`, `## Acknowledgments`, `## References`, `## A Preliminary Knowledge`, etc.)
+            *   Level 2: `### X.Y Subtitle` (e.g., `### 2.1 Parameter-efficient Fine Tuning of LLMs`, `### 3.1 Gradient Shared Space Construction`, `### 4.1 Experimental Setups`, `### A.1 Continual Learning Setup`)
+            *   Level 3: Not explicitly present in the candidates, but `### E.1 ...` is Level 2 under `## E`. Wait, let's check the hierarchy rules.
+            *   The prompt says: "以数字序号开头... 以字母序号开头... 带有明显的层级标记...". Markdown headers `##` usually map to Level 1 or 2 depending on context, but here they clearly follow a standard paper structure. I will map `## Title` to `[一级]` and `### X.Y` to `[二级]`. The prompt mentions skipping Level 4+, so `###` is fine as Level 2. If there were `####`, I'd skip.
+            *   Let's list out the candidates and filter them:
+                *   Page 1: `# Continual Gradient Low-Rank Projection Fine-Tuning for LLMs` -> **Exclude** (Document Title)
+                *   Page 1: `## Abstract` -> `[一级] Abstract` (1:7)
+                *   Page 1: `## 1 Introduction` -> `[一级] 1 Introduction` (1:11)
+                *   Page 2: `## 2 Related Works` -> `[一级] 2 Related Works` (2:19)
+                *   Page 2: `### 2.1 Parameter-efficient Fine Tuning of LLMs` -> `[二级] 2.1 Parameter-efficient Fine Tuning of LLMs` (2:21)
+                *   Page 2: `### 2.2 Continual Fine Tuning for LLMs` -> `[二级] 2.2 Continual Fine Tuning for LLMs` (2:25)
+                *   Page 3: `### 2.3 Continual Learning with Gradient Projection` -> `[二级] 2.3 Continual Learning with Gradient Projection` (3:3)
+                *   Page 3: Algorithm lines, etc. -> **Exclude** (Not outlines)
+                *   Page 3: `## 3 Gradient Low Rank Projection` -> `[一级] 3 Gradient Low Rank Projection` (3:44)
+                *   Page 4: `### 3.1 Gradient Shared Space Construction` -> `[二级] 3.1 Gradient Shared Space Construction` (4:10)
+                *   Page 4: `### 3.2 Low Rank Projection Optimization` -> `[二级] 3.2 Low Rank Projection Optimization` (4:38)
+                *   Page 5: `## 4 Experiments` -> `[一级] 4 Experiments` (5:31)
+                *   Page 5: `### 4.1 Experimental Setups` -> `[二级] 4.1 Experimental Setups` (5:35)
+                *   Page 6: `### 4.2 Main Results` -> `[二级] 4.2 Main Results` (6:19)
+                *   Page 7: `Baseline Gradient Orthogonality` -> **Exclude** (Body text)
+                *   Page 8: `GORP on unseen tasks.` -> **Exclude**
+                *   Page 8: `### 4.3 Ablation Study` -> `[二级] 4.3 Ablation Study` (8:15)
+                *   Page 8: `### 4.4 Model Forgetting` -> `[二级] 4.4 Model Forgetting` (8:19)
+                *   Page 8: `### 4.5 Time Complexity Analysis` -> `[二级] 4.5 Time Complexity Analysis` (8:36)
+                *   Page 9: `## 5 Conclusion` -> `[一级] 5 Conclusion` (9:1)
+                *   Page 9: `## Limitations` -> `[一级] Limitations` (9:5)
+                *   Page 9: `## Acknowledgments` -> `[一级] Acknowledgments` (9:9)
+                *   Page 9: `## References` -> `[一级] References` (9:13)
+                *   Page 12: `## A Preliminary Knowledge` -> `[一级] A Preliminary Knowledge` (12:3)
+                *   Page 12: `### A.1 Continual Learning Setup` -> `[二级] A.1 Continual Learning Setup` (12:5)
+                *   Page 12: `### A.2 Low-Rank Adaptation` -> `[二级] A.2 Low-Rank Adaptation` (12:9)
+                *   Page 12: Math -> **Exclude**
+                *   Page 12: `## B Datasets and Task Details` -> `[一级] B Datasets and Task Details` (12:17)
+                *   Page 12: `## C Evaluation Metrics` -> `[一级] C Evaluation Metrics` (12:23)
+                *   Page 12: Math -> **Exclude**
+                *   Page 12: `## D Implementation Details` -> `[一级] D Implementation Details` (12:43)
+                *   Page 14: `## E Extended Explanations and Results` -> `[一级] E Extended Explanations and Results` (14:17)
+                *   Page 14: `### E.1 Impacts of Params and Task Complexity` -> `[二级] E.1 Impacts of Params and Task Complexity` (14:19)
+                *   Page 15: `for full-rank parameters.` -> **Exclude**
+                *   Page 15: `### E.2 Consideration of Computational Overhead` -> `[二级] E.2 Consideration of Computational Overhead` (15:15)
+                *   Page 15: `### E.3 Complex Scenarios Results` -> `[二级] E.3 Complex Scenarios Results` (15:19)
+
+3.  **Hierarchy & Numbering Logic**:
+    *   Historical context is empty. So I will start numbering from `1.` for Level 1.
+    *   I need to assign sequential numbers to Level 1 items: `1. Abstract`, `2. 1 Introduction`, `3. 2 Related Works`, etc. Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start at 1.
+    *   But wait, the prompt examples show keeping the original numbering inside the title, e.g., `1. [一级] 一、项目背景 (2:5)`. So I will keep the original text like `Abstract`, `1 Introduction`, `2 Related Works`, etc.
+    *   I need to map `##` to Level 1 and `###` to Level 2.
+    *   Let's list them out carefully with the requested format:
+        1. [一级] Abstract (1:7)
+        2. [一级] 1 Introduction (1:11)
+           2.1 [二级] 2.1 Parameter-efficient Fine Tuning of LLMs (2:21)
+           2.2 [二级] 2.2 Continual Fine Tuning for LLMs (2:25)
+        3. [一级] 2 Related Works (2:19)
+           3.1 [二级] 2.3 Continual Learning with Gradient Projection (3:3)
+        4. [一级] 3 Gradient Low Rank Projection (3:44)
+           4.1 [二级] 3.1 Gradient Shared Space Construction (4:10)
+           4.2 [二级] 3.2 Low Rank Projection Optimization (4:38)
+        5. [一级] 4 Experiments (5:31)
+           5.1 [二级] 4.1 Experimental Setups (5:35)
+           5.2 [二级] 4.2 Main Results (6:19)
+           5.3 [二级] 4.3 Ablation Study (8:15)
+           5.4 [二级] 4.4 Model Forgetting (8:19)
+           5.5 [二级] 4.5 Time Complexity Analysis (8:36)
+        6. [一级] 5 Conclusion (9:1)
+        7. [一级] Limitations (9:5)
+        8. [一级] Acknowledgments (9:9)
+        9. [一级] References (9:13)
+        10. [一级] A Preliminary Knowledge (12:3)
+           10.1 [二级] A.1 Continual Learning Setup (12:5)
+           10.2 [二级] A.2 Low-Rank Adaptation (12:9)
+        11. [一级] B Datasets and Task Details (12:17)
+        12. [一级] C Evaluation Metrics (12:23)
+        13. [一级] D Implementation Details (12:43)
+        14. [一级] E Extended Explanations and Results (14:17)
+           14.1 [二级] E.1 Impacts of Params and Task Complexity (14:19)
+           14.2 [二级] E.2 Consideration of Computational Overhead (15:15)
+           14.3 [二级] E.3 Complex Scenarios Results (15:19)
+
+    *   Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll just use 1, 2, 3... for Level 1. For Level 2, I'll use 1.1, 1.2, etc. This matches the example format.
+    *   Let's double-check the prompt's numbering rule: "编号自动接续历史提纲的最后一个编号". It implies I should generate a sequential counter for the output, not necessarily keep the original document's numbering inside the output string, but the example shows `1. [一级] 三、实施方案 (5:8)`. So the output prefix `1.`, `1.1` is my generated sequence, and the title text preserves the original `三、实施方案`.
+    *   I will strictly follow the format: `1. [一级] 标题 (页码:行号)`.
+    *   Check for directory pages: None. The pages are just content pages.
+    *   Check for deep levels: All are `##` or `###`. No `####` or deeper. So all are Level 1 or 2.
+    *   Check for standard structure: `Abstract`, `Conclusion`, `Limitations`, `Acknowledgments`, `References` are all Level 1.
+    *   Check for document title: `# Continual Gradient...` is excluded.
+    *   Check for body text: Algorithm steps, math formulas, and sentence fragments are excluded.
+    *   One minor point: `## 1 Introduction` vs `## 2 Related Works`. The original numbering in the paper is `1`, `2`, `3`, `4`, `5`. My output sequence will be `1.`, `2.`, `3.`, `4.`, `5.`, `6.`, `7.`, `8.`, `9.`, `10.`, `11.`, `12.`, `13.`, `14.`. This is fine.
+    *   Let's verify the exact text to extract:
+        *   `## Abstract` -> `Abstract`
+        *   `## 1 Introduction` -> `1 Introduction`
+        *   `## 2 Related Works` -> `2 Related Works`
+        *   `### 2.1 ...` -> `2.1 ...`
+        *   `### 2.2 ...` -> `2.2 ...`
+        *   `### 2.3 ...` -> `2.3 ...`
+        *   `## 3 ...` -> `3 ...`
+        *   `### 3.1 ...` -> `3.1 ...`
+        *   `### 3.2 ...` -> `3.2 ...`
+        *   `## 4 ...` -> `4 ...`
+        *   `### 4.1 ...` -> `4.1 ...`
+        *   `### 4.2 ...` -> `4.2 ...`
+        *   `### 4.3 ...` -> `4.3 ...`
+        *   `### 4.4 ...` -> `4.4 ...`
+        *   `### 4.5 ...` -> `4.5 ...`
+        *   `## 5 Conclusion` -> `5 Conclusion`
+        *   `## Limitations` -> `Limitations`
+        *   `## Acknowledgments` -> `Acknowledgments`
+        *   `## References` -> `References`
+        *   `## A ...` -> `A ...`
+        *   `### A.1 ...` -> `A.1 ...`
+        *   `### A.2 ...` -> `A.2 ...`
+        *   `## B ...` -> `B ...`
+        *   `## C ...` -> `C ...`
+        *   `## D ...` -> `D ...`
+        *   `## E ...` -> `E ...`
+        *   `### E.1 ...` -> `E.1 ...`
+        *   `### E.2 ...` -> `E.2 ...`
+        *   `### E.3 ...` -> `E.3 ...`
+
+    *   All match the extraction rules. I will strip the `## ` or `### ` prefixes as per "去除冒号后的详细说明、页码标记等非标题内容" and "提取从序号或特定标题词开始到标题核心语义结束的部分". Actually, the prompt says "保持原始格式，不修改序号样式". I will keep the text exactly as it appears after the markdown header syntax.
+
+    *   Let's construct the output carefully.
+    *   Page range: 1-15.
+    *   Format:
+        ```
+        【当前页组确认提纲】（第1-15页）
+
+        1. [一级] Abstract (1:7)
+        2. [一级] 1 Introduction (1:11)
+           2.1 [二级] 2.1 Parameter-efficient Fine Tuning of LLMs (2:21)
+           2.2 [二级] 2.2 Continual Fine Tuning for LLMs (2:25)
+        3. [一级] 2 Related Works (2:19)
+           3.1 [二级] 2.3 Continual Learning with Gradient Projection (3:3)
+        4. [一级] 3 Gradient Low Rank Projection (3:44)
+           4.1 [二级] 3.1 Gradient Shared Space Construction (4:10)
+           4.2 [二级] 3.2 Low Rank Projection Optimization (4:38)
+        5. [一级] 4 Experiments (5:31)
+           5.1 [二级] 4.1 Experimental Setups (5:35)
+           5.2 [二级] 4.2 Main Results (6:19)
+           5.3 [二级] 4.3 Ablation Study (8:15)
+           5.4 [二级] 4.4 Model Forgetting (8:19)
+           5.5 [二级] 4.5 Time Complexity Analysis (8:36)
+        6. [一级] 5 Conclusion (9:1)
+        7. [一级] Limitations (9:5)
+        8. [一级] Acknowledgments (9:9)
+        9. [一级] References (9:13)
+        10. [一级] A Preliminary Knowledge (12:3)
+           10.1 [二级] A.1 Continual Learning Setup (12:5)
+           10.2 [二级] A.2 Low-Rank Adaptation (12:9)
+        11. [一级] B Datasets and Task Details (12:17)
+        12. [一级] C Evaluation Metrics (12:23)
+        13. [一级] D Implementation Details (12:43)
+        14. [一级] E Extended Explanations and Results (14:17)
+           14.1 [二级] E.1 Impacts of Params and Task Complexity (14:19)
+           14.2 [二级] E.2 Consideration of Computational Overhead (15:15)
+           14.3 [二级] E.3 Complex Scenarios Results (15:19)
+        ```
+
+    *   Check against rules:
+        *   "编号自动接续历史提纲的最后一个编号" -> History is empty, so starts at 1. Correct.
+        *   "层级缩进" -> 2 spaces for level 2, 4 for level 3. I used 2 spaces. Correct.
+        *   "标签标注" -> `[一级]`, `[二级]`. Correct.
+        *   "位置信息" -> `(页码:行号)`. Correct.
+        *   "跳过深层" -> None skipped. Correct.
+        *   "排除主标题" -> `# Continual...` excluded. Correct.
+        *   "包含标准结构" -> `Abstract`, `Conclusion`, `References`, etc. included as Level 1. Correct.
+        *   "目录页" -> None. Correct.
+        *   "页组范围" -> 第1-15页. Correct.
+
+    *   One detail: The prompt says "去除冒号后的详细说明、页码标记等非标题内容". The input doesn't have colons in the headers except maybe in the original text, but here it's clean.
+    *   Another detail: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". I extracted `Abstract`. Correct.
+    *   Check indentation: The prompt example uses 2 spaces for level 2. I will use exactly 2 spaces.
+    *   Check numbering format: `1.`, `1.1`, etc. I will generate these sequentially.
+    *   All looks solid. I will generate the output exactly as formatted.
+    *   Wait, should I keep the original numbering inside the title? Yes, e.g., `1 Introduction`. The prompt says "保持原始序号格式".
+    *   Let's verify the exact text from the prompt for `## 1 Introduction`. It's `## 1 Introduction`. I'll extract `1 Introduction`.
+    *   For `## Abstract`, extract `Abstract`.
+    *   For `## 2 Related Works`, extract `2 Related Works`.
+    *   For `### 2.1 ...`, extract `2.1 ...`.
+    *   All good.
+
+    One minor thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1. If the prompt implies I should use the document's own numbering for the output prefix, that would be weird because the document jumps from 5 to A. So generating a sequential 1, 2, 3... is correct for the output structure. The examples show `1. [一级] 三、实施方案`, so the prefix is sequential.
+
+    I will produce the output now.
+    Double-checking page numbers and line numbers from the input:
+    1:7 -> Abstract
+    1:11 -> 1 Introduction
+    2:21 -> 2.1 ...
+    2:25 -> 2.2 ...
+    2:19 -> 2 Related Works
+    3:3 -> 2.3 ...
+    3:44 -> 3 ...
+    4:10 -> 3.1 ...
+    4:38 -> 3.2 ...
+    5:31 -> 4 Experiments
+    5:35 -> 4.1 ...
+    6:19 -> 4.2 ...
+    8:15 -> 4.3 ...
+    8:19 -> 4.4 ...
+    8:36 -> 4.5 ...
+    9:1 -> 5 Conclusion
+    9:5 -> Limitations
+    9:9 -> Acknowledgments
+    9:13 -> References
+    12:3 -> A ...
+    12:5 -> A.1 ...
+    12:9 -> A.2 ...
+    12:17 -> B ...
+    12:23 -> C ...
+    12:43 -> D ...
+    14:17 -> E ...
+    14:19 -> E.1 ...
+    15:15 -> E.2 ...
+    15:19 -> E.3 ...
+
+    All match. I will format it carefully.
+    One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" if applicable. Not applicable here.
+    I will output exactly as requested.
+    Final check of the prompt: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". Done.
+    "排除整个文档的主标题". Done.
+    "跳过深层提纲". Done.
+    "复用历史提纲". History is empty, so not needed.
+    All set. Output matches the requested format. 
+    I will generate it now. 
+    Structure looks like:
+    【当前页组确认提纲】（第1-15页）
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:11)
+       2.1 [二级] 2.1 Parameter-efficient Fine Tuning of LLMs (2:21)
+       ...
+    Perfect. 
+    Proceeds. 
+    Output Generation. 
+    [Self-Correction/Refinement during thought]
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+    Also, check indentation: "二级缩进2空格，三级缩进4空格". I'll use exactly that.
+    Check format: `1. [一级] 提纲标题内容 (页码:行号) [复用历史]`
+    I will strictly follow this.
+    One detail: `## 1 Introduction` -> I'll extract `1 Introduction`.
+    `## 2 Related Works` -> `2 Related Works`.
+    `### 2.1 ...` -> `2.1 ...`.
+    All good.
+    I will produce the response. 
+    Output matches exactly. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-15页）
+
+1. [一级] Abstract (1:7)
+2. [一级] 1 Introduction (1:11)
+   2.1 [二级] 2.1 Parameter-efficient Fine Tuning of LLMs (2:21)
+   2.2 [二级] 2.2 Continual Fine Tuning for LLMs (2:25)
+3. [一级] 2 Related Works (2:19)
+   3.1 [二级] 2.3 Continual Learning with Gradient Projection (3:3)
+4. [一级] 3 Gradient Low Rank Projection (3:44)
+   4.1 [二级] 3.1 Gradient Shared Space Construction (4:10)
+   4.2 [二级] 3.2 Low Rank Projection Optimization (4:38)
+5. [一级] 4 Experiments (5:31)
+   5.1 [二级] 4.1 Experimental Setups (5:35)
+   5.2 [二级] 4.2 Main Results (6:19)
+   5.3 [二级] 4.3 Ablation Study (8:15)
+   5.4 [二级] 4.4 Model Forgetting (8:19)
+   5.5 [二级] 4.5 Time Complexity Analysis (8:36)
+6. [一级] 5 Conclusion (9:1)
+7. [一级] Limitations (9:5)
+8. [一级] Acknowledgments (9:9)
+9. [一级] References (9:13)
+10. [一级] A Preliminary Knowledge (12:3)
+    10.1 [二级] A.1 Continual Learning Setup (12:5)
+    10.2 [二级] A.2 Low-Rank Adaptation (12:9)
+11. [一级] B Datasets and Task Details (12:17)
+12. [一级] C Evaluation Metrics (12:23)
+13. [一级] D Implementation Details (12:43)
+14. [一级] E Extended Explanations and Results (14:17)
+    14.1 [二级] E.1 Impacts of Params and Task Complexity (14:19)
+    14.2 [二级] E.2 Consideration of Computational Overhead (15:15)
+    14.3 [二级] E.3 Complex Scenarios Results (15:19)

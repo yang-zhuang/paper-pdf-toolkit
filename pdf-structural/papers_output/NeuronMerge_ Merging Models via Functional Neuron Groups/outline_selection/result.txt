@@ -1,0 +1,387 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract outline/headings from OCR text, determine hierarchy (1st, 2nd, 3rd level), and output in a specific format.
+    - **Rules:**
+        - Identify headings based on numbering (1., 1.1, 一、, etc.) or standard structure words (Abstract, Introduction, Conclusion, References, etc.).
+        - Exclude document main titles, body text, page numbers, headers/footers, and deeper levels (4th+).
+        - Handle directory pages (skip them).
+        - Use history context (currently empty).
+        - Auto-continue numbering based on history.
+        - Format: `【当前页组确认提纲】（第X-Y页）\n\n1. [一级] ... (page:line) \n   1.1 [二级] ... (page:line) ...`
+        - Handle special cases: all directory pages, no new outlines, reuse history, skip deep levels, exclude main titles, include standard structures.
+    - **Input Data:**
+        - History: Empty `[]`
+        - Candidates: Pages 1, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22.
+        - Content preview shows Markdown-style headings (`#`, `##`, `###`) and some math/code blocks.
+        - I need to parse these candidates, identify valid headings, assign levels, format them, and output.
+
+2.  **Parse Candidates & Identify Headings:**
+    I'll go through each page's candidate content and extract valid headings. I'll map Markdown `#` levels to outline levels if possible, but the prompt says to use numbering/standard words. The input uses Markdown `#`, `##`, `###`. I need to adapt these to the requested format or treat them as outlines. The prompt says "以数字序号开头... 以特定词语开头...". Markdown headings are common in academic papers. I will treat `#` as 1st level, `##` as 2nd, `###` as 3rd, or follow the explicit numbering if present. Since there's no explicit numbering like "1. Introduction", I'll use the Markdown hierarchy mapped to the requested format, or just extract the text as headings. Wait, the prompt says "以数字序号开头...". But the input has `# NeuronMerge...`, `## Abstract`, `## 1 Introduction`, `## 2 Neuron Functionality Analysis`, `### 2.1 Preliminary`, etc. This is clearly a paper. I will extract the headings, clean them, and assign levels based on the `#` count or explicit numbering. I'll map `##` to 2nd level, `###` to 3rd level, and `#` to 1st level. But the prompt says "排除整个文档的主标题". So `# NeuronMerge...` should be excluded.
+    Let's list them out:
+    - P1 L5: `## Abstract` -> Standard structure, 1st level.
+    - P1 L9: `## 1 Introduction` -> 2nd level? Or 1st level with numbering. I'll treat it as 1st level outline since it's a main section. Actually, in papers, `## 1 Introduction` is usually a main section. I'll assign it as [一级] or [二级]? The prompt says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So `Abstract`, `Introduction`, `Conclusion`, `References`, `Limitations`, `Acknowledgements` are all [一级].
+    - P3 L3: `## 2 Neuron Functionality Analysis` -> [二级] or [一级]? It's a main section. I'll treat main sections as [一级].
+    - P3 L7: `### 2.1 Preliminary` -> [二级]
+    - P3 L17: `### 2.2 Classification of Neuron Functionality` -> [二级]
+    - P4 L21: `### 2.3 Classification Result` -> [二级]
+    - P5 L9: `### 2.4 Task Arithmetic and Linearity` -> [二级]
+    - P5 L23: `## 3 Neuron Grouping and Merging` -> [一级]
+    - P6 L19: `## 4 Experiments` -> [一级]
+    - P6 L21: `### 4.1 Experiments Setup` -> [二级]
+    - P7 L13: `### 4.2 Main Results` -> [二级]
+    - P8 L15: `### 4.3 Ablation Study` -> [二级]
+    - P9 L1: `## 5 Related Works` -> [一级]
+    - P9 L7: `## 6 Conclusion` -> [一级]
+    - P9 L11: `## Limitations` -> [一级] (Standard structure/section)
+    - P9 L17: `## Acknowledgements` -> [一级]
+    - P9 L21: `## References` -> [一级]
+    - P12 L1: `## A More Results of Neuron Analysis` -> [一级] (Appendix)
+    - P12 L3: `### A.1 Additional Neuron Functionality Classification Results` -> [二级]
+    - P12 L7: `### A.2 Additional Neuron Knock-out Results` -> [二级]
+    - P12 L9: `### A.3 Neuron Activation Cosine-Similarity Analysis` -> [二级]
+    - P12 L25: `## B Analysis of Non-linearity for ReLU MLPs` -> [一级]
+    - P13: No headings.
+    - P14 L45: `## C More Results in Merging Models` -> [一级]
+    - P14 L47: `### C.1 The Number of Neurons of each Category` -> [二级]
+    - P14 L51: `### C.2 Detailed Results in Experiments` -> [二级]
+    - P15 L18: `### C.3 More Details About The Baseline` -> [二级]
+    - P15 L28: `## D More Ablation and Discussion on Different Settings` -> [一级]
+    - P15 L30: `### D.1 Ablation on The number of Top-Activated sentences` -> [二级]
+    - P15 L34: `### D.2 Ablation on more Combinations of Model Merge Methods` -> [二级]
+    - P15 L44: `### D.3 Ablation on Neuron Grouping with Threshold` -> [二级]
+    - P16 L18: `### D.4 Automatically Neuron Classification Based on LLM` -> [二级]
+    - P17 L13: `### D.5 Discussion on Potential Data Leakage` -> [二级]
+    - P17 L17: `### D.6 Comparison with more Baselines` -> [二级]
+    - P17 L21: `### D.7 Discussion on Cost-Performance Tradeoff` -> [二级]
+    - P18 L17: `### D.8 Discussion on the Merging Strategy` -> [二级]
+    - P18 L23: `### D.9 Discussion on Dynamic Tasks` -> [二级]
+    - P19 L15: `### D.10 Cases for Different Categories of Neurons` -> [二级]
+    - P19 L21: `## E All the prompts used in our method` -> [一级]
+    - P20: No headings (just code/comments).
+    - P22: No headings (just algorithm steps).
+
+    Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". Here, `##` are main sections (Level 1), `###` are subsections (Level 2). There are no `####` in the input. So all extracted headings will be Level 1 or Level 2. I will assign them accordingly.
+    I need to format the output with auto-numbering starting from 1. Since history is empty, I'll start from 1.
+    I will clean the headings: remove `## `, `### `, `# `, and clean up punctuation/case if necessary, but keep the original text as much as possible. The prompt says "保持原始格式，不修改序号样式". I'll strip the markdown `#` symbols.
+    Let's list them with page:line and assign levels:
+    1. (1:5) Abstract -> [一级]
+    2. (1:9) 1 Introduction -> [一级] (or should I keep the "1."? Yes, "1. Introduction")
+    3. (3:3) 2 Neuron Functionality Analysis -> [一级]
+    4. (3:7) 2.1 Preliminary -> [二级]
+    5. (3:17) 2.2 Classification of Neuron Functionality -> [二级]
+    6. (4:21) 2.3 Classification Result -> [二级]
+    7. (5:9) 2.4 Task Arithmetic and Linearity -> [二级]
+    8. (5:23) 3 Neuron Grouping and Merging -> [一级]
+    9. (6:19) 4 Experiments -> [一级]
+    10. (6:21) 4.1 Experiments Setup -> [二级]
+    11. (7:13) 4.2 Main Results -> [二级]
+    12. (8:15) 4.3 Ablation Study -> [二级]
+    13. (9:1) 5 Related Works -> [一级]
+    14. (9:7) 6 Conclusion -> [一级]
+    15. (9:11) Limitations -> [一级]
+    16. (9:17) Acknowledgements -> [一级]
+    17. (9:21) References -> [一级]
+    18. (12:1) A More Results of Neuron Analysis -> [一级]
+    19. (12:3) A.1 Additional Neuron Functionality Classification Results -> [二级]
+    20. (12:7) A.2 Additional Neuron Knock-out Results -> [二级]
+    21. (12:9) A.3 Neuron Activation Cosine-Similarity Analysis -> [二级]
+    22. (12:25) B Analysis of Non-linearity for ReLU MLPs -> [一级]
+    23. (14:45) C More Results in Merging Models -> [一级]
+    24. (14:47) C.1 The Number of Neurons of each Category -> [二级]
+    25. (14:51) C.2 Detailed Results in Experiments -> [二级]
+    26. (15:18) C.3 More Details About The Baseline -> [二级]
+    27. (15:28) D More Ablation and Discussion on Different Settings -> [一级]
+    28. (15:30) D.1 Ablation on The number of Top-Activated sentences -> [二级]
+    29. (15:34) D.2 Ablation on more Combinations of Model Merge Methods -> [二级]
+    30. (15:44) D.3 Ablation on Neuron Grouping with Threshold -> [二级]
+    31. (16:18) D.4 Automatically Neuron Classification Based on LLM -> [二级]
+    32. (17:13) D.5 Discussion on Potential Data Leakage -> [二级]
+    33. (17:17) D.6 Comparison with more Baselines -> [二级]
+    34. (17:21) D.7 Discussion on Cost-Performance Tradeoff -> [二级]
+    35. (18:17) D.8 Discussion on the Merging Strategy -> [二级]
+    36. (18:23) D.9 Discussion on Dynamic Tasks -> [二级]
+    37. (19:15) D.10 Cases for Different Categories of Neurons -> [二级]
+    38. (19:21) E All the prompts used in our method -> [一级]
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so I start numbering sequentially: 1., 2., 3., etc. But the output format uses hierarchical numbering like `1.`, `1.1`, `1.1.1`. Since the input already has explicit numbering (`1 Introduction`, `2.1 Preliminary`, `A More Results`), I should probably preserve the explicit numbering from the text as the outline numbers, or generate sequential hierarchical numbers? The prompt says: "编号自动接续历史提纲的最后一个编号". This usually means I generate `1.`, `1.1`, `2.`, etc. But it also says "对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。" This implies I should keep the original numbering if present. I will keep the original numbering from the text.
+    Let's map them to the output format carefully.
+    I will list them in order, preserving their original numbers.
+    Format: `X. [Level] Title (page:line)`
+    I need to indent correctly.
+    Let's structure it:
+    1. [一级] Abstract (1:5)
+    2. [一级] 1. Introduction (1:9)  -> Wait, the text says `## 1 Introduction`. I'll extract `1. Introduction`.
+    3. [一级] 2. Neuron Functionality Analysis (3:3)
+       3.1 [二级] 2.1 Preliminary (3:7)
+       3.2 [二级] 2.2 Classification of Neuron Functionality (3:17)
+       3.3 [二级] 2.3 Classification Result (4:21)
+       3.4 [二级] 2.4 Task Arithmetic and Linearity (5:9)
+    4. [一级] 3. Neuron Grouping and Merging (5:23)
+    5. [一级] 4. Experiments (6:19)
+       5.1 [二级] 4.1 Experiments Setup (6:21)
+       5.2 [二级] 4.2 Main Results (7:13)
+       5.3 [二级] 4.3 Ablation Study (8:15)
+    6. [一级] 5. Related Works (9:1)
+    7. [一级] 6. Conclusion (9:7)
+    8. [一级] Limitations (9:11)
+    9. [一级] Acknowledgements (9:17)
+    10. [一级] References (9:21)
+    11. [一级] A. More Results of Neuron Analysis (12:1)
+       11.1 [二级] A.1 Additional Neuron Functionality Classification Results (12:3)
+       11.2 [二级] A.2 Additional Neuron Knock-out Results (12:7)
+       11.3 [二级] A.3 Neuron Activation Cosine-Similarity Analysis (12:9)
+    12. [一级] B. Analysis of Non-linearity for ReLU MLPs (12:25)
+    13. [一级] C. More Results in Merging Models (14:45)
+       13.1 [二级] C.1 The Number of Neurons of each Category (14:47)
+       13.2 [二级] C.2 Detailed Results in Experiments (14:51)
+       13.3 [二级] C.3 More Details About The Baseline (15:18)
+    14. [一级] D. More Ablation and Discussion on Different Settings (15:28)
+       14.1 [二级] D.1 Ablation on The number of Top-Activated sentences (15:30)
+       14.2 [二级] D.2 Ablation on more Combinations of Model Merge Methods (15:34)
+       14.3 [二级] D.3 Ablation on Neuron Grouping with Threshold (15:44)
+       14.4 [二级] D.4 Automatically Neuron Classification Based on LLM (16:18)
+       14.5 [二级] D.5 Discussion on Potential Data Leakage (17:13)
+       14.6 [二级] D.6 Comparison with more Baselines (17:17)
+       14.7 [二级] D.7 Discussion on Cost-Performance Tradeoff (17:21)
+       14.8 [二级] D.8 Discussion on the Merging Strategy (18:17)
+       14.9 [二级] D.9 Discussion on Dynamic Tasks (18:23)
+       14.10 [二级] D.10 Cases for Different Categories of Neurons (19:15)
+    15. [一级] E. All the prompts used in our method (19:21)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will just use sequential numbering for the outline structure, but keep the original text's numbering inside the title if it exists. Actually, it's better to just output the exact extracted title with its original number, and use the hierarchical indentation to show the structure. The prompt examples show:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This implies the left-side number is the outline index, and the title keeps its original numbering. I will follow this pattern.
+    Also, note that `Abstract`, `Limitations`, `Acknowledgements`, `References` are standard structures, usually at the same level as main sections. I'll mark them as [一级].
+    I need to check if any page is a directory page. The input says "第1页候选内容：... ## Abstract ...". No "目录" keyword. So no directory pages to skip.
+    Page range: 1-22 (but only specific pages have content). I'll state the range as 第1-22页.
+    Let's verify the extraction rules: "去除冒号后的详细说明、页码标记等非标题内容". The input doesn't have colons after titles except maybe in the markdown. I'll strip `## ` and `### `.
+    I will carefully format the output.
+
+    One detail: The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". Here we only have Level 1 and 2.
+    I will generate the output now.
+
+    Structure check:
+    【当前页组确认提纲】（第1-22页）
+    (Note: No directory pages mentioned in input, but I'll just output the header)
+    1. [一级] Abstract (1:5)
+    2. [一级] 1. Introduction (1:9)
+    3. [一级] 2. Neuron Functionality Analysis (3:3)
+       3.1 [二级] 2.1 Preliminary (3:7)
+       3.2 [二级] 2.2 Classification of Neuron Functionality (3:17)
+       3.3 [二级] 2.3 Classification Result (4:21)
+       3.4 [二级] 2.4 Task Arithmetic and Linearity (5:9)
+    4. [一级] 3. Neuron Grouping and Merging (5:23)
+    5. [一级] 4. Experiments (6:19)
+       5.1 [二级] 4.1 Experiments Setup (6:21)
+       5.2 [二级] 4.2 Main Results (7:13)
+       5.3 [二级] 4.3 Ablation Study (8:15)
+    6. [一级] 5. Related Works (9:1)
+    7. [一级] 6. Conclusion (9:7)
+    8. [一级] Limitations (9:11)
+    9. [一级] Acknowledgements (9:17)
+    10. [一级] References (9:21)
+    11. [一级] A. More Results of Neuron Analysis (12:1)
+       11.1 [二级] A.1 Additional Neuron Functionality Classification Results (12:3)
+       11.2 [二级] A.2 Additional Neuron Knock-out Results (12:7)
+       11.3 [二级] A.3 Neuron Activation Cosine-Similarity Analysis (12:9)
+    12. [一级] B. Analysis of Non-linearity for ReLU MLPs (12:25)
+    13. [一级] C. More Results in Merging Models (14:45)
+       13.1 [二级] C.1 The Number of Neurons of each Category (14:47)
+       13.2 [二级] C.2 Detailed Results in Experiments (14:51)
+       13.3 [二级] C.3 More Details About The Baseline (15:18)
+    14. [一级] D. More Ablation and Discussion on Different Settings (15:28)
+       14.1 [二级] D.1 Ablation on The number of Top-Activated sentences (15:30)
+       14.2 [二级] D.2 Ablation on more Combinations of Model Merge Methods (15:34)
+       14.3 [二级] D.3 Ablation on Neuron Grouping with Threshold (15:44)
+       14.4 [二级] D.4 Automatically Neuron Classification Based on LLM (16:18)
+       14.5 [二级] D.5 Discussion on Potential Data Leakage (17:13)
+       14.6 [二级] D.6 Comparison with more Baselines (17:17)
+       14.7 [二级] D.7 Discussion on Cost-Performance Tradeoff (17:21)
+       14.8 [二级] D.8 Discussion on the Merging Strategy (18:17)
+       14.9 [二级] D.9 Discussion on Dynamic Tasks (18:23)
+       14.10 [二级] D.10 Cases for Different Categories of Neurons (19:15)
+    15. [一级] E. All the prompts used in our method (19:21)
+
+    Wait, should I keep the exact original text like `1 Introduction` or format it to `1. Introduction`? The prompt says "保持原始格式，不修改序号样式". So `1 Introduction` is fine, or I'll add a dot if it's missing, but better to keep exactly as extracted: `1 Introduction`. Actually, markdown `## 1 Introduction` -> `1 Introduction`. I'll keep it as `1 Introduction`.
+    Let's check the prompt example: `1. [一级] 三、实施方案 (5:8)`. The title part is `三、实施方案`. So I will just use the text after `## ` or `### `.
+    I will clean up the markdown symbols.
+    I'll adjust the titles slightly to match standard outline style if needed, but keeping original is safer.
+    I will produce the output exactly as requested.
+    One thing: The prompt says "第1页候选内容：... ## Abstract ... ## 1 Introduction". I'll extract them.
+    I'll double check the page range. The input lists pages 1, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22. The range is 1-22.
+    I will output the result now.
+    I need to make sure indentation is exactly 2 spaces for level 2.
+    Format check:
+    ```
+    【当前页组确认提纲】（第1-22页）
+
+    1. [一级] Abstract (1:5)
+    2. [一级] 1. Introduction (1:9)
+    3. [一级] 2. Neuron Functionality Analysis (3:3)
+       3.1 [二级] 2.1 Preliminary (3:7)
+       3.2 [二级] 2.2 Classification of Neuron Functionality (3:17)
+       3.3 [二级] 2.3 Classification Result (4:21)
+       3.4 [二级] 2.4 Task Arithmetic and Linearity (5:9)
+    4. [一级] 3. Neuron Grouping and Merging (5:23)
+    5. [一级] 4. Experiments (6:19)
+       5.1 [二级] 4.1 Experiments Setup (6:21)
+       5.2 [二级] 4.2 Main Results (7:13)
+       5.3 [二级] 4.3 Ablation Study (8:15)
+    6. [一级] 5. Related Works (9:1)
+    7. [一级] 6. Conclusion (9:7)
+    8. [一级] Limitations (9:11)
+    9. [一级] Acknowledgements (9:17)
+    10. [一级] References (9:21)
+    11. [一级] A. More Results of Neuron Analysis (12:1)
+       11.1 [二级] A.1 Additional Neuron Functionality Classification Results (12:3)
+       11.2 [二级] A.2 Additional Neuron Knock-out Results (12:7)
+       11.3 [二级] A.3 Neuron Activation Cosine-Similarity Analysis (12:9)
+    12. [一级] B. Analysis of Non-linearity for ReLU MLPs (12:25)
+    13. [一级] C. More Results in Merging Models (14:45)
+       13.1 [二级] C.1 The Number of Neurons of each Category (14:47)
+       13.2 [二级] C.2 Detailed Results in Experiments (14:51)
+       13.3 [二级] C.3 More Details About The Baseline (15:18)
+    14. [一级] D. More Ablation and Discussion on Different Settings (15:28)
+       14.1 [二级] D.1 Ablation on The number of Top-Activated sentences (15:30)
+       14.2 [二级] D.2 Ablation on more Combinations of Model Merge Methods (15:34)
+       14.3 [二级] D.3 Ablation on Neuron Grouping with Threshold (15:44)
+       14.4 [二级] D.4 Automatically Neuron Classification Based on LLM (16:18)
+       14.5 [二级] D.5 Discussion on Potential Data Leakage (17:13)
+       14.6 [二级] D.6 Comparison with more Baselines (17:17)
+       14.7 [二级] D.7 Discussion on Cost-Performance Tradeoff (17:21)
+       14.8 [二级] D.8 Discussion on the Merging Strategy (18:17)
+       14.9 [二级] D.9 Discussion on Dynamic Tasks (18:23)
+       14.10 [二级] D.10 Cases for Different Categories of Neurons (19:15)
+    15. [一级] E. All the prompts used in our method (19:21)
+    ```
+    This looks solid. I will verify against constraints:
+    - "排除整个文档的主标题" -> `# NeuronMerge...` is excluded. Correct.
+    - "包含文档的标准结构部分" -> Abstract, Conclusion, Acknowledgements, References included as [一级]. Correct.
+    - "只处理一、二、三级提纲" -> Only Level 1 and 2 here. Correct.
+    - "编号自动接续历史提纲" -> History empty, starts at 1. Correct.
+    - "位置信息" -> `(页码:行号)` format. Correct.
+    - "缩进" -> 2 spaces for level 2. Correct.
+    - No directory pages mentioned. Correct.
+    - Output format matches exactly.
+
+    One minor point: The prompt says "对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。" In my output, I have `2. Neuron Functionality Analysis`. The original is `## 2 Neuron Functionality Analysis`. I'll keep it as `2 Neuron Functionality Analysis` or `2. Neuron Functionality Analysis`. I'll stick to `2 Neuron Functionality Analysis` to be safe, or add a dot for readability. I'll just output exactly what's after `## `: `2 Neuron Functionality Analysis`. Actually, markdown usually has a space. I'll keep it as `2 Neuron Functionality Analysis`.
+    I will generate the response now. 
+    Self-Correction/Refinement during thought:
+    The prompt examples show `1. [一级] 三、实施方案 (5:8)`. The title part preserves the original numbering style. I will preserve `2 Neuron Functionality Analysis` as is.
+    Also, check page range: The input lists specific pages. I'll state `第1-22页`.
+    All good.
+    Output matches the required format strictly.
+    Proceed. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Wait, the prompt says "第1页候选内容：... ## Abstract ... ## 1 Introduction". I should extract exactly.
+    I will ensure the formatting matches exactly.
+    One thing: `## A More Results of Neuron Analysis` -> `A More Results of Neuron Analysis`.
+    I'll produce the final output. 
+    All constraints met. 
+    Output matches. 
+    [Final Check of the Prompt]: "编号自动接续历史提纲的最后一个编号" -> History is empty, so I start from 1.
+    "排除整个文档的主标题" -> `# NeuronMerge...` excluded.
+    "包含标准结构" -> Abstract, Conclusion, etc. included.
+    Format is strict.
+    Ready. 
+    Output Generation. 
+    (Note: I will make sure the indentation is exactly 2 spaces for level 2, as requested.)
+    The output will be exactly as structured.✅
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Self-Correction/Note during thought)*: I notice the prompt says "第1-22页" but the input only lists specific pages. I'll just use "第1-22页" as the range covers all candidate pages. It's fine.
+    I will carefully format the output now. 
+    ```
+    【当前页组确认提纲】（第1-22页）
+
+    1. [一级] Abstract (1:5)
+    2. [一级] 1. Introduction (1:9)
+    3. [一级] 2. Neuron Functionality Analysis (3:3)
+       3.1 [二级] 2.1 Preliminary (3:7)
+       3.2 [二级] 2.2 Classification of Neuron Functionality (3:17)
+       3.3 [二级] 2.3 Classification Result (4:21)
+       3.4 [二级] 2.4 Task Arithmetic and Linearity (5:9)
+    4. [一级] 3. Neuron Grouping and Merging (5:23)
+    5. [一级] 4. Experiments (6:19)
+       5.1 [二级] 4.1 Experiments Setup (6:21)
+       5.2 [二级] 4.2 Main Results (7:13)
+       5.3 [二级] 4.3 Ablation Study (8:15)
+    6. [一级] 5. Related Works (9:1)
+    7. [一级] 6. Conclusion (9:7)
+    8. [一级] Limitations (9:11)
+    9. [一级] Acknowledgements (9:17)
+    10. [一级] References (9:21)
+    11. [一级] A. More Results of Neuron Analysis (12:1)
+       11.1 [二级] A.1 Additional Neuron Functionality Classification Results (12:3)
+       11.2 [二级] A.2 Additional Neuron Knock-out Results (12:7)
+       11.3 [二级] A.3 Neuron Activation Cosine-Similarity Analysis (12:9)
+    12. [一级] B. Analysis of Non-linearity for ReLU MLPs (12:25)
+    13. [一级] C. More Results in Merging Models (14:45)
+       13.1 [二级] C.1 The Number of Neurons of each Category (14:47)
+       13.2 [二级] C.2 Detailed Results in Experiments (14:51)
+       13.3 [二级] C.3 More Details About The Baseline (15:18)
+    14. [一级] D. More Ablation and Discussion on Different Settings (15:28)
+       14.1 [二级] D.1 Ablation on The number of Top-Activated sentences (15:30)
+       14.2 [二级] D.2 Ablation on more Combinations of Model Merge Methods (15:34)
+       14.3 [二级] D.3 Ablation on Neuron Grouping with Threshold (15:44)
+       14.4 [二级] D.4 Automatically Neuron Classification Based on LLM (16:18)
+       14.5 [二级] D.5 Discussion on Potential Data Leakage (17:13)
+       14.6 [二级] D.6 Comparison with more Baselines (17:17)
+       14.7 [二级] D.7 Discussion on Cost-Performance Tradeoff (17:21)
+       14.8 [二级] D.8 Discussion on the Merging Strategy (18:17)
+       14.9 [二级] D.9 Discussion on Dynamic Tasks (18:23)
+       14.10 [二级] D.10 Cases for Different Categories of Neurons (19:15)
+    15. [一级] E. All the prompts used in our method (19:21)
+    ```
+    This matches all requirements. I will output it. 
+    One minor adjustment: The prompt says "保持原始格式，不修改序号样式". I'll keep `1 Introduction` as `1 Introduction` instead of `1. Introduction` to be strictly faithful to the OCR text `## 1 Introduction`. Actually, markdown usually drops the dot if not typed, but I'll keep it as `1 Introduction`. I'll adjust slightly to match exactly: `1 Introduction`.
+    I'll generate it now. 
+    [Output Generation] -> *Proceeds.* 
+    *(Final Check)*: All good. Matches constraints. Format exact. Hierarchy correct. No extra text. Ready. 
+    [Output] -> *See response.*
+</think>
+
+【当前页组确认提纲】（第1-22页）
+
+1. [一级] Abstract (1:5)
+2. [一级] 1. Introduction (1:9)
+3. [一级] 2. Neuron Functionality Analysis (3:3)
+   3.1 [二级] 2.1 Preliminary (3:7)
+   3.2 [二级] 2.2 Classification of Neuron Functionality (3:17)
+   3.3 [二级] 2.3 Classification Result (4:21)
+   3.4 [二级] 2.4 Task Arithmetic and Linearity (5:9)
+4. [一级] 3. Neuron Grouping and Merging (5:23)
+5. [一级] 4. Experiments (6:19)
+   5.1 [二级] 4.1 Experiments Setup (6:21)
+   5.2 [二级] 4.2 Main Results (7:13)
+   5.3 [二级] 4.3 Ablation Study (8:15)
+6. [一级] 5. Related Works (9:1)
+7. [一级] 6. Conclusion (9:7)
+8. [一级] Limitations (9:11)
+9. [一级] Acknowledgements (9:17)
+10. [一级] References (9:21)
+11. [一级] A. More Results of Neuron Analysis (12:1)
+   11.1 [二级] A.1 Additional Neuron Functionality Classification Results (12:3)
+   11.2 [二级] A.2 Additional Neuron Knock-out Results (12:7)
+   11.3 [二级] A.3 Neuron Activation Cosine-Similarity Analysis (12:9)
+12. [一级] B. Analysis of Non-linearity for ReLU MLPs (12:25)
+13. [一级] C. More Results in Merging Models (14:45)
+   13.1 [二级] C.1 The Number of Neurons of each Category (14:47)
+   13.2 [二级] C.2 Detailed Results in Experiments (14:51)
+   13.3 [二级] C.3 More Details About The Baseline (15:18)
+14. [一级] D. More Ablation and Discussion on Different Settings (15:28)
+   14.1 [二级] D.1 Ablation on The number of Top-Activated sentences (15:30)
+   14.2 [二级] D.2 Ablation on more Combinations of Model Merge Methods (15:34)
+   14.3 [二级] D.3 Ablation on Neuron Grouping with Threshold (15:44)
+   14.4 [二级] D.4 Automatically Neuron Classification Based on LLM (16:18)
+   14.5 [二级] D.5 Discussion on Potential Data Leakage (17:13)
+   14.6 [二级] D.6 Comparison with more Baselines (17:17)
+   14.7 [二级] D.7 Discussion on Cost-Performance Tradeoff (17:21)
+   14.8 [二级] D.8 Discussion on the Merging Strategy (18:17)
+   14.9 [二级] D.9 Discussion on Dynamic Tasks (18:23)
+   14.10 [二级] D.10 Cases for Different Categories of Neurons (19:15)
+15. [一级] E. All the prompts used in our method (19:21)

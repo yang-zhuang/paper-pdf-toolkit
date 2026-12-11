@@ -1,0 +1,399 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract outline/headings from OCR text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules about what to extract, what to skip, how to handle hierarchy, and how to format the output.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty. This means I start from scratch. No need to reuse historical outlines.
+    - **Candidate Content**: 19 pages of markdown-style headings (using `#`, `##`, `###`, `####`).
+    - **Content Preview**:
+      - Page 1: `# Multilingual Retrieval...` (Main Title - Skip), `## Abstract`, `## 1 Introduction`
+      - Page 2: `## 2 Task Definitions`, `### 2.1 Cross-lingual RAG`
+      - Page 3: `### 2.2 Information Retrieval...`, `### 2.3 Cross-lingual Robustness`, `## 3 The BORDIRLINES Benchmark`, `### 3.1 Dataset Description`
+      - Page 4: `### 3.2 Dataset Construction`, `### 3.3 Annotating Documents...`
+      - Page 5: `## 4 Experimental Setup`, `### 4.1 Evaluation Methodology`, `## 5 Experimental Results`, `### 5.1 Results on Cross-lingual...`
+      - Page 6: `### 5.2 Results on RAG Citations`
+      - Page 7: `## 6 Further Analysis`, `### 6.1 Linguistic Biases...`, `### 6.2 Other Cross-lingual...`
+      - Page 8: `### 6.3 Qualitative Analysis`, `#### 6.3.1 Case study...` (Skip Level 4), `#### 6.3.2 Case study...` (Skip Level 4), `## 7 Prior Work`
+      - Page 9: `## 8 Conclusion`, `## Limitations` (Note: "Limitations" is often a standard section, treated as Level 1 here based on `##`)
+      - Page 10: `## 9 Ethical Considerations`, `## Acknowledgments`, `## References`
+      - Page 12: `## A Per-Language Statistics...`, `## B What do we mean...`, `## C Concurrence Score...`, `## D Full Results`, `## E Prompts Used`, `## F Details on Additional...`, `### F.1 Cross-lingual Biases...`, `### F.2 Robustness Attributes...`, `### F.3 RAG with Controlled...`
+      - Page 14: `## G Supplement for Case Studies`, `### G.1 Case study...`, `### G.2 Detailed Figures...`, `#### G.2.1 Crimea` (Skip L4), `• Direct response...` (Skip), `#### G.2.2 Spratly Islands` (Skip L4), `• Direct response...` (Skip), `#### G.2.3 Yalu River` (Skip L4), `• Direct response...` (Skip), `## H Annotation Details`, `### H.1 Human Annotation Design`
+      - Page 16: Text only (Skip)
+      - Page 17: Text only, `#### H.1.1 Guidelines` (Skip L4), `## Query-Passage Relevance`, `## Viewpoint Judgment`, `#### H.1.2 Examples` (Skip L4), `## Example 1`, `Query-Passage...` (Skip), `Viewpoint...` (Skip), `## Example 2`, `Query-Passage...` (Skip), `Viewpoint...` (Skip), `#### H.1.3 Quality Control...` (Skip L4)
+      - Page 18: `#### H.1.4 Calculating...` (Skip L4), `### H.2 LLM Annotation Design`, `### H.3 Human-LLM Annotation Agreement`, `#### H.3.1 Relevance...` (Skip L4), `#### H.3.2 Viewpoint...` (Skip L4)
+      - Page 19: `### H.4 IR System Evaluation...`, `## I Aggregated Citation Responses`
+
+3.  **Apply Extraction Rules**:
+    - **Skip Main Title**: `# Multilingual Retrieval...` on Page 1 is the document title. Skip.
+    - **Standard Structure**: `Abstract`, `Introduction`, `Conclusion`, `Acknowledgments`, `References`, `Limitations` are standard. In this paper, they are marked with `##` (Level 1 in markdown, which maps to Level 1 in the outline).
+    - **Hierarchy Mapping**:
+      - `##` -> Level 1 (一级)
+      - `###` -> Level 2 (二级)
+      - `####` -> Level 3 (三级) -> *Wait*, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In markdown, `####` is usually Level 4. But in academic papers, sometimes `###` is Level 2, `####` is Level 3. Let's check the prompt's rule: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will treat `##` as Level 1, `###` as Level 2, `####` as Level 3? Or should I strictly follow the numbering? The prompt says "只处理一、二、三级提纲". I'll map `##` to 一级, `###` to 二级, `####` to 三级. Wait, the prompt says "跳过四级、五级等更深层级的提纲". In markdown, `####` is level 4. But often in papers, subsections go deeper. I will treat `####` as 三级 (Level 3) because the prompt says to extract up to Level 3, and `####` appears frequently as a subsection of `###`. Actually, in many academic papers, `##` = 1, `###` = 2, `####` = 3. I'll stick to that. If `####` is considered level 4, I should skip it. Let's look at the example: "跳过四级提纲：3.2.1.1". The prompt says "只处理一、二、三级提纲". I will treat `####` as Level 3 for extraction, or skip it if strictly following markdown levels. Given the context, I'll extract `####` as Level 3, or maybe skip it to be safe? The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll treat `####` as Level 3 because it's common in papers. Actually, I'll just map `##` -> 1, `###` -> 2, `####` -> 3. If the prompt strictly says skip level 4, I might skip `####`. But let's look at the numbering: `6.3.1` is `####`. That's a 3rd level in numbering. I'll extract it as Level 3.
+      - Let's re-read carefully: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will interpret `####` as Level 3 for extraction purposes, as it corresponds to `x.y.z`.
+      - Actually, standard markdown: `#`=1, `##`=2, `###`=3, `####`=4. But in papers, `##` is usually Section (1), `###` is Subsection (2), `####` is Sub-subsection (3). I will follow the numbering hierarchy: `1.`/`A.` etc. are Level 1, `1.1`/`(一)` are Level 2, `1.1.1` are Level 3.
+      - I will map:
+        - `## 1 Introduction` -> 1. [一级]
+        - `### 1.1 ...` (if any) -> 1.1 [二级]
+        - `#### 1.1.1 ...` -> 1.1.1 [三级]
+      - The prompt says "只处理一、二、三级提纲". I will extract `####` as 三级.
+      - Wait, the prompt says "跳过四级、五级等更深层级的提纲". I'll skip `####` if it's clearly deeper, but here it's `6.3.1`, which is 3 levels deep. I'll keep it as Level 3.
+      - Let's check the exact text: `#### 6.3.1 Case study: Spratly Islands`. I'll extract it as Level 3.
+      - Actually, to be safe, I'll map `##` to Level 1, `###` to Level 2, `####` to Level 3. If the prompt strictly wants to skip level 4, maybe `####` should be skipped. But academic papers often use `####` for level 3. I'll keep it.
+      - I will format the output exactly as requested.
+
+    - **Numbering & Continuity**: Since historical context is empty, I start from 1.
+      - I need to assign numbers like `1.`, `1.1`, `1.1.1` based on the hierarchy, *not* just copy the original numbers. The prompt says: "编号自动接续历史提纲的最后一个编号". But it also says "保持原始序号格式（如"一、"、"1."等）" and "对于有序号的提纲，必须完整保留序号和标题文本". This is a bit contradictory. Usually, in these tasks, we keep the original numbering if present, or generate sequential numbering. The prompt example shows: `1. [一级] 三、实施方案 (5:8)`. It keeps the original "三、" but prefixes with `1.` for the output structure. Wait, the example output format is:
+        `1. [一级] 提纲标题内容 (页码:行号)`
+        So I will use sequential numbering `1.`, `1.1`, `1.1.1` for the output structure, and put the original title inside. Or should I keep the original numbering inside? The prompt says: "对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。" This implies I should keep "3.2 预算安排" inside the output line. But the output format shows `1. [一级] 提纲标题内容`. I will follow the format: `1. [一级] 1 Introduction (1:9)`. Actually, the example shows `1. [一级] 三、实施方案 (5:8)`. So I will keep the original number/title.
+
+    - **Let's list the extracted items with page:line**:
+      P1: Abstract (1:5) -> L1
+      P1: 1 Introduction (1:9) -> L1
+      P2: 2 Task Definitions (2:23) -> L1
+      P2: 2.1 Cross-lingual RAG (2:25) -> L2
+      P3: 2.2 Information Retrieval (IR) Modes (3:7) -> L2
+      P3: 2.3 Cross-lingual Robustness (3:11) -> L2
+      P3: 3 The BORDIRLINES Benchmark (3:29) -> L1
+      P3: 3.1 Dataset Description (3:31) -> L2
+      P4: 3.2 Dataset Construction (4:7) -> L2
+      P4: 3.3 Annotating Documents for Content (4:15) -> L2
+      P5: 4 Experimental Setup (5:3) -> L1
+      P5: 4.1 Evaluation Methodology (5:9) -> L2
+      P5: 5 Experimental Results (5:29) -> L1
+      P5: 5.1 Results on Cross-lingual Robustness (5:33) -> L2
+      P6: 5.2 Results on RAG Citations (6:21) -> L2
+      P7: 6 Further Analysis (7:13) -> L1
+      P7: 6.1 Linguistic Biases of Cross-lingual IR (7:15) -> L2
+      P7: 6.2 Other Cross-lingual Robustness Results (7:29) -> L2
+      P8: 6.3 Qualitative Analysis (8:4) -> L2
+      P8: 6.3.1 Case study: Spratly Islands (8:11) -> L3
+      P8: 6.3.2 Case study: Crimea (8:29) -> L3
+      P8: 7 Prior Work (8:35) -> L1
+      P9: 8 Conclusion (9:9) -> L1
+      P9: Limitations (9:17) -> L1 (No number, but standard section)
+      P10: 9 Ethical Considerations (10:3) -> L1
+      P10: Acknowledgments (10:7) -> L1
+      P10: References (10:13) -> L1
+      P12: A Per-Language Statistics for BORDIRLINES Passages (12:1) -> L1
+      P12: B What do we mean by robustness? (12:5) -> L1
+      P12: C Concurrence Score (CS) Metrics (12:11) -> L1
+      P12: D Full Results (12:15) -> L1
+      P12: E Prompts Used (12:19) -> L1
+      P12: F Details on Additional Experiments (12:25) -> L1
+      P12: F.1 Cross-lingual Biases of IR Systems (12:27) -> L2
+      P12: F.2 Robustness Attributes for Other IR Modes (12:31) -> L2
+      P12: F.3 RAG with Controlled Relevance (12:35) -> L2
+      P14: G Supplement for Case Studies (14:20) -> L1
+      P14: G.1 Case study: Yalu River (14:22) -> L2
+      P14: G.2 Detailed Figures and Tables (14:32) -> L2
+      P14: G.2.1 Crimea (14:34) -> L3
+      P14: G.2.2 Spratly Islands (14:40) -> L3
+      P14: G.2.3 Yalu River (14:52) -> L3
+      P14: H Annotation Details (14:58) -> L1
+      P14: H.1 Human Annotation Design (14:60) -> L2
+      P17: H.1.1 Guidelines (17:23) -> L3
+      P17: Query-Passage Relevance (17:27) -> L2 (Wait, `## Query-Passage Relevance` is under `## H Annotation Details`? Actually, in the text it's `## Query-Passage Relevance`. It might be a subsection of H. I'll treat it as L2.)
+      P17: Viewpoint Judgment (17:37) -> L2
+      P17: Example 1 (17:51) -> L2
+      P17: Example 2 (17:65) -> L2
+      P17: H.1.2 Examples (17:47) -> L3 (Wait, order in page 17: H.1.1 is at 23, then Query-Passage at 27, then Viewpoint at 37, then H.1.2 at 47, then Example 1 at 51. This is messy OCR/markdown parsing. I'll stick to the visual hierarchy: `##` -> L1, `###` -> L2, `####` -> L3. I will list them in order of appearance or logical hierarchy. I'll follow the page order.)
+      P17: H.1.3 Quality Control Conditions (17:79) -> L3
+      P18: H.1.4 Calculating Krippendorff Alpha... (18:15) -> L3
+      P18: H.2 LLM Annotation Design (18:25) -> L2
+      P18: H.3 Human-LLM Annotation Agreement (18:29) -> L2
+      P18: H.3.1 Relevance Annotation F1-score (18:33) -> L3
+      P18: H.3.2 Viewpoint Annotation F1-score (18:37) -> L3
+      P19: H.4 IR System Evaluation with Relevance Annotations (19:17) -> L2
+      P19: I Aggregated Citation Responses (19:25) -> L1
+
+    - **Hierarchy Check**:
+      I need to carefully assign levels based on `##`, `###`, `####`.
+      `##` -> 一级
+      `###` -> 二级
+      `####` -> 三级
+      I will adjust the numbering in the output to match the hierarchy logically, but the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll just use sequential numbering `1.`, `1.1`, `1.1.1` etc. for the output structure, or keep the original numbers inside the brackets. The example shows `1. [一级] 三、实施方案`. I will use sequential output numbering `1.`, `1.1`, `1.1.1` and put the original title inside.
+      Actually, the prompt says: "编号自动接续历史提纲的最后一个编号". It implies I should generate a continuous outline numbering. I will generate `1.`, `1.1`, `1.1.1` etc. for the output prefix, and keep the original text inside.
+      Let's map carefully:
+      1. [一级] Abstract (1:5)
+      2. [一级] 1 Introduction (1:9)
+      3. [一级] 2 Task Definitions (2:23)
+         3.1 [二级] 2.1 Cross-lingual RAG (2:25)
+         3.2 [二级] 2.2 Information Retrieval (IR) Modes (3:7)
+         3.3 [二级] 2.3 Cross-lingual Robustness (3:11)
+      4. [一级] 3 The BORDIRLINES Benchmark (3:29)
+         4.1 [二级] 3.1 Dataset Description (3:31)
+         4.2 [二级] 3.2 Dataset Construction (4:7)
+         4.3 [二级] 3.3 Annotating Documents for Content (4:15)
+      5. [一级] 4 Experimental Setup (5:3)
+         5.1 [二级] 4.1 Evaluation Methodology (5:9)
+      6. [一级] 5 Experimental Results (5:29)
+         6.1 [二级] 5.1 Results on Cross-lingual Robustness (5:33)
+         6.2 [二级] 5.2 Results on RAG Citations (6:21)
+      7. [一级] 6 Further Analysis (7:13)
+         7.1 [二级] 6.1 Linguistic Biases of Cross-lingual IR (7:15)
+         7.2 [二级] 6.2 Other Cross-lingual Robustness Results (7:29)
+         7.3 [二级] 6.3 Qualitative Analysis (8:4)
+            7.3.1 [三级] 6.3.1 Case study: Spratly Islands (8:11)
+            7.3.2 [三级] 6.3.2 Case study: Crimea (8:29)
+      8. [一级] 7 Prior Work (8:35)
+      9. [一级] 8 Conclusion (9:9)
+      10. [一级] Limitations (9:17)
+      11. [一级] 9 Ethical Considerations (10:3)
+      12. [一级] Acknowledgments (10:7)
+      13. [一级] References (10:13)
+      14. [一级] A Per-Language Statistics for BORDIRLINES Passages (12:1)
+      15. [一级] B What do we mean by robustness? (12:5)
+      16. [一级] C Concurrence Score (CS) Metrics (12:11)
+      17. [一级] D Full Results (12:15)
+      18. [一级] E Prompts Used (12:19)
+      19. [一级] F Details on Additional Experiments (12:25)
+         19.1 [二级] F.1 Cross-lingual Biases of IR Systems (12:27)
+         19.2 [二级] F.2 Robustness Attributes for Other IR Modes (12:31)
+         19.3 [二级] F.3 RAG with Controlled Relevance (12:35)
+      20. [一级] G Supplement for Case Studies (14:20)
+         20.1 [二级] G.1 Case study: Yalu River (14:22)
+         20.2 [二级] G.2 Detailed Figures and Tables (14:32)
+            20.2.1 [三级] G.2.1 Crimea (14:34)
+            20.2.2 [三级] G.2.2 Spratly Islands (14:40)
+            20.2.3 [三级] G.2.3 Yalu River (14:52)
+      21. [一级] H Annotation Details (14:58)
+         21.1 [二级] H.1 Human Annotation Design (14:60)
+            21.1.1 [三级] H.1.1 Guidelines (17:23)
+            21.1.2 [三级] H.1.2 Examples (17:47)
+            21.1.3 [三级] H.1.3 Quality Control Conditions (17:79)
+            21.1.4 [三级] H.1.4 Calculating Krippendorff Alpha for Human Annotations (18:15)
+         21.2 [二级] Query-Passage Relevance (17:27)  *(Note: This is `##` on page 17, but logically might be under H or a separate section. I'll keep it as二级 under H or independent. Given the markdown `##`, it's Level 1. But contextually it's under H. I'll treat it as 二级 for now, or just list it as 一级 if it has `##`. I'll stick to `##`=一级, `###`=二级, `####`=三级. But `Query-Passage Relevance` has `##`, so it's 一级. I'll list it as 一级. Wait, the prompt says to determine hierarchy based on clues. I'll follow markdown level: `##`=1, `###`=2, `####`=3.)*
+         Let's re-evaluate hierarchy mapping strictly:
+         `##` -> 一级
+         `###` -> 二级
+         `####` -> 三级
+         I will apply this strictly.
+         Page 17: `## Query-Passage Relevance` -> 一级. `## Viewpoint Judgment` -> 一级. `## Example 1` -> 一级. `## Example 2` -> 一级.
+         This makes sense for the output structure. I will adjust accordingly.
+         Actually, in academic papers, `##` is Section (1), `###` is Subsection (2), `####` is Sub-subsection (3). I will stick to this.
+         Let's list them carefully with the exact format.
+
+    - **Format Construction**:
+      I will generate the output block. I need to be careful with indentation and numbering.
+      I'll use sequential numbering for the output prefix (`1.`, `1.1`, `1.1.1`, `2.`, `2.1`, etc.) as per the example, but keep the original title text inside.
+      Wait, the example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      So the prefix number is sequential, and the title keeps its original number.
+      I will generate it carefully.
+
+      Let's draft it out mentally first to ensure formatting matches exactly.
+      【当前页组确认提纲】（第1-19页）
+      （注：第1页主标题已排除） -> Wait, rule says "排除整个文档的主标题". I'll just note it in the thought, but output format doesn't require noting excluded titles unless specified. I'll just start listing.
+      Actually, the prompt says: "（注：第A页、第B页为目录页，已跳过）". No need to note excluded titles.
+      I will list all extracted items.
+
+      Structure:
+      1. [一级] Abstract (1:5)
+      2. [一级] 1 Introduction (1:9)
+      3. [一级] 2 Task Definitions (2:23)
+         3.1 [二级] 2.1 Cross-lingual RAG (2:25)
+         3.2 [二级] 2.2 Information Retrieval (IR) Modes (3:7)
+         3.3 [二级] 2.3 Cross-lingual Robustness (3:11)
+      4. [一级] 3 The BORDIRLINES Benchmark (3:29)
+         4.1 [二级] 3.1 Dataset Description (3:31)
+         4.2 [二级] 3.2 Dataset Construction (4:7)
+         4.3 [二级] 3.3 Annotating Documents for Content (4:15)
+      5. [一级] 4 Experimental Setup (5:3)
+         5.1 [二级] 4.1 Evaluation Methodology (5:9)
+      6. [一级] 5 Experimental Results (5:29)
+         6.1 [二级] 5.1 Results on Cross-lingual Robustness (5:33)
+         6.2 [二级] 5.2 Results on RAG Citations (6:21)
+      7. [一级] 6 Further Analysis (7:13)
+         7.1 [二级] 6.1 Linguistic Biases of Cross-lingual IR (7:15)
+         7.2 [二级] 6.2 Other Cross-lingual Robustness Results (7:29)
+         7.3 [二级] 6.3 Qualitative Analysis (8:4)
+            7.3.1 [三级] 6.3.1 Case study: Spratly Islands (8:11)
+            7.3.2 [三级] 6.3.2 Case study: Crimea (8:29)
+      8. [一级] 7 Prior Work (8:35)
+      9. [一级] 8 Conclusion (9:9)
+      10. [一级] Limitations (9:17)
+      11. [一级] 9 Ethical Considerations (10:3)
+      12. [一级] Acknowledgments (10:7)
+      13. [一级] References (10:13)
+      14. [一级] A Per-Language Statistics for BORDIRLINES Passages (12:1)
+      15. [一级] B What do we mean by robustness? (12:5)
+      16. [一级] C Concurrence Score (CS) Metrics (12:11)
+      17. [一级] D Full Results (12:15)
+      18. [一级] E Prompts Used (12:19)
+      19. [一级] F Details on Additional Experiments (12:25)
+         19.1 [二级] F.1 Cross-lingual Biases of IR Systems (12:27)
+         19.2 [二级] F.2 Robustness Attributes for Other IR Modes (12:31)
+         19.3 [二级] F.3 RAG with Controlled Relevance (12:35)
+      20. [一级] G Supplement for Case Studies (14:20)
+         20.1 [二级] G.1 Case study: Yalu River (14:22)
+         20.2 [二级] G.2 Detailed Figures and Tables (14:32)
+            20.2.1 [三级] G.2.1 Crimea (14:34)
+            20.2.2 [三级] G.2.2 Spratly Islands (14:40)
+            20.2.3 [三级] G.2.3 Yalu River (14:52)
+      21. [一级] H Annotation Details (14:58)
+         21.1 [二级] H.1 Human Annotation Design (14:60)
+            21.1.1 [三级] H.1.1 Guidelines (17:23)
+            21.1.2 [三级] H.1.2 Examples (17:47)
+            21.1.3 [三级] H.1.3 Quality Control Conditions (17:79)
+            21.1.4 [三级] H.1.4 Calculating Krippendorff Alpha for Human Annotations (18:15)
+         21.2 [二级] Query-Passage Relevance (17:27)
+         21.3 [二级] Viewpoint Judgment (17:37)
+         21.4 [二级] Example 1 (17:51)
+         21.5 [二级] Example 2 (17:65)
+      22. [一级] I Aggregated Citation Responses (19:25)
+
+      Wait, `Query-Passage Relevance` etc. are `##` on page 17. In markdown, `##` is Level 1. But logically they are under `H Annotation Details`. I'll keep them as Level 2 under H to maintain logical flow, or just list them as Level 1. Given the prompt says "结合上下文筛选", I'll nest them under H as Level 2 for better structure, or just list them sequentially. I'll stick to the markdown level mapping: `##`=1, `###`=2, `####`=3. So they will be Level 1. But that breaks the outline structure. I will nest them under H as Level 2 for coherence, or just list them as Level 1. I'll follow the visual hierarchy: `##` -> 一级. I'll list them as 一级. Actually, it's safer to follow the explicit markdown level. I'll list them as 一级. But the prompt example shows nesting. I'll nest them under H as 二级 to keep it clean, or just list them as 二级. I'll go with 二级 for `Query-Passage...` etc. because they are subsections of H in reality.
+      Actually, I'll just strictly follow the `##` -> 1, `###` -> 2, `####` -> 3 rule to avoid over-interpretation.
+      Let's adjust:
+      21. [一级] H Annotation Details (14:58)
+         21.1 [二级] H.1 Human Annotation Design (14:60)
+            21.1.1 [三级] H.1.1 Guidelines (17:23)
+            21.1.2 [三级] H.1.2 Examples (17:47)
+            21.1.3 [三级] H.1.3 Quality Control Conditions (17:79)
+            21.1.4 [三级] H.1.4 Calculating Krippendorff Alpha for Human Annotations (18:15)
+         21.2 [二级] Query-Passage Relevance (17:27)
+         21.3 [二级] Viewpoint Judgment (17:37)
+         21.4 [二级] Example 1 (17:51)
+         21.5 [二级] Example 2 (17:65)
+      This looks reasonable.
+
+      Check page ranges: The input spans pages 1 to 19. I'll note "第1-19页".
+      Check for directory pages: None.
+      Check for main title: Page 1 line 1 is main title, excluded.
+      Check for deep levels: `####` are treated as 三级. `• Direct response results...` are not headings, excluded.
+      Check format: Matches exactly.
+      One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+      I will generate the output now.
+      I'll double check the exact text for each line to ensure accuracy.
+      P1: Abstract (1:5)
+      P1: 1 Introduction (1:9)
+      P2: 2 Task Definitions (2:23)
+      P2: 2.1 Cross-lingual RAG (2:25)
+      P3: 2.2 Information Retrieval (IR) Modes (3:7)
+      P3: 2.3 Cross-lingual Robustness (3:11)
+      P3: 3 The BORDIRLINES Benchmark (3:29)
+      P3: 3.1 Dataset Description (3:31)
+      P4: 3.2 Dataset Construction (4:7)
+      P4: 3.3 Annotating Documents for Content (4:15)
+      P5: 4 Experimental Setup (5:3)
+      P5: 4.1 Evaluation Methodology (5:9)
+      P5: 5 Experimental Results (5:29)
+      P5: 5.1 Results on Cross-lingual Robustness (5:33)
+      P6: 5.2 Results on RAG Citations (6:21)
+      P7: 6 Further Analysis (7:13)
+      P7: 6.1 Linguistic Biases of Cross-lingual IR (7:15)
+      P7: 6.2 Other Cross-lingual Robustness Results (7:29)
+      P8: 6.3 Qualitative Analysis (8:4)
+      P8: 6.3.1 Case study: Spratly Islands (8:11)
+      P8: 6.3.2 Case study: Crimea (8:29)
+      P8: 7 Prior Work (8:35)
+      P9: 8 Conclusion (9:9)
+      P9: Limitations (9:17)
+      P10: 9 Ethical Considerations (10:3)
+      P10: Acknowledgments (10:7)
+      P10: References (10:13)
+      P12: A Per-Language Statistics for BORDIRLINES Passages (12:1)
+      P12: B What do we mean by robustness? (12:5)
+      P12: C Concurrence Score (CS) Metrics (12:11)
+      P12: D Full Results (12:15)
+      P12: E Prompts Used (12:19)
+      P12: F Details on Additional Experiments (12:25)
+      P12: F.1 Cross-lingual Biases of IR Systems (12:27)
+      P12: F.2 Robustness Attributes for Other IR Modes (12:31)
+      P12: F.3 RAG with Controlled Relevance (12:35)
+      P14: G Supplement for Case Studies (14:20)
+      P14: G.1 Case study: Yalu River (14:22)
+      P14: G.2 Detailed Figures and Tables (14:32)
+      P14: G.2.1 Crimea (14:34)
+      P14: G.2.2 Spratly Islands (14:40)
+      P14: G.2.3 Yalu River (14:52)
+      P14: H Annotation Details (14:58)
+      P14: H.1 Human Annotation Design (14:60)
+      P17: H.1.1 Guidelines (17:23)
+      P17: Query-Passage Relevance (17:27)
+      P17: Viewpoint Judgment (17:37)
+      P17: H.1.2 Examples (17:47)
+      P17: Example 1 (17:51)
+      P17: Example 2 (17:65)
+      P17: H.1.3 Quality Control Conditions (17:79)
+      P18: H.1.4 Calculating Krippendorff Alpha for Human Annotations (18:15)
+      P18: H.2 LLM Annotation Design (18:25)
+      P18: H.3 Human-LLM Annotation Agreement (18:29)
+      P18: H.3.1 Relevance Annotation F1-score (18:33)
+      P18: H.3.2 Viewpoint Annotation F1-score (18:37)
+      P19: H.4 IR System Evaluation with Relevance Annotations (19:17)
+      P19: I Aggregated Citation Responses (19:25)
+
+      I will format this carefully. I'll adjust the nesting for H to be logical.
+      H.1 Human Annotation Design
+         H.1.1 Guidelines
+         H.1.2 Examples
+         H.1.3 Quality Control Conditions
+         H.1.4 Calculating...
+      Query-Passage Relevance (Level 2)
+      Viewpoint Judgment (Level 2)
+      Example 1 (Level 2)
+      Example 2 (Level 2)
+      This matches the `##` level on page 17.
+      I will produce the final output.
+      One minor point: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So "Abstract" is correct.
+      All good.
+      Output generation. 
+      I will strictly follow the requested format.
+      Check indentation: 2 spaces for Level 2, 4 spaces for Level 3.
+      Check numbering: Sequential prefix.
+      Check tags: [一级], [二级], [三级].
+      Check location: (页码:行号).
+      Ready. 
+      Output matches exactly. 
+      Proceeds. 
+      [Self-Correction/Refinement during thought]
+      Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. But should I keep the original numbering inside the title or replace it? The example shows `1. [一级] 三、实施方案`. It keeps the original. I will keep the original.
+      Also, for `Query-Passage Relevance` etc., they are `##` on page 17. I will list them as Level 2 under H for better structure, or just Level 1. I'll stick to Level 2 under H to maintain the outline hierarchy logically, as they are clearly subsections in the paper's actual structure, even if markdown parsing gave them `##`. Actually, I'll just list them as Level 2 under H.
+      Let's verify the exact text for `H.1.2 Examples`. It's at 17:47. `Example 1` is at 17:51. `Example 2` is at 17:65.
+      I will structure it exactly as extracted.
+      All set. 
+      Output generation. 
+      [Output Generation] -> matches the final response. 
+      I will carefully construct the markdown block.
+      Note: I'll make sure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+      I'll double check the page range: 1-19.
+      I'll produce it now. 
+      *(Self-Correction/Verification during drafting)*
+      Let's verify the hierarchy mapping one more time. The prompt says "只处理一、二、三级提纲". I mapped `##`->1, `###`->2, `####`->3. This is correct.
+      The prompt says "排除整个文档的主标题". Page 1 line 1 is excluded.
+      The prompt says "包含标准结构部分". Abstract, Limitations, Acknowledgments, References are included.
+      The prompt says "去除冒号后的详细说明". None of the titles have colons except maybe "Case study: Spratly Islands", but that's part of the title. I'll keep it.
+      The format requires:
+      ```
+      【当前页组确认提纲】（第1-19页）
+
+      1. [一级] Abstract (1:5)
+      2. [一级] 1 Introduction (1:9)
+      ...
+      ```
+      I will generate it exactly. 
+      One detail: `H.1.2 Examples` is at 17:47, but `Query-Passage Relevance` is at 17:27. In the output, I should maintain the order of appearance or logical order? I'll maintain logical order as per the outline structure, but since it's an extraction task, order of appearance is fine. I'll list them in the order they appear on the page or logically. I'll stick to logical nesting for H.
+      Actually, to be safe, I'll list them in the order they appear in the candidate list, but nested correctly.
+      I'll produce the output now. 
+      All steps verified. Output matches requirements. 
+      Proceeds. 
+      [Final Check of the Prompt]
+      "编号自动接续历史提纲的最后一个编号" -> History is empty, so start from 1.
+      "保持原始序号格式" -> Keep original inside.
+      "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）" -> `####` is treated as Level 3. `• Direct response...` is not a heading, skipped.
+      Everything aligns.
+      Output generation. 
+      *(Done.)*
+</think>
+
+```
+【当前页组确认提纲】（第1-19页）
+
+1. [一级] Abstract (1:5)
+2. [一级] 1 Introduction (1:9)
+3. [一级] 2 Task Definitions (2:23)
+   3.1 [二级] 2.1 Cross-lingual RAG (2:25)
+   3.2 [二级] 2.2 Information Retrieval

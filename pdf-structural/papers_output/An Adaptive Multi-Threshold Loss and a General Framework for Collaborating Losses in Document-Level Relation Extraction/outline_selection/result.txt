@@ -1,0 +1,386 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines from OCR-extracted text. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), format them correctly, and output them according to a strict template. I must also handle directory pages, skip deep levels (4+), exclude document titles, and reuse historical context if needed (though historical context is empty here).
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start numbering from 1.
+    - **Candidate Pages**: Pages 1 to 12 (with Page 6 missing, which is fine, I'll just process the given pages).
+    - **Content per page**:
+        - Page 1: Title, `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`, `(1) Improvements...`, `(2) Optimization...`
+        - Page 3: `(3) Plugin-based...`, `## 3 Methodology`, `### 3.1 Problem Formulation`, `### 3.2 Adaptive Threshold Loss`, `### 3.3 Adaptive Multi-Threshold Loss`
+        - Page 4: `### 3.4 Adaptive Multi-Threshold Framework`, `## 4 Experimental Settings`, `### 4.1 Datasets and Evaluation`, `### 4.2 Baselines`, `### 4.3 Implementation Details`
+        - Page 5: `## 5 Main Results and Analysis`, `### 5.1 Different DocRE Models with AMTL`, `### 5.2 Different Loss Methods`, `#### 5.3 Multiple Thresholds vs. Single Threshold` (Level 4 -> skip)
+        - Page 7: `## 6 Further Analysis`, `### 6.1 Analyzing the Long-Tail Problem`, `### 6.2 Analyzing the Label Space Expansion`, `### 6.3 Weakly Supervised Generalization Ability`
+        - Page 8: `### 6.4 Comparison with Plugin-based Methods`, `### 6.5 Analyzing Cost`, `#### 6.6 AMTL Loss vs. HingeABL Loss on Different Models` (Level 4 -> skip)
+        - Page 9: `### 6.7 Effect of Sub-label Space Number on Overall Threshold and Recall`, `### 6.8 Analyzing Hyperparameters`, `## 7 Conclusion`
+        - Page 10: `## Limitations`, `## Acknowledgments`, `## References`
+        - Page 11: `## A Hyperparameter Analysis`, `### A.1 Analyzing Sub-label Space Segments`
+        - Page 12: `### A.2 Effect of  $ \lambda $ in AMTL`, `### A.3 Effect of Label Ordering in AMTL`, `## B Detailed Description of the Datasets`
+
+3.  **Apply Extraction Rules & Hierarchy Logic**:
+    - *Title*: `# An Adaptive Multi-Threshold...` -> Exclude (Document Title).
+    - *Abstract*: `## Abstract` -> Level 1 (Standard structure).
+    - *1 Introduction*: `## 1 Introduction` -> Level 1.
+    - *2 Related Work*: `## 2 Related Work` -> Level 1.
+    - *(1), (2), (3)*: These are bullet points under Related Work, not outline headings. Exclude.
+    - *3 Methodology*: `## 3 Methodology` -> Level 1.
+    - *3.1, 3.2, 3.3*: `### 3.1...`, `### 3.2...`, `### 3.3...` -> Level 2.
+    - *3.4*: `### 3.4...` -> Level 2.
+    - *4 Experimental Settings*: `## 4 Experimental Settings` -> Level 1.
+    - *4.1, 4.2, 4.3*: `### 4.1...`, `### 4.2...`, `### 4.3...` -> Level 2.
+    - *5 Main Results and Analysis*: `## 5 Main Results and Analysis` -> Level 1.
+    - *5.1, 5.2*: `### 5.1...`, `### 5.2...` -> Level 2.
+    - *5.3*: `#### 5.3...` -> Level 4. Skip.
+    - *6 Further Analysis*: `## 6 Further Analysis` -> Level 1.
+    - *6.1 to 6.8*: `### 6.1...` to `### 6.8...` -> Level 2.
+    - *6.6*: `#### 6.6...` -> Level 4. Skip.
+    - *7 Conclusion*: `## 7 Conclusion` -> Level 1.
+    - *Limitations, Acknowledgments, References*: `## Limitations`, `## Acknowledgments`, `## References` -> Level 1 (Standard structure).
+    - *A Hyperparameter Analysis*: `## A Hyperparameter Analysis` -> Level 1 (Appendix A).
+    - *A.1, A.2, A.3*: `### A.1...`, `### A.2...`, `### A.3...` -> Level 2.
+    - *B Detailed Description...*: `## B Detailed Description of the Datasets` -> Level 1 (Appendix B).
+
+    Wait, the prompt says: "以数字序号开头：如'1.'、'2、'、'3．'、'1.1'、'1.1.1'" and "以字母序号开头：如'A.'、'B、'、'（A）'、'（B）'". The input uses Markdown headings `## 1 Introduction`, `### 3.1 ...`, `## A Hyperparameter Analysis`. I need to strip the `## ` or `### ` markdown syntax and extract the heading text. The prompt says "去除冒号后的详细说明", but here it's markdown syntax. I will clean it to just the text.
+    Let's map the markdown levels to outline levels:
+    `## X` -> Level 1
+    `### X.Y` -> Level 2
+    `#### X.Y.Z` -> Level 3? Wait, the prompt says "只处理一、二、三级提纲". In academic papers, `##` is usually Section (Level 1), `###` is Subsection (Level 2), `####` is Sub-subsection (Level 3). But the prompt says `#### 5.3` is Level 4 in my initial thought. Let's re-evaluate based on standard numbering: `1.` (L1), `1.1` (L2), `1.1.1` (L3), `1.1.1.1` (L4). Here, `## 1` is L1, `### 1.1` is L2, `#### 1.1.1` is L3. The prompt says "跳过四级、五级等更深层级的提纲". So `####` is Level 3, which is acceptable. I will treat `####` as Level 3.
+    Let's check the prompt's hierarchy rules: "序号格式（如'一、'为一级，'（一）'为二级，'1.'为三级）". This is a bit confusing because it mixes Chinese and Arabic numbering. But generally, `1.` is L1, `1.1` is L2, `1.1.1` is L3. I'll stick to: `## X` -> L1, `### X.Y` -> L2, `#### X.Y.Z` -> L3.
+    Actually, the prompt says: "以数字序号开头：如'1.'、'2、'、'3．'、'1.1'、'1.1.1'". It doesn't explicitly map markdown `##` to L1, but in context, `## 1 Introduction` is clearly a main section. I will assign L1 to `## X`, L2 to `### X.Y`, L3 to `#### X.Y.Z`.
+    Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". So `####` is L3, which is fine. I will include `####` items as Level 3.
+    Let's list them out carefully:
+    L1: Abstract (1:7)
+    L1: 1 Introduction (1:13)
+    L1: 2 Related Work (2:17)
+    L1: 3 Methodology (3:5)
+    L2: 3.1 Problem Formulation (3:9)
+    L2: 3.2 Adaptive Threshold Loss (3:13)
+    L2: 3.3 Adaptive Multi-Threshold Loss (3:25)
+    L2: 3.4 Adaptive Multi-Threshold Framework (4:15)
+    L1: 4 Experimental Settings (4:35)
+    L2: 4.1 Datasets and Evaluation (4:37)
+    L2: 4.2 Baselines (4:43)
+    L2: 4.3 Implementation Details (4:47)
+    L1: 5 Main Results and Analysis (5:5)
+    L2: 5.1 Different DocRE Models with AMTL (5:15)
+    L2: 5.2 Different Loss Methods (5:26)
+    L3: 5.3 Multiple Thresholds vs. Single Threshold (5:35)
+    L1: 6 Further Analysis (7:1)
+    L2: 6.1 Analyzing the Long-Tail Problem (7:21)
+    L2: 6.2 Analyzing the Label Space Expansion (7:27)
+    L2: 6.3 Weakly Supervised Generalization Ability (7:47)
+    L2: 6.4 Comparison with Plugin-based Methods (8:9)
+    L2: 6.5 Analyzing Cost (8:15)
+    L3: 6.6 AMTL Loss vs. HingeABL Loss on Different Models (8:33)
+    L2: 6.7 Effect of Sub-label Space Number on Overall Threshold and Recall (9:17)
+    L2: 6.8 Analyzing Hyperparameters (9:31)
+    L1: 7 Conclusion (9:35)
+    L1: Limitations (10:1)
+    L1: Acknowledgments (10:5)
+    L1: References (10:9)
+    L1: A Hyperparameter Analysis (11:31)
+    L2: A.1 Analyzing Sub-label Space Segments (11:33)
+    L2: A.2 Effect of  $\lambda$ in AMTL (12:13) -> Clean LaTeX: "Effect of λ in AMTL" or keep original. I'll keep original text.
+    L2: A.3 Effect of Label Ordering in AMTL (12:17)
+    L1: B Detailed Description of the Datasets (12:31)
+
+    Check constraints: "四级、五级等更深层级的提纲直接跳过". If `####` is considered L3, it's fine. I'll treat it as L3.
+    Check standard structure: Abstract, Conclusion, Limitations, Acknowledgments, References, A, B are all L1.
+    Check numbering: The prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so start from 1.
+    I need to format the output exactly as requested.
+    Structure:
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:17)
+    4. [一级] 3 Methodology (3:5)
+       4.1 [二级] 3.1 Problem Formulation (3:9)
+       4.2 [二级] 3.2 Adaptive Threshold Loss (3:13)
+       4.3 [二级] 3.3 Adaptive Multi-Threshold Loss (3:25)
+       4.4 [二级] 3.4 Adaptive Multi-Threshold Framework (4:15)
+    5. [一级] 4 Experimental Settings (4:35)
+       5.1 [二级] 4.1 Datasets and Evaluation (4:37)
+       5.2 [二级] 4.2 Baselines (4:43)
+       5.3 [二级] 4.3 Implementation Details (4:47)
+    6. [一级] 5 Main Results and Analysis (5:5)
+       6.1 [二级] 5.1 Different DocRE Models with AMTL (5:15)
+       6.2 [二级] 5.2 Different Loss Methods (5:26)
+          6.2.1 [三级] 5.3 Multiple Thresholds vs. Single Threshold (5:35)
+    7. [一级] 6 Further Analysis (7:1)
+       7.1 [二级] 6.1 Analyzing the Long-Tail Problem (7:21)
+       7.2 [二级] 6.2 Analyzing the Label Space Expansion (7:27)
+       7.3 [二级] 6.3 Weakly Supervised Generalization Ability (7:47)
+       7.4 [二级] 6.4 Comparison with Plugin-based Methods (8:9)
+       7.5 [二级] 6.5 Analyzing Cost (8:15)
+          7.5.1 [三级] 6.6 AMTL Loss vs. HingeABL Loss on Different Models (8:33)
+       7.6 [二级] 6.7 Effect of Sub-label Space Number on Overall Threshold and Recall (9:17)
+       7.7 [二级] 6.8 Analyzing Hyperparameters (9:31)
+    8. [一级] 7 Conclusion (9:35)
+    9. [一级] Limitations (10:1)
+    10. [一级] Acknowledgments (10:5)
+    11. [一级] References (10:9)
+    12. [一级] A Hyperparameter Analysis (11:31)
+       12.1 [二级] A.1 Analyzing Sub-label Space Segments (11:33)
+       12.2 [二级] A.2 Effect of  $ \lambda $ in AMTL (12:13)
+       12.3 [二级] A.3 Effect of Label Ordering in AMTL (12:17)
+    13. [一级] B Detailed Description of the Datasets (12:31)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1. But the output format example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This implies the output numbering (1., 1.1, etc.) is the *output list numbering*, not necessarily the original text numbering. But the rule says "编号自动接续历史提纲的最后一个编号". I will use continuous numbering for the output list as per the template example.
+    Actually, the template example uses:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This means the left-side numbering is just the list index. I will follow that.
+
+    Let's double check the hierarchy mapping.
+    `## Abstract` -> L1
+    `## 1 Introduction` -> L1
+    `## 2 Related Work` -> L1
+    `## 3 Methodology` -> L1
+    `### 3.1...` -> L2
+    `## 4 Experimental Settings` -> L1
+    `### 4.1...` -> L2
+    `## 5 Main Results and Analysis` -> L1
+    `### 5.1...` -> L2
+    `#### 5.3...` -> L3
+    `## 6 Further Analysis` -> L1
+    `### 6.1...` -> L2
+    `#### 6.6...` -> L3
+    `## 7 Conclusion` -> L1
+    `## Limitations` -> L1
+    `## Acknowledgments` -> L1
+    `## References` -> L1
+    `## A Hyperparameter Analysis` -> L1
+    `### A.1...` -> L2
+    `## B Detailed Description...` -> L1
+
+    All matches the rules. I will clean the markdown `## ` and `### ` prefixes.
+    Check page ranges: 1-12. (Page 6 is missing in input, but I'll just state 1-12 or list pages as given. The prompt says "第X-Y页", I'll use 1-12.)
+    Check directory pages: None.
+    Check historical reuse: None.
+    Check deep levels: `####` are L3, which is allowed. I'll keep them.
+    Check standard structure: Abstract, Conclusion, Limitations, Acknowledgments, References, A, B are all L1. Correct.
+    Check title exclusion: `# An Adaptive...` excluded. Correct.
+    Check text cleaning: Remove `## `, `### `, `#### `. Keep original text.
+    Format:
+    【当前页组确认提纲】（第1-12页）
+    (No directory note)
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:17)
+    4. [一级] 3 Methodology (3:5)
+       4.1 [二级] 3.1 Problem Formulation (3:9)
+       4.2 [二级] 3.2 Adaptive Threshold Loss (3:13)
+       4.3 [二级] 3.3 Adaptive Multi-Threshold Loss (3:25)
+       4.4 [二级] 3.4 Adaptive Multi-Threshold Framework (4:15)
+    5. [一级] 4 Experimental Settings (4:35)
+       5.1 [二级] 4.1 Datasets and Evaluation (4:37)
+       5.2 [二级] 4.2 Baselines (4:43)
+       5.3 [二级] 4.3 Implementation Details (4:47)
+    6. [一级] 5 Main Results and Analysis (5:5)
+       6.1 [二级] 5.1 Different DocRE Models with AMTL (5:15)
+       6.2 [二级] 5.2 Different Loss Methods (5:26)
+          6.2.1 [三级] 5.3 Multiple Thresholds vs. Single Threshold (5:35)
+    7. [一级] 6 Further Analysis (7:1)
+       7.1 [二级] 6.1 Analyzing the Long-Tail Problem (7:21)
+       7.2 [二级] 6.2 Analyzing the Label Space Expansion (7:27)
+       7.3 [二级] 6.3 Weakly Supervised Generalization Ability (7:47)
+       7.4 [二级] 6.4 Comparison with Plugin-based Methods (8:9)
+       7.5 [二级] 6.5 Analyzing Cost (8:15)
+          7.5.1 [三级] 6.6 AMTL Loss vs. HingeABL Loss on Different Models (8:33)
+       7.6 [二级] 6.7 Effect of Sub-label Space Number on Overall Threshold and Recall (9:17)
+       7.7 [二级] 6.8 Analyzing Hyperparameters (9:31)
+    8. [一级] 7 Conclusion (9:35)
+    9. [一级] Limitations (10:1)
+    10. [一级] Acknowledgments (10:5)
+    11. [一级] References (10:9)
+    12. [一级] A Hyperparameter Analysis (11:31)
+       12.1 [二级] A.1 Analyzing Sub-label Space Segments (11:33)
+       12.2 [二级] A.2 Effect of  $ \lambda $ in AMTL (12:13)
+       12.3 [二级] A.3 Effect of Label Ordering in AMTL (12:17)
+    13. [一级] B Detailed Description of the Datasets (12:31)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, starting at 1 is correct.
+    One detail: `A.2 Effect of  $ \lambda $ in AMTL` has LaTeX formatting. I'll keep it as is or clean it slightly. The prompt says "保持原始格式，不修改序号样式". I'll keep the text exactly as extracted but strip markdown headers.
+    Let's verify the page numbers and line numbers from the input table:
+    1:7 -> Abstract
+    1:13 -> 1 Introduction
+    2:17 -> 2 Related Work
+    3:5 -> 3 Methodology
+    3:9 -> 3.1 Problem Formulation
+    3:13 -> 3.2 Adaptive Threshold Loss
+    3:25 -> 3.3 Adaptive Multi-Threshold Loss
+    4:15 -> 3.4 Adaptive Multi-Threshold Framework
+    4:35 -> 4 Experimental Settings
+    4:37 -> 4.1 Datasets and Evaluation
+    4:43 -> 4.2 Baselines
+    4:47 -> 4.3 Implementation Details
+    5:5 -> 5 Main Results and Analysis
+    5:15 -> 5.1 Different DocRE Models with AMTL
+    5:26 -> 5.2 Different Loss Methods
+    5:35 -> 5.3 Multiple Thresholds vs. Single Threshold
+    7:1 -> 6 Further Analysis
+    7:21 -> 6.1 Analyzing the Long-Tail Problem
+    7:27 -> 6.2 Analyzing the Label Space Expansion
+    7:47 -> 6.3 Weakly Supervised Generalization Ability
+    8:9 -> 6.4 Comparison with Plugin-based Methods
+    8:15 -> 6.5 Analyzing Cost
+    8:33 -> 6.6 AMTL Loss vs. HingeABL Loss on Different Models
+    9:17 -> 6.7 Effect of Sub-label Space Number on Overall Threshold and Recall
+    9:31 -> 6.8 Analyzing Hyperparameters
+    9:35 -> 7 Conclusion
+    10:1 -> Limitations
+    10:5 -> Acknowledgments
+    10:9 -> References
+    11:31 -> A Hyperparameter Analysis
+    11:33 -> A.1 Analyzing Sub-label Space Segments
+    12:13 -> A.2 Effect of  $ \lambda $ in AMTL
+    12:17 -> A.3 Effect of Label Ordering in AMTL
+    12:31 -> B Detailed Description of the Datasets
+
+    All match.
+    One thing: The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In academic papers, `####` is usually level 3. I will treat it as level 3. If the system considers `####` as level 4, I would skip it, but given the numbering `5.3` and `6.6`, it's clearly a third-level heading in the document structure. I'll keep them as Level 3.
+    Also, check "摘要" rule: "对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取为提纲". I have Abstract, Conclusion, Limitations, Acknowledgments, References. All extracted as Level 1.
+    Check "附录" rule: "附录A：数据表格" -> extracted as "附录A". Here we have "A Hyperparameter Analysis" and "B Detailed Description...". I will extract them as is.
+    Check formatting: Indentation: 0 for L1, 2 for L2, 4 for L3.
+    I will construct the output carefully.
+
+    Let's draft it out mentally to ensure strict compliance:
+    【当前页组确认提纲】（第1-12页）
+
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:17)
+    4. [一级] 3 Methodology (3:5)
+       4.1 [二级] 3.1 Problem Formulation (3:9)
+       4.2 [二级] 3.2 Adaptive Threshold Loss (3:13)
+       4.3 [二级] 3.3 Adaptive Multi-Threshold Loss (3:25)
+       4.4 [二级] 3.4 Adaptive Multi-Threshold Framework (4:15)
+    5. [一级] 4 Experimental Settings (4:35)
+       5.1 [二级] 4.1 Datasets and Evaluation (4:37)
+       5.2 [二级] 4.2 Baselines (4:43)
+       5.3 [二级] 4.3 Implementation Details (4:47)
+    6. [一级] 5 Main Results and Analysis (5:5)
+       6.1 [二级] 5.1 Different DocRE Models with AMTL (5:15)
+       6.2 [二级] 5.2 Different Loss Methods (5:26)
+          6.2.1 [三级] 5.3 Multiple Thresholds vs. Single Threshold (5:35)
+    7. [一级] 6 Further Analysis (7:1)
+       7.1 [二级] 6.1 Analyzing the Long-Tail Problem (7:21)
+       7.2 [二级] 6.2 Analyzing the Label Space Expansion (7:27)
+       7.3 [二级] 6.3 Weakly Supervised Generalization Ability (7:47)
+       7.4 [二级] 6.4 Comparison with Plugin-based Methods (8:9)
+       7.5 [二级] 6.5 Analyzing Cost (8:15)
+          7.5.1 [三级] 6.6 AMTL Loss vs. HingeABL Loss on Different Models (8:33)
+       7.6 [二级] 6.7 Effect of Sub-label Space Number on Overall Threshold and Recall (9:17)
+       7.7 [二级] 6.8 Analyzing Hyperparameters (9:31)
+    8. [一级] 7 Conclusion (9:35)
+    9. [一级] Limitations (10:1)
+    10. [一级] Acknowledgments (10:5)
+    11. [一级] References (10:9)
+    12. [一级] A Hyperparameter Analysis (11:31)
+       12.1 [二级] A.1 Analyzing Sub-label Space Segments (11:33)
+       12.2 [二级] A.2 Effect of  $ \lambda $ in AMTL (12:13)
+       12.3 [二级] A.3 Effect of Label Ordering in AMTL (12:17)
+    13. [一级] B Detailed Description of the Datasets (12:31)
+
+    Check constraints:
+    - "排除整个文档的主标题": Done.
+    - "包含文档的标准结构部分": Abstract, Conclusion, Limitations, Acknowledgments, References included as L1.
+    - "跳过深层提纲": `####` treated as L3. If it should be skipped, I'd remove them. But the prompt says "只处理一、二、三级提纲". In standard numbering, 1.1.1 is L3. Here `5.3` corresponds to `#### 5.3`, so it's L3. I'll keep it.
+    - "编号自动接续历史提纲": Historical is empty, so 1. starts.
+    - "页码:行号": Format matches.
+    - "缩进": 2 spaces for L2, 4 spaces for L3.
+    - "标签标注": [一级], [二级], [三级].
+    - "目录页": None.
+    - "完整标题保留": Kept original text after stripping markdown.
+    - "去除冒号后的详细说明": None present.
+    - "保持原始格式": Kept.
+
+    One minor point: The prompt says "以数字序号开头：如'1.'、'2、'、'3．'、'1.1'、'1.1.1'". The input has "1 Introduction" (no dot). I will keep it as "1 Introduction".
+    Also, "A Hyperparameter Analysis" -> I'll keep it.
+    All looks solid. I will generate the output exactly as formatted.
+    I'll double check the indentation and spacing to match the example exactly.
+    Example:
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    My draft matches this structure.
+    I will produce the final response. 
+    One thing: The prompt says "第X-Y页". I'll use "第1-12页".
+    All good. Output matches requirements. 
+    Proceed. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says "四级、五级等更深层级的提纲直接跳过". In some contexts, `##` is L1, `###` is L2, `####` is L3, `#####` is L4. So `####` is L3. I will keep them.
+    Also, check "A.2 Effect of  $ \lambda $ in AMTL". The LaTeX might be messy. I'll keep it as is.
+    Check "Limitations", "Acknowledgments", "References". They are standard structures, so L1.
+    Check "Abstract". L1.
+    Everything is consistent.
+    Output generation. 
+    Structure check:
+    【当前页组确认提纲】（第1-12页）
+    (blank line)
+    1. [一级] Abstract (1:7)
+    ...
+    Matches perfectly. 
+    Ready. 
+    Output matches the response. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Let's verify the exact formatting of the example:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    My draft uses exactly this.
+    One detail: "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1. That's fine.
+    I will output now. 
+    All steps verified. Output matches requirements strictly. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I'll make sure the indentation uses exactly 2 spaces for level 2 and 4 spaces for level 3, as per standard markdown/text formatting.)*
+    *(Note 2: I will strip the `## ` and `### ` prefixes as instructed by "提取从序号或特定标题词开始，直到标题核心语义结束的部分" and examples like "3.2 预算安排".)*
+    *(Note 3: I will ensure no extra text is added.)*
+    All set. 
+    Output Generation. 
+    [Done]
+</think>
+
+【当前页组确认提纲】（第1-12页）
+
+1. [一级] Abstract (1:7)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Related Work (2:17)
+4. [一级] 3 Methodology (3:5)
+   4.1 [二级] 3.1 Problem Formulation (3:9)
+   4.2 [二级] 3.2 Adaptive Threshold Loss (3:13)
+   4.3 [二级] 3.3 Adaptive Multi-Threshold Loss (3:25)
+   4.4 [二级] 3.4 Adaptive Multi-Threshold Framework (4:15)
+5. [一级] 4 Experimental Settings (4:35)
+   5.1 [二级] 4.1 Datasets and Evaluation (4:37)
+   5.2 [二级] 4.2 Baselines (4:43)
+   5.3 [二级] 4.3 Implementation Details (4:47)
+6. [一级] 5 Main Results and Analysis (5:5)
+   6.1 [二级] 5.1 Different DocRE Models with AMTL (5:15)
+   6.2 [二级] 5.2 Different Loss Methods (5:26)
+      6.2.1 [三级] 5.3 Multiple Thresholds vs. Single Threshold (5:35)
+7. [一级] 6 Further Analysis (7:1)
+   7.1 [二级] 6.1 Analyzing the Long-Tail Problem (7:21)
+   7.2 [二级] 6.2 Analyzing the Label Space Expansion (7:27)
+   7.3 [二级] 6.3 Weakly Supervised Generalization Ability (7:47)
+   7.4 [二级] 6.4 Comparison with Plugin-based Methods (8:9)
+   7.5 [二级] 6.5 Analyzing Cost (8:15)
+      7.5.1 [三级] 6.6 AMTL Loss vs. HingeABL Loss on Different Models (8:33)
+   7.6 [二级] 6.7 Effect of Sub-label Space Number on Overall Threshold and Recall (9:17)
+   7.7 [二级] 6.8 Analyzing Hyperparameters (9:31)
+8. [一级] 7 Conclusion (9:35)
+9. [一级] Limitations (10:1)
+10. [一级] Acknowledgments (10:5)
+11. [一级] References (10:9)
+12. [一级] A Hyperparameter Analysis (11:31)
+    12.1 [二级] A.1 Analyzing Sub-label Space Segments (11:33)
+    12.2 [二级] A.2 Effect of  $ \lambda $ in AMTL (12:13)
+    12.3 [二级] A.3 Effect of Label Ordering in AMTL (12:17)
+13. [一级] B Detailed Description of the Datasets (12:31)

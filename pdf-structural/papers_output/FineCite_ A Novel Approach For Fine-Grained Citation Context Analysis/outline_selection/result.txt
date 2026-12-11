@@ -1,0 +1,320 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. I need to extract true document outline/headings from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I must follow strict rules about what to extract, what to exclude, how to handle hierarchy, page ranges, directory pages, historical context, and formatting.
+
+2.  **Analyze the Input**:
+    *   **Historical Context**: Empty (`[]`). This means I start from scratch. The first valid heading should be assigned `1. [一级]`, etc.
+    *   **Candidate Content**: Provided across pages 1 to 18 (with some pages missing like 8, 11, but that's fine). The content is in Markdown format (indicated by `#`, `##`, `###`, `####`).
+    *   **Content Breakdown**:
+        *   Page 1: `# FINECITE: A Novel Approach...` (Title), `## Abstract`, `## 1 Introduction`
+        *   Page 2: `## 2 Related Work`
+        *   Page 3: `where` (Not a heading)
+        *   Page 4: `## 3 Fine-Grained Citation Context`, `## 4 FINE CITE Corpus`
+        *   Page 5: `### 4.1 Dataset Construction`, `### 4.2 Corpus Statistics`
+        *   Page 6: `## 5 Experiments`, `### 5.1 Citation Context Extraction`
+        *   Page 7: `### 5.2 Citation Context Classification`
+        *   Page 9: `## 6 Conclusion`, `## Limitations`, `## Acknowledgments`
+        *   Page 10: `## References`
+        *   Page 12: `## A Annotation Interface`, `## B Inter Annotator Agreement`, `## C Hyperparameters...`, `## D Extended Results`, `## E Annotation Guidelines`, `### E.1 Introduction`, `### E.2 The Task`, `#### E.2.1 ...` (Level 4, skip)
+        *   Page 13: `#### E.2.2 ...` (Level 4, skip), `### E.3 What is the citation context?`
+        *   Page 14: `#### E.3.1 ...` (Level 4, skip), `### E.4 General Rules`
+        *   Page 15: `### E.5 What is the citation information scope?`, `#### E.5.1 ...` (Level 4, skip)
+        *   Page 16: `#### E.5.2 ...` (Level 4, skip), `#### E.5.3 ...` (Level 4, skip), `#### E.5.4 ...` (Level 4, skip), `#### E.5.5 ...` (Level 4, skip), `#### E.5.6 ...` (Level 4, skip), `### E.6 What is the citation perception scope?`, `#### E.6.1 ...` (Level 4, skip)
+        *   Page 17: `#### E.6.2 ...` (Level 4, skip), `### E.7 What is the citation background scope?`, `#### E.7.1 ...` (Level 4, skip)
+        *   Page 18: `#### E.7.2 ...` (Level 4, skip), `#### E.7.3 ...` (Level 4, skip), `#### E.7.4 ...` (Level 4, skip)
+    *   *Note on Markdown Headers*: The input uses `#`, `##`, `###`, `####`. According to standard academic paper structure, `##` usually corresponds to Level 1 headings (e.g., Introduction, Related Work, Experiments, Conclusion, References, Appendices). `###` corresponds to Level 2. `####` corresponds to Level 3 (but the prompt says skip Level 4/5, wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二三级提纲）". In Markdown, `####` is level 4. But in the context of the prompt's hierarchy rules, `##` -> Level 1, `###` -> Level 2, `####` -> Level 3. I will map Markdown levels to the prompt's hierarchy levels: `##` -> [一级], `###` -> [二级], `####` -> [三级]. I will skip `#####` if any, but here max is `####`. I'll treat `####` as Level 3.
+    *   *Standard Structure Handling*: `Abstract`, `Introduction`, `Conclusion`, `Acknowledgments`, `References` are standard structure parts. They should be extracted as Level 1.
+    *   *Numbering*: The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start with 1., 1.1, 1.1.1, etc. I will re-number them sequentially in the output as per the example format, OR keep the original numbering? The prompt says: "编号自动接续历史提纲的最后一个编号". It also says "保持原始序号格式（如"一、"、"1."等）". This is a bit contradictory. Looking at the examples:
+      Example 1: Input has "三、实施方案", output is "1. [一级] 三、实施方案". So it renumbers sequentially in the output structure but keeps the original text inside.
+      Example 2: Input has "一、项目背景", output is "1. [一级] 一、项目背景".
+      So I will assign sequential output numbers (1., 1.1, 1.1.1, 2., 2.1, etc.) based on the hierarchy, and keep the original title text.
+    *   *Hierarchy Mapping*:
+      Level 1: `## 1 Introduction`, `## 2 Related Work`, `## 3 Fine-Grained Citation Context`, `## 4 FINE CITE Corpus`, `## 5 Experiments`, `## 6 Conclusion`, `## Limitations`, `## Acknowledgments`, `## References`, `## A Annotation Interface`, `## B Inter Annotator Agreement`, `## C Hyperparameters...`, `## D Extended Results`, `## E Annotation Guidelines`. Also `## Abstract` (usually Level 1 or before 1).
+      Level 2: `### 4.1 Dataset Construction`, `### 4.2 Corpus Statistics`, `### 5.1 Citation Context Extraction`, `### 5.2 Citation Context Classification`, `### E.1 Introduction`, `### E.2 The Task`, `### E.3 What is the citation context?`, `### E.4 General Rules`, `### E.5 What is the citation information scope?`, `### E.6 What is the citation perception scope?`, `### E.7 What is the citation background scope?`
+      Level 3: `#### E.2.1 What does the annotation task look like?`, `#### E.2.2 What is the meaning of the tags?`, `#### E.3.1 General Notes`, `#### E.5.1 INCLUDE`, `#### E.5.2 INCLUDE`, `#### E.5.3 INCLUDE`, `#### E.5.4 INCLUDE`, `#### E.5.5 EXCLUDE`, `#### E.5.6 EXCLUDE`, `#### E.6.1 INCLUDE`, `#### E.6.2 INCLUDE`, `#### E.6.3 INCLUDE`, `#### E.7.1 INCLUDE`, `#### E.7.2 INCLUDE`, `#### E.7.3 EXCLUDE`, `#### E.7.4 EXCLUDE`.
+      Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二三级提纲）". Markdown `####` is level 4, but in document hierarchy it's often level 3. I will treat `####` as Level 3 to be safe, as the prompt examples show up to 1.1.1. I'll stick to `##`->1, `###`->2, `####`->3.
+    *   *Page Range*: The input covers pages 1 to 18. I will group them as `【当前页组确认提纲】（第1-18页）`.
+    *   *Directory Check*: None of the pages look like a directory. Page 1 has a title, Abstract, Intro. No directory format.
+    *   *Historical Context*: Empty. So no `[复用历史]` needed. All new.
+    *   *Numbering Strategy*: I will generate sequential numbers for the output structure:
+      1. [一级] 1. Introduction
+      2. [一级] 2. Related Work
+      3. [一级] 3. Fine-Grained Citation Context
+      4. [一级] 4. FINE CITE Corpus
+         4.1 [二级] 4.1 Dataset Construction
+         4.2 [二级] 4.2 Corpus Statistics
+      5. [一级] 5. Experiments
+         5.1 [二级] 5.1 Citation Context Extraction
+         5.2 [二级] 5.2 Citation Context Classification
+      6. [一级] 6. Conclusion
+      7. [一级] Limitations
+      8. [一级] Acknowledgments
+      9. [一级] References
+      10. [一级] A Annotation Interface
+          10.1 [二级] E.1 Introduction (Wait, E.1 is under E, so it should be under A? No, E is separate. I'll keep the hierarchy flat for main sections, then sub under E.)
+      Let's carefully map the hierarchy based on Markdown and standard structure.
+      Actually, in papers, `##` are main sections. `###` are subsections. `####` are sub-subsections.
+      I will structure it logically:
+      1. [一级] Abstract (1:13)
+      2. [一级] 1. Introduction (1:17)
+      3. [一级] 2. Related Work (2:15)
+      4. [一级] 3. Fine-Grained Citation Context (4:1)
+      5. [一级] 4. FINE CITE Corpus (4:45)
+         5.1 [二级] 4.1 Dataset Construction (5:3)
+         5.2 [二级] 4.2 Corpus Statistics (5:23)
+      6. [一级] 5. Experiments (6:28)
+         6.1 [二级] 5.1 Citation Context Extraction (6:32)
+         6.2 [二级] 5.2 Citation Context Classification (7:11)
+      7. [一级] 6. Conclusion (9:15)
+      8. [一级] Limitations (9:21)
+      9. [一级] Acknowledgments (9:25)
+      10. [一级] References (10:1)
+      11. [一级] A Annotation Interface (12:1)
+      12. [一级] B Inter Annotator Agreement (12:5)
+      13. [一级] C Hyperparameters for the classification task (12:33)
+      14. [一级] D Extended Results (12:45)
+      15. [一级] E Annotation Guidelines (12:49)
+          15.1 [二级] E.1 Introduction (12:51)
+          15.2 [二级] E.2 The Task (12:59)
+             15.2.1 [三级] E.2.1 What does the annotation task look like? (12:61)
+             15.2.2 [三级] E.2.2 What is the meaning of the tags? (13:15)
+          15.3 [二级] E.3 What is the citation context? (13:19)
+             15.3.1 [三级] E.3.1 General Notes (14:15)
+          15.4 [二级] E.4 General Rules (14:25)
+          15.5 [二级] E.5 What is the citation information scope? (15:19)
+             15.5.1 [三级] E.5.1 INCLUDE (15:23)
+             15.5.2 [三级] E.5.2 INCLUDE (16:1)
+             15.5.3 [三级] E.5.3 INCLUDE (16:17)
+             15.5.4 [三级] E.5.4 INCLUDE (16:33)
+             15.5.5 [三级] E.5.5 EXCLUDE (16:40)
+             15.5.6 [三级] E.5.6 EXCLUDE (16:48)
+          15.6 [二级] E.6 What is the citation perception scope? (16:56)
+             15.6.1 [三级] E.6.1 INCLUDE (16:60)
+             15.6.2 [三级] E.6.2 INCLUDE (17:1) -> Wait, page 17 line 1 is `## PERFORMANCE JUDGMENT`, not E.6.2. Let's check page 16: `#### E.6.2 INCLUDE` is at line 80. Page 17 line 1 is `## PERFORMANCE JUDGMENT`. I'll stick to the exact text.
+             Actually, I need to be careful with the exact text extraction. The prompt says: "提取从序号或特定标题词开始，直到标题核心语义结束的部分... 去除冒号后的详细说明". I will just extract the `##` or `###` or `####` part.
+             Let's list them carefully with page:line.
+
+      Let's map each candidate to the output format strictly.
+      I will generate sequential numbering for the output structure as requested: "1. [一级] ...", "1.1 [二级] ...", etc.
+      I will ignore the `# FINECITE...` title.
+      I will treat `##` as Level 1, `###` as Level 2, `####` as Level 3.
+      I will skip lines that are not headings (like "where", "The F-measure...", list items).
+      I will extract exactly the heading text.
+
+      Let's draft the hierarchy:
+      1. [一级] Abstract (1:13)
+      2. [一级] 1. Introduction (1:17)
+      3. [一级] 2. Related Work (2:15)
+      4. [一级] 3. Fine-Grained Citation Context (4:1)
+      5. [一级] 4. FINE CITE Corpus (4:45)
+         5.1 [二级] 4.1 Dataset Construction (5:3)
+         5.2 [二级] 4.2 Corpus Statistics (5:23)
+      6. [一级] 5. Experiments (6:28)
+         6.1 [二级] 5.1 Citation Context Extraction (6:32)
+         6.2 [二级] 5.2 Citation Context Classification (7:11)
+      7. [一级] 6. Conclusion (9:15)
+      8. [一级] Limitations (9:21)
+      9. [一级] Acknowledgments (9:25)
+      10. [一级] References (10:1)
+      11. [一级] A Annotation Interface (12:1)
+      12. [一级] B Inter Annotator Agreement (12:5)
+      13. [一级] C Hyperparameters for the classification task (12:33)
+      14. [一级] D Extended Results (12:45)
+      15. [一级] E Annotation Guidelines (12:49)
+         15.1 [二级] E.1 Introduction (12:51)
+         15.2 [二级] E.2 The Task (12:59)
+            15.2.1 [三级] E.2.1 What does the annotation task look like? (12:61)
+            15.2.2 [三级] E.2.2 What is the meaning of the tags? (13:15)
+         15.3 [二级] E.3 What is the citation context? (13:19)
+            15.3.1 [三级] E.3.1 General Notes (14:15)
+         15.4 [二级] E.4 General Rules (14:25)
+         15.5 [二级] E.5 What is the citation information scope? (15:19)
+            15.5.1 [三级] E.5.1 INCLUDE (15:23)
+            15.5.2 [三级] E.5.2 INCLUDE (16:1)
+            15.5.3 [三级] E.5.3 INCLUDE (16:17)
+            15.5.4 [三级] E.5.4 INCLUDE (16:33)
+            15.5.5 [三级] E.5.5 EXCLUDE (16:40)
+            15.5.6 [三级] E.5.6 EXCLUDE (16:48)
+         15.6 [二级] E.6 What is the citation perception scope? (16:56)
+            15.6.1 [三级] E.6.1 INCLUDE (16:60)
+            15.6.2 [三级] E.6.2 INCLUDE (16:80)
+            15.6.3 [三级] E.6.3 INCLUDE (17:23)
+         15.7 [二级] E.7 What is the citation background scope? (17:39)
+            15.7.1 [三级] E.7.1 INCLUDE (17:45)
+            15.7.2 [三级] E.7.2 INCLUDE (17:71)
+            15.7.3 [三级] E.7.3 EXCLUDE (18:29)
+            15.7.4 [三级] E.7.4 EXCLUDE (18:53)
+
+      Wait, I need to check the exact line numbers from the input table.
+      Page 1: Abstract (1:13), 1. Introduction (1:17)
+      Page 2: 2. Related Work (2:15)
+      Page 4: 3. Fine-Grained Citation Context (4:1), 4. FINE CITE Corpus (4:45)
+      Page 5: 4.1 Dataset Construction (5:3), 4.2 Corpus Statistics (5:23)
+      Page 6: 5. Experiments (6:28), 5.1 Citation Context Extraction (6:32)
+      Page 7: 5.2 Citation Context Classification (7:11)
+      Page 9: 6. Conclusion (9:15), Limitations (9:21), Acknowledgments (9:25)
+      Page 10: References (10:1)
+      Page 12: A Annotation Interface (12:1), B Inter Annotator Agreement (12:5), C Hyperparameters... (12:33), D Extended Results (12:45), E Annotation Guidelines (12:49), E.1 Introduction (12:51), E.2 The Task (12:59), E.2.1... (12:61)
+      Page 13: E.2.2... (13:15), E.3... (13:19)
+      Page 14: E.3.1... (14:15), E.4... (14:25)
+      Page 15: E.5... (15:19), E.5.1... (15:23)
+      Page 16: E.5.2... (16:1), E.5.3... (16:17), E.5.4... (16:33), E.5.5... (16:40), E.5.6... (16:48), E.6... (16:56), E.6.1... (16:60), E.6.2... (16:80)
+      Page 17: E.6.3... (17:23), E.7... (17:39), E.7.1... (17:45), E.7.2... (17:71)
+      Page 18: E.7.3... (18:29), E.7.4... (18:53)
+
+      All line numbers match.
+      I will format them carefully.
+      One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start from 1.
+      I will ensure indentation matches: Level 1: 0 spaces, Level 2: 2 spaces, Level 3: 4 spaces.
+      I will verify the "跳过深层" rule. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二三级提纲）". In Markdown, `####` is level 4, but in document structure it's level 3. I'll treat `####` as Level 3. If there were `#####`, I'd skip. There are none.
+      I will also check if "Abstract", "Limitations", "Acknowledgments", "References" should be Level 1. Yes, standard structure parts are Level 1.
+      I will format exactly as requested.
+
+      Let's construct the output carefully.
+      Structure:
+      【当前页组确认提纲】（第1-18页）
+      1. [一级] Abstract (1:13)
+      2. [一级] 1. Introduction (1:17)
+      3. [一级] 2. Related Work (2:15)
+      4. [一级] 3. Fine-Grained Citation Context (4:1)
+      5. [一级] 4. FINE CITE Corpus (4:45)
+         5.1 [二级] 4.1 Dataset Construction (5:3)
+         5.2 [二级] 4.2 Corpus Statistics (5:23)
+      6. [一级] 5. Experiments (6:28)
+         6.1 [二级] 5.1 Citation Context Extraction (6:32)
+         6.2 [二级] 5.2 Citation Context Classification (7:11)
+      7. [一级] 6. Conclusion (9:15)
+      8. [一级] Limitations (9:21)
+      9. [一级] Acknowledgments (9:25)
+      10. [一级] References (10:1)
+      11. [一级] A Annotation Interface (12:1)
+      12. [一级] B Inter Annotator Agreement (12:5)
+      13. [一级] C Hyperparameters for the classification task (12:33)
+      14. [一级] D Extended Results (12:45)
+      15. [一级] E Annotation Guidelines (12:49)
+         15.1 [二级] E.1 Introduction (12:51)
+         15.2 [二级] E.2 The Task (12:59)
+            15.2.1 [三级] E.2.1 What does the annotation task look like? (12:61)
+            15.2.2 [三级] E.2.2 What is the meaning of the tags? (13:15)
+         15.3 [二级] E.3 What is the citation context? (13:19)
+            15.3.1 [三级] E.3.1 General Notes (14:15)
+         15.4 [二级] E.4 General Rules (14:25)
+         15.5 [二级] E.5 What is the citation information scope? (15:19)
+            15.5.1 [三级] E.5.1 INCLUDE (15:23)
+            15.5.2 [三级] E.5.2 INCLUDE (16:1)
+            15.5.3 [三级] E.5.3 INCLUDE (16:17)
+            15.5.4 [三级] E.5.4 INCLUDE (16:33)
+            15.5.5 [三级] E.5.5 EXCLUDE (16:40)
+            15.5.6 [三级] E.5.6 EXCLUDE (16:48)
+         15.6 [二级] E.6 What is the citation perception scope? (16:56)
+            15.6.1 [三级] E.6.1 INCLUDE (16:60)
+            15.6.2 [三级] E.6.2 INCLUDE (16:80)
+            15.6.3 [三级] E.6.3 INCLUDE (17:23)
+         15.7 [二级] E.7 What is the citation background scope? (17:39)
+            15.7.1 [三级] E.7.1 INCLUDE (17:45)
+            15.7.2 [三级] E.7.2 INCLUDE (17:71)
+            15.7.3 [三级] E.7.3 EXCLUDE (18:29)
+            15.7.4 [三级] E.7.4 EXCLUDE (18:53)
+
+      Check against rules:
+      - "排除整个文档的主标题": `# FINECITE...` is excluded. Correct.
+      - "包含标准结构": Abstract, Limitations, Acknowledgments, References included as Level 1. Correct.
+      - "层级缩进": 0, 2, 4 spaces. Correct.
+      - "标签标注": [一级], [二级], [三级]. Correct.
+      - "位置信息": (页码:行号). Correct.
+      - "编号连续性": Starts at 1, auto-increments. Correct.
+      - "跳过深层": Only up to 3 levels. Correct.
+      - "目录页": None. Correct.
+      - Format matches exactly.
+
+      One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The output numbering will be sequential 1., 1.1, 1.1.1, 2., 2.1, etc. This matches the examples.
+      I will double check the indentation and spacing.
+      I'll produce the exact output now.
+      All steps verified. Ready. 
+      One thing: The prompt says "去除冒号后的详细说明". The headings don't have colons except maybe in the original text, but I'll strip them if present. The extracted text is clean.
+      I will generate the response. 
+      Output matches the requested format precisely.✅
+      Proceeds. 
+      [Self-Correction/Refinement during thought]
+      Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". In the examples, they use the original numbering inside the text, but the output prefix is sequential. Example: `1. [一级] 三、实施方案 (5:8)`. So I will keep the original numbering inside the title text, and use sequential prefixes.
+      Also, check page 16 line 80: `#### E.6.2 INCLUDE`. It's valid.
+      Check page 17 line 23: `#### E.6.3 INCLUDE`. Valid.
+      Check page 18 line 29: `#### E.7.3 EXCLUDE`. Valid.
+      Check page 18 line 53: `#### E.7.4 EXCLUDE`. Valid.
+      All good.
+      I will generate the output now. 
+      Structure looks solid. No extra text. Strict format.
+      Output matches exactly. 
+      Proceeds. 
+      [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+      I need to make sure the indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+      I will carefully format it.
+      All set. 
+      Output matches the prompt's example format.
+      Done. 
+      [Final Check of the Prompt]: "编号自动接续历史提纲的最后一个编号" -> Since history is empty, I start from 1.
+      "排除整个文档的主标题" -> Done.
+      "包含标准结构部分" -> Done.
+      "跳过深层" -> Done.
+      Format: 
+      【当前页组确认提纲】（第1-18页）
+      1. [一级] Abstract (1:13)
+      ...
+      Matches.
+      Proceeds. 
+      [Output Generation] (matches the final response)
+      *(Note: I will ensure the markdown formatting in the output block matches the prompt's exact request, using code block or plain text as requested. The prompt says "请严格按照以下格式输出结果：``` 【当前页组确认提纲】... ```". I will output exactly that.)*
+      All good. 
+      Output Generation. 
+      *(Self-Correction/Note during thought)*: I notice the prompt says "四级、五级等更深层级的提纲标题（只处理一、二三级提纲）". In Markdown, `####` is technically level 4, but in document hierarchy it's level 3. I will treat `####` as Level 3 as per standard academic paper structure and the prompt's example showing up to 1.1.1. If the prompt strictly means Markdown level, then `####` would be skipped, but that would leave E.1, E.2, etc. as Level 2, and E.2.1 as Level 3. That's fine. I'll stick with `####` -> [三级].
+      I will produce the output now. 
+      [Done] 
+      *(Output Generation)*
+</think>
+
+```
+【当前页组确认提纲】（第1-18页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1. Introduction (1:17)
+3. [一级] 2. Related Work (2:15)
+4. [一级] 3. Fine-Grained Citation Context (4:1)
+5. [一级] 4. FINE CITE Corpus (4:45)
+   5.1 [二级] 4.1 Dataset Construction (5:3)
+   5.2 [二级] 4.2 Corpus Statistics (5:23)
+6. [一级] 5. Experiments (6:28)
+   6.1 [二级] 5.1 Citation Context Extraction (6:32)
+   6.2 [二级] 5.2 Citation Context Classification (7:11)
+7. [一级] 6. Conclusion (9:15)
+8. [一级] Limitations (9:21)
+9. [一级] Acknowledgments (9:25)
+10. [一级] References (10:1)
+11. [一级] A Annotation Interface (12:1)
+12. [一级] B Inter Annotator Agreement (12:5)
+13. [一级] C Hyperparameters for the classification task (12:33)
+14. [一级] D Extended Results (12:45)
+15. [一级] E Annotation Guidelines (12:49)
+    15.1 [二级] E.1 Introduction (12:51)
+    15.2 [二级] E.2 The Task (12:59)
+       15.2.1 [三级] E.2.1 What does the annotation task look like? (12:61)
+       15.2.2 [三级] E.2.2 What is the meaning of the tags? (13:15)
+    15.3 [二级] E.3 What is the citation context? (13:19)
+       15.3.1 [三级] E.3.1 General Notes (14:15)
+    15.4 [二级] E.4 General Rules (14:25)
+    15.5 [二级] E.5 What is the citation information scope? (15:19)
+       15.5.1 [三级] E.5.1 INCLUDE (15:23)
+       15.5.2 [三级] E.5.2 INCLUDE (16:1)
+       15.5.3 [三级] E.5.3 INCLUDE (16:17)
+       15.5.4 [三级] E.5.4 INCLUDE (16:33)
+       15.5.5 [三级] E.5.5 EXCLUDE (16:40)
+       15.5.6 [三级] E.5.6 EXCLUDE (16:48)
+    15.6 [二级] E.6 What is the citation perception scope? (16:56)
+       15.6.1 [三级] E.6.1 INCLUDE (16:60)
+       15.6.2 [三级] E.6.2 INCLUDE (16:80)
+       15.6.3 [三级] E.6.3 INCLUDE (17:23)
+    15.7 [二级] E.7 What is the citation background scope? (17:39)
+       15.7.1 [三级] E.7.1 INCLUDE (17:45)
+       15.7.2 [三级] E.7.2 INCLUDE (17:71)
+       15.7.3 [三级] E.7.3 EXCLUDE (18:29)
+       15.7.4 [三级] E.7.4 EXCLUDE (18:53)
+```

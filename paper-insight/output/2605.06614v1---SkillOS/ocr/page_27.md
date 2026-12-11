@@ -1,0 +1,19 @@
+##### B.3.2. Baselines
+
+We compare SKILLOS against five representative baselines that span memory-free agents, recent memory-augmented methods, and two internal variants of our own framework. All baselines share the same frozen Agent Executor and are evaluated under identical task suites, retrieval budgets, and decoding settings to isolate the contribution of the memory mechanism.
+
+(i) No Memory. A memory-free baseline in which the Agent Executor solves each task independently, without access to any external memory or cross-task knowledge transfer. Each episode begins from a blank state, and no information is retained across tasks. This baseline establishes a lower bound and isolates the contribution of any form of accumulated experience.
+
+(ii) ReasoningBank (Ouyang et al., 2026). A recent memory-augmented method that distills reusable reasoning insights from past trajectories and stores them as a searchable bank for future tasks. At inference time, relevant insights are retrieved and injected into the executor's context to guide reasoning. ReasoningBank represents the class of experience-distillation approaches, which emphasize the content of stored knowledge but rely on fixed, heuristic policies for deciding what to write or discard.
+
+(iii) MemP (Fang et al., 2025b). A procedural-memory method that induces reusable procedures from agent experience and applies advanced memory-management strategies — including consolidation, forgetting, and re-indexing — to maintain the memory store over time. MemP represents the class of rule-based memory management approaches, which feature more sophisticated maintenance policies than ReasoningBank but still prescribe curation decisions through hand-designed heuristics rather than learning them from downstream task feedback.
+
+(iv) SKILLOS-base. A variant of our framework in which the Skill Curator is instantiated with the same open-source backbone as SKILLOS but without any RL fine-tuning, while all other components remain identical to SKILLOS. This baseline serves two purposes: (a) it provides a lower-bound reference point that reflects the intrinsic prompting-based curation ability of the open-source backbone prior to optimization, and (b) it isolates the contribution of our GRPO-based training, since SKILLOS-base shares exactly the same model architecture, prompting template, and memory interface as SKILLOS but forgoes end-to-end optimization against task performance.
+
+(v) SKILLOS-gemini. A variant of our framework in which the Skill Curator is instantiated with Gemini-2.5-Pro instead of a trained open-source model, while all other components remain identical to SKILLOS. This baseline serves two purposes: (a) it provides a strong closed-source reference point for the upper bound of prompting-based curation, and (b) it isolates the effect of our GRPO-based training, since SKILLOS-gemini shares the same prompting template and memory interface as SKILLOS but forgoes RL optimization against task performance.
+
+Together, these baselines cover the main design axes along which memory-augmented agents differ from SKILLOS: whether memory exists at all (i), how stored knowledge is represented (ii vs. iii), and whether curation decisions are prescribed by heuristics or learned from task feedback (ii and iii vs. SKILLOS), as well as whether the curator itself benefits from RL optimization (iv and v vs. SKILLOS).
+
+##### B.3.3. Evaluation Metrics
+
+We evaluate SKILLOS and all baselines along two complementary axes — task effectiveness and action efficiency — using metrics tailored to each benchmark. Across all benchmarks and methods, every configuration is run with three independent random seeds; we report the mean across seeds, with one standard deviation shown as a subscript (e.g.,  $ 85.7_{\pm 1.6} $). Within each backbone block of

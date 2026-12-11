@@ -1,0 +1,517 @@
+# 任务描述
+你是一个专业的文档分析助手，负责从OCR提取的文本中识别真正的文档提纲内容，并确定其层级关系。这是一个**提取任务**，你需要从给定的候选内容中提取出真正属于提纲的标题部分，并按照指定格式输出。
+
+# 提纲判断标准
+## 1. 典型的提纲标题形式
+以下形式的内容**可能**属于提纲：
+- 以数字序号开头：如"1."、"2、"、"3．"、"1.1"、"1.1.1"
+- 以中文数字序号开头：如"一、"、"二、"、"（一）"、"（二）"、"第一章"、"第一节"
+- 以字母序号开头：如"A."、"B、"、"（A）"、"（B）"
+- 以特定词语开头：如"附录"、"附表"、"附件"、"附则"、"摘要"、"Abstract"、"引言"、"结论"、"参考文献"、"致谢"等文档标准结构部分
+- 带有明显的层级标记：如"§1"、"§2"、"第1条"、"第2条"
+
+## 2. 提纲内容特征
+- 提纲标题通常较短（一般不超过50个字符）
+- 提纲标题后通常有换行或明显的内容分隔
+- 提纲标题往往概括性较强，而不是具体的论述内容
+- **排除整个文档的主标题**（如论文标题、报告标题、文件名称等）
+- **包含文档的标准结构部分**（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）
+
+## 3. 需要排除的非提纲内容
+以下情况**不应**作为提纲提取：
+- 整个文档的主标题、论文标题、报告标题、文件名称等
+- 虽然以序号开头，但实际上是正文内容（如"1. 我们知道，在历史上..."）
+- 序号后跟着详细说明或冒号后的具体内容（只提取提纲标题部分，去除后续说明）
+- 目录页内容（当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面）
+- 页眉、页脚、页码等非正文内容
+- 表格内的序号内容（除非整个表格是提纲列表）
+- 四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）
+
+## 4. 提取规则
+- **提取完整标题**：提取从序号或特定标题词开始，直到标题核心语义结束的部分
+  - 如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）
+  - 如果以"附录"、"附件"、"摘要"等特定词语开头，包含该词语及后续标题（如"附录A：数据表格"提取为"附录A"）
+  - **对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身**（如"摘要"、"Abstract"）
+  - 去除冒号后的详细说明、页码标记等非标题内容
+  - 保持原始格式，不修改序号样式
+- **示例**：
+  - 输入："2. 项目背景：本项目旨在..." → 提取："2. 项目背景"
+  - 输入："附录A：数据表格" → 提取："附录A"
+  - 输入："致谢" → 提取："致谢"
+  - 输入："3.2 预算安排（单位：万元）" → 提取："3.2 预算安排"
+  - 输入："《XX项目可行性研究报告》" → 排除：这是文档标题
+  - 输入："基于深度学习的图像识别算法研究" → 排除：这是论文标题
+  - **输入："摘要" → 提取："摘要"**
+  - **输入："Abstract: This paper proposes..." → 提取："Abstract"**
+- 保持原始序号格式（如"一、"、"1."等）
+- 去除开头多余的空白字符
+
+# 任务要求
+## 核心任务
+1. **结合上下文筛选**：基于历史提纲的层级结构，分析当前候选提纲中真正属于文档提纲的内容
+2. **确定层级关系**：为每个确认的提纲内容分配正确的层级（一级、二级、三级）
+3. **保持连续性**：确保提纲编号与历史提纲自然衔接，维持文档整体结构的连贯性
+4. **复用历史提纲**：当当前候选页面只出现二级或三级提纲时，需要复用历史上下文中的上级提纲，使输出结构完整
+5. **跳过深层提纲**：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲
+
+## 具体步骤
+1. **逐页判断是否为目录页**：
+   - 对输入的每一页，检查是否包含"目录"字样，且内容呈现"标题+页码"格式（如"第一章 引言 ...... 5"）
+   - 如果某页被判定为目录页，则**仅跳过该页**，不参与提纲提取
+   - 其他非目录页仍按正常流程处理
+
+2. **理解历史结构**：分析历史提纲的当前状态，了解文档已建立的层级框架
+
+3. **筛选候选内容**：从当前候选提纲中排除以下内容：
+   - **整个文档的主标题、论文标题、报告标题等**
+   - 非提纲的正文内容
+   - 误匹配的标题行
+   - 过长或过短的无效行
+   - 目录页内容
+   - 四级及更深的提纲标题
+
+4. **提取提纲标题**：对于确认的提纲内容，提取从序号或特定标题词开始到标题核心语义结束的部分：
+   - 如果有序号，保留完整序号和标题短语
+   - 如果无序号但以特定词语开头（如"摘要"、"Abstract"、"参考文献"等），保留该词语作为标题
+   - **对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取**
+   - 去除冒号后的详细说明
+   - 去除后续的页码标记
+   - 保留完整的原始格式
+
+5. **层级判断**：根据以下线索判断层级：
+   - 序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）
+   - 内容长度和特征
+   - 与历史提纲的上下文关系
+   - 页面位置和行号信息
+   - **注意：文档标准结构部分（摘要、引言、结论等）通常为一级提纲**
+
+6. **复用历史提纲**：
+   - 如果当前候选页面只出现二级或三级提纲，而没有对应的一级提纲
+   - 需要复用历史上下文中的上级提纲来保持结构完整
+   - 在输出中包含这些复用的历史提纲
+
+# 输出格式要求
+请严格按照以下格式输出结果：
+```
+【当前页组确认提纲】（第X-Y页）
+（注：第A页、第B页为目录页，已跳过）
+
+1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+   1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+      1.1.1 [三级] 详细标题内容 (页码:行号)
+      1.1.2 [三级] 详细标题内容 (页码:行号)
+   1.2 [二级] 子标题内容 (页码:行号)
+
+2. [一级] 提纲标题内容 (页码:行号)
+   2.1 [二级] 子标题内容 (页码:行号)
+      2.1.1 [三级] 详细标题内容 (页码:行号)
+```
+
+## 输出说明
+1. **页组范围**：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）
+2. **目录页标注**：若存在目录页，在第二行以"（注：第X页为目录页，已跳过）"形式说明；若无目录页，则省略此行
+3. **层级缩进**：使用缩进表示层级关系（一级无缩进，二级缩进2空格，三级缩进4空格）
+4. **标签标注**：每个提纲前用`[一级]`、`[二级]`、`[三级]`明确标注层级
+5. **位置信息**：每个提纲后跟`(页码:行号)`格式的位置信息
+6. **编号连续性**：编号自动接续历史提纲的最后一个编号
+7. **内容提取**：只输出提纲标题部分，去除后续的详细说明
+8. **复用标记**：复用的历史提纲需要标记`[复用历史]`
+9. **跳过深层**：四级、五级等深层提纲直接跳过，不提取
+10. **完整标题保留**：对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。
+
+## 特殊情况处理
+1. **整组均为目录页**：如果当前页组所有页面均为目录页，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   本页组均为目录页，跳过提纲提取。
+   ```
+
+2. **无新提纲内容**：如果当前页组中非目录页未发现新的提纲内容，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   （注：第A页为目录页，已跳过）
+   本页组未发现新的提纲内容。
+   ```
+   （若无目录页，则省略注释行）
+
+3. **复用历史**：如果当前只有二级或三级提纲，需要复用历史一级提纲：
+   ```
+   1. [一级] 项目概况 (1:10) [复用历史]
+      1.1 [二级] 项目背景 (5:12)
+   ```
+
+4. **提取示例**：
+   - 输入候选："2. 项目背景：本项目旨在解决..."
+   - 输出格式："2. 项目背景"
+   - 不保留冒号及后续内容
+
+5. **跳过深层**：遇到四级提纲如"1.1.1.1"或五级提纲如"(1)"等，直接跳过
+
+6. **排除主标题**：遇到整个文档的主标题、论文标题等，直接排除，不提取为提纲
+
+7. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+# 示例输出
+## 示例1：单页输入（非目录）
+```
+【当前页组确认提纲】（第5-5页）
+
+1. [一级] 三、实施方案 (5:8)
+   1.1 [二级] 3.1 实施步骤 (5:12)
+      1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+```
+
+## 示例2：含部分目录页（多页）
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、项目背景 (2:5)
+   1.1 [二级] （一）政策依据 (2:12)
+      1.1.1 [三级] 1.国家层面 (2:18)
+      1.1.2 [三级] 2.地方层面 (3:2)
+```
+
+## 示例3：整组为目录页
+```
+【当前页组确认提纲】（第1-1页）
+本页组均为目录页，跳过提纲提取。
+```
+
+## 示例4：复用历史提纲
+```
+【当前页组确认提纲】（第8-9页）
+
+1. [一级] 二、项目背景与意义 (5:12) [复用历史]
+   1.3 [二级] （三）市场分析 (8:5)
+      1.3.1 [三级] 1.市场规模 (8:15)
+      1.3.2 [三级] 2.竞争格局 (9:3)
+```
+
+## 示例5：跳过深层提纲
+```
+【当前页组确认提纲】（第10-11页）
+
+2. [一级] 三、实施方案 (6:22) [复用历史]
+   2.2 [二级] 3.2 预算安排 (10:8)
+      2.2.1 [三级] 3.2.1 设备费用 (10:15)
+      （跳过四级提纲：3.2.1.1 详细设备清单）
+      2.2.2 [三级] 3.2.2 人力成本 (11:5)
+```
+
+## 示例6：无序号提纲
+```
+【当前页组确认提纲】（第12-12页）
+
+1. [一级] 参考文献 (12:3)
+```
+
+## 示例7：排除文档主标题
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、引言 (2:5)
+   1.1 [二级] （一）研究背景 (2:10)
+```
+（假设第1行是"《XX项目可行性研究报告》"，已排除）
+
+## 示例8：包含摘要
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] 摘要 (2:3)
+2. [一级] 引言 (2:12)
+```
+
+## 示例9：英文摘要
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] Abstract (2:3)
+2. [一级] Introduction (2:12)
+```
+
+# 注意事项
+1. **保守筛选**：宁可漏选不要误选，确保提纲内容的准确性
+2. **上下文依赖**：充分利用历史提纲信息，避免孤立判断当前页内容
+3. **位置保持**：严格保留每个提纲的原始位置信息，便于后续内容归属
+4. **格式严格**：请务必按照指定格式输出，不要添加额外解释或说明
+5. **目录识别**：注意识别并跳过目录页
+6. **提取精简**：只提取提纲标题部分，去除后续详细说明
+7. **复用历史**：当需要时正确复用历史上级提纲
+8. **层级限制**：只处理一、二、三级提纲，跳过更深层级
+9. **完整保留**：对于有序号的提纲，必须完整保留序号和标题文本；对于无序号但以特定词语开头的提纲，也需完整保留
+10. **排除主标题**：注意识别并排除整个文档的主标题、论文标题等，避免将其误认为一级提纲
+11. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+现在请开始分析，输出结果请严格遵循上述格式要求。
+
+# 输入信息
+## 第一部分：历史上下文提纲（已确认的）
+以下是之前页面已经确认的提纲结构，请作为当前分析的参考：
+
+```
+
+```
+
+## 第二部分：当前候选提纲（单页或多页）
+以下是当前处理页面的候选提纲内容，通过启发式规则初步识别得到：
+```
+第1页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 1 | 1 | # PolyNarrative: A Multilingual, Multilabel, Multi-domain Dataset for Narrative Extraction from News Articles |
+| 1 | 17 | nnikon@aueb.gr, jpiskorski@gmail.com |
+| 1 | 19 | ## Abstract |
+| 1 | 23 | ## 1 Introduction |
+
+第2页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 2 | 9 | Our contributions are as follows: |
+| 2 | 19 | ## 2 Related Work |
+| 2 | 21 | ### 2.1 Narratives in News |
+
+第3页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 3 | 9 | ### 2.2 Automatic Narrative Detection |
+| 3 | 19 | ### 2.3 Narrative Taxonomies |
+| 3 | 23 | ## 3 Task Description |
+
+第4页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 4 | 5 | ### 3.1 Domains |
+| 4 | 9 | ### 3.2 Taxonomies |
+| 4 | 23 | ## 4 The PolyNarrative Dataset |
+| 4 | 25 | ### 4.1 Data Acquisition |
+
+第5页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 5 | 3 | 1. We created keyword-based queries for the two domains in all the languages, and used them to retrieve a large number of articles from the news article index of our in-house tool. For the URW domain, we included documents from 2021 to 2024. For the CC domain, the documents ranged from 2015 to 2024. |
+| 5 | 5 | 2. To assess the relevance of the resulting articles, we formulated another set of key phrases, corresponding to the (sub-)Narratives of the taxonomies (e.g., “Ukraine is corrupt”, “Science is debunked”) or other aspects we wished to emphasize or de-emphasize. We then used bart-large-mnli $ ^{3} $ to perform zero-shot classification with the title and the first 300 characters of each article, resulting in a classification score per article and key phrase. |
+| 5 | 7 | 3. We used an XLM-RoBERTa-based  $ {}^{4} $ multilabel classifier, trained on the Persuasion Techniques dataset (Piskorski et al., 2023a,b), and used the approach of Nikolaidis et al. (2024) to produce Persuasiveness Score metrics per article. For the CC domain, we also used a climate change denial classifier, based on the work of Coan et al. (2021), to further filter and reduce the number of articles to review. |
+| 5 | 9 | 4. We used a linear combination of the resulting scores (relevance score per key phrase, Persuasiveness Score metrics and the score from the climate change denial classifier) to automatically rank articles from most to least likely to contain relevant (sub-)Narratives. |
+| 5 | 13 | ### 4.2 Data Annotation |
+
+第6页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 6 | 3 | ### 4.3 Dataset Statistics |
+| 6 | 11 | ### 4.4 Dataset Quality |
+
+第7页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 7 | 11 | ## 5 Experiments and Evaluation |
+| 7 | 13 | ### 5.1 Experimental Setup |
+| 7 | 37 | - Llama3.1-70b-guidelines-labels: |
+
+第8页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 8 | 11 | ### 5.2 Experimental Results |
+| 8 | 25 | ## 6 Conclusion and Future work |
+
+第9页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 9 | 9 | ## 7 Ethics Policy |
+| 9 | 25 | ## 8 Limitations |
+
+第10页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 10 | 5 | ## Acknowledgements |
+| 10 | 13 | ## 9 References |
+| 10 | 15 | ## References |
+
+第13页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 13 | 5 | ## A Taxonomies |
+| 13 | 9 | ### A.1 Ukraine-Russia War (URW) |
+| 13 | 11 | 1. Blaming the war on others rather than the invader: statements attributing responsibility or fault to entities other than Russia in the context of Russia’s invasion of Ukraine. |
+| 13 | 17 | Sub-Narratives: |
+| 13 | 19 | (a) Ukraine is the aggressor: Statements that shift the responsibility of the aggression to Ukraine instead of Russia and portray Ukraine as the attacker. |
+| 13 | 23 | (b) The West are the aggressors: Statements that shift the responsibility for the conflict and escalation to the Western block. |
+| 13 | 27 | 2. Discrediting Ukraine: Statements that undermine the legitimacy, actions, or intentions of Ukraine or Ukrainians as a nation. |
+| 13 | 35 | ## Sub-Narratives: |
+| 13 | 37 | (a) Rewriting Ukraine’s history: Statements that aim to reestablish history of Ukrainian nation in a way that discredits its reputation. |
+| 13 | 41 | (b) Discrediting Ukrainian nation and society: Statements that aggressively undermine the legitimacy and reputability of Ukrainian ethnicity and people |
+
+第14页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 14 | 1 | (c) Discrediting Ukrainian military: Statements that aim to undermine the capabilities, professionalism or effectiveness of the Ukrainian armed forces. |
+| 14 | 3 | (d) Discrediting Ukrainian government and officials and policies: Statements that seek to delegitimize the Ukrainian government, its leaders, and its policies, portraying them as corrupt or incompetent. |
+| 14 | 5 | (e) Ukraine is a puppet of the West: Claims that Ukraine is controlled or heavily influenced by Western powers, particularly the United States and European Union. |
+| 14 | 7 | (f) Ukraine is a hub for criminal activities: Allegations that Ukraine is a center for illegal activities such as human trafficking, drug smuggling, or organized crime |
+| 14 | 9 | (g) Ukraine is associated with nazism: Accusations that Ukrainian society or government has ties to or sympathies with Nazi ideology, often referencing historical events or extremist groups. |
+| 14 | 11 | (h) Situation in Ukraine is hopeless: Statements that portray Ukraine as having no viable perspectives or no potential positive future. |
+| 14 | 15 | 3. Russia is the Victim: Statements that portray Russia as being unfairly targeted or victimized. |
+| 14 | 23 | ## Sub-Narratives: |
+| 14 | 25 | (a) The West is russophobic: Statements that claim that the negative reaction to Russia’s actions are because of the negative perspective of western countries instead of Russia’s own actions. |
+| 14 | 27 | at their mistakes." |
+| 14 | 37 | (b) Russia actions in Ukraine are only self-defence: Statements that justify Russia’s action solely as legitimate self-defence and not a deliberate action. |
+| 14 | 41 | (c) UA is anti-RU extremists: Statements claiming that Ukraine is comprised of extremist elements that are vehemently opposed to Russia. |
+| 14 | 43 | 4. Praise of Russia: Statements that positively highlight Russia’s actions, policies, or character |
+| 14 | 51 | ## Sub-Narratives: |
+| 14 | 53 | (a) Praise of Russian military might: Statements that positively highlight Russia’s military institutions, equipment and scale. |
+| 14 | 57 | (b) Praise of Russian President Vladimir Putin: Statements that present Vladimir Putin positively, including his personal and leadership qualities. |
+| 14 | 61 | (c) Russia is a guarantor of peace and prosperity: Statements that portray Russia solely in a positive manner, emphasising their potential to provide peace and prosperity to those that cooperate. |
+
+第15页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 15 | 1 | (d) Russia has international support from a number of countries and people: Statements that emphasise the popularity and acceptance of Russia in the international stage. |
+| 15 | 5 | (e) Russian invasion has strong national support: Statements that emphasise the popularity and acceptance of the invasion inside Russia and on Russian-speaking populations. |
+| 15 | 9 | 5. Overpraising the West: Statements that excessively and unduly laud or extol the virtues, accomplishments, and moral superiority of Western countries, particularly in the context of international relations and military. |
+| 15 | 11 | ## Sub-Narratives: |
+| 15 | 13 | (a) NATO will destroy Russia: Statements that suggest or claim that the North Atlantic Treaty Organization (NATO) and its allies are capable or already in the process of eradicating Russia. |
+| 15 | 15 | (b) The West belongs in the right side of history: Statements that portray Western nations and their actions as morally superior and aligned with progress and justice and possess moral superiority. |
+| 15 | 17 | (c) The West has the strongest international support: Statements that emphasize or claim widespread backing for Western policies and actions from the international community, potentially downplaying opposition or criticism. |
+| 15 | 19 | 6. Speculating war outcomes: Statements that predict or make assumptions about the potential results or consequences of a conflict |
+| 15 | 21 | (a) Russian army is collapsing: Statements that suggest or claim that the Russian military is experiencing a significant decline in its effectiveness, strength, or morale. |
+| 15 | 23 | ## Sub-Narratives: |
+| 15 | 25 | (b) Russian army will lose all the occupied territories: Speculative statements that predict or assume the potential outcomes of the conflict, specifically regarding the possibility of the Russian military losing control of all the territories it currently occupies. |
+| 15 | 27 | (c) Ukrainian army is collapsing: Statements that suggest or claim that the Ukrainian military is experiencing a significant decline in its effectiveness, strength, or morale. |
+| 15 | 29 | 7. Discrediting the West, Diplomacy: Statements that criticize the Western countries, or international diplomatic efforts. |
+| 15 | 33 | eign policy.” |
+| 15 | 39 | ## Sub-Narratives: |
+| 15 | 41 | (a) The EU is divided: Statements that present the EU as a set of divided entities and interests, usually unable to take actions. |
+| 15 | 45 | (b) The West is weak: Statements presenting the West overall as a non-potent group of countries (that is not as powerful as it used to be). |
+| 15 | 49 | (c) The West is overreacting: Statements that claim that the West and its institutions are reacting to Russia’s actions in a disproportionate manner. |
+| 15 | 53 | (d) The West does not care about Ukraine, only about its interests: Statements that claim that the West is only interested in Ukraine for its own benefits, disregard- |
+
+第16页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 16 | 1 | ing the country's fate. |
+| 16 | 7 | (e) Diplomacy does/will not work: Statements discrediting the potential of ongoing or potential diplomatic efforts. |
+| 16 | 11 | (f) West is tired of Ukraine: Claims that Western countries, particularly the United States and European nations, are becoming fatigued or disinterested in supporting Ukraine and its efforts. |
+| 16 | 13 | 8. Negative Consequences for the West: Statements that highlight or predict adverse outcomes for Western countries and their interests. |
+| 16 | 19 | ## Sub-Narratives: |
+| 16 | 21 | (a) Sanctions imposed by Western countries will backfire: Statements that catastrophize on the possible negative effects for Western sanctions of Russia. |
+| 16 | 25 | (b) The conflict will increase the Ukrainian refugee flows to Europe: Statements that catastrophize on the possible refugee outflows due to the conflict. |
+| 16 | 29 | 9. Distrust towards Media: Statements that question the reliability or integrity of media organizations. |
+| 16 | 37 | ## Sub-Narratives: |
+| 16 | 39 | (a) Western media is an instrument of propaganda: Statements that discredit the media institutions of the West and claim that they are instruments of propaganda. Example: "... but you wouldn't hear this on a western channel, only the party line from State Department." |
+| 16 | 41 | (b) Ukrainian media cannot be trusted: Statements that discredit the media institutions of the Ukraine and claim that they should not be trusted for reporting on the war. |
+| 16 | 45 | 10. Amplifying war-related fears: Statements that evoke fear or anxiety about potential threats, dangers or reactions. |
+| 16 | 51 | Example: “Nuclear war is imminent” |
+| 16 | 53 | ## Sub-Narratives: |
+| 16 | 55 | (a) By continuing the war we risk WWIII: Statements that warn against upsetting Russia’s and its leadership, evoking fear of causing WW3. |
+| 16 | 59 | (b) Russia will also attack other countries: Statements that claim that it is imminent that Russia will attack other countries. Example: "... and be sure, Ukraine is the first not the last country to be invaded. Others will follow." |
+| 16 | 61 | (c) There is a real possibility that nuclear weapons will be employed: Statements that evoke fear or anxiety about the use of nuclear weapons. |
+
+第17页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 17 | 1 | (d) NATO should/will directly intervene: Statements that suggest or claim that the North Atlantic Treaty Organization (NATO) ought to or will take direct military action in a conflict, potentially implying a shift in policy or strategy. |
+| 17 | 3 | 11. Hidden plots by secret schemes of powerful groups: Statements that suggest hidden plots or secretive actions by powerful groups related to the war. |
+| 17 | 9 | ### A.2 Climate Change (CC) |
+| 17 | 11 | 1. Criticism of climate policies: Statements that question the effectiveness, economic impact, or motives behind climate policies. |
+| 17 | 13 | Sub-Narratives: |
+| 17 | 15 | (a) Climate policies are ineffective: Statements suggesting that climate policies fail to achieve their intended environmental goals. |
+| 17 | 17 | (b) Climate policies have negative impact on the economy: Statements claiming that climate policies lead to negative economic outcomes. |
+| 17 | 19 | (c) Climate policies are only for profit: Statements that argue climate policies are driven by financial or corporate gain rather than genuine environmental concerns. |
+| 17 | 21 | 2. Criticism of institutions and authorities: Statements that challenge the competence, integrity, or intentions of various institutions and authorities in relation to climate change. |
+| 17 | 23 | ## Sub-Narratives: |
+| 17 | 25 | (a) Criticism of the EU: Statements that express disapproval or distrust of the EU’s role or approach to climate change or the EU in general. |
+| 17 | 27 | (b) Criticism of international entities: Statements that criticize the role and influence of international entities on climate policy. |
+| 17 | 29 | (c) Criticism of national governments: Statements that disapprove of the ways national governments handle climate change. |
+| 17 | 33 | (d) Criticism of political organizations and figures: Statements that discredit political organizations and figures in the context of climate change debate. |
+| 17 | 35 | 3. Climate change is beneficial: Statements that present arguments that support that changes in climate can have positive effects as well. |
+| 17 | 37 | Sub-Narratives: |
+| 17 | 39 | (a) CO2 is beneficial: Statements suggesting that increased CO2 levels have positive impacts on the environment. |
+| 17 | 41 | (b) Temperature increase is beneficial: Statements claiming that rising global temperatures can have positive effects. |
+| 17 | 43 | 4. Downplaying climate change: Statements that minimize the significance or impact of climate change. |
+| 17 | 45 | Sub-Narratives: |
+| 17 | 47 | (a) Climate cycles are natural: Statements suggesting that climate change is a natural and cyclical occurrence. |
+| 17 | 49 | (b) Weather suggests the trend is global cooling: Statements using local or short-term weather patterns to argue against global warming. |
+| 17 | 51 | (c) Temperature increase does not have significant impact: Statements claiming that the increase in temperature is not going to have any noticeable effect in nature. |
+| 17 | 53 | (d) CO2 concentrations are too small to have an impact: Statements claiming that the concentrations of CO2 will have a negligible effect. |
+| 17 | 55 | (e) Human activities do not impact climate change: Statements that support that climate change is not caused by human activity. |
+| 17 | 57 | (f) Ice is not melting: Statements claiming that there is not melting of ice. |
+| 17 | 59 | (g) Sea levels are not rising: Statements denying that sea levels have risen (or will rise). |
+
+第18页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 18 | 1 | (h) Humans and nature will adapt to the changes: Statements claiming that whatever the changes in climate humans or nature will manage to find solutions to adapt. |
+| 18 | 3 | 5. Questioning the measurements and science: Statements that raise doubts about the scientific methods, data, and consensus on climate change. |
+| 18 | 5 | Sub-Narratives: |
+| 18 | 7 | (a) Methodologies/metrics used are unreliable/faulty: Statements claiming that the scientific methodologies and metrics used to measure climate change are flawed or unreliable. |
+| 18 | 9 | (b) Data shows no temperature increase: Statements asserting that available data does not support the claim of global temperature increase. |
+| 18 | 11 | (c) Greenhouse effect/carbon dioxide do not drive climate change: Statements asserting that available data does not support the claim of global temperature increase. |
+| 18 | 13 | (d) Scientific community is unreliable: Statements discrediting scientists, the scientific community and their actions. |
+| 18 | 15 | 6. Criticism of climate movement: Statements that challenge the motives, integrity, or impact of the climate movement. |
+| 18 | 17 | Sub-Narratives: |
+| 18 | 19 | (a) Climate movement is alarmist: State-ments suggesting that the climate move-ment exaggerates the severity of climate change for dramatic effect. |
+| 18 | 21 | (b) Climate movement is corrupt: Statements alleging that the climate movement is influenced by ulterior motives, by corruption or by unethical practices. |
+| 18 | 23 | (c) Ad hominem attacks on key activists: Statements attacking the reputation of key figures (such as scientists, activists, politicians or public figures). |
+| 18 | 25 | 7. Controversy about green technologies: Statements that express skepticism or criticism of environmentally friendly technologies. |
+| 18 | 27 | Sub-Narratives: |
+| 18 | 29 | (a) Renewable energy is dangerous: Statements claiming that renewable energy sources pose significant risks or dangers. |
+| 18 | 31 | (b) Renewable energy is unreliable: Statements asserting that renewable energy sources are not dependable for widespread adoption. |
+| 18 | 33 | (c) Renewable energy is costly: Statements asserting that renewable energy sources are too expensive, inefficient and worth adopting for widespread use. |
+| 18 | 35 | (d) Nuclear energy is not climate friendly: Statements asserting that nuclear sources are or should not be considered as good for the climate. |
+| 18 | 37 | 8. Hidden plots by secret schemes of powerful groups: Statements that propose secret plots or hidden agendas related to climate change initiated by powerful entities or groups. |
+| 18 | 39 | Sub-Narratives: |
+| 18 | 41 | (a) Blaming global elites: Statements at-tributing climate change agendas to se-cretive and powerful global elites. |
+| 18 | 43 | (b) Climate agenda has hidden motives: Claims that the push for climate action is driven by ulterior motives, such as political power or population control. |
+| 18 | 45 | 9. Amplifying Climate Fears: Statements that emphasize and amplify fears about the consequences of climate change. |
+| 18 | 47 | Sub-Narratives: |
+| 18 | 49 | (a) Earth will be uninhabitable soon: Statements predicting that the Earth will become uninhabitable in the near future due to climate change. |
+| 18 | 51 | (b) Amplifying existing fears of global warming: Statements that are using fears related to possible climate worries to spread panic. |
+| 18 | 53 | (c) Doomsday scenarios for humans: Statements presenting intense catastrophic scenarios as results of climate change. |
+| 18 | 55 | (d) Whatever we do it is already too late: Statements that minimize the urgency of addressing climate change by suggesting that any action taken at this point is futile or too late to make a meaningful impact. |
+
+第19页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 19 | 7 | 10. Green policies are geopolitical instruments: Statements claiming that environmental policies and initiatives are used as tools for geopolitical power and influence rather than genuine environmental concern. |
+| 19 | 9 | ## Sub-Narratives: |
+| 19 | 11 | (a) Climate-related international relations are abusive/exploitative: Statements criticizing international relations related to climate change as exploitative or economically abusive. |
+| 19 | 13 | (b) Green activities are a form of neo-colonialism: Statements suggesting that green initiatives are a way for developed countries to exert control and influence over developing nations, a modern form of colonial practices. |
+| 19 | 15 | ## B Dataset statistics |
+| 19 | 21 | ## C Prompts used for LLMs |
+| 19 | 31 | ### C.1 0shot (only taxonomy) |
+| 19 | 35 | Labels: |
+| 19 | 37 | {codebook_urw} |
+| 19 | 45 | Do not output anything from the text. |
+| 19 | 47 | ### C.2 Guidelines |
+| 19 | 51 | ## {guidelines_urw} |
+
+第20页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 20 | 3 | Do not output anything from the text. |
+| 20 | 5 | ### C.3 Taxonomy and guidelines |
+| 20 | 9 | Labels: |
+| 20 | 11 | {codebook_urw} |
+| 20 | 15 | {guidelines_urw} |
+| 20 | 21 | Do not output anything from the text. |
+| 20 | 23 | ### C.4 Hierarchical prompting |
+| 20 | 25 | ## First prompt: |
+| 20 | 29 | Labels: |
+| 20 | 31 | {codebook_urw_coarse} |
+| 20 | 37 | Do not output anything from the text. |
+| 20 | 39 | ## Second prompt: |
+| 20 | 43 | Labels: |
+| 20 | 45 | {codebook_urw} |
+| 20 | 49 | {guidelines_urw} |
+| 20 | 55 | Do not output anything from the text. |
+
+第21页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 21 | 7 | ## D Selected model performance per label and language |
+| 21 | 17 | ## E Breakdown on Annotator disagreements |
+```

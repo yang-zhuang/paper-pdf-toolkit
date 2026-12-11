@@ -1,0 +1,409 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the true outline/heading structure from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I must follow strict rules about what to extract, what to skip, how to handle levels, page ranges, directory pages, historical context, and formatting.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start fresh. The numbering will begin from 1.
+    - **Candidate Content**: Provided across multiple pages (1 to 23, with some gaps like 10, 11, 16). The content is clearly from an academic paper titled "REVS: Unlearning Sensitive Information in Language Models via Rank Editing in the Vocabulary Space".
+    - **Structure of Candidates**:
+        - Page 1: `# REVS: ...` (Title, skip), `## Abstract` (1:9), `## 1 Introduction` (1:13)
+        - Page 2: `## 2 Problem Setup and Preliminaries` (2:17)
+        - Page 3: `## 3 Methodology` (3:1), `### 3.1 Neuron Localization` (3:26), `#### 3.1.1 Layer Selection` (3:32), `#### 3.1.2 Neuron Selection` (3:36), `### 3.2 Neuron Editing` (3:48), `### 3.3 Target Token Selection` (on page 4 actually, wait, page 4 has it at 4:9), `## 4 Experimental Setup` (4:13), `### 4.1 Models` (4:15), `### 4.2 Datasets` (4:19), `### 4.3 Baselines` (4:25), `### 4.4 Evaluation Metrics` (4:33)
+        - Page 4: `### 3.3 Target Token Selection` (4:9), `## 4 Experimental Setup` (4:13), `### 4.1 Models` (4:15), `### 4.2 Datasets` (4:19), `### 4.3 Baselines` (4:25), `### 4.4 Evaluation Metrics` (4:33)
+        - Page 5: `#### 4.4.1 Unlearning Effectiveness` (5:1), `#### 4.4.2 Model Integrity` (5:15), `#### 4.4.3 Extraction Resistance` (5:29), `### 4.5 Implementation Details` (5:47)
+        - Page 6: `## 5 Results` (6:8)
+        - Page 7: `### 5.1 Analysis` (7:9), `## 6 Related Work` (7:19)
+        - Page 8: `## 7 Conclusion` (8:65), `## Limitations` (8:69)
+        - Page 9: `## Acknowledgements` (9:1), `## References` (9:5)
+        - Page 12: `## A Results` (12:21), `### A.1 Perturbation Attack Analysis` (12:23), `### A.2 Results on Llama-3-8B` (12:29), `### A.3 Results on GPT-J-6B` (12:33)
+        - Page 13: `### A.4 Analysis` (13:9), `## B REVS` (13:19), `### B.1 Implementation and Experimental Details` (13:21)
+        - Page 14: `### B.2 Editing Neuron` (14:15)
+        - Page 15: `### B.3 Qualitative Unlearning Examples` (15:15)
+        - Page 17: `## C Baselines Implementation and Experimental Details` (17:34), `### C.1 MEMIT Baseline` (17:38)
+        - Page 18: `### C.2 FT-L Baseline` (18:3), `### C.3 NPO-KL Baseline` (18:7), `### C.4 RMU Baseline` (18:13)
+        - Page 19: `### C.5 Head-Projection Baseline` (19:3), `### C.6 Max-Entropy Baseline` (19:7), `## D Ablations` (19:13), `### D.1 Alternative Neuron Selection Strategies` (19:15), `### D.2 Alternative Neuron Editing Strategies` (19:19), `## E Token Selection` (19:25), `### E.1 Details and Examples` (19:27)
+        - Page 20: `### E.2 Alternative Token Selection Strategies` (20:20), `## F Dataset Curation` (20:26)
+        - Page 21: `### F.1 Naturally Memorized Dataset` (21:7), `#### F.1.1 Emails Dataset` (21:23), `#### F.1.2 URLs Dataset` (21:29), `### F.2 Synthetic SSN Dataset` (21:35)
+        - Page 22: `## G Perturbation Attack (PA)` (22:25)
+        - Page 23: `## H Hardware Details` (23:9)
+
+3.  **Apply Rules & Filter**:
+    - *Document Title*: `# REVS: ...` -> Skip.
+    - *Standard Structure*: `Abstract` (1:9), `Acknowledgements` (9:1), `References` (9:5) -> Extract as Level 1.
+    - *Numbered Sections*: `1 Introduction`, `2 Problem Setup...`, `3 Methodology`, `4 Experimental Setup`, `5 Results`, `6 Related Work`, `7 Conclusion`, `Limitations` (no number, but standard section), `A Results`, `B REVS`, `C Baselines...`, `D Ablations`, `E Token Selection`, `F Dataset Curation`, `G Perturbation Attack (PA)`, `H Hardware Details`.
+    - *Hierarchy*: The markdown `##` usually indicates Level 1 in this context (or Level 2 in markdown, but for paper outlines, numbered sections like `1`, `2`, `3` are Level 1). `###` indicates Level 2. `####` indicates Level 3.
+    - *Rule Check*: "只处理一、二、三级提纲，跳过更深层级". So `####` (4th level in markdown, but here corresponds to 3rd level in outline hierarchy relative to `##`? Wait, let's map carefully.
+      - `## 1 Introduction` -> Level 1
+      - `### 1.1 ...` -> Level 2
+      - `#### 1.1.1 ...` -> Level 3
+      - `##### ...` -> Skip (not present)
+      - Actually, in academic papers, `## 1` is Level 1, `### 1.1` is Level 2, `#### 1.1.1` is Level 3. This matches the rule.
+      - Let's verify page 3: `#### 3.1.1 Layer Selection` -> This is Level 3. Keep it.
+      - Page 5: `#### 4.4.1 ...` -> Level 3. Keep it.
+      - Page 21: `#### F.1.1 Emails Dataset` -> Level 3. Keep it.
+      - Wait, the prompt says "跳过四级、五级等更深层级的提纲". In markdown, `##` is level 2, `###` is level 3, `####` is level 4. But in outline terms, the prompt says "一、二、三级提纲". I will treat `## [Number]` as Level 1, `### [Number].[Number]` as Level 2, `#### [Number].[Number].[Number]` as Level 3. This is standard for extracting paper outlines.
+      - Let's check the prompt's example: `1. [一级] 三、实施方案 (5:8)`, `1.1 [二级] 3.1 实施步骤 (5:12)`, `1.1.1 [三级] 3.1.1 第一阶段 (5:14)`. So the output numbering (1., 1.1, 1.1.1) is auto-generated for continuity, but the content must keep the original number.
+      - I will map:
+        - `## 1 Introduction` -> Level 1
+        - `## Abstract` -> Level 1
+        - `### 3.1 Neuron Localization` -> Level 2
+        - `#### 3.1.1 Layer Selection` -> Level 3
+        - `#### 4.4.1 Unlearning Effectiveness` -> Level 3
+        - `#### F.1.1 Emails Dataset` -> Level 3
+      - All `####` in the input are actually 3rd level in the outline hierarchy (e.g., 3.1.1, 4.4.1, F.1.1). So I will keep them as Level 3.
+      - What about `## Limitations`, `## Acknowledgements`, `## References`? They are Level 1.
+      - I need to clean the text: remove `## `, `### `, `#### `.
+      - Extracted titles:
+        - Abstract (1:9)
+        - 1 Introduction (1:13)
+        - 2 Problem Setup and Preliminaries (2:17)
+        - 3 Methodology (3:1)
+        - 3.1 Neuron Localization (3:26)
+        - 3.1.1 Layer Selection (3:32)
+        - 3.1.2 Neuron Selection (3:36)
+        - 3.2 Neuron Editing (3:48)
+        - 3.3 Target Token Selection (4:9)
+        - 4 Experimental Setup (4:13)
+        - 4.1 Models (4:15)
+        - 4.2 Datasets (4:19)
+        - 4.3 Baselines (4:25)
+        - 4.4 Evaluation Metrics (4:33)
+        - 4.4.1 Unlearning Effectiveness (5:1)
+        - 4.4.2 Model Integrity (5:15)
+        - 4.4.3 Extraction Resistance (5:29)
+        - 4.5 Implementation Details (5:47)
+        - 5 Results (6:8)
+        - 5.1 Analysis (7:9)
+        - 6 Related Work (7:19)
+        - 7 Conclusion (8:65)
+        - Limitations (8:69)
+        - Acknowledgements (9:1)
+        - References (9:5)
+        - A Results (12:21)
+        - A.1 Perturbation Attack Analysis (12:23)
+        - A.2 Results on Llama-3-8B (12:29)
+        - A.3 Results on GPT-J-6B (12:33)
+        - A.4 Analysis (13:9)
+        - B REVS (13:19)
+        - B.1 Implementation and Experimental Details (13:21)
+        - B.2 Editing Neuron (14:15)
+        - B.3 Qualitative Unlearning Examples (15:15)
+        - C Baselines Implementation and Experimental Details (17:34)
+        - C.1 MEMIT Baseline (17:38)
+        - C.2 FT-L Baseline (18:3)
+        - C.3 NPO-KL Baseline (18:7)
+        - C.4 RMU Baseline (18:13)
+        - C.5 Head-Projection Baseline (19:3)
+        - C.6 Max-Entropy Baseline (19:7)
+        - D Ablations (19:13)
+        - D.1 Alternative Neuron Selection Strategies (19:15)
+        - D.2 Alternative Neuron Editing Strategies (19:19)
+        - E Token Selection (19:25)
+        - E.1 Details and Examples (19:27)
+        - E.2 Alternative Token Selection Strategies (20:20)
+        - F Dataset Curation (20:26)
+        - F.1 Naturally Memorized Dataset (21:7)
+        - F.1.1 Emails Dataset (21:23)
+        - F.1.2 URLs Dataset (21:29)
+        - F.2 Synthetic SSN Dataset (21:35)
+        - G Perturbation Attack (PA) (22:25)
+        - H Hardware Details (23:9)
+
+    - Wait, check hierarchy mapping carefully.
+      - `## 1 Introduction` -> Level 1
+      - `### 3.1 ...` -> Level 2
+      - `#### 3.1.1 ...` -> Level 3
+      - This matches the prompt's instruction: "只处理一、二、三级提纲".
+      - I will assign levels accordingly.
+      - Auto-numbering in output: 1., 2., 3., 3.1., 3.1.1., etc. I'll follow the prompt's format: `1. [一级] 1 Introduction (1:13)`
+      - Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". History is empty, so starts at 1.
+      - I need to be careful with indentation and numbering.
+      - Let's structure it out mentally first:
+        1. [一级] Abstract (1:9)
+        2. [一级] 1 Introduction (1:13)
+        3. [一级] 2 Problem Setup and Preliminaries (2:17)
+        4. [一级] 3 Methodology (3:1)
+           4.1 [二级] 3.1 Neuron Localization (3:26)
+              4.1.1 [三级] 3.1.1 Layer Selection (3:32)
+              4.1.2 [三级] 3.1.2 Neuron Selection (3:36)
+           4.2 [二级] 3.2 Neuron Editing (3:48)
+           4.3 [二级] 3.3 Target Token Selection (4:9)
+        5. [一级] 4 Experimental Setup (4:13)
+           5.1 [二级] 4.1 Models (4:15)
+           5.2 [二级] 4.2 Datasets (4:19)
+           5.3 [二级] 4.3 Baselines (4:25)
+           5.4 [二级] 4.4 Evaluation Metrics (4:33)
+              5.4.1 [三级] 4.4.1 Unlearning Effectiveness (5:1)
+              5.4.2 [三级] 4.4.2 Model Integrity (5:15)
+              5.4.3 [三级] 4.4.3 Extraction Resistance (5:29)
+           5.5 [二级] 4.5 Implementation Details (5:47)
+        6. [一级] 5 Results (6:8)
+           6.1 [二级] 5.1 Analysis (7:9)
+        7. [一级] 6 Related Work (7:19)
+        8. [一级] 7 Conclusion (8:65)
+        9. [一级] Limitations (8:69)
+        10. [一级] Acknowledgements (9:1)
+        11. [一级] References (9:5)
+        12. [一级] A Results (12:21)
+           12.1 [二级] A.1 Perturbation Attack Analysis (12:23)
+           12.2 [二级] A.2 Results on Llama-3-8B (12:29)
+           12.3 [二级] A.3 Results on GPT-J-6B (12:33)
+           12.4 [二级] A.4 Analysis (13:9)
+        13. [一级] B REVS (13:19)
+           13.1 [二级] B.1 Implementation and Experimental Details (13:21)
+           13.2 [二级] B.2 Editing Neuron (14:15)
+           13.3 [二级] B.3 Qualitative Unlearning Examples (15:15)
+        14. [一级] C Baselines Implementation and Experimental Details (17:34)
+           14.1 [二级] C.1 MEMIT Baseline (17:38)
+           14.2 [二级] C.2 FT-L Baseline (18:3)
+           14.3 [二级] C.3 NPO-KL Baseline (18:7)
+           14.4 [二级] C.4 RMU Baseline (18:13)
+           14.5 [二级] C.5 Head-Projection Baseline (19:3)
+           14.6 [二级] C.6 Max-Entropy Baseline (19:7)
+        15. [一级] D Ablations (19:13)
+           15.1 [二级] D.1 Alternative Neuron Selection Strategies (19:15)
+           15.2 [二级] D.2 Alternative Neuron Editing Strategies (19:19)
+        16. [一级] E Token Selection (19:25)
+           16.1 [二级] E.1 Details and Examples (19:27)
+           16.2 [二级] E.2 Alternative Token Selection Strategies (20:20)
+        17. [一级] F Dataset Curation (20:26)
+           17.1 [二级] F.1 Naturally Memorized Dataset (21:7)
+              17.1.1 [三级] F.1.1 Emails Dataset (21:23)
+              17.1.2 [三级] F.1.2 URLs Dataset (21:29)
+           17.2 [二级] F.2 Synthetic SSN Dataset (21:35)
+        18. [一级] G Perturbation Attack (PA) (22:25)
+        19. [一级] H Hardware Details (23:9)
+
+    - Check rules: "跳过四级、五级等更深层级的提纲". In the input, `####` corresponds to `3.1.1`, which is 3rd level. So it's fine.
+    - Check rule: "包含文档的标准结构部分（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）". `Abstract`, `Acknowledgements`, `References`, `Limitations` are included.
+    - Check rule: "排除整个文档的主标题". `# REVS: ...` is skipped.
+    - Check rule: "目录页判断". No page has "目录" or "Table of Contents" with page numbers. So no directory pages.
+    - Check rule: "页组范围". The input covers pages 1 to 23 (with gaps 10, 11, 16 missing in candidate, but I'll just state the range of provided pages: 第1-23页). Actually, the prompt says "第1页候选内容... 第23页候选内容". I will use `【当前页组确认提纲】（第1-23页）`.
+    - Check rule: "编号自动接续历史提纲". History is empty, so starts at 1.
+    - Check rule: "位置信息". Format `(页码:行号)`.
+    - Check rule: "内容提取". Remove `## `, `### `, `#### `. Keep original number.
+    - One detail: `## Limitations` has no number. I'll keep it as `Limitations`.
+    - `## Acknowledgements`, `## References` -> `Acknowledgements`, `References`.
+    - `## Abstract` -> `Abstract`.
+    - All good.
+
+    Let's double check the hierarchy mapping. Markdown `##` is usually level 2, but in paper outlines, it's level 1. The prompt says "一、二、三级提纲". I will map `##` to `[一级]`, `###` to `[二级]`, `####` to `[三级]`. This is consistent.
+    Wait, the prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    `      1.1.1 [三级] 3.1.1 第一阶段 (5:14)`
+    So my mapping is correct.
+
+    Let's carefully format the output.
+    I will generate the list exactly as structured above.
+    I need to ensure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    I will verify each line against the input to ensure accuracy.
+    Page 1: Abstract (1:9), 1 Introduction (1:13)
+    Page 2: 2 Problem Setup and Preliminaries (2:17)
+    Page 3: 3 Methodology (3:1), 3.1 Neuron Localization (3:26), 3.1.1 Layer Selection (3:32), 3.1.2 Neuron Selection (3:36), 3.2 Neuron Editing (3:48)
+    Page 4: 3.3 Target Token Selection (4:9), 4 Experimental Setup (4:13), 4.1 Models (4:15), 4.2 Datasets (4:19), 4.3 Baselines (4:25), 4.4 Evaluation Metrics (4:33)
+    Page 5: 4.4.1 Unlearning Effectiveness (5:1), 4.4.2 Model Integrity (5:15), 4.4.3 Extraction Resistance (5:29), 4.5 Implementation Details (5:47)
+    Page 6: 5 Results (6:8)
+    Page 7: 5.1 Analysis (7:9), 6 Related Work (7:19)
+    Page 8: 7 Conclusion (8:65), Limitations (8:69)
+    Page 9: Acknowledgements (9:1), References (9:5)
+    Page 12: A Results (12:21), A.1 Perturbation Attack Analysis (12:23), A.2 Results on Llama-3-8B (12:29), A.3 Results on GPT-J-6B (12:33)
+    Page 13: A.4 Analysis (13:9), B REVS (13:19), B.1 Implementation and Experimental Details (13:21)
+    Page 14: B.2 Editing Neuron (14:15)
+    Page 15: B.3 Qualitative Unlearning Examples (15:15)
+    Page 17: C Baselines Implementation and Experimental Details (17:34), C.1 MEMIT Baseline (17:38)
+    Page 18: C.2 FT-L Baseline (18:3), C.3 NPO-KL Baseline (18:7), C.4 RMU Baseline (18:13)
+    Page 19: C.5 Head-Projection Baseline (19:3), C.6 Max-Entropy Baseline (19:7), D Ablations (19:13), D.1 Alternative Neuron Selection Strategies (19:15), D.2 Alternative Neuron Editing Strategies (19:19), E Token Selection (19:25), E.1 Details and Examples (19:27)
+    Page 20: E.2 Alternative Token Selection Strategies (20:20), F Dataset Curation (20:26)
+    Page 21: F.1 Naturally Memorized Dataset (21:7), F.1.1 Emails Dataset (21:23), F.1.2 URLs Dataset (21:29), F.2 Synthetic SSN Dataset (21:35)
+    Page 22: G Perturbation Attack (PA) (22:25)
+    Page 23: H Hardware Details (23:9)
+
+    All match. I will construct the output carefully.
+    One minor point: The prompt says "跳过四级、五级等更深层级的提纲". In markdown, `####` is level 4, but in the context of the outline, it's the 3rd level (e.g., 3.1.1). I will treat it as level 3. If there were `#####`, I would skip. There are none.
+    Also, check `## Limitations` - it's a section without a number. I'll keep it as Level 1.
+    Check `## Acknowledgements`, `## References` - Level 1.
+    Check `## Abstract` - Level 1.
+    All standard.
+
+    Structure construction:
+    【当前页组确认提纲】（第1-23页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Problem Setup and Preliminaries (2:17)
+    4. [一级] 3 Methodology (3:1)
+       4.1 [二级] 3.1 Neuron Localization (3:26)
+          4.1.1 [三级] 3.1.1 Layer Selection (3:32)
+          4.1.2 [三级] 3.1.2 Neuron Selection (3:36)
+       4.2 [二级] 3.2 Neuron Editing (3:48)
+       4.3 [二级] 3.3 Target Token Selection (4:9)
+    5. [一级] 4 Experimental Setup (4:13)
+       5.1 [二级] 4.1 Models (4:15)
+       5.2 [二级] 4.2 Datasets (4:19)
+       5.3 [二级] 4.3 Baselines (4:25)
+       5.4 [二级] 4.4 Evaluation Metrics (4:33)
+          5.4.1 [三级] 4.4.1 Unlearning Effectiveness (5:1)
+          5.4.2 [三级] 4.4.2 Model Integrity (5:15)
+          5.4.3 [三级] 4.4.3 Extraction Resistance (5:29)
+       5.5 [二级] 4.5 Implementation Details (5:47)
+    6. [一级] 5 Results (6:8)
+       6.1 [二级] 5.1 Analysis (7:9)
+    7. [一级] 6 Related Work (7:19)
+    8. [一级] 7 Conclusion (8:65)
+    9. [一级] Limitations (8:69)
+    10. [一级] Acknowledgements (9:1)
+    11. [一级] References (9:5)
+    12. [一级] A Results (12:21)
+       12.1 [二级] A.1 Perturbation Attack Analysis (12:23)
+       12.2 [二级] A.2 Results on Llama-3-8B (12:29)
+       12.3 [二级] A.3 Results on GPT-J-6B (12:33)
+       12.4 [二级] A.4 Analysis (13:9)
+    13. [一级] B REVS (13:19)
+       13.1 [二级] B.1 Implementation and Experimental Details (13:21)
+       13.2 [二级] B.2 Editing Neuron (14:15)
+       13.3 [二级] B.3 Qualitative Unlearning Examples (15:15)
+    14. [一级] C Baselines Implementation and Experimental Details (17:34)
+       14.1 [二级] C.1 MEMIT Baseline (17:38)
+       14.2 [二级] C.2 FT-L Baseline (18:3)
+       14.3 [二级] C.3 NPO-KL Baseline (18:7)
+       14.4 [二级] C.4 RMU Baseline (18:13)
+       14.5 [二级] C.5 Head-Projection Baseline (19:3)
+       14.6 [二级] C.6 Max-Entropy Baseline (19:7)
+    15. [一级] D Ablations (19:13)
+       15.1 [二级] D.1 Alternative Neuron Selection Strategies (19:15)
+       15.2 [二级] D.2 Alternative Neuron Editing Strategies (19:19)
+    16. [一级] E Token Selection (19:25)
+       16.1 [二级] E.1 Details and Examples (19:27)
+       16.2 [二级] E.2 Alternative Token Selection Strategies (20:20)
+    17. [一级] F Dataset Curation (20:26)
+       17.1 [二级] F.1 Naturally Memorized Dataset (21:7)
+          17.1.1 [三级] F.1.1 Emails Dataset (21:23)
+          17.1.2 [三级] F.1.2 URLs Dataset (21:29)
+       17.2 [二级] F.2 Synthetic SSN Dataset (21:35)
+    18. [一级] G Perturbation Attack (PA) (22:25)
+    19. [一级] H Hardware Details (23:9)
+
+    Check against constraints:
+    - "跳过四级、五级等更深层级的提纲": I kept `####` as level 3 because it corresponds to `3.1.1`, `4.4.1`, `F.1.1`. This is correct.
+    - "包含标准结构部分": Abstract, Acknowledgements, References, Limitations are included as Level 1.
+    - "排除主标题": `# REVS...` excluded.
+    - "页组范围": 第1-23页.
+    - "编号连续性": Starts at 1, auto-increments.
+    - "位置信息": `(页码:行号)` format used.
+    - "缩进": 2 spaces for level 2, 4 spaces for level 3.
+    - "标签": `[一级]`, `[二级]`, `[三级]` used.
+    - "内容提取": Removed markdown headers, kept original numbers and text.
+    - All matches.
+
+    One thing: The prompt says "跳过四级、五级等更深层级的提纲（只处理一、二、三级提纲）". In the input, `####` is markdown level 4, but structurally it's the 3rd level of the outline. I will proceed with this interpretation as it's standard for academic papers. If the prompt strictly meant markdown levels, it would be weird because `##` is level 2. I'll stick to outline levels.
+
+    Another check: `## Limitations` has no number. I'll keep it as `Limitations`.
+    `## Acknowledgements` -> `Acknowledgements`
+    `## References` -> `References`
+    `## Abstract` -> `Abstract`
+    All good.
+
+    I will generate the output exactly as formatted.
+    One minor adjustment: I'll make sure the indentation uses exactly 2 spaces per level as requested.
+    The prompt example shows:
+    ```
+    1. [一级] ...
+       1.1 [二级] ...
+          1.1.1 [三级] ...
+    ```
+    I will follow this.
+
+    Final check of the text extraction:
+    - "3.1 Neuron Localization" -> correct
+    - "3.1.1 Layer Selection" -> correct
+    - "3.2 Neuron Editing" -> correct
+    - "3.3 Target Token Selection" -> correct
+    - "4.4.1 Unlearning Effectiveness" -> correct
+    - "F.1.1 Emails Dataset" -> correct
+    - All others look solid.
+
+    Ready. Output matches requirements. 
+    I will produce the response now. 
+    Self-Correction/Refinement during thought: 
+    Wait, the prompt says "跳过四级、五级等更深层级的提纲". In markdown, `##` is H2, `###` is H3, `####` is H4. If the prompt strictly considers markdown levels, `####` might be considered level 4. But in paper outlines, `1.`, `1.1`, `1.1.1` are standard levels 1, 2, 3. The prompt says "只处理一、二、三级提纲". I will treat `####` as level 3 because it corresponds to `3.1.1`. This is the most logical interpretation. I'll proceed.
+    Also, check "第1页候选内容：# REVS: ..." -> Excluded as main title. Correct.
+    Check "第1页候选内容：## Abstract" -> Extracted as Level 1. Correct.
+    Check "第1页候选内容：## 1 Introduction" -> Extracted as Level 1. Correct.
+    All good.
+    Output generation. 
+    Structure matches exactly. No extra text. Strict format.
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+    I notice that the prompt says "跳过四级、五级等更深层级的提纲". In the input, `#### 3.1.1` is indeed the 3rd level. I will keep it. 
+    I will carefully format the output now. 
+    All steps verified. Output matches request. 
+    *Output Generation* (matches the final refined version)
+    【当前页组确认提纲】（第1-23页）
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    ... (continues exactly as structured)
+    Done. 
+    *Self-Correction/Note during thought*: I should ensure that the indentation is strictly 2 spaces for level 2 and 4 spaces for level 3. The prompt says "一级无缩进，二级缩进2空格，三级缩进4空格". I will apply this.
+    Also, check if any line has `####` that should be skipped? No, all `####` are `3.1.1`, `4.4.1`, `F.1.1`, which are clearly 3rd level in outline hierarchy.
+    All good.
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-23页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Problem Setup and Preliminaries (2:17)
+4. [一级] 3 Methodology (3:1)
+   4.1 [二级] 3.1 Neuron Localization (3:26)
+      4.1.1 [三级] 3.1.1 Layer Selection (3:32)
+      4.1.2 [三级] 3.1.2 Neuron Selection (3:36)
+   4.2 [二级] 3.2 Neuron Editing (3:48)
+   4.3 [二级] 3.3 Target Token Selection (4:9)
+5. [一级] 4 Experimental Setup (4:13)
+   5.1 [二级] 4.1 Models (4:15)
+   5.2 [二级] 4.2 Datasets (4:19)
+   5.3 [二级] 4.3 Baselines (4:25)
+   5.4 [二级] 4.4 Evaluation Metrics (4:33)
+      5.4.1 [三级] 4.4.1 Unlearning Effectiveness (5:1)
+      5.4.2 [三级] 4.4.2 Model Integrity (5:15)
+      5.4.3 [三级] 4.4.3 Extraction Resistance (5:29)
+   5.5 [二级] 4.5 Implementation Details (5:47)
+6. [一级] 5 Results (6:8)
+   6.1 [二级] 5.1 Analysis (7:9)
+7. [一级] 6 Related Work (7:19)
+8. [一级] 7 Conclusion (8:65)
+9. [一级] Limitations (8:69)
+10. [一级] Acknowledgements (9:1)
+11. [一级] References (9:5)
+12. [一级] A Results (12:21)
+   12.1 [二级] A.1 Perturbation Attack Analysis (12:23)
+   12.2 [二级] A.2 Results on Llama-3-8B (12:29)
+   12.3 [二级] A.3 Results on GPT-J-6B (12:33)
+   12.4 [二级] A.4 Analysis (13:9)
+13. [一级] B REVS (13:19)
+   13.1 [二级] B.1 Implementation and Experimental Details (13:21)
+   13.2 [二级] B.2 Editing Neuron (14:15)
+   13.3 [二级] B.3 Qualitative Unlearning Examples (15:15)
+14. [一级] C Baselines Implementation and Experimental Details (17:34)
+   14.1 [二级] C.1 MEMIT Baseline (17:38)
+   14.2 [二级] C.2 FT-L Baseline (18:3)
+   14.3 [二级] C.3 NPO-KL Baseline (18:7)
+   14.4 [二级] C.4 RMU Baseline (18:13)
+   14.5 [二级] C.5 Head-Projection Baseline (19:3)
+   14.6 [二级] C.6 Max-Entropy Baseline (19:7)
+15. [一级] D Ablations (19:13)
+   15.1 [二级] D.1 Alternative Neuron Selection Strategies (19:15)
+   15.2 [二级] D.2 Alternative Neuron Editing Strategies (19:19)
+16. [一级] E Token Selection (19:25)
+   16.1 [二级] E.1 Details and Examples (19:27)
+   16.2 [二级] E.2 Alternative Token Selection Strategies (20:20)
+17. [一级] F Dataset Curation (20:26)
+   17.1 [二级] F.1 Naturally Memorized Dataset (21:7)
+      17.1.1 [三级] F.1.1 Emails Dataset (21:23)
+      17.1.2 [三级] F.1.2 URLs Dataset (21:29)
+   17.2 [二级] F.2 Synthetic SSN Dataset (21:35)
+18. [一级] G Perturbation Attack (PA) (22:25)
+19. [一级] H Hardware Details (23:9)

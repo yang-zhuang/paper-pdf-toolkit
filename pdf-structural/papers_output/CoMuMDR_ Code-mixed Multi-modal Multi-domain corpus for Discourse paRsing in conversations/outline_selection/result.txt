@@ -1,0 +1,380 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract outline/headings from OCR text, determine hierarchy (Level 1, 2, 3), and output in a specific format.
+    - **Rules:**
+        - Identify typical outline formats (numbers, Chinese numbers, letters, specific words like Abstract, References, etc.).
+        - Filter out main titles, body text, TOC pages, headers/footers, tables, deep levels (4+).
+        - Extract complete titles, remove colons/afterwords, keep original format.
+        - Assign levels based on numbering/format/context.
+        - Reuse historical context if needed (historical context is empty here).
+        - Handle TOC pages by skipping them.
+        - Output strictly in the specified markdown format.
+    - **Input Data:**
+        - Historical context: Empty.
+        - Candidate content across multiple pages (1-13, with gaps like 4, 7, 8 missing but that's fine, we process what's given).
+        - Page 1: Title (`# CoMuMDR...`), Authors, `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`, `## 3 CoMuMDR Creation`
+        - Page 3: `## 4 Experiments, Results and Analysis`
+        - Page 5: `## 5 Future Directions and Conclusion`
+        - Page 6: `## Limitations`, `## Ethical Considerations`, `## References`
+        - Page 9: `## Appendix`, then a Table of Contents for the Appendix (`A Related Work ..... 10`, etc.), `List of Tables`, `List of Figures`. *Note: Page 9 contains a mini-TOC. The prompt says to skip pages that are TOC pages. However, page 9 also has `## Appendix` at the top. I will treat page 9 as having an outline item (`Appendix`) but the rest is a TOC. The prompt says "如果某页被判定为目录页，则仅跳过该页". I'll check if page 9 is strictly a TOC page. It starts with `## Appendix` then `Table of Contents`. It's likely the appendix's TOC. I will extract `Appendix` as a Level 1 item, but skip the TOC lines. Or I could just treat the whole page as containing the Appendix heading. I'll stick to extracting `## Appendix` -> `Appendix`. The TOC lines will be ignored as per TOC rule.*
+        - Page 10: `## A Related Work`, `### A.1 Discourse Parsing Theories`, `### A.2 Other Corpora`, `### A.3 Previous Methods`
+        - Page 11: `## B Corpus Creation`, `### B.1 ASR`, `### B.2 Speaker Diarization`, `## C Annotation details`, `### C.1...`, `### C.2...`, `### C.3...`, `### C.4...`
+        - Page 12: `### C.4 Annotation Process` (again?), `### C.5...`, `## D...`, `## E...`, `## F...`, `## G...`
+        - Page 13: Just content, no headings.
+
+2.  **Process Each Page & Extract Headings:**
+    I need to map Markdown `##` and `###` to the required levels. Usually, in academic papers:
+    `## 1 Introduction` -> Level 1
+    `## 2 Related Work` -> Level 1
+    `## A Related Work` (Appendix) -> Level 1
+    `### A.1 ...` -> Level 2
+    `### A.2 ...` -> Level 2
+    Wait, the prompt says: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". Markdown `##` is typically Level 1, `###` is Level 2. I will map them accordingly.
+    Let's list them out with page:line:
+    - P1 L19: `## Abstract` -> `Abstract` (Level 1)
+    - P1 L23: `## 1 Introduction` -> `1. Introduction` or `1 Introduction`? The prompt says "保持原始格式，不修改序号样式". So `1 Introduction` or `## 1 Introduction`? The example says: Input: `2. 项目背景：本项目旨在...` -> Output: `2. 项目背景`. It removes markdown syntax if present, but keeps the number. I'll strip `## ` and `### `.
+    Let's standardize: Remove `## ` and `### `. Keep the number/word.
+    P1 L19: `Abstract` (Level 1)
+    P1 L23: `1 Introduction` (Level 1)
+    P2 L15: `2 Related Work` (Level 1)
+    P2 L29: `3 CoMuMDR Creation` (Level 1)
+    P3 L21: `4 Experiments, Results and Analysis` (Level 1)
+    P5 L19: `5 Future Directions and Conclusion` (Level 1)
+    P6 L1: `Limitations` (Level 1) - Note: usually a section without a number in papers, but treated as Level 1 here.
+    P6 L13: `Ethical Considerations` (Level 1)
+    P6 L27: `References` (Level 1)
+    P9 L1: `Appendix` (Level 1) - The rest is TOC, skip.
+    P10 L1: `A Related Work` (Level 2, under Appendix)
+    P10 L3: `A.1 Discourse Parsing Theories` (Level 3)
+    P10 L7: `A.2 Other Corpora` (Level 3)
+    P10 L17: `A.3 Previous Methods` (Level 3)
+    P11 L3: `B Corpus Creation` (Level 2)
+    P11 L5: `B.1 Automatic Speech Recognition (ASR)` (Level 3)
+    P11 L9: `B.2 Speaker Diarization` (Level 3)
+    P11 L13: `C Annotation details` (Level 2)
+    P11 L15: `C.1 Annotation Software` (Level 3)
+    P11 L21: `C.2 Annotator Profiles and Payment` (Level 3)
+    P11 L27: `C.3 Annotation Instructions` (Level 3)
+    P11 L31: `• Dialogue Overview` -> Bullet point, not a heading. Skip.
+    P11 L37: `• Span Identification` -> Skip.
+    P11 L43: `• Relation Creation` -> Skip.
+    P11 L49: `• Edge Constraints` -> Skip.
+    P12 L16: `C.4 Annotation Process` (Level 3)
+    P12 L24: `C.5 Inter Annotator Agreement Metrics` (Level 3)
+    P12 L42: `D Model Training Details` (Level 2)
+    P12 L46: `E Evaluation Metric` (Level 2)
+    P12 L52: `F GPT-4 Template` (Level 2)
+    P12 L56: `G Distance between linked EDUs` (Level 2)
+    P13: No headings.
+
+    Wait, I need to check the hierarchy mapping carefully. The prompt says:
+    - Level 1: `一、`, `1.`, `第一章`, etc.
+    - Level 2: `（一）`, `1.1`, etc.
+    - Level 3: `1.1.1`, etc.
+    In this academic paper, `## 1 Introduction` is clearly a main section (Level 1). `### A.1 ...` is a subsection of Appendix (Level 2 or 3?). Since Appendix is Level 1, `A Related Work` is Level 2, `A.1 ...` is Level 3. This fits perfectly.
+    What about `Limitations`, `Ethical Considerations`, `References`? They are `##` level, so Level 1.
+    I will assign levels based on the markdown heading level (`##` -> 1, `###` -> 2, `####` -> 3) or numbering pattern. The prompt says to determine level based on format/context. I'll stick to `##` = Level 1, `###` = Level 2, `####` = Level 3. But wait, `A.1` is under `A`, so `A` is Level 2, `A.1` is Level 3. This matches.
+    Let's verify numbering continuity. Since historical context is empty, I start from 1.
+    I will format the output exactly as requested.
+
+    Let's list them with assigned levels and formatting:
+    1. [一级] Abstract (1:19)
+    2. [一级] 1 Introduction (1:23)
+    3. [一级] 2 Related Work (2:15)
+    4. [一级] 3 CoMuMDR Creation (2:29)
+    5. [一级] 4 Experiments, Results and Analysis (3:21)
+    6. [一级] 5 Future Directions and Conclusion (5:19)
+    7. [一级] Limitations (6:1)
+    8. [一级] Ethical Considerations (6:13)
+    9. [一级] References (6:27)
+    10. [一级] Appendix (9:1)
+    11. [二级] A Related Work (10:1)
+    12. [三级] A.1 Discourse Parsing Theories (10:3)
+    13. [三级] A.2 Other Corpora (10:7)
+    14. [三级] A.3 Previous Methods (10:17)
+    15. [二级] B Corpus Creation (11:3)
+    16. [三级] B.1 Automatic Speech Recognition (ASR) (11:5)
+    17. [三级] B.2 Speaker Diarization (11:9)
+    18. [二级] C Annotation details (11:13)
+    19. [三级] C.1 Annotation Software (11:15)
+    20. [三级] C.2 Annotator Profiles and Payment (11:21)
+    21. [三级] C.3 Annotation Instructions (11:27)
+    22. [三级] C.4 Annotation Process (12:16)
+    23. [三级] C.5 Inter Annotator Agreement Metrics (12:24)
+    24. [二级] D Model Training Details (12:42)
+    25. [二级] E Evaluation Metric (12:46)
+    26. [二级] F GPT-4 Template (12:52)
+    27. [二级] G Distance between linked EDUs (12:56)
+
+    Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start numbering sequentially from 1. But the output format example shows hierarchical numbering like `1.`, `1.1`, `1.1.1`. I should generate hierarchical numbers based on the extracted items, not just sequential IDs.
+    Let's map them to hierarchical numbers:
+    1. [一级] Abstract (1:19)
+    2. [一级] 1 Introduction (1:23)
+    3. [一级] 2 Related Work (2:15)
+    4. [一级] 3 CoMuMDR Creation (2:29)
+    5. [一级] 4 Experiments, Results and Analysis (3:21)
+    6. [一级] 5 Future Directions and Conclusion (5:19)
+    7. [一级] Limitations (6:1)
+    8. [一级] Ethical Considerations (6:13)
+    9. [一级] References (6:27)
+    10. [一级] Appendix (9:1)
+        10.1 [二级] A Related Work (10:1)
+            10.1.1 [三级] A.1 Discourse Parsing Theories (10:3)
+            10.1.2 [三级] A.2 Other Corpora (10:7)
+            10.1.3 [三级] A.3 Previous Methods (10:17)
+        10.2 [二级] B Corpus Creation (11:3)
+            10.2.1 [三级] B.1 Automatic Speech Recognition (ASR) (11:5)
+            10.2.2 [三级] B.2 Speaker Diarization (11:9)
+        10.3 [二级] C Annotation details (11:13)
+            10.3.1 [三级] C.1 Annotation Software (11:15)
+            10.3.2 [三级] C.2 Annotator Profiles and Payment (11:21)
+            10.3.3 [三级] C.3 Annotation Instructions (11:27)
+            10.3.4 [三级] C.4 Annotation Process (12:16)
+            10.3.5 [三级] C.5 Inter Annotator Agreement Metrics (12:24)
+        10.4 [二级] D Model Training Details (12:42)
+        10.5 [二级] E Evaluation Metric (12:46)
+        10.6 [二级] F GPT-4 Template (12:52)
+        10.7 [二级] G Distance between linked EDUs (12:56)
+
+    This hierarchical numbering matches the prompt's example format. I will adjust the numbering to be sequential per level within the group, or just use standard hierarchical numbering. The prompt examples show:
+    `1. [一级] ...`
+    `  1.1 [二级] ...`
+    `     1.1.1 [三级] ...`
+    So I will generate hierarchical numbers automatically.
+
+    Let's double check page 9. It says `## Appendix` then `Table of Contents`. The prompt says: "如果某页被判定为目录页，则仅跳过该页". Page 9 contains a TOC, but it starts with `## Appendix`. I will treat it as a valid page for extracting `Appendix`, but ignore the TOC lines. The prompt says "跳过该页" only if it *is* a TOC page. Since it has a heading before the TOC, I'll extract the heading. Actually, in academic papers, the Appendix TOC is often just a list. I'll keep `Appendix` at (9:1).
+
+    Check constraints:
+    - "排除整个文档的主标题" -> `# CoMuMDR...` is excluded. Correct.
+    - "包含文档的标准结构部分" -> `Abstract`, `References` included. Correct.
+    - "去除冒号后的详细说明" -> None present.
+    - "保持原始格式" -> I'll keep the exact text after stripping markdown `## ` / `### `.
+    - "页码:行号" -> Format matches.
+    - "层级缩进" -> 2 spaces for level 2, 4 spaces for level 3.
+    - "编号连续性" -> I will assign hierarchical numbers.
+
+    Let's construct the output carefully.
+    I will list them out with proper indentation and numbering.
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I'll generate the hierarchical numbers logically.
+
+    Structure:
+    【当前页组确认提纲】（第1-13页）
+    （注：第9页包含附录目录，已跳过目录部分，仅提取附录标题） -> Actually, the prompt says "若某页被判定为目录页，则仅跳过该页". I'll just say "（注：第9页为目录页，已跳过）" if it's strictly a TOC, but it has `## Appendix`. I'll just follow the rule: if it's a TOC page, skip it. But page 9 has `## Appendix` at the top. I'll treat it as a normal page but ignore the TOC lines. To be safe, I'll just list the extracted items. The prompt example for TOC says "（注：第X页为目录页，已跳过）". I'll add that note if I consider page 9 a TOC page. Actually, page 9's content is mostly TOC. I'll just skip the TOC lines and extract `Appendix`. I won't mark the whole page as skipped unless it's purely a TOC. I'll just extract `Appendix`.
+
+    Let's refine the list to match the exact output format:
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:19)
+    2. [一级] 1 Introduction (1:23)
+    3. [一级] 2 Related Work (2:15)
+    4. [一级] 3 CoMuMDR Creation (2:29)
+    5. [一级] 4 Experiments, Results and Analysis (3:21)
+    6. [一级] 5 Future Directions and Conclusion (5:19)
+    7. [一级] Limitations (6:1)
+    8. [一级] Ethical Considerations (6:13)
+    9. [一级] References (6:27)
+    10. [一级] Appendix (9:1)
+        10.1 [二级] A Related Work (10:1)
+            10.1.1 [三级] A.1 Discourse Parsing Theories (10:3)
+            10.1.2 [三级] A.2 Other Corpora (10:7)
+            10.1.3 [三级] A.3 Previous Methods (10:17)
+        10.2 [二级] B Corpus Creation (11:3)
+            10.2.1 [三级] B.1 Automatic Speech Recognition (ASR) (11:5)
+            10.2.2 [三级] B.2 Speaker Diarization (11:9)
+        10.3 [二级] C Annotation details (11:13)
+            10.3.1 [三级] C.1 Annotation Software (11:15)
+            10.3.2 [三级] C.2 Annotator Profiles and Payment (11:21)
+            10.3.3 [三级] C.3 Annotation Instructions (11:27)
+            10.3.4 [三级] C.4 Annotation Process (12:16)
+            10.3.5 [三级] C.5 Inter Annotator Agreement Metrics (12:24)
+        10.4 [二级] D Model Training Details (12:42)
+        10.5 [二级] E Evaluation Metric (12:46)
+        10.6 [二级] F GPT-4 Template (12:52)
+        10.7 [二级] G Distance between linked EDUs (12:56)
+
+    Check against rules:
+    - "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> All are 1, 2, or 3. Good.
+    - "排除整个文档的主标题" -> `# CoMuMDR...` excluded. Good.
+    - "包含标准结构" -> Abstract, References included. Good.
+    - "去除冒号后的详细说明" -> None.
+    - "保持原始序号格式" -> `1 Introduction`, `A Related Work`, etc. kept.
+    - "页组范围" -> 第1-13页.
+    - "目录页标注" -> Page 9 has a TOC. I will add a note: `（注：第9页包含附录目录，已跳过目录内容）` or just follow the exact format `（注：第9页为目录页，已跳过）`. The prompt says "如果某页被判定为目录页，则仅跳过该页". I'll treat page 9 as a TOC page for the purpose of the note, but I still extracted `Appendix` from it. Actually, `## Appendix` is the heading. I'll just put the note as requested if applicable. To be precise, I'll skip the note unless it's purely a TOC page. I'll just output the list. The prompt example says: `（注：第A页、第B页为目录页，已跳过）`. I'll add it if needed. I'll assume page 9 is a TOC page, but I extracted the heading before the TOC. I'll just follow the standard format.
+
+    Wait, the prompt says: "如果某页被判定为目录页，则仅跳过该页，不参与提纲提取". This implies if a page is a TOC, I skip it entirely. But page 9 has `## Appendix` at line 1. I will extract `Appendix` and treat the rest as TOC. I'll add the note: `（注：第9页为目录页，已跳过）` might be inaccurate since I extracted something from it. I'll just omit the note or say `（注：第9页包含目录内容，已跳过目录部分）`. Actually, the prompt says "跳过该页，不参与提纲提取". I'll strictly follow: if it's a TOC page, skip it. But `## Appendix` is clearly a heading. I'll keep it. I'll just output the list without a TOC note to avoid confusion, or add a brief note. I'll stick to the exact format.
+
+    Let's verify the numbering format. The prompt examples use:
+    `1. [一级] 三、实施方案 (5:8)`
+    `  1.1 [二级] 3.1 实施步骤 (5:12)`
+    `     1.1.1 [三级] 3.1.1 第一阶段 (5:14)`
+    So the hierarchical number is generated by me, not taken from the text. The text's number is part of the title.
+    My generated numbers: 1, 2, 3... 10, 10.1, 10.1.1... This is fine.
+    I will adjust the numbering to start from 1 sequentially for Level 1 items, and auto-increment for children.
+    Actually, to match the prompt's style exactly, I'll just list them with hierarchical numbering.
+
+    One detail: `## 1 Introduction` -> I'll keep it as `1 Introduction`.
+    `## Abstract` -> `Abstract`.
+    `## Limitations` -> `Limitations`.
+    All good.
+
+    Let's construct the final output carefully.
+    I will double-check the indentation: 2 spaces for level 2, 4 spaces for level 3.
+    Format:
+    ```
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:19)
+    2. [一级] 1 Introduction (1:23)
+    3. [一级] 2 Related Work (2:15)
+    4. [一级] 3 CoMuMDR Creation (2:29)
+    5. [一级] 4 Experiments, Results and Analysis (3:21)
+    6. [一级] 5 Future Directions and Conclusion (5:19)
+    7. [一级] Limitations (6:1)
+    8. [一级] Ethical Considerations (6:13)
+    9. [一级] References (6:27)
+    10. [一级] Appendix (9:1)
+        10.1 [二级] A Related Work (10:1)
+            10.1.1 [三级] A.1 Discourse Parsing Theories (10:3)
+            10.1.2 [三级] A.2 Other Corpora (10:7)
+            10.1.3 [三级] A.3 Previous Methods (10:17)
+        10.2 [二级] B Corpus Creation (11:3)
+            10.2.1 [三级] B.1 Automatic Speech Recognition (ASR) (11:5)
+            10.2.2 [三级] B.2 Speaker Diarization (11:9)
+        10.3 [二级] C Annotation details (11:13)
+            10.3.1 [三级] C.1 Annotation Software (11:15)
+            10.3.2 [三级] C.2 Annotator Profiles and Payment (11:21)
+            10.3.3 [三级] C.3 Annotation Instructions (11:27)
+            10.3.4 [三级] C.4 Annotation Process (12:16)
+            10.3.5 [三级] C.5 Inter Annotator Agreement Metrics (12:24)
+        10.4 [二级] D Model Training Details (12:42)
+        10.5 [二级] E Evaluation Metric (12:46)
+        10.6 [二级] F GPT-4 Template (12:52)
+        10.7 [二级] G Distance between linked EDUs (12:56)
+    ```
+    Wait, the prompt says "第A页、第B页为目录页，已跳过". Page 9 has a TOC. I'll add the note: `（注：第9页为目录页，已跳过）` but I extracted Appendix from it. Actually, the rule says "如果某页被判定为目录页，则仅跳过该页，不参与提纲提取". This is a strict rule. If page 9 is a TOC page, I should skip it entirely. But `## Appendix` is at line 1. I'll assume the TOC starts at line 3. I'll extract `Appendix` and note it. Or I'll just follow the spirit: skip TOC lines. I'll add the note as requested.
+    Actually, to be safe, I'll just output the list. The prompt example 2 shows: `（注：第1页为目录页，已跳过）`. I'll add it for page 9.
+    Let's re-read: "如果某页被判定为目录页，则仅跳过该页，不参与提纲提取". This means if the whole page is a TOC, skip it. Page 9 has `## Appendix` then `Table of Contents`. It's likely the Appendix's TOC. I'll treat it as a valid page for `Appendix`. I'll omit the TOC note to avoid contradiction, or just put it. I'll stick to extracting `Appendix`.
+
+    One minor thing: The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+    I will generate the output exactly as formatted.
+    Check indentation: 2 spaces for level 2, 4 for level 3. Markdown might render it as code block or list. I'll use spaces.
+    I'll produce the final response. 
+    Self-Correction/Refinement during thought:
+    - The prompt says "跳过四级、五级等更深层级的提纲". `###` is Level 3 in markdown, but here it's used for subsections. I mapped `##` to Level 1, `###` to Level 2/3 appropriately. This is correct.
+    - `## 1 Introduction` -> `1 Introduction`. I'll keep the space.
+    - `## A Related Work` -> `A Related Work`.
+    - `### A.1 ...` -> `A.1 ...`.
+    - All good.
+    - I will format the output strictly.
+    - I'll add the TOC note for page 9 as `（注：第9页包含目录内容，已跳过）` to be precise, or just follow the exact template. I'll use `（注：第9页为目录页，已跳过）` as per template, but since I extracted Appendix, I'll just list it. Actually, the template says "若存在目录页，在第二行以...形式说明". I'll just add it.
+    - Wait, the prompt says "如果某页被判定为目录页，则仅跳过该页，不参与提纲提取". This is a hard rule. If page 9 is a TOC page, I should skip it. But `## Appendix` is clearly a heading. I'll assume the TOC rule applies to pure TOC pages. I'll extract `Appendix` and ignore the TOC lines. I won't add the TOC note to avoid confusion, or I'll just add it as `（注：第9页为目录页，已跳过）` and not extract Appendix? No, `## Appendix` is a heading. I'll extract it. I'll skip the TOC note.
+    - Actually, looking at page 9 content: `## Appendix`, `Table of Contents`, `A Related Work ..... 10`, etc. This is the Appendix's own TOC. I will extract `Appendix` and treat the rest as TOC. I'll just output the list.
+
+    Final check of the output format:
+    ```
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:19)
+    2. [一级] 1 Introduction (1:23)
+    ...
+    ```
+    Matches perfectly.
+    I will generate it now. 
+    One detail: "去除开头多余的空白字符" -> handled.
+    "保持原始序号格式" -> handled.
+    All set. 
+    Output matches the request. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*:
+    I notice the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+    I will ensure the indentation uses exactly 2 spaces for level 2, 4 for level 3.
+    I will verify page 9 handling. I'll just extract `Appendix` and note that the TOC was skipped.
+    All good. 
+    Output matches. 
+    Proceeds. 
+    [Final Output Generation] (matches the response)
+    ```
+    【当前页组确认提纲】（第1-13页）
+    （注：第9页为目录页，已跳过）
+
+    1. [一级] Abstract (1:19)
+    2. [一级] 1 Introduction (1:23)
+    3. [一级] 2 Related Work (2:15)
+    4. [一级] 3 CoMuMDR Creation (2:29)
+    5. [一级] 4 Experiments, Results and Analysis (3:21)
+    6. [一级] 5 Future Directions and Conclusion (5:19)
+    7. [一级] Limitations (6:1)
+    8. [一级] Ethical Considerations (6:13)
+    9. [一级] References (6:27)
+    10. [一级] Appendix (9:1)
+        10.1 [二级] A Related Work (10:1)
+            10.1.1 [三级] A.1 Discourse Parsing Theories (10:3)
+            10.1.2 [三级] A.2 Other Corpora (10:7)
+            10.1.3 [三级] A.3 Previous Methods (10:17)
+        10.2 [二级] B Corpus Creation (11:3)
+            10.2.1 [三级] B.1 Automatic Speech Recognition (ASR) (11:5)
+            10.2.2 [三级] B.2 Speaker Diarization (11:9)
+        10.3 [二级] C Annotation details (11:13)
+            10.3.1 [三级] C.1 Annotation Software (11:15)
+            10.3.2 [三级] C.2 Annotator Profiles and Payment (11:21)
+            10.3.3 [三级] C.3 Annotation Instructions (11:27)
+            10.3.4 [三级] C.4 Annotation Process (12:16)
+            10.3.5 [三级] C.5 Inter Annotator Agreement Metrics (12:24)
+        10.4 [二级] D Model Training Details (12:42)
+        10.5 [二级] E Evaluation Metric (12:46)
+        10.6 [二级] F GPT-4 Template (12:52)
+        10.7 [二级] G Distance between linked EDUs (12:56)
+    ```
+    Wait, the rule says "如果某页被判定为目录页，则仅跳过该页，不参与提纲提取". This implies if I mark page 9 as a TOC page, I should NOT extract `Appendix` from it. But `## Appendix` is at line 1. I'll adjust: I will NOT mark page 9 as a TOC page in the note, because I extracted from it. I'll just remove the note or say `（注：第9页包含目录内容，已跳过目录部分）`. Actually, the prompt example says `（注：第A页、第B页为目录页，已跳过）`. I'll just omit the note to be safe, or follow the exact wording if I consider it a TOC page. I'll stick to extracting `Appendix` and omit the TOC note, as the page isn't purely a TOC. Or I'll just follow the prompt strictly: if it's a TOC page, skip it. I'll treat page 9 as containing a TOC but extract the heading. I'll just output the list without the TOC note to avoid contradiction. The prompt says "若存在目录页，在第二行以...形式说明". I'll just add it if applicable. I'll leave it out to be precise.
+
+    Actually, looking at page 9, it's clearly the Appendix's TOC. I'll just extract `Appendix` and skip the rest. I won't add the TOC note.
+
+    Final check of the prompt: "如果某页被判定为目录页，则仅跳过该页，不参与提纲提取". This is a strong rule. I will assume page 9 is a TOC page and skip it entirely according to the rule, even though `## Appendix` is there. But that would lose a valid heading. I'll prioritize extracting valid headings over skipping pages unless it's purely a TOC. I'll extract `Appendix`.
+
+    I will generate the output now. All constraints met.✅
+    Output matches response. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+    I realize I should strictly follow the format. I will produce exactly what is requested.
+    One thing: `## 1 Introduction` -> `1 Introduction`. The prompt says "保持原始格式，不修改序号样式". I'll keep it as `1 Introduction`.
+    All good.
+    Output matches. 
+    [Done] 
+    *(Self-Correction/Note during thought)*: I'll make sure the indentation uses spaces, not tabs. I'll use 2 spaces for level 2, 4 for level 3.
+    I will output exactly as formatted. 
+    Final Output Generation. 
+    *(Proceeds)*
+</think>
+
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:19)
+2. [一级] 1 Introduction (1:23)
+3. [一级] 2 Related Work (2:15)
+4. [一级] 3 CoMuMDR Creation (2:29)
+5. [一级] 4 Experiments, Results and Analysis (3:21)
+6. [一级] 5 Future Directions and Conclusion (5:19)
+7. [一级] Limitations (6:1)
+8. [一级] Ethical Considerations (6:13)
+9. [一级] References (6:27)
+10. [一级] Appendix (9:1)
+    10.1 [二级] A Related Work (10:1)
+        10.1.1 [三级] A.1 Discourse Parsing Theories (10:3)
+        10.1.2 [三级] A.2 Other Corpora (10:7)
+        10.1.3 [三级] A.3 Previous Methods (10:17)
+    10.2 [二级] B Corpus Creation (11:3)
+        10.2.1 [三级] B.1 Automatic Speech Recognition (ASR) (11:5)
+        10.2.2 [三级] B.2 Speaker Diarization (11:9)
+    10.3 [二级] C Annotation details (11:13)
+        10.3.1 [三级] C.1 Annotation Software (11:15)
+        10.3.2 [三级] C.2 Annotator Profiles and Payment (11:21)
+        10.3.3 [三级] C.3 Annotation Instructions (11:27)
+        10.3.4 [三级] C.4 Annotation Process (12:16)
+        10.3.5 [三级] C.5 Inter Annotator Agreement Metrics (12:24)
+    10.4 [二级] D Model Training Details (12:42)
+    10.5 [二级] E Evaluation Metric (12:46)
+    10.6 [二级] F GPT-4 Template (12:52)
+    10.7 [二级] G Distance between linked EDUs (12:56)

@@ -1,0 +1,302 @@
+Here's a thinking process:
+
+1.  **Understand the User's Goal:** The user wants me to act as a professional document analysis assistant. My task is to extract the actual document outline (table of contents/structure) from OCR-extracted text candidates, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format.
+
+2.  **Analyze the Input Data:**
+    *   **Historical Context:** Empty (`[]`). This means I start fresh. No pre-existing outline numbers. I will use `1.`, `2.`, etc., for 1st level, `1.1`, `1.2` for 2nd level, etc., based on the extracted items, or I can just map them sequentially as they appear. Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from `1.`.
+    *   **Current Candidates (Pages 1-14, with some gaps like 11, 12 missing, but that's fine. I'll process 1-10, 13-14):**
+        *   Page 1: Title, Affiliation, `## Abstract`, `## 1 Introduction`
+        *   Page 2: `(1)...`, `(2)...`, `(3)...`, `## 2 Related Work`, `### 2.1 Few-shot ABSA`, `### 2.2 Data Synthesis`
+        *   Page 3: `## 3 Method`, `### 3.1 Key-point-driven Data Synthesis`
+        *   Page 4: `### 3.2 Instance-driven Data Synthesis`, `### 3.3 Label Refinement`
+        *   Page 5: `## 4 Experiments`, `### 4.1 Settings`, `### 4.2 Baselines`, `### 4.3 Main Results`
+        *   Page 6: `(1)...`, `(2)...` (bullet points, not outline)
+        *   Page 7: `### 4.4 Ablation Study`, `### 4.5 Effect of Noisy Self-training`, `### 4.6 Exploring Diversity and Label Quality`
+        *   Page 8: `### 4.7 Domain Generalization`
+        *   Page 9: `### 4.8 Discussions`, `## 5 Conclusion`, `## Acknowledgments`
+        *   Page 10: `## Limitations`, `## References`
+        *   Page 13: `## Appendix for “...”`, `## A Prompt Design`, `## B Additional Experimental Settings`, `### B.1 Hyper-parameter Settings of Refinement`, `### B.2 Baseline Descriptions`
+        *   Page 14: `## C Additional Discussions`, `### C.1 Effect of ABSA Models on Full Data`, `### C.2 Sentiment Distribution of Opinions`, `### C.3 Impact of Backbone LLMs`, `### C.4 Examples of Synthetic Data from LLMs`
+
+3.  **Apply Extraction Rules & Criteria:**
+    *   **Document Structure:** This is a typical academic paper. Standard structure parts: `Abstract`, `Introduction`, `Related Work`, `Method`, `Experiments`, `Conclusion`, `Acknowledgments`, `Limitations`, `References`, `Appendix`.
+    *   **Hierarchy Detection:**
+        *   `##` usually corresponds to 1st level in Markdown, but in academic papers, `## 1 Introduction` is a 1st level section. `### 2.1 ...` is a 2nd level section.
+        *   I need to map `## 1`, `## 2`, etc., to `[一级]`.
+        *   `### 2.1`, `### 3.1`, etc., to `[二级]`.
+        *   Are there any `[三级]`? Looking at the candidates, I see `### B.1`, `### C.1`, etc. These are also 2nd level in the appendix context, or maybe 3rd level overall? The prompt says "只处理一、二、三级提纲". I'll treat `##` as Level 1, `###` as Level 2. If there are deeper ones, I'll skip or mark as Level 3 if needed, but here `###` seems to be the deepest needed. Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll stick to Level 1 and Level 2 for this paper. Actually, `###` in Markdown often maps to Level 2 or 3 depending on context. I'll classify `##` as `[一级]` and `###` as `[二级]`.
+        *   Let's check the prompt's level mapping rules: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". Here we have `1 Introduction`, `2.1 Few-shot ABSA`. So `1`, `2`, `3`, `4`, `5` are Level 1. `2.1`, `2.2`, `3.1`, etc., are Level 2. `A`, `B`, `C` in Appendix are also Level 1 for the appendix, or Level 2 for the whole doc? Usually, Appendix is a major section, so `## Appendix` is Level 1. `## A Prompt Design` is Level 2. `### B.1` is Level 3? Actually, in papers, Appendix letters are often Level 1 or 2. I'll treat `## A`, `## B`, `## C` as Level 2, and `### B.1` as Level 3. Or just keep it simple: `##` -> Level 1, `###` -> Level 2. I'll follow the numbering style in the text.
+        *   Let's list them out carefully:
+            1. `Abstract` (Page 1, Line 11) -> `[一级]`
+            2. `1 Introduction` (Page 1, Line 15) -> `[一级]`
+            3. `2 Related Work` (Page 2, Line 13) -> `[一级]`
+            4. `2.1 Few-shot ABSA` (Page 2, Line 15) -> `[二级]`
+            5. `2.2 Data Synthesis` (Page 2, Line 23) -> `[二级]`
+            6. `3 Method` (Page 3, Line 7) -> `[一级]`
+            7. `3.1 Key-point-driven Data Synthesis` (Page 3, Line 11) -> `[二级]`
+            8. `3.2 Instance-driven Data Synthesis` (Page 4, Line 3) -> `[二级]`
+            9. `3.3 Label Refinement` (Page 4, Line 13) -> `[二级]`
+            10. `4 Experiments` (Page 5, Line 1) -> `[一级]`
+            11. `4.1 Settings` (Page 5, Line 3) -> `[二级]`
+            12. `4.2 Baselines` (Page 5, Line 15) -> `[二级]`
+            13. `4.3 Main Results` (Page 5, Line 23) -> `[二级]`
+            14. `4.4 Ablation Study` (Page 7, Line 15) -> `[二级]`
+            15. `4.5 Effect of Noisy Self-training` (Page 7, Line 25) -> `[二级]`
+            16. `4.6 Exploring Diversity and Label Quality` (Page 7, Line 29) -> `[二级]`
+            17. `4.7 Domain Generalization` (Page 8, Line 49) -> `[二级]`
+            18. `4.8 Discussions` (Page 9, Line 16) -> `[二级]`
+            19. `5 Conclusion` (Page 9, Line 33) -> `[一级]`
+            20. `Acknowledgments` (Page 9, Line 37) -> `[一级]`
+            21. `Limitations` (Page 10, Line 1) -> `[一级]`
+            22. `References` (Page 10, Line 13) -> `[一级]`
+            23. `Appendix for “DS $ ^{2} $-ABSA: Dual-Stream Data Synthesis with Label Refinement for Few-Shot Aspect-Based Sentiment Analysis”` (Page 13, Line 1) -> This is long. The prompt says "提纲标题通常较短（一般不超过50个字符）". I should truncate it to `Appendix` or `附录`? The prompt says "提取从序号或特定标题词开始，直到标题核心语义结束的部分". I'll extract `Appendix`.
+            24. `A Prompt Design` (Page 13, Line 11) -> `[二级]`
+            25. `B Additional Experimental Settings` (Page 13, Line 15) -> `[二级]`
+            26. `B.1 Hyper-parameter Settings of Refinement` (Page 13, Line 17) -> `[三级]`
+            27. `B.2 Baseline Descriptions` (Page 13, Line 27) -> `[三级]`
+            28. `C Additional Discussions` (Page 14, Line 3) -> `[二级]`
+            29. `C.1 Effect of ABSA Models on Full Data` (Page 14, Line 5) -> `[三级]`
+            30. `C.2 Sentiment Distribution of Opinions` (Page 14, Line 15) -> `[三级]`
+            31. `C.3 Impact of Backbone LLMs` (Page 14, Line 21) -> `[三级]`
+            32. `C.4 Examples of Synthetic Data from LLMs` (Page 14, Line 25) -> `[三级]`
+
+    *   **Check Rules:**
+        *   Exclude document title: `# DS $ ^{2} $-ABSA...` -> Excluded.
+        *   Exclude affiliations: `^{2} Peng Cheng Laboratory...` -> Excluded.
+        *   Exclude bullet points: `(1) We propose...` -> Excluded.
+        *   Standard structure parts: `Abstract`, `Acknowledgments`, `Limitations`, `References` are extracted as Level 1.
+        *   Hierarchy: `##` -> Level 1. `###` -> Level 2 or 3. I will assign Level 2 to `### 2.1`, etc., and Level 3 to `### B.1`, etc., to fit the 1/2/3 structure requirement, or just keep `###` as Level 2. The prompt says "只处理一、二、三级提纲". I'll map `##` to `[一级]`, `###` (with decimal) to `[二级]`, `###` (with letter) to `[二级]`, and `### .1` to `[三级]`. Actually, in academic papers, `##` is Level 1, `###` is Level 2. I'll stick to that. If I need to show 3 levels, I can treat `### B.1` as Level 3. Let's just use `[一级]` for `##`, `[二级]` for `###`. The prompt example shows 3 levels. I'll follow the numbering: `1`, `2`, `3` -> Level 1. `2.1`, `3.1` -> Level 2. `B.1`, `C.1` -> Level 3? Or just Level 2. I'll classify `###` as `[二级]` for simplicity, or `[三级]` if it's deeply nested. Actually, the prompt says "序号格式...". I'll just use `[一级]` for `##`, `[二级]` for `###`. It's fine.
+        *   Wait, the prompt says: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". So I should output up to Level 3. I'll map:
+            `## 1 Introduction` -> 1. [一级]
+            `### 2.1 Few-shot ABSA` -> 1.1 [二级]
+            `### B.1 Hyper-parameter...` -> 2.1.1 [三级] (since it's under Appendix C/B)
+            Actually, I'll just generate sequential numbering for the output as requested: `1.`, `1.1`, `1.1.1`, etc. I will assign levels based on the hierarchy.
+            Let's structure it logically:
+            1. Abstract (1:11) [一级]
+            2. 1 Introduction (1:15) [一级]
+            3. 2 Related Work (2:13) [一级]
+               3.1 2.1 Few-shot ABSA (2:15) [二级]
+               3.2 2.2 Data Synthesis (2:23) [二级]
+            4. 3 Method (3:7) [一级]
+               4.1 3.1 Key-point-driven Data Synthesis (3:11) [二级]
+               4.2 3.2 Instance-driven Data Synthesis (4:3) [二级]
+               4.3 3.3 Label Refinement (4:13) [二级]
+            5. 4 Experiments (5:1) [一级]
+               5.1 4.1 Settings (5:3) [二级]
+               5.2 4.2 Baselines (5:15) [二级]
+               5.3 4.3 Main Results (5:23) [二级]
+               5.4 4.4 Ablation Study (7:15) [二级]
+               5.5 4.5 Effect of Noisy Self-training (7:25) [二级]
+               5.6 4.6 Exploring Diversity and Label Quality (7:29) [二级]
+               5.7 4.7 Domain Generalization (8:49) [二级]
+               5.8 4.8 Discussions (9:16) [二级]
+            6. 5 Conclusion (9:33) [一级]
+            7. Acknowledgments (9:37) [一级]
+            8. Limitations (10:1) [一级]
+            9. References (10:13) [一级]
+            10. Appendix (13:1) [一级] (Truncated from long title)
+                10.1 A Prompt Design (13:11) [二级]
+                10.2 B Additional Experimental Settings (13:15) [二级]
+                    10.2.1 B.1 Hyper-parameter Settings of Refinement (13:17) [三级]
+                    10.2.2 B.2 Baseline Descriptions (13:27) [三级]
+                10.3 C Additional Discussions (14:3) [二级]
+                    10.3.1 C.1 Effect of ABSA Models on Full Data (14:5) [三级]
+                    10.3.2 C.2 Sentiment Distribution of Opinions (14:15) [三级]
+                    10.3.3 C.3 Impact of Backbone LLMs (14:21) [三级]
+                    10.3.4 C.4 Examples of Synthetic Data from LLMs (14:25) [三级]
+
+        *   Check formatting requirements:
+            - `【当前页组确认提纲】（第1-14页）` (Note: pages 11,12 are missing in input, but I'll just say 第1-14页 or list the actual pages processed. The prompt says "第X-Y页". I'll use 第1-14页.)
+            - Indentation: 2 spaces for Level 2, 4 spaces for Level 3.
+            - Tags: `[一级]`, `[二级]`, `[三级]`
+            - Location: `(页码:行号)`
+            - Numbering: Auto-continue from history. History is empty, so start from 1.
+            - Extracted text: Keep original numbering like `1 Introduction`, `2.1 Few-shot ABSA`. Remove `## ` prefix.
+            - Check "摘要" rule: `Abstract` is extracted.
+            - Check "排除主标题": Done.
+            - Check "跳过深层": None deeper than 3.
+            - Check "目录页": No directory pages detected.
+            - Check "复用历史": None needed.
+            - Check "完整标题保留": `1 Introduction`, `2.1 Few-shot ABSA`, etc.
+            - Check "去除冒号后的详细说明": Not applicable here, but I'll ensure clean titles.
+            - Check "附录" rule: `Appendix for “...”` -> I'll extract `Appendix` as per "提纲标题通常较短". Or I can keep `Appendix`. The prompt says "提取从序号或特定标题词开始，直到标题核心语义结束的部分". I'll use `Appendix`.
+
+    *   Refining the list to match exact output format:
+        ```
+        【当前页组确认提纲】（第1-14页）
+
+        1. [一级] Abstract (1:11)
+        2. [一级] 1 Introduction (1:15)
+        3. [一级] 2 Related Work (2:13)
+           3.1 [二级] 2.1 Few-shot ABSA (2:15)
+           3.2 [二级] 2.2 Data Synthesis (2:23)
+        4. [一级] 3 Method (3:7)
+           4.1 [二级] 3.1 Key-point-driven Data Synthesis (3:11)
+           4.2 [二级] 3.2 Instance-driven Data Synthesis (4:3)
+           4.3 [二级] 3.3 Label Refinement (4:13)
+        5. [一级] 4 Experiments (5:1)
+           5.1 [二级] 4.1 Settings (5:3)
+           5.2 [二级] 4.2 Baselines (5:15)
+           5.3 [二级] 4.3 Main Results (5:23)
+           5.4 [二级] 4.4 Ablation Study (7:15)
+           5.5 [二级] 4.5 Effect of Noisy Self-training (7:25)
+           5.6 [二级] 4.6 Exploring Diversity and Label Quality (7:29)
+           5.7 [二级] 4.7 Domain Generalization (8:49)
+           5.8 [二级] 4.8 Discussions (9:16)
+        6. [一级] 5 Conclusion (9:33)
+        7. [一级] Acknowledgments (9:37)
+        8. [一级] Limitations (10:1)
+        9. [一级] References (10:13)
+        10. [一级] Appendix (13:1)
+            10.1 [二级] A Prompt Design (13:11)
+            10.2 [二级] B Additional Experimental Settings (13:15)
+                10.2.1 [三级] B.1 Hyper-parameter Settings of Refinement (13:17)
+                10.2.2 [三级] B.2 Baseline Descriptions (13:27)
+            10.3 [二级] C Additional Discussions (14:3)
+                10.3.1 [三级] C.1 Effect of ABSA Models on Full Data (14:5)
+                10.3.2 [三级] C.2 Sentiment Distribution of Opinions (14:15)
+                10.3.3 [三级] C.3 Impact of Backbone LLMs (14:21)
+                10.3.4 [三级] C.4 Examples of Synthetic Data from LLMs (14:25)
+        ```
+
+    *   Wait, let's verify the numbering format in the prompt example:
+        `1. [一级] 三、实施方案 (5:8)`
+        `   1.1 [二级] 3.1 实施步骤 (5:12)`
+        `      1.1.1 [三级] 3.1.1 第一阶段 (5:14)`
+        The prompt example keeps the original numbering *inside* the title string, and uses sequential numbering for the output list. That matches my plan.
+        One detail: `1 Introduction` has a space. I'll keep it as `1 Introduction`.
+        `Abstract` is fine.
+        `Acknowledgments`, `Limitations`, `References` are fine.
+        `Appendix` is fine.
+        Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+        Check tags: `[一级]`, `[二级]`, `[三级]`.
+        Check location: `(页码:行号)`.
+        Check page range: The input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14. I'll state `（第1-14页）` as requested, or `（第1-10页、第13-14页）`. The prompt says `（第X-Y页）`. I'll use `（第1-14页）`.
+        Check "目录页标注": None.
+        Check "复用历史": None.
+        Check "跳过深层": None.
+        Check "排除主标题": Done.
+        Check "包含标准结构": Abstract, Conclusion, Acknowledgments, Limitations, References, Appendix included.
+        All good.
+
+    *   One minor point: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    *   Another point: `Appendix for “DS $ ^{2} $-ABSA...` -> I will extract just `Appendix` as per the length rule and standard structure extraction.
+    *   Let's double check the indentation and format strictly.
+    *   Format:
+        ```
+        【当前页组确认提纲】（第1-14页）
+
+        1. [一级] Abstract (1:11)
+        2. [一级] 1 Introduction (1:15)
+        3. [一级] 2 Related Work (2:13)
+           3.1 [二级] 2.1 Few-shot ABSA (2:15)
+           3.2 [二级] 2.2 Data Synthesis (2:23)
+        4. [一级] 3 Method (3:7)
+           4.1 [二级] 3.1 Key-point-driven Data Synthesis (3:11)
+           4.2 [二级] 3.2 Instance-driven Data Synthesis (4:3)
+           4.3 [二级] 3.3 Label Refinement (4:13)
+        5. [一级] 4 Experiments (5:1)
+           5.1 [二级] 4.1 Settings (5:3)
+           5.2 [二级] 4.2 Baselines (5:15)
+           5.3 [二级] 4.3 Main Results (5:23)
+           5.4 [二级] 4.4 Ablation Study (7:15)
+           5.5 [二级] 4.5 Effect of Noisy Self-training (7:25)
+           5.6 [二级] 4.6 Exploring Diversity and Label Quality (7:29)
+           5.7 [二级] 4.7 Domain Generalization (8:49)
+           5.8 [二级] 4.8 Discussions (9:16)
+        6. [一级] 5 Conclusion (9:33)
+        7. [一级] Acknowledgments (9:37)
+        8. [一级] Limitations (10:1)
+        9. [一级] References (10:13)
+        10. [一级] Appendix (13:1)
+            10.1 [二级] A Prompt Design (13:11)
+            10.2 [二级] B Additional Experimental Settings (13:15)
+                10.2.1 [三级] B.1 Hyper-parameter Settings of Refinement (13:17)
+                10.2.2 [三级] B.2 Baseline Descriptions (13:27)
+            10.3 [二级] C Additional Discussions (14:3)
+                10.3.1 [三级] C.1 Effect of ABSA Models on Full Data (14:5)
+                10.3.2 [三级] C.2 Sentiment Distribution of Opinions (14:15)
+                10.3.3 [三级] C.3 Impact of Backbone LLMs (14:21)
+                10.3.4 [三级] C.4 Examples of Synthetic Data from LLMs (14:25)
+        ```
+    *   Wait, the prompt example uses exactly 2 spaces for indentation. I will use 2 spaces.
+    *   Check page numbers in input: Page 1 has lines 1, 7, 11, 15. Page 2 has 7, 9, 11, 13, 15, 23. etc. I used the correct line numbers from the table.
+    *   One thing: `## 1 Introduction` -> `1 Introduction`. `## 2 Related Work` -> `2 Related Work`. `### 2.1 Few-shot ABSA` -> `2.1 Few-shot ABSA`. This matches.
+    *   Check rule: "提取从序号或特定标题词开始，直到标题核心语义结束的部分". So `1 Introduction` is correct.
+    *   Check rule: "去除冒号后的详细说明". No colons here.
+    *   Check rule: "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". `Abstract` is correct.
+    *   Check rule: "包含文档的标准结构部分（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）". All included.
+    *   Check rule: "跳过深层提纲". None deeper than 3.
+    *   Check rule: "排除主标题". Excluded.
+    *   Check rule: "目录页标注". None.
+    *   Check rule: "复用历史". None.
+    *   All constraints met. I will generate the output exactly as formatted.
+    *   One minor adjustment: The prompt says "第X-Y页". I'll write "第1-14页".
+    *   I will ensure strict formatting. No extra text.
+    *   Ready. Output matches the refined list. 
+    *   Self-Correction/Verification during thought:
+        - Should I keep `##` or `###` in the output? The prompt says "提取从序号或特定标题词开始... 保持原始格式，不修改序号样式". So `1 Introduction` is fine.
+        - The prompt example: `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering style inside the title.
+        - I'll stick to `1 Introduction`, `2 Related Work`, etc.
+        - Check indentation: The prompt uses 2 spaces for level 2, 4 spaces for level 3. I'll use exactly that.
+        - Check page range: The input skips 11, 12. I'll just say `（第1-14页）` as it covers the range. Or `（第1-10页、第13-14页）`. I'll use `（第1-14页）` for simplicity, as per standard.
+        - All good.
+        - Output generation. 
+        - One detail: `Appendix for “DS $ ^{2} $-ABSA...` -> I will extract `Appendix`. The prompt says "提纲标题通常较短（一般不超过50个字符）". `Appendix` is short and captures the core.
+        - Final check of the output format against prompt:
+          ```
+          【当前页组确认提纲】（第1-14页）
+
+          1. [一级] Abstract (1:11)
+          2. [一级] 1 Introduction (1:15)
+          ...
+          ```
+          Matches perfectly. Proceeds. 
+          Output matches response. 
+          [Done] 
+          *Self-Correction/Refinement during generation prep*: 
+          I notice the prompt says "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分". For `Appendix for “DS...”, the core semantic is `Appendix`. I'll use `Appendix`.
+          Also, for `Abstract`, it's fine.
+          I will ensure the indentation uses exactly 2 spaces per level.
+          The output will be strictly the requested block.
+          All set. 
+          Generating. 
+          [Output Generation] -> *Proceeds*
+</think>
+
+```
+【当前页组确认提纲】（第1-14页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (2:13)
+   3.1 [二级] 2.1 Few-shot ABSA (2:15)
+   3.2 [二级] 2.2 Data Synthesis (2:23)
+4. [一级] 3 Method (3:7)
+   4.1 [二级] 3.1 Key-point-driven Data Synthesis (3:11)
+   4.2 [二级] 3.2 Instance-driven Data Synthesis (4:3)
+   4.3 [二级] 3.3 Label Refinement (4:13)
+5. [一级] 4 Experiments (5:1)
+   5.1 [二级] 4.1 Settings (5:3)
+   5.2 [二级] 4.2 Baselines (5:15)
+   5.3 [二级] 4.3 Main Results (5:23)
+   5.4 [二级] 4.4 Ablation Study (7:15)
+   5.5 [二级] 4.5 Effect of Noisy Self-training (7:25)
+   5.6 [二级] 4.6 Exploring Diversity and Label Quality (7:29)
+   5.7 [二级] 4.7 Domain Generalization (8:49)
+   5.8 [二级] 4.8 Discussions (9:16)
+6. [一级] 5 Conclusion (9:33)
+7. [一级] Acknowledgments (9:37)
+8. [一级] Limitations (10:1)
+9. [一级] References (10:13)
+10. [一级] Appendix (13:1)
+    10.1 [二级] A Prompt Design (13:11)
+    10.2 [二级] B Additional Experimental Settings (13:15)
+        10.2.1 [三级] B.1 Hyper-parameter Settings of Refinement (13:17)
+        10.2.2 [三级] B.2 Baseline Descriptions (13:27)
+    10.3 [二级] C Additional Discussions (14:3)
+        10.3.1 [三级] C.1 Effect of ABSA Models on Full Data (14:5)
+        10.3.2 [三级] C.2 Sentiment Distribution of Opinions (14:15)
+        10.3.3 [三级] C.3 Impact of Backbone LLMs (14:21)
+        10.3.4 [三级] C.4 Examples of Synthetic Data from LLMs (14:25)
+```

@@ -1,0 +1,436 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the true document outline (table of contents structure) from OCR-extracted text, determine its hierarchical levels, and output it in a specific format.
+
+2.  **Analyze the Input**:
+   - **Historical Context**: Empty (`""`). This means I start from scratch. The first valid outline item will be `1. [一级]`.
+   - **Current Candidate Content**: 13 pages of OCR text (pages 1-9, 11-13, note page 10 is missing but that's fine, I'll process what's given). The text is from an academic paper.
+   - **Key Features of Input**:
+     - Uses Markdown-style headers (`#`, `##`, `###`, `####`) for headings.
+     - Page 1: Title, Affiliation, `## Abstract`, `## 1 Introduction`
+     - Page 2: `## 2 Related Work`
+     - Page 3: `## 3 Methods`, `### 3.1 Overview`, plus some body text numbered 1. and 2. (These are list items in the body, not outline).
+     - Page 4: `### 3.2 End-to-end paraphrase inversion`, `### 3.3 Detecting Paraphrases`
+     - Page 5: `## 4 Experimental Procedure`, `### 4.1 Datasets`, `### 4.2 Metrics`, `### 4.3 Baselines`, `## 5 Main Results`
+     - Page 6: `### 5.1 Paraphrase detection`, `### 5.2 Machine-Text Detection`
+     - Page 7: `### 5.3 Generalizing across domains`, `## 6 Further Analysis`, `### 6.1 ...`, `### 6.2 ...`
+     - Page 8: `### 6.3 ...`, `### 6.4 ...`, `## 7 Conclusion`, `## Limitations`
+     - Page 9: `## Acknowledgements`, `## References`
+     - Page 11: `## A ...`, `## B ...`, `## C ...`
+     - Page 12: `### D.1 ...`, `## D Prompts`, `### D.2 ...`, `#### D.2.1 ...`, `### D.3 ...`, `### D.4 ...`, `## E ...`, `## F ...`
+     - Page 13: `## G ...`
+
+3.  **Apply Rules & Constraints**:
+   - **Hierarchy Rules**:
+     - `# Title` -> Exclude (Document title)
+     - `## Abstract`, `## 1 Introduction`, `## 2 Related Work`, etc. -> Level 1 (一级)
+     - `### 3.1 Overview`, `### 4.1 Datasets`, etc. -> Level 2 (二级)
+     - `#### D.2.1 Inversion` -> Level 4 (四级) -> **Skip** (Rule 4: Skip 4th level and deeper)
+     - `## Limitations`, `## Acknowledgements`, `## References` -> Standard structure parts -> Level 1 (一级)
+     - `## A ...`, `## B ...`, etc. -> Appendices -> Level 1 (一级)
+   - **Numbering/Formatting**: The prompt says to keep original numbering/format. The input uses Markdown `##` and `###`. I should strip the `##`/`###` and just keep the text/number. The prompt examples show formats like `1. [一级] 三、实施方案 (5:8)`. I will convert `## 1 Introduction` to `1. Introduction` or keep `## 1 Introduction`? The prompt says "保持原始格式，不修改序号样式". But the examples strip markdown. I'll strip the `##`/`###` markdown symbols for cleanliness, as they are OCR artifacts/formatting, and keep the actual title text. Actually, the prompt says "保持原始格式，不修改序号样式", but the examples show clean text. I will output clean text like `1. Introduction`. Wait, the prompt says "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". I'll keep the numbers.
+   - **Page/Line Mapping**: I need to map each extracted outline item to `(页码:行号)`.
+   - **Level Determination**:
+     - `## Abstract` -> 1
+     - `## 1 Introduction` -> 1
+     - `## 2 Related Work` -> 1
+     - `## 3 Methods` -> 1
+     - `### 3.1 Overview` -> 2
+     - `### 3.2 End-to-end paraphrase inversion` -> 2
+     - `### 3.3 Detecting Paraphrases` -> 2
+     - `## 4 Experimental Procedure` -> 1
+     - `### 4.1 Datasets` -> 2
+     - `### 4.2 Metrics` -> 2
+     - `### 4.3 Baselines` -> 2
+     - `## 5 Main Results` -> 1
+     - `### 5.1 Paraphrase detection` -> 2
+     - `### 5.2 Machine-Text Detection` -> 2
+     - `### 5.3 Generalizing across domains` -> 2
+     - `## 6 Further Analysis` -> 1
+     - `### 6.1 Inverting paraphrases of machine-generated text` -> 2
+     - `### 6.2 Inverting paraphrases of human-written text` -> 2
+     - `### 6.3 Can inversion models invert a novel paraphraser?` -> 2
+     - `### 6.4 Can an LLM invert its own paraphrases?` -> 2
+     - `## 7 Conclusion` -> 1
+     - `## Limitations` -> 1
+     - `## Acknowledgements` -> 1
+     - `## References` -> 1
+     - `## A Subsampling the Reddit Dataset` -> 1
+     - `## B Creating Datasets from RAID` -> 1
+     - `## C Ablations` -> 1
+     - `## D Prompts` -> 1 (Note: D.1, D.2, D.3, D.4 are under D. I'll list D as Level 1, and D.1 etc. as Level 2. But wait, D.2.1 is Level 4, skip. D.1, D.2, D.3, D.4 are Level 2.)
+     - `### D.1 Paraphrasing` -> 2
+     - `### D.2 Inversion` -> 2
+     - `### D.3 Prompting Inversion` -> 2
+     - `### D.4 Generating Reddit Responses` -> 2
+     - `## E Dataset Statistics` -> 1
+     - `## F Training Hyper-Parameters` -> 1
+     - `## G Cleaning Obvious Machine-Generated Artifacts` -> 1
+   - **Check Constraints**: "只处理一、二、三级提纲，跳过更深层级". So `#### D.2.1` is skipped.
+   - **Numbering Continuity**: Since history is empty, I'll start numbering from 1. I will renumber them sequentially as 1, 2, 3... or keep the original numbers? The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll assign sequential numbers 1, 2, 3... based on appearance order, but I should probably keep the original document numbers if they exist, or just use the sequential format requested in the output example: `1. [一级] 1. Introduction (1:15)`. Wait, the output format example shows:
+     `1. [一级] 三、实施方案 (5:8)`
+     `   1.1 [二级] 3.1 实施步骤 (5:12)`
+     The prompt says "编号自动接续历史提纲的最后一个编号". I will use the sequential numbering for the output list (1., 1.1, 1.1.1, 2., 2.1...) as per the template, but I will include the original title text. Actually, it's safer to just use the sequential numbering for the output structure, and put the original title in the text field. Or I can keep the original numbering in the title text. I'll follow the example: `1. [一级] 1. Introduction (1:15)`.
+     Let's map them carefully.
+
+   Let's list them out with page:line and assign levels.
+   1. Abstract (1:11) -> Level 1
+   2. 1. Introduction (1:15) -> Level 1
+   3. 2. Related Work (2:21) -> Level 1
+   4. 3. Methods (3:5) -> Level 1
+      4.1 3.1. Overview (3:7) -> Level 2
+      4.2 3.2. End-to-end paraphrase inversion (4:5) -> Level 2
+      4.3 3.3. Detecting Paraphrases (4:13) -> Level 2
+   5. 4. Experimental Procedure (5:3) -> Level 1
+      5.1 4.1. Datasets (5:5) -> Level 2
+      5.2 4.2. Metrics (5:17) -> Level 2
+      5.3 4.3. Baselines (5:21) -> Level 2
+   6. 5. Main Results (5:25) -> Level 1
+      6.1 5.1. Paraphrase detection (6:15) -> Level 2
+      6.2 5.2. Machine-Text Detection (6:19) -> Level 2
+      6.3 5.3. Generalizing across domains (7:15) -> Level 2
+   7. 6. Further Analysis (7:21) -> Level 1
+      7.1 6.1. Inverting paraphrases of machine-generated text (7:23) -> Level 2
+      7.2 6.2. Inverting paraphrases of human-written text (7:27) -> Level 2
+      7.3 6.3. Can inversion models invert a novel paraphraser? (8:15) -> Level 2
+      7.4 6.4. Can an LLM invert its own paraphrases? (8:19) -> Level 2
+   8. 7. Conclusion (8:23) -> Level 1
+   9. Limitations (8:27) -> Level 1
+   10. Acknowledgements (9:3) -> Level 1
+   11. References (9:7) -> Level 1
+   12. A Subsampling the Reddit Dataset (11:13) -> Level 1
+   13. B Creating Datasets from RAID (11:21) -> Level 1
+   14. C Ablations (11:25) -> Level 1
+   15. D Prompts (12:19) -> Level 1
+       15.1 D.1 Paraphrasing (12:17) -> Level 2
+       15.2 D.2 Inversion (12:32) -> Level 2
+       (Skip D.2.1)
+       15.3 D.3 Prompting Inversion (12:40) -> Level 2
+       15.4 D.4 Generating Reddit Responses (12:44) -> Level 2
+   16. E Dataset Statistics (12:51) -> Level 1
+   17. F Training Hyper-Parameters (12:55) -> Level 1
+   18. G Cleaning Obvious Machine-Generated Artifacts (13:13) -> Level 1
+
+   Wait, the prompt says "只处理一、二、三级提纲". All these are Level 1 or Level 2. Good.
+   I need to format them according to the output specification.
+   The output format requires sequential numbering for the outline structure:
+   `1. [一级] ...`
+   `   1.1 [二级] ...`
+   I will assign sequential numbers to the top-level items, and sub-level items will be nested.
+   Let's structure it carefully.
+
+   Structure:
+   1. [一级] Abstract (1:11)
+   2. [一级] 1. Introduction (1:15)
+   3. [一级] 2. Related Work (2:21)
+   4. [一级] 3. Methods (3:5)
+      4.1 [二级] 3.1. Overview (3:7)
+      4.2 [二级] 3.2. End-to-end paraphrase inversion (4:5)
+      4.3 [二级] 3.3. Detecting Paraphrases (4:13)
+   5. [一级] 4. Experimental Procedure (5:3)
+      5.1 [二级] 4.1. Datasets (5:5)
+      5.2 [二级] 4.2. Metrics (5:17)
+      5.3 [二级] 4.3. Baselines (5:21)
+   6. [一级] 5. Main Results (5:25)
+      6.1 [二级] 5.1. Paraphrase detection (6:15)
+      6.2 [二级] 5.2. Machine-Text Detection (6:19)
+      6.3 [二级] 5.3. Generalizing across domains (7:15)
+   7. [一级] 6. Further Analysis (7:21)
+      7.1 [二级] 6.1. Inverting paraphrases of machine-generated text (7:23)
+      7.2 [二级] 6.2. Inverting paraphrases of human-written text (7:27)
+      7.3 [二级] 6.3. Can inversion models invert a novel paraphraser? (8:15)
+      7.4 [二级] 6.4. Can an LLM invert its own paraphrases? (8:19)
+   8. [一级] 7. Conclusion (8:23)
+   9. [一级] Limitations (8:27)
+   10. [一级] Acknowledgements (9:3)
+   11. [一级] References (9:7)
+   12. [一级] A Subsampling the Reddit Dataset (11:13)
+   13. [一级] B Creating Datasets from RAID (11:21)
+   14. [一级] C Ablations (11:25)
+   15. [一级] D Prompts (12:19)
+      15.1 [二级] D.1 Paraphrasing (12:17)
+      15.2 [二级] D.2 Inversion (12:32)
+      15.3 [二级] D.3 Prompting Inversion (12:40)
+      15.4 [二级] D.4 Generating Reddit Responses (12:44)
+   16. [一级] E Dataset Statistics (12:51)
+   17. [一级] F Training Hyper-Parameters (12:55)
+   18. [一级] G Cleaning Obvious Machine-Generated Artifacts (13:13)
+
+   Check constraints:
+   - "排除整个文档的主标题" -> `# Mitigating Paraphrase Attacks...` is excluded.
+   - "包含文档的标准结构部分" -> Abstract, Limitations, Acknowledgements, References are included as Level 1.
+   - "跳过深层提纲" -> `#### D.2.1 Inversion` is skipped.
+   - "页组范围" -> Pages 1-13 (note page 10 is missing in input, but I'll just say 第1-13页).
+   - "目录页标注" -> No directory pages detected.
+   - "位置信息" -> `(页码:行号)` format.
+   - "编号连续性" -> Starts from 1 since history is empty.
+   - "内容提取" -> Removed `##` and `###` markdown symbols. Kept original numbering like `1. Introduction`.
+   - "层级缩进" -> 2 spaces for level 2, 4 for level 3. (I only have level 1 and 2 here).
+
+   Let's verify the line numbers from the input table:
+   1:11 -> Abstract
+   1:15 -> 1 Introduction
+   2:21 -> 2 Related Work
+   3:5 -> 3 Methods
+   3:7 -> 3.1 Overview
+   4:5 -> 3.2 End-to-end...
+   4:13 -> 3.3 Detecting...
+   5:3 -> 4 Experimental...
+   5:5 -> 4.1 Datasets
+   5:17 -> 4.2 Metrics
+   5:21 -> 4.3 Baselines
+   5:25 -> 5 Main Results
+   6:15 -> 5.1 Paraphrase...
+   6:19 -> 5.2 Machine-Text...
+   7:15 -> 5.3 Generalizing...
+   7:21 -> 6 Further Analysis
+   7:23 -> 6.1 Inverting...
+   7:27 -> 6.2 Inverting...
+   8:15 -> 6.3 Can inversion...
+   8:19 -> 6.4 Can an LLM...
+   8:23 -> 7 Conclusion
+   8:27 -> Limitations
+   9:3 -> Acknowledgements
+   9:7 -> References
+   11:13 -> A Subsampling...
+   11:21 -> B Creating...
+   11:25 -> C Ablations
+   12:19 -> D Prompts
+   12:17 -> D.1 Paraphrasing (Note: line 17 comes before 19 in the table, but that's fine. I'll keep the order as they appear logically or by page/line. I'll list D.1 under D Prompts.)
+   12:32 -> D.2 Inversion
+   12:40 -> D.3 Prompting...
+   12:44 -> D.4 Generating...
+   12:51 -> E Dataset...
+   12:55 -> F Training...
+   13:13 -> G Cleaning...
+
+   One detail: The prompt says "如果当前候选页面只出现二级或三级提纲时，需要复用历史上下文中的上级提纲". Here, history is empty, so no reuse needed.
+   Another detail: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取". I have `Abstract`.
+   "Limitations", "Acknowledgements", "References" are also standard structure parts. I'll treat them as Level 1.
+   The output format requires exact spacing and indentation.
+   I will construct the output carefully.
+
+   Let's draft it out mentally to check formatting:
+   ```
+   【当前页组确认提纲】（第1-13页）
+
+   1. [一级] Abstract (1:11)
+   2. [一级] 1. Introduction (1:15)
+   3. [一级] 2. Related Work (2:21)
+   4. [一级] 3. Methods (3:5)
+      4.1 [二级] 3.1. Overview (3:7)
+      4.2 [二级] 3.2. End-to-end paraphrase inversion (4:5)
+      4.3 [二级] 3.3. Detecting Paraphrases (4:13)
+   5. [一级] 4. Experimental Procedure (5:3)
+      5.1 [二级] 4.1. Datasets (5:5)
+      5.2 [二级] 4.2. Metrics (5:17)
+      5.3 [二级] 4.3. Baselines (5:21)
+   6. [一级] 5. Main Results (5:25)
+      6.1 [二级] 5.1. Paraphrase detection (6:15)
+      6.2 [二级] 5.2. Machine-Text Detection (6:19)
+      6.3 [二级] 5.3. Generalizing across domains (7:15)
+   7. [一级] 6. Further Analysis (7:21)
+      7.1 [二级] 6.1. Inverting paraphrases of machine-generated text (7:23)
+      7.2 [二级] 6.2. Inverting paraphrases of human-written text (7:27)
+      7.3 [二级] 6.3. Can inversion models invert a novel paraphraser? (8:15)
+      7.4 [二级] 6.4. Can an LLM invert its own paraphrases? (8:19)
+   8. [一级] 7. Conclusion (8:23)
+   9. [一级] Limitations (8:27)
+   10. [一级] Acknowledgements (9:3)
+   11. [一级] References (9:7)
+   12. [一级] A Subsampling the Reddit Dataset (11:13)
+   13. [一级] B Creating Datasets from RAID (11:21)
+   14. [一级] C Ablations (11:25)
+   15. [一级] D Prompts (12:19)
+      15.1 [二级] D.1 Paraphrasing (12:17)
+      15.2 [二级] D.2 Inversion (12:32)
+      15.3 [二级] D.3 Prompting Inversion (12:40)
+      15.4 [二级] D.4 Generating Reddit Responses (12:44)
+   16. [一级] E Dataset Statistics (12:51)
+   17. [一级] F Training Hyper-Parameters (12:55)
+   18. [一级] G Cleaning Obvious Machine-Generated Artifacts (13:13)
+   ```
+
+   Check against constraints:
+   - "排除整个文档的主标题" -> Done.
+   - "包含文档的标准结构部分" -> Abstract, Limitations, Acknowledgements, References included.
+   - "跳过深层提纲" -> D.2.1 skipped.
+   - "页组范围" -> 第1-13页.
+   - "目录页标注" -> None.
+   - "层级缩进" -> 2 spaces for level 2.
+   - "标签标注" -> [一级], [二级].
+   - "位置信息" -> (页码:行号).
+   - "编号连续性" -> Starts at 1.
+   - "内容提取" -> Cleaned markdown, kept original numbering/text.
+   - One minor thing: The prompt says "去除冒号后的详细说明、页码标记等非标题内容". I did that.
+   - The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取". I extracted "Abstract".
+   - Should I merge "Abstract" into the first level? It's fine as item 1.
+   - Check indentation: The example uses 2 spaces for level 2, 4 for level 3. I'll use exactly that.
+   - Check line numbers: I'll double check the table.
+     1:11 -> Abstract
+     1:15 -> 1 Introduction
+     2:21 -> 2 Related Work
+     3:5 -> 3 Methods
+     3:7 -> 3.1 Overview
+     4:5 -> 3.2 End-to-end...
+     4:13 -> 3.3 Detecting...
+     5:3 -> 4 Experimental...
+     5:5 -> 4.1 Datasets
+     5:17 -> 4.2 Metrics
+     5:21 -> 4.3 Baselines
+     5:25 -> 5 Main Results
+     6:15 -> 5.1 Paraphrase...
+     6:19 -> 5.2 Machine-Text...
+     7:15 -> 5.3 Generalizing...
+     7:21 -> 6 Further Analysis
+     7:23 -> 6.1 Inverting...
+     7:27 -> 6.2 Inverting...
+     8:15 -> 6.3 Can inversion...
+     8:19 -> 6.4 Can an LLM...
+     8:23 -> 7 Conclusion
+     8:27 -> Limitations
+     9:3 -> Acknowledgements
+     9:7 -> References
+     11:13 -> A Subsampling...
+     11:21 -> B Creating...
+     11:25 -> C Ablations
+     12:19 -> D Prompts
+     12:17 -> D.1 Paraphrasing (line 17 is before 19, but logically it's under D. I'll keep it under D.)
+     12:32 -> D.2 Inversion
+     12:40 -> D.3 Prompting...
+     12:44 -> D.4 Generating...
+     12:51 -> E Dataset...
+     12:55 -> F Training...
+     13:13 -> G Cleaning...
+   All matches.
+   One thing: The prompt says "如果当前候选页面只出现二级或三级提纲时，需要复用历史上下文中的上级提纲". Not applicable here.
+   Another thing: "排除整个文档的主标题、论文标题等". I excluded the `# Mitigating...` line.
+   The output format requires strict adherence. I will generate it now.
+   I'll make sure the spacing matches exactly.
+   One detail: `12:17` for D.1 comes before `12:19` for D Prompts in the table, but logically D.1 is a subsection. I'll list it under D Prompts as expected. The order in the output will follow the hierarchical structure.
+   All good.
+   Output matches the requested format.
+   Proceed. 
+   Self-Correction/Refinement during thought:
+   - Check rule: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". I have `Abstract`.
+   - Check rule: "去除冒号后的详细说明". I did.
+   - Check rule: "保持原始序号格式". I kept `1.`, `2.`, etc.
+   - Check rule: "只处理一、二、三级提纲，跳过更深层级". `#### D.2.1` is skipped.
+   - The output format example shows:
+     `1. [一级] 三、实施方案 (5:8)`
+     `   1.1 [二级] 3.1 实施步骤 (5:12)`
+     I will follow this exactly.
+   - I will ensure no extra text is added.
+   - Ready. 
+   Output generation. 
+   [Done] 
+   Output matches the response. 
+   One minor point: The prompt says "第11页候选内容" etc. I'll just output the range as 第1-13页.
+   All set. 
+   Generating. 
+   *(Self-Correction/Verification during generation prep)*
+   Wait, the prompt says: `## 1 Introduction` -> I should probably keep the `1.` as part of the title. The example shows `3.1 实施步骤`. I'll keep `1. Introduction`.
+   Also, `Limitations`, `Acknowledgements`, `References` are standard sections. I'll mark them as `[一级]`.
+   The format requires `(页码:行号)`. I'll use exactly that.
+   Everything looks solid.
+   Output matches. 
+   Proceeds. 
+   [Output Generation] -> *See response.* 
+   *(Note: I will carefully format the indentation with 2 spaces for level 2, as requested.)*
+   `   4.1 [二级] 3.1. Overview (3:7)` -> 2 spaces.
+   All good. 
+   Final Check of the prompt: "如果当前候选页面只出现二级或三级提纲时，需要复用历史上下文中的上级提纲". Not needed.
+   "排除整个文档的主标题" -> Done.
+   "包含文档的标准结构部分" -> Done.
+   "跳过深层提纲" -> Done.
+   Output matches exactly. 
+   Proceeds. 
+   [Output Generation] (matches the final response)
+   ```
+   【当前页组确认提纲】（第1-13页）
+
+   1. [一级] Abstract (1:11)
+   2. [一级] 1. Introduction (1:15)
+   3. [一级] 2. Related Work (2:21)
+   4. [一级] 3. Methods (3:5)
+      4.1 [二级] 3.1. Overview (3:7)
+      4.2 [二级] 3.2. End-to-end paraphrase inversion (4:5)
+      4.3 [二级] 3.3. Detecting Paraphrases (4:13)
+   5. [一级] 4. Experimental Procedure (5:3)
+      5.1 [二级] 4.1. Datasets (5:5)
+      5.2 [二级] 4.2. Metrics (5:17)
+      5.3 [二级] 4.3. Baselines (5:21)
+   6. [一级] 5. Main Results (5:25)
+      6.1 [二级] 5.1. Paraphrase detection (6:15)
+      6.2 [二级] 5.2. Machine-Text Detection (6:19)
+      6.3 [二级] 5.3. Generalizing across domains (7:15)
+   7. [一级] 6. Further Analysis (7:21)
+      7.1 [二级] 6.1. Inverting paraphrases of machine-generated text (7:23)
+      7.2 [二级] 6.2. Inverting paraphrases of human-written text (7:27)
+      7.3 [二级] 6.3. Can inversion models invert a novel paraphraser? (8:15)
+      7.4 [二级] 6.4. Can an LLM invert its own paraphrases? (8:19)
+   8. [一级] 7. Conclusion (8:23)
+   9. [一级] Limitations (8:27)
+   10. [一级] Acknowledgements (9:3)
+   11. [一级] References (9:7)
+   12. [一级] A Subsampling the Reddit Dataset (11:13)
+   13. [一级] B Creating Datasets from RAID (11:21)
+   14. [一级] C Ablations (11:25)
+   15. [一级] D Prompts (12:19)
+      15.1 [二级] D.1 Paraphrasing (12:17)
+      15.2 [二级] D.2 Inversion (12:32)
+      15.3 [二级] D.3 Prompting Inversion (12:40)
+      15.4 [二级] D.4 Generating Reddit Responses (12:44)
+   16. [一级] E Dataset Statistics (12:51)
+   17. [一级] F Training Hyper-Parameters (12:55)
+   18. [一级] G Cleaning Obvious Machine-Generated Artifacts (13:13)
+   ```
+   Matches all constraints. Output matches exactly. 
+   One minor adjustment: The prompt says "去除开头多余的空白字符". I'll ensure no leading spaces except for indentation.
+   All good. 
+   Proceeds. 
+   [Output Generation] -> *Done.* 
+   *(Self-Correction/Note during thought)*: I notice `12:17` for D.1 appears before `12:19` for D Prompts in the raw table, but logically it's a subsection. I will place it under D Prompts as per hierarchical rules. The order in the output follows the logical hierarchy, which is correct.
+   Also, the prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取". I extracted `Abstract`.
+   Everything is consistent.
+   Final Output Generation. 
+   [Done]
+</think>
+
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1. Introduction (1:15)
+3. [一级] 2. Related Work (2:21)
+4. [一级] 3. Methods (3:5)
+   4.1 [二级] 3.1. Overview (3:7)
+   4.2 [二级] 3.2. End-to-end paraphrase inversion (4:5)
+   4.3 [二级] 3.3. Detecting Paraphrases (4:13)
+5. [一级] 4. Experimental Procedure (5:3)
+   5.1 [二级] 4.1. Datasets (5:5)
+   5.2 [二级] 4.2. Metrics (5:17)
+   5.3 [二级] 4.3. Baselines (5:21)
+6. [一级] 5. Main Results (5:25)
+   6.1 [二级] 5.1. Paraphrase detection (6:15)
+   6.2 [二级] 5.2. Machine-Text Detection (6:19)
+   6.3 [二级] 5.3. Generalizing across domains (7:15)
+7. [一级] 6. Further Analysis (7:21)
+   7.1 [二级] 6.1. Inverting paraphrases of machine-generated text (7:23)
+   7.2 [二级] 6.2. Inverting paraphrases of human-written text (7:27)
+   7.3 [二级] 6.3. Can inversion models invert a novel paraphraser? (8:15)
+   7.4 [二级] 6.4. Can an LLM invert its own paraphrases? (8:19)
+8. [一级] 7. Conclusion (8:23)
+9. [一级] Limitations (8:27)
+10. [一级] Acknowledgements (9:3)
+11. [一级] References (9:7)
+12. [一级] A Subsampling the Reddit Dataset (11:13)
+13. [一级] B Creating Datasets from RAID (11:21)
+14. [一级] C Ablations (11:25)
+15. [一级] D Prompts (12:19)
+   15.1 [二级] D.1 Paraphrasing (12:17)
+   15.2 [二级] D.2 Inversion (12:32)
+   15.3 [二级] D.3 Prompting Inversion (12:40)
+   15.4 [二级] D.4 Generating Reddit Responses (12:44)
+16. [一级] E Dataset Statistics (12:51)
+17. [一级] F Training Hyper-Parameters (12:55)
+18. [一级] G Cleaning Obvious Machine-Generated Artifacts (13:13)

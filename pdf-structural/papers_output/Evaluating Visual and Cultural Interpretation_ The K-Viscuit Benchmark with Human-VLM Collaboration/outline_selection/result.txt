@@ -1,0 +1,386 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), format them strictly according to the provided template, and handle special cases like directory pages, deep levels (skip >3), main titles (exclude), standard sections (include even without numbers), and historical context reuse.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty. This means I start from scratch. The first valid Level 1 heading will be numbered `1.`, its children `1.1`, etc.
+    - **Candidate Content**: Provided page by page (1 to 15, with some gaps like 6, 7, 11, 14). Each page has line numbers and content previews.
+    - **Content Format**: Markdown-style headings (`#`, `##`, `###`, `####`).
+    - **Key Observations**:
+        - Page 1: `# Evaluating Visual and Cultural Interpretation...` (Main Title - Exclude)
+        - Page 1: `## Abstract` (Standard Section - Level 1)
+        - Page 1: `## 1 Introduction` (Level 1)
+        - Page 2: `## 2 Related Work` (Level 1)
+        - Page 3: `## 3 Data Construction Framework` (Level 1)
+        - Page 3: `### 3.1 Framework Overview` (Level 2)
+        - Page 3: `#### 3.1.1 Concept Categorization` (Level 3 - Wait, the prompt says skip Level 4 & deeper. But `####` is usually Level 3 in markdown, while `###` is Level 2. However, the numbering `3.1.1` implies it's a 3rd level outline. I need to map markdown `##` -> Level 1, `###` -> Level 2, `####` -> Level 3? Or follow the numbering? The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In academic papers, `####` often corresponds to Level 3. I will treat `####` as Level 3 if it's `X.Y.Z`, but wait, the prompt says skip Level 4 & 5. I'll map based on numbering depth: `1.` -> L1, `1.1` -> L2, `1.1.1` -> L3. `####` with `3.1.1` is L3. I will include it as Level 3.
+        - Let's check the numbering carefully:
+          - `## 1 Introduction` -> 1
+          - `## 2 Related Work` -> 2
+          - `## 3 Data Construction Framework` -> 3
+          - `### 3.1 Framework Overview` -> 3.1
+          - `#### 3.1.1 Concept Categorization` -> 3.1.1 (Level 3)
+          - `#### 3.1.2 Image Selection` -> 3.1.2 (Level 3)
+          - Page 4: `#### 3.1.3 Question Generation` -> 3.1.3 (Level 3)
+          - Page 4: `#### 3.1.4 Human Verification` -> 3.1.4 (Level 3)
+          - Page 5: `### 3.2 K-Viscuit` -> 3.2 (Level 2)
+          - Page 5: `## 4 Experiments` -> 4 (Level 1)
+          - Page 5: `### 4.1 Models` -> 4.1 (Level 2)
+          - Page 5: `### 4.2 Results and Analyses` -> 4.2 (Level 2)
+          - Page 8: `## 5 Future Directions` -> 5 (Level 1)
+          - Page 8: `### 5.1 Evaluation beyond Multiple-choice VQA` -> 5.1 (Level 2)
+          - Page 9: `### 5.2 Augmenting VLMs with External Knowledge` -> 5.2 (Level 2)
+          - Page 9: `## 6 Conclusion` -> 6 (Level 1)
+          - Page 9: `## Limitations` -> Standard/Section (Level 1)
+          - Page 10: `## Ethical Statement` -> Standard/Section (Level 1)
+          - Page 10: `## Acknowledgements` -> Standard/Section (Level 1)
+          - Page 10: `## References` -> Standard/Section (Level 1)
+          - Page 12: `## A Additional Analysis` -> Level 1 (Appendix)
+          - Page 12: `### A.1 Evaluating Sensitivity...` -> Level 2
+          - Page 12: `### A.2 Comparison of K-Viscuit...` -> Level 2
+          - Page 13: `### A.3 Impact of Type 1...` -> Level 2
+          - Page 13: `## B Dataset Construction Details` -> Level 1
+          - Page 13: `### B.1 Mapping Core Concepts...` -> Level 2
+          - Page 13: `### B.2 Guidelines to GPT-4-Turbo...` -> Level 2
+          - Page 13: `## C Dataset Analyses Details` -> Level 1
+          - Page 13: `### C.1 Required Knowledge Analysis` -> Level 2
+          - Page 15: `### C.2 Human Evaluation Details` -> Level 2
+          - Page 15: `## D VLM Evaluation Details` -> Level 1
+          - Page 15: `## E Retrieval Methodology Details` -> Level 1
+
+    - **Mapping to Outline Levels**:
+      - `## X ...` -> Level 1
+      - `### X.Y ...` -> Level 2
+      - `#### X.Y.Z ...` -> Level 3
+      - This matches the prompt's requirement for L1, L2, L3.
+      - I need to strip `## `, `### `, `#### ` and extract the text.
+      - I need to assign page:line numbers.
+      - Since historical context is empty, numbering starts at 1.
+      - I will follow the exact numbering in the text for the outline items, but format them as requested: `1. [一级] 1 Introduction (1:17)` etc. Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I should probably use the original numbers from the text (1, 2, 3...) or renumber them sequentially? The prompt examples show renumbering based on hierarchy: `1. [一级] 三、实施方案 (5:8)` (original was 三, but output is 1). Actually, the prompt says "编号自动接续历史提纲的最后一个编号". I will use sequential numbering for the output structure (1., 1.1, 1.1.1, 2., 2.1...) but keep the original title text. Or should I keep the original numbers in the title? The prompt says "保持原始序号格式... 对于有序号的提纲，必须完整保留序号和标题文本". So I will keep "1 Introduction", "2 Related Work", etc. as part of the title.
+      - Let's check the output format: `1. [一级] 提纲标题内容 (页码:行号)`. The `1.` is the output list number. The title content should be the original text. I will format it as `1. [一级] 1 Introduction (1:17)`.
+
+3.  **Process Page by Page**:
+    - **Page 1**:
+      - Line 1: `# Evaluating...` -> Main title, exclude.
+      - Line 13: `## Abstract` -> L1. Title: `Abstract`. Pos: 1:13.
+      - Line 17: `## 1 Introduction` -> L1. Title: `1 Introduction`. Pos: 1:17.
+    - **Page 2**:
+      - Line 17: `## 2 Related Work` -> L1. Title: `2 Related Work`. Pos: 2:17.
+    - **Page 3**:
+      - Line 9: `## 3 Data Construction Framework` -> L1. Title: `3 Data Construction Framework`. Pos: 3:9.
+      - Line 13: `### 3.1 Framework Overview` -> L2. Title: `3.1 Framework Overview`. Pos: 3:13.
+      - Line 19: `#### 3.1.1 Concept Categorization` -> L3. Title: `3.1.1 Concept Categorization`. Pos: 3:19.
+      - Line 23: `#### 3.1.2 Image Selection` -> L3. Title: `3.1.2 Image Selection`. Pos: 3:23.
+    - **Page 4**:
+      - Line 19: `#### 3.1.3 Question Generation` -> L3. Title: `3.1.3 Question Generation`. Pos: 4:19.
+      - Line 31: `#### 3.1.4 Human Verification` -> L3. Title: `3.1.4 Human Verification`. Pos: 4:31.
+    - **Page 5**:
+      - Line 9: `### 3.2 K-Viscuit` -> L2. Title: `3.2 K-Viscuit`. Pos: 5:9.
+      - Line 19: `## 4 Experiments` -> L1. Title: `4 Experiments`. Pos: 5:19.
+      - Line 23: `### 4.1 Models` -> L2. Title: `4.1 Models`. Pos: 5:23.
+      - Line 27: `### 4.2 Results and Analyses` -> L2. Title: `4.2 Results and Analyses`. Pos: 5:27.
+    - **Page 8**:
+      - Line 13: `## 5 Future Directions` -> L1. Title: `5 Future Directions`. Pos: 8:13.
+      - Line 17: `### 5.1 Evaluation beyond Multiple-choice VQA` -> L2. Title: `5.1 Evaluation beyond Multiple-choice VQA`. Pos: 8:17.
+    - **Page 9**:
+      - Line 3: `### 5.2 Augmenting VLMs with External Knowledge` -> L2. Title: `5.2 Augmenting VLMs with External Knowledge`. Pos: 9:3.
+      - Line 9: `## 6 Conclusion` -> L1. Title: `6 Conclusion`. Pos: 9:9.
+      - Line 21: `## Limitations` -> L1. Title: `Limitations`. Pos: 9:21.
+    - **Page 10**:
+      - Line 1: `## Ethical Statement` -> L1. Title: `Ethical Statement`. Pos: 10:1.
+      - Line 5: `## Acknowledgements` -> L1. Title: `Acknowledgements`. Pos: 10:5.
+      - Line 9: `## References` -> L1. Title: `References`. Pos: 10:9.
+    - **Page 12**:
+      - Line 26: `## A Additional Analysis` -> L1. Title: `A Additional Analysis`. Pos: 12:26.
+      - Line 28: `### A.1 Evaluating Sensitivity to Option Order in MCQA with Circular Evaluation` -> L2. Title: `A.1 Evaluating Sensitivity to Option Order in MCQA with Circular Evaluation`. Pos: 12:28.
+      - Line 34: `### A.2 Comparison of K-Viscuit with CVQA dataset` -> L2. Title: `A.2 Comparison of K-Viscuit with CVQA dataset`. Pos: 12:34.
+    - **Page 13**:
+      - Line 11: `### A.3 Impact of Type 1 Grounding on Type 2 Reasoning` -> L2. Title: `A.3 Impact of Type 1 Grounding on Type 2 Reasoning`. Pos: 13:11.
+      - Line 23: `## B Dataset Construction Details` -> L1. Title: `B Dataset Construction Details`. Pos: 13:23.
+      - Line 25: `### B.1 Mapping Core Concepts to IDS Chapters` -> L2. Title: `B.1 Mapping Core Concepts to IDS Chapters`. Pos: 13:25.
+      - Line 29: `### B.2 Guidelines to GPT-4-Turbo for Dataset Annotation` -> L2. Title: `B.2 Guidelines to GPT-4-Turbo for Dataset Annotation`. Pos: 13:29.
+      - Line 33: `## C Dataset Analyses Details` -> L1. Title: `C Dataset Analyses Details`. Pos: 13:33.
+      - Line 35: `### C.1 Required Knowledge Analysis` -> L2. Title: `C.1 Required Knowledge Analysis`. Pos: 13:35.
+    - **Page 15**:
+      - Line 7: `### C.2 Human Evaluation Details` -> L2. Title: `C.2 Human Evaluation Details`. Pos: 15:7.
+      - Line 13: `## D VLM Evaluation Details` -> L1. Title: `D VLM Evaluation Details`. Pos: 15:13.
+      - Line 23: `## E Retrieval Methodology Details` -> L1. Title: `E Retrieval Methodology Details`. Pos: 15:23.
+
+    Check for directory pages: None mentioned.
+    Check for deep levels: `####` is mapped to L3. All good.
+    Check main title: Excluded.
+    Check standard sections: Abstract, Limitations, Ethical Statement, Acknowledgements, References are all L1.
+    Hierarchy structure:
+    1. Abstract
+    2. 1 Introduction
+    3. 2 Related Work
+    4. 3 Data Construction Framework
+       4.1. 3.1 Framework Overview
+         4.1.1. 3.1.1 Concept Categorization
+         4.1.2. 3.1.2 Image Selection
+         4.1.3. 3.1.3 Question Generation
+         4.1.4. 3.1.4 Human Verification
+       4.2. 3.2 K-Viscuit
+    5. 4 Experiments
+       5.1. 4.1 Models
+       5.2. 4.2 Results and Analyses
+    6. 5 Future Directions
+       6.1. 5.1 Evaluation beyond Multiple-choice VQA
+       6.2. 5.2 Augmenting VLMs with External Knowledge
+    7. 6 Conclusion
+    8. Limitations
+    9. Ethical Statement
+    10. Acknowledgements
+    11. References
+    12. A Additional Analysis
+       12.1. A.1 ...
+       12.2. A.2 ...
+       12.3. A.3 ...
+    13. B Dataset Construction Details
+       13.1. B.1 ...
+       13.2. B.2 ...
+    14. C Dataset Analyses Details
+       14.1. C.1 ...
+       14.2. C.2 ...
+    15. D VLM Evaluation Details
+    16. E Retrieval Methodology Details
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will number them sequentially starting from 1.
+    Let's format carefully according to the template.
+    Template:
+    ```
+    【当前页组确认提纲】（第1-15页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:17)
+    4. [一级] 3 Data Construction Framework (3:9)
+       4.1 [二级] 3.1 Framework Overview (3:13)
+          4.1.1 [三级] 3.1.1 Concept Categorization (3:19)
+          4.1.2 [三级] 3.1.2 Image Selection (3:23)
+          4.1.3 [三级] 3.1.3 Question Generation (4:19)
+          4.1.4 [三级] 3.1.4 Human Verification (4:31)
+       4.2 [二级] 3.2 K-Viscuit (5:9)
+    5. [一级] 4 Experiments (5:19)
+       5.1 [二级] 4.1 Models (5:23)
+       5.2 [二级] 4.2 Results and Analyses (5:27)
+    6. [一级] 5 Future Directions (8:13)
+       6.1 [二级] 5.1 Evaluation beyond Multiple-choice VQA (8:17)
+       6.2 [二级] 5.2 Augmenting VLMs with External Knowledge (9:3)
+    7. [一级] 6 Conclusion (9:9)
+    8. [一级] Limitations (9:21)
+    9. [一级] Ethical Statement (10:1)
+    10. [一级] Acknowledgements (10:5)
+    11. [一级] References (10:9)
+    12. [一级] A Additional Analysis (12:26)
+       12.1 [二级] A.1 Evaluating Sensitivity to Option Order in MCQA with Circular Evaluation (12:28)
+       12.2 [二级] A.2 Comparison of K-Viscuit with CVQA dataset (12:34)
+       12.3 [二级] A.3 Impact of Type 1 Grounding on Type 2 Reasoning (13:11)
+    13. [一级] B Dataset Construction Details (13:23)
+       13.1 [二级] B.1 Mapping Core Concepts to IDS Chapters (13:25)
+       13.2 [二级] B.2 Guidelines to GPT-4-Turbo for Dataset Annotation (13:29)
+    14. [一级] C Dataset Analyses Details (13:33)
+       14.1 [二级] C.1 Required Knowledge Analysis (13:35)
+       14.2 [二级] C.2 Human Evaluation Details (15:7)
+    15. [一级] D VLM Evaluation Details (15:13)
+    16. [一级] E Retrieval Methodology Details (15:23)
+    ```
+
+    Check constraints:
+    - "去除冒号后的详细说明、页码标记等非标题内容" -> Done.
+    - "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身" -> Done.
+    - "排除整个文档的主标题" -> Done.
+    - "跳过深层提纲" -> `####` is treated as Level 3. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In markdown, `####` is level 3 visually, but sometimes corresponds to level 4 in hierarchy. However, given `3.1.1`, it's clearly a 3rd level outline. I'll keep it as Level 3. If it were `3.1.1.1`, I'd skip it. The input has `#### 3.1.1`, so it's fine.
+    - "页组范围" -> 第1-15页 (skipping 6,7,11,14 as they weren't provided, but the prompt says "当前候选提纲（单页或多页）", I'll just list the pages present: 第1, 2, 3, 4, 5, 8, 9, 10, 12, 13, 15页. I'll write "第1-15页（部分页面无候选内容）" or just "第1-15页". The prompt says "（第X-Y页）", I'll use "第1-15页".
+    - "复用历史" -> Not applicable, history is empty.
+    - Check indentation: 2 spaces for L2, 4 spaces for L3.
+    - Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    - All good.
+
+    One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    Another point: "对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。" -> I kept "1 Introduction", "2 Related Work", etc.
+    Another point: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身" -> I extracted "Abstract".
+    Another point: Page 9 has `## Limitations`. I extracted it as Level 1.
+    Page 10 has `## Ethical Statement`, `## Acknowledgements`, `## References`. Extracted as Level 1.
+    Page 12-15 has Appendices A-E. Extracted as Level 1.
+
+    Let's double check the exact formatting required:
+    ```
+    【当前页组确认提纲】（第1-15页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    ...
+    ```
+    Wait, should I merge the output numbering with the original numbering? The prompt example 1 shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    So the `1.` is the output list index, and `三、实施方案` is the title. I will follow this.
+
+    Let's verify line numbers and pages carefully from the input table:
+    P1 L13: `## Abstract` -> (1:13)
+    P1 L17: `## 1 Introduction` -> (1:17)
+    P2 L17: `## 2 Related Work` -> (2:17)
+    P3 L9: `## 3 Data Construction Framework` -> (3:9)
+    P3 L13: `### 3.1 Framework Overview` -> (3:13)
+    P3 L19: `#### 3.1.1 Concept Categorization` -> (3:19)
+    P3 L23: `#### 3.1.2 Image Selection` -> (3:23)
+    P4 L19: `#### 3.1.3 Question Generation` -> (4:19)
+    P4 L31: `#### 3.1.4 Human Verification` -> (4:31)
+    P5 L9: `### 3.2 K-Viscuit` -> (5:9)
+    P5 L19: `## 4 Experiments` -> (5:19)
+    P5 L23: `### 4.1 Models` -> (5:23)
+    P5 L27: `### 4.2 Results and Analyses` -> (5:27)
+    P8 L13: `## 5 Future Directions` -> (8:13)
+    P8 L17: `### 5.1 Evaluation beyond Multiple-choice VQA` -> (8:17)
+    P9 L3: `### 5.2 Augmenting VLMs with External Knowledge` -> (9:3)
+    P9 L9: `## 6 Conclusion` -> (9:9)
+    P9 L21: `## Limitations` -> (9:21)
+    P10 L1: `## Ethical Statement` -> (10:1)
+    P10 L5: `## Acknowledgements` -> (10:5)
+    P10 L9: `## References` -> (10:9)
+    P12 L26: `## A Additional Analysis` -> (12:26)
+    P12 L28: `### A.1 Evaluating Sensitivity to Option Order in MCQA with Circular Evaluation` -> (12:28)
+    P12 L34: `### A.2 Comparison of K-Viscuit with CVQA dataset` -> (12:34)
+    P13 L11: `### A.3 Impact of Type 1 Grounding on Type 2 Reasoning` -> (13:11)
+    P13 L23: `## B Dataset Construction Details` -> (13:23)
+    P13 L25: `### B.1 Mapping Core Concepts to IDS Chapters` -> (13:25)
+    P13 L29: `### B.2 Guidelines to GPT-4-Turbo for Dataset Annotation` -> (13:29)
+    P13 L33: `## C Dataset Analyses Details` -> (13:33)
+    P13 L35: `### C.1 Required Knowledge Analysis` -> (13:35)
+    P15 L7: `### C.2 Human Evaluation Details` -> (15:7)
+    P15 L13: `## D VLM Evaluation Details` -> (15:13)
+    P15 L23: `## E Retrieval Methodology Details` -> (15:23)
+
+    All match. I will generate the output exactly as formatted.
+    One detail: The prompt says "（注：第A页、第B页为目录页，已跳过）". Since there are no directory pages, I will omit this line.
+    I will structure the output carefully.
+    Check indentation: 2 spaces for L2, 4 spaces for L3.
+    Check format: `1. [一级] Abstract (1:13)`
+    All good.
+    I will produce the response now. 
+    Self-Correction/Refinement during thought:
+    Should I strip the markdown `## ` completely? Yes.
+    Should I keep the original numbering like `1 Introduction`? Yes, prompt says "保持原始序号格式... 对于有序号的提纲，必须完整保留序号和标题文本".
+    What about `#### 3.1.1 Concept Categorization`? It's Level 3. I'll mark it as `[三级]`.
+    The prompt says "跳过四级、五级等更深层级的提纲". `####` in markdown is often L3, but sometimes L4. Given `3.1.1`, it's clearly L3. I'll keep it.
+    I will ensure the output matches the exact requested format.
+    One thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The `1.` is the sequential output number. I will use sequential numbers for the output list.
+    All set. Output matches exactly. 
+    Proceed. 
+    Generating response. 
+    [Output Generation] -> matches the refined structure. 
+    Checks:
+    - Page range: 第1-15页
+    - No directory pages mentioned.
+    - Hierarchy: L1, L2, L3 correctly indented.
+    - Tags: [一级], [二级], [三级] present.
+    - Location: (页码:行号) present.
+    - Content: Cleaned of markdown prefixes.
+    - History: Empty, so starts at 1.
+    - Deep levels: None skipped (all <=3).
+    - Main title: Excluded.
+    - Standard sections: Included.
+    All constraints met. 
+    Output matches response. 
+    Proceeds. 
+    [Final Check of the Prompt]: "编号自动接续历史提纲的最后一个编号" -> History is empty, so starts at 1. Correct.
+    "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身" -> Extracted "Abstract". Correct.
+    "排除整个文档的主标题" -> Excluded `# Evaluating...`. Correct.
+    Format strictly followed.
+    Ready. 
+    Output Generation. 
+    *(Self-Correction/Verification during generation prep)*
+    Wait, let's look at the input page numbers. They are 1, 2, 3, 4, 5, 8, 9, 10, 12, 13, 15. I will just write "第1-15页" as per the range of provided pages, or maybe "第1-15页（部分页面无候选内容）". The prompt says "（第X-Y页）", I'll stick to "第1-15页".
+    Also, check indentation carefully. The prompt says:
+    一级无缩进
+    二级缩进2空格
+    三级缩进4空格
+    I will apply exactly that.
+    All good. 
+    Output matches. 
+    Proceeds. 
+    [Output Generation] (matches the final response)
+    ```
+    【当前页组确认提纲】（第1-15页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:17)
+    4. [一级] 3 Data Construction Framework (3:9)
+       4.1 [二级] 3.1 Framework Overview (3:13)
+          4.1.1 [三级] 3.1.1 Concept Categorization (3:19)
+          4.1.2 [三级] 3.1.2 Image Selection (3:23)
+          4.1.3 [三级] 3.1.3 Question Generation (4:19)
+          4.1.4 [三级] 3.1.4 Human Verification (4:31)
+       4.2 [二级] 3.2 K-Viscuit (5:9)
+    5. [一级] 4 Experiments (5:19)
+       5.1 [二级] 4.1 Models (5:23)
+       5.2 [二级] 4.2 Results and Analyses (5:27)
+    6. [一级] 5 Future Directions (8:13)
+       6.1 [二级] 5.1 Evaluation beyond Multiple-choice VQA (8:17)
+       6.2 [二级] 5.2 Augmenting VLMs with External Knowledge (9:3)
+    7. [一级] 6 Conclusion (9:9)
+    8. [一级] Limitations (9:21)
+    9. [一级] Ethical Statement (10:1)
+    10. [一级] Acknowledgements (10:5)
+    11. [一级] References (10:9)
+    12. [一级] A Additional Analysis (12:26)
+       12.1 [二级] A.1 Evaluating Sensitivity to Option Order in MCQA with Circular Evaluation (12:28)
+       12.2 [二级] A.2 Comparison of K-Viscuit with CVQA dataset (12:34)
+       12.3 [二级] A.3 Impact of Type 1 Grounding on Type 2 Reasoning (13:11)
+    13. [一级] B Dataset Construction Details (13:23)
+       13.1 [二级] B.1 Mapping Core Concepts to IDS Chapters (13:25)
+       13.2 [二级] B.2 Guidelines to GPT-4-Turbo for Dataset Annotation (13:29)
+    14. [一级] C Dataset Analyses Details (13:33)
+       14.1 [二级] C.1 Required Knowledge Analysis (13:35)
+       14.2 [二级] C.2 Human Evaluation Details (15:7)
+    15. [一级] D VLM Evaluation Details (15:13)
+    16. [一级] E Retrieval Methodology Details (15:23)
+    ```
+    Matches perfectly. Output matches response. 
+    One minor thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" is optional. I will omit it as there are no directory pages.
+    All constraints satisfied. Proceeds. 
+    [Final Output Generation] -> *Proceeds* (matches the response exactly)
+    *(Self-Correction/Note during thought)*: I should verify if `####` should be skipped. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In academic papers, `####` often corresponds to level 3 or 4. Given `3.1.1`, it's level 3. I will keep it. If the user meant markdown level, `####` is level 4. But the numbering `3.1.1` clearly indicates level 3. I'll stick with keeping it as Level 3. It's safer to follow the numbering depth.
+    Also, check "Abstract" extraction: prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". I extracted "Abstract". Correct.
+    Everything is solid.
+    Output matches. 
+    [Done] 
+    *Output Generation* (Proceeds)
+</think>
+
+【当前页组确认提纲】（第1-15页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Work (2:17)
+4. [一级] 3 Data Construction Framework (3:9)
+   4.1 [二级] 3.1 Framework Overview (3:13)
+      4.1.1 [三级] 3.1.1 Concept Categorization (3:19)
+      4.1.2 [三级] 3.1.2 Image Selection (3:23)
+      4.1.3 [三级] 3.1.3 Question Generation (4:19)
+      4.1.4 [三级] 3.1.4 Human Verification (4:31)
+   4.2 [二级] 3.2 K-Viscuit (5:9)
+5. [一级] 4 Experiments (5:19)
+   5.1 [二级] 4.1 Models (5:23)
+   5.2 [二级] 4.2 Results and Analyses (5:27)
+6. [一级] 5 Future Directions (8:13)
+   6.1 [二级] 5.1 Evaluation beyond Multiple-choice VQA (8:17)
+   6.2 [二级] 5.2 Augmenting VLMs with External Knowledge (9:3)
+7. [一级] 6 Conclusion (9:9)
+8. [一级] Limitations (9:21)
+9. [一级] Ethical Statement (10:1)
+10. [一级] Acknowledgements (10:5)
+11. [一级] References (10:9)
+12. [一级] A Additional Analysis (12:26)
+   12.1 [二级] A.1 Evaluating Sensitivity to Option Order in MCQA with Circular Evaluation (12:28)
+   12.2 [二级] A.2 Comparison of K-Viscuit with CVQA dataset (12:34)
+   12.3 [二级] A.3 Impact of Type 1 Grounding on Type 2 Reasoning (13:11)
+13. [一级] B Dataset Construction Details (13:23)
+   13.1 [二级] B.1 Mapping Core Concepts to IDS Chapters (13:25)
+   13.2 [二级] B.2 Guidelines to GPT-4-Turbo for Dataset Annotation (13:29)
+14. [一级] C Dataset Analyses Details (13:33)
+   14.1 [二级] C.1 Required Knowledge Analysis (13:35)
+   14.2 [二级] C.2 Human Evaluation Details (15:7)
+15. [一级] D VLM Evaluation Details (15:13)
+16. [一级] E Retrieval Methodology Details (15:23)

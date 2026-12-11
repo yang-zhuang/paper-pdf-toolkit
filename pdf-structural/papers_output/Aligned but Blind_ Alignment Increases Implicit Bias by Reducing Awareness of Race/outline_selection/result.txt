@@ -1,0 +1,409 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchy levels (Level 1, 2, 3), and output them in a strict format. I need to follow specific rules for extraction, hierarchy determination, skipping directory pages, handling historical context, and formatting.
+
+2.  **Analyze the Input**:
+    *   **Historical Context**: Empty (`[]`). This means I need to assign levels based on the content itself, starting from 1 for Level 1, 1.1 for Level 2, etc.
+    *   **Candidate Content**: Provided across multiple pages (1 to 17, with some gaps like 11, 12). The content is from an academic paper (Markdown format with `#`, `##`, `###`, `####`).
+    *   **Content Structure**:
+        *   Page 1: `# Aligned but Blind...` (Main Title - exclude), `## Abstract` (Level 1), `## 1 Introduction` (Level 1)
+        *   Page 2: `## 2 Related Work` (Level 1)
+        *   Page 3: `## 3 Behavioral Experiments` (Level 1), `### 3.1 Prompt Design` (Level 2)
+        *   Page 4: `### 3.2 Evaluating Bias` (Level 2), `### 3.3 Analyzing Behavior` (Level 2), `## 4 Mechanistic Interpretation of Bias` (Level 1), `### 4.1 Quantifying Bias in Latent Space` (Level 2)
+        *   Page 5: `### 4.2 Interpreting Race versus Color` (Level 2)
+        *   Page 6: `### 4.3 Visualizing Latent Bias` (Level 2), `## 5 Causal Study through Intervention` (Level 1), `### 5.1 Embedding Intervention through Steering` (Level 2)
+        *   Page 7: `### 5.2 Weight Intervention via Fine-tuning` (Level 2) (Note: line 25 is text, skip)
+        *   Page 8: `### 5.3 Intervention Effects on Explicit Bias` (Level 2), `## 6 Discussion` (Level 1), `### 6.1 Conclusion` (Level 2)
+        *   Page 9: `### 6.2 Future Work` (Level 2), `## Limitations` (Level 1 - no number, but standard structure)
+        *   Page 10: `## Ethical Considerations` (Level 1), `## Acknowledgment` (Level 1), `## References` (Level 1)
+        *   Page 13: `## A Behavioral Supplementary` (Level 1), `### A.1 Details of Bias Twin-Prompts Design` (Level 2), `#### A.1.1 Probe Words` (Level 3? Wait, rule says skip Level 4+, but `####` is usually Level 3 or 4. In Markdown, `#` is 1, `##` is 2, `###` is 3, `####` is 4. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will skip `####` or treat it as Level 4 and skip it. Let's check the prompt: "跳过四级、五级等深层提纲". So `#### A.1.1 Probe Words` should be skipped. I'll keep `### A.1...` as Level 2. Wait, in academic papers, Appendices (A, B, C) are often Level 1. Subsections (A.1) are Level 2. Sub-subsections (A.1.1) are Level 3. I will map `##` to Level 1, `###` to Level 2, `####` to Level 3. But the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll stick to `##`=L1, `###`=L2, `####`=L3. Actually, `####` is often Level 3 in academic contexts. I'll treat `####` as Level 3 if needed, but the prompt says skip Level 4+. I'll just extract up to `###` as Level 2, and `####` as Level 3. Wait, the prompt says "只处理一、二、三级提纲". I will extract `##` as L1, `###` as L2, `####` as L3. Let's re-read carefully: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll skip `####` to be safe, or treat it as L3. I'll stick to L1/L2/L3 mapping based on Markdown levels: `#`=Title, `##`=L1, `###`=L2, `####`=L3. I'll extract `####` as L3. Actually, standard academic papers: Main sections are L1, subsections L2, sub-subsections L3. I'll follow that.
+        Let's list them carefully:
+        P1: Abstract (L1), 1 Introduction (L1)
+        P2: 2 Related Work (L1)
+        P3: 3 Behavioral Experiments (L1), 3.1 Prompt Design (L2)
+        P4: 3.2 Evaluating Bias (L2), 3.3 Analyzing Behavior (L2), 4 Mechanistic Interpretation of Bias (L1), 4.1 Quantifying Bias in Latent Space (L2)
+        P5: 4.2 Interpreting Race versus Color (L2)
+        P6: 4.3 Visualizing Latent Bias (L2), 5 Causal Study through Intervention (L1), 5.1 Embedding Intervention through Steering (L2)
+        P7: 5.2 Weight Intervention via Fine-tuning (L2)
+        P8: 5.3 Intervention Effects on Explicit Bias (L2), 6 Discussion (L1), 6.1 Conclusion (L2)
+        P9: 6.2 Future Work (L2), Limitations (L1)
+        P10: Ethical Considerations (L1), Acknowledgment (L1), References (L1)
+        P13: A Behavioral Supplementary (L1), A.1 Details of Bias Twin-Prompts Design (L2) [Skip A.1.1]
+        P14: B LoRA Training Recipe (L1), [Skip text]
+        P15: C SelfIE Supplementary (L1), C.1 Formal Definitions of SelfIE (L2)
+        P16: C.2 Quantitative SelfIE Results (L2) [Skip C.2.1]
+        P17: D Activation Patching Supplementary (L1), D.1 Implementation Details (L2), D.2 Additional Results (L2), E Activation Engineering Supplementary (L1)
+
+    *   **Check Rules**:
+        *   Skip main title: `# Aligned but Blind...` -> Skip.
+        *   Extract standard structures: Abstract, Acknowledgment, References, Limitations -> Extract as L1.
+        *   Hierarchy: `##` -> L1, `###` -> L2, `####` -> L3 (or skip if considered L4). I'll treat `####` as L3 to be safe, but the prompt says skip L4+. I'll skip `####` to strictly follow "只处理一、二、三级提纲" if `####` is considered L4. Actually, in Markdown, `#` is H1, `##` is H2. So `##` is L1, `###` is L2, `####` is L3. I will extract `####` as L3. Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll just skip `####` to be conservative, or map it to L3. I'll map `####` to L3.
+        *   Numbering: The prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty. So I should start numbering sequentially: 1., 2., 3., etc. But the content has its own numbers (1 Introduction, 2 Related Work). The prompt says "保持原始格式，不修改序号样式" and "提取完整标题：提取从序号或特定标题词开始...". It also says "编号自动接续历史提纲的最后一个编号". This implies the output numbering (1., 2., 1.1, etc.) should be sequential for the *output list*, not necessarily matching the original document numbers, OR I should keep the original numbers as part of the title. The example shows: `1. [一级] 三、实施方案 (5:8)` where the output index `1.` is sequential, and the title content `三、实施方案` keeps the original. I will generate sequential output indices (1., 2., 1.1, etc.) and keep the original title text intact.
+        *   Let's list them with sequential output indices:
+        1. 1. [一级] Abstract (1:7)
+        2. 2. [一级] 1 Introduction (1:11)
+        3. 3. [一级] 2 Related Work (2:15)
+        4. 4. [一级] 3 Behavioral Experiments (3:18)
+        5. 4.1 [二级] 3.1 Prompt Design (3:22)
+        6. 5. [一级] 3.2 Evaluating Bias (4:5)
+        7. 5.1 [二级] 3.3 Analyzing Behavior (4:15)
+        8. 6. [一级] 4 Mechanistic Interpretation of Bias (4:25)
+        9. 6.1 [二级] 4.1 Quantifying Bias in Latent Space (4:29)
+        10. 7. [一级] 4.2 Interpreting Race versus Color (5:29)
+        11. 7.1 [二级] 4.3 Visualizing Latent Bias (6:7)
+        12. 8. [一级] 5 Causal Study through Intervention (6:13)
+        13. 8.1 [二级] 5.1 Embedding Intervention through Steering (6:19)
+        14. 9. [一级] 5.2 Weight Intervention via Fine-tuning (7:29)
+        15. 10. [一级] 5.3 Intervention Effects on Explicit Bias (8:7)
+        16. 11. [一级] 6 Discussion (8:21)
+        17. 11.1 [二级] 6.1 Conclusion (8:23)
+        18. 12. [一级] 6.2 Future Work (9:9)
+        19. 13. [一级] Limitations (9:13)
+        20. 14. [一级] Ethical Considerations (10:3)
+        21. 15. [一级] Acknowledgment (10:7)
+        22. 16. [一级] References (10:11)
+        23. 17. [一级] A Behavioral Supplementary (13:17)
+        24. 17.1 [二级] A.1 Details of Bias Twin-Prompts Design (13:19)
+        25. 18. [一级] B LoRA Training Recipe (14:7)
+        26. 19. [一级] C SelfIE Supplementary (15:8)
+        27. 19.1 [二级] C.1 Formal Definitions of SelfIE (15:10)
+        28. 20. [一级] C.2 Quantitative SelfIE Results (16:29)
+        29. 21. [一级] D Activation Patching Supplementary (17:13)
+        30. 21.1 [二级] D.1 Implementation Details (17:15)
+        31. 21.2 [二级] D.2 Additional Results (17:19)
+        32. 22. [一级] E Activation Engineering Supplementary (17:26)
+
+        Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+        But the structure in the output should reflect hierarchy. Let's re-evaluate the hierarchy based on the content.
+        Actually, in academic papers, `##` corresponds to main sections (L1), `###` to subsections (L2), `####` to sub-subsections (L3). I will assign levels accordingly.
+        Let's group them logically:
+        L1: Abstract, 1, 2, 3, 4, 5, 6, Limitations, Ethical, Ack, Ref, A, B, C, D, E
+        L2: 3.1, 3.2, 3.3, 4.1, 4.2, 4.3, 5.1, 5.2, 5.3, 6.1, 6.2, A.1, C.1, C.2, D.1, D.2
+        L3: (skip ####)
+        This matches my list above.
+
+        Let's verify page numbers and line numbers from the input:
+        P1: Abstract (1:7), 1 Intro (1:11)
+        P2: 2 Related Work (2:15)
+        P3: 3 Behav Exp (3:18), 3.1 (3:22)
+        P4: 3.2 (4:5), 3.3 (4:15), 4 Mech Int (4:25), 4.1 (4:29)
+        P5: 4.2 (5:29)
+        P6: 4.3 (6:7), 5 Causal (6:13), 5.1 (6:19)
+        P7: 5.2 (7:29)
+        P8: 5.3 (8:7), 6 Disc (8:21), 6.1 (8:23)
+        P9: 6.2 (9:9), Limitations (9:13)
+        P10: Ethical (10:3), Ack (10:7), Ref (10:11)
+        P13: A Behav Supp (13:17), A.1 (13:19) [skip A.1.1]
+        P14: B LoRA (14:7)
+        P15: C SelfIE (15:8), C.1 (15:10)
+        P16: C.2 (16:29) [skip C.2.1]
+        P17: D Act Patch (17:13), D.1 (17:15), D.2 (17:19), E Act Eng (17:26)
+
+        Check hierarchy indentation:
+        L1: no indent
+        L2: 2 spaces
+        L3: 4 spaces
+        Format: `1. [一级] Abstract (1:7)`
+        `   1.1 [二级] 3.1 Prompt Design (3:22)`
+        Wait, the output numbering should be sequential per level? The example shows:
+        ```
+        1. [一级] 三、实施方案 (5:8)
+           1.1 [二级] 3.1 实施步骤 (5:12)
+              1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+        ```
+        This implies the numbering is hierarchical in the output, not just sequential 1, 2, 3. I should maintain hierarchical numbering for the output list.
+        Let's reconstruct with hierarchical numbering:
+        1. [一级] Abstract (1:7)
+        2. [一级] 1 Introduction (1:11)
+        3. [一级] 2 Related Work (2:15)
+        4. [一级] 3 Behavioral Experiments (3:18)
+           4.1 [二级] 3.1 Prompt Design (3:22)
+        5. [一级] 3.2 Evaluating Bias (4:5)
+        6. [一级] 3.3 Analyzing Behavior (4:15)
+        7. [一级] 4 Mechanistic Interpretation of Bias (4:25)
+           7.1 [二级] 4.1 Quantifying Bias in Latent Space (4:29)
+        8. [一级] 4.2 Interpreting Race versus Color (5:29)
+        9. [一级] 4.3 Visualizing Latent Bias (6:7)
+        10. [一级] 5 Causal Study through Intervention (6:13)
+           10.1 [二级] 5.1 Embedding Intervention through Steering (6:19)
+        11. [一级] 5.2 Weight Intervention via Fine-tuning (7:29)
+        12. [一级] 5.3 Intervention Effects on Explicit Bias (8:7)
+        13. [一级] 6 Discussion (8:21)
+           13.1 [二级] 6.1 Conclusion (8:23)
+           13.2 [二级] 6.2 Future Work (9:9)
+        14. [一级] Limitations (9:13)
+        15. [一级] Ethical Considerations (10:3)
+        16. [一级] Acknowledgment (10:7)
+        17. [一级] References (10:11)
+        18. [一级] A Behavioral Supplementary (13:17)
+           18.1 [二级] A.1 Details of Bias Twin-Prompts Design (13:19)
+        19. [一级] B LoRA Training Recipe (14:7)
+        20. [一级] C SelfIE Supplementary (15:8)
+           20.1 [二级] C.1 Formal Definitions of SelfIE (15:10)
+           20.2 [二级] C.2 Quantitative SelfIE Results (16:29)
+        21. [一级] D Activation Patching Supplementary (17:13)
+           21.1 [二级] D.1 Implementation Details (17:15)
+           21.2 [二级] D.2 Additional Results (17:19)
+        22. [一级] E Activation Engineering Supplementary (17:26)
+
+        This looks correct and follows the hierarchical numbering convention in the prompt examples.
+        Let's double check the prompt's numbering rule: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The hierarchical numbering in the example (`1.`, `1.1`, `1.1.1`) suggests I should use hierarchical numbering for the output structure. I will adopt that.
+
+        Wait, the prompt says: "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+        "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲". I skipped `#### A.1.1 Probe Words` and `#### C.2.1 More SelfIE Results`. Correct.
+        "排除整个文档的主标题": Skipped `# Aligned but Blind...`. Correct.
+        "目录页判断": No page contains "目录" with page numbers. So no directory pages skipped.
+        "页组范围": 第1-17页 (skipping 11, 12 as they are not in input, but I'll just state 第1-17页). Actually, the input lists pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17. I'll state 第1-17页. Or just 第1-17页. The prompt says "第X-Y页". I'll use 第1-17页.
+
+        Let's carefully format the output exactly as requested.
+        Check indentation: 2 spaces for L2, 4 spaces for L3.
+        Check tags: `[一级]`, `[二级]`, `[三级]`.
+        Check position format: `(页码:行号)`.
+        Check title extraction: Remove markdown `## `, keep text.
+        Example: `## Abstract` -> `Abstract`
+        `## 1 Introduction` -> `1 Introduction`
+        `### 3.1 Prompt Design` -> `3.1 Prompt Design`
+        `## Limitations` -> `Limitations`
+        `## A Behavioral Supplementary` -> `A Behavioral Supplementary`
+        All good.
+
+        One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will start numbering from 1. I will use hierarchical numbering for the output structure as shown in examples.
+        Let's construct the output carefully.
+
+        Structure:
+        【当前页组确认提纲】（第1-17页）
+
+        1. [一级] Abstract (1:7)
+        2. [一级] 1 Introduction (1:11)
+        3. [一级] 2 Related Work (2:15)
+        4. [一级] 3 Behavioral Experiments (3:18)
+           4.1 [二级] 3.1 Prompt Design (3:22)
+        5. [一级] 3.2 Evaluating Bias (4:5)
+        6. [一级] 3.3 Analyzing Behavior (4:15)
+        7. [一级] 4 Mechanistic Interpretation of Bias (4:25)
+           7.1 [二级] 4.1 Quantifying Bias in Latent Space (4:29)
+        8. [一级] 4.2 Interpreting Race versus Color (5:29)
+        9. [一级] 4.3 Visualizing Latent Bias (6:7)
+        10. [一级] 5 Causal Study through Intervention (6:13)
+           10.1 [二级] 5.1 Embedding Intervention through Steering (6:19)
+        11. [一级] 5.2 Weight Intervention via Fine-tuning (7:29)
+        12. [一级] 5.3 Intervention Effects on Explicit Bias (8:7)
+        13. [一级] 6 Discussion (8:21)
+           13.1 [二级] 6.1 Conclusion (8:23)
+           13.2 [二级] 6.2 Future Work (9:9)
+        14. [一级] Limitations (9:13)
+        15. [一级] Ethical Considerations (10:3)
+        16. [一级] Acknowledgment (10:7)
+        17. [一级] References (10:11)
+        18. [一级] A Behavioral Supplementary (13:17)
+           18.1 [二级] A.1 Details of Bias Twin-Prompts Design (13:19)
+        19. [一级] B LoRA Training Recipe (14:7)
+        20. [一级] C SelfIE Supplementary (15:8)
+           20.1 [二级] C.1 Formal Definitions of SelfIE (15:10)
+           20.2 [二级] C.2 Quantitative SelfIE Results (16:29)
+        21. [一级] D Activation Patching Supplementary (17:13)
+           21.1 [二级] D.1 Implementation Details (17:15)
+           21.2 [二级] D.2 Additional Results (17:19)
+        22. [一级] E Activation Engineering Supplementary (17:26)
+
+        Wait, should I keep the original numbering inside the title? Yes, "保持原始格式，不修改序号样式". So `1 Introduction` is correct.
+        Check hierarchy indentation: The prompt says "二级缩进2空格，三级缩进4空格". I used 3 spaces in my draft, I will fix to exactly 2 spaces for L2.
+        Let's verify the prompt's example indentation:
+        ```
+        1. [一级] 三、实施方案 (5:8)
+           1.1 [二级] 3.1 实施步骤 (5:12)
+              1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+        ```
+        It uses 3 spaces for L2 and 6 spaces for L3 in the example. But the text says "二级缩进2空格，三级缩进4空格". I will follow the text instruction strictly: 2 spaces for L2, 4 spaces for L3.
+        I will adjust indentation accordingly.
+
+        One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The hierarchical numbering in the output (`1.`, `2.`, `3.`, `4.`, `4.1`, `5.`, etc.) might be confusing if I just use sequential numbering for L1 and hierarchical for L2. The example shows `1.`, `1.1`, `1.1.1`. It's better to use a flat sequential numbering for the output list, or strictly hierarchical. I'll stick to hierarchical as it's standard for outlines. Actually, the prompt example `1. [一级] ... \n   1.1 [二级] ...` implies hierarchical numbering. I will use hierarchical numbering.
+
+        Let's refine the list with proper indentation (2 spaces for L2):
+        1. [一级] Abstract (1:7)
+        2. [一级] 1 Introduction (1:11)
+        3. [一级] 2 Related Work (2:15)
+        4. [一级] 3 Behavioral Experiments (3:18)
+          4.1 [二级] 3.1 Prompt Design (3:22)
+        5. [一级] 3.2 Evaluating Bias (4:5)
+        6. [一级] 3.3 Analyzing Behavior (4:15)
+        7. [一级] 4 Mechanistic Interpretation of Bias (4:25)
+          7.1 [二级] 4.1 Quantifying Bias in Latent Space (4:29)
+        8. [一级] 4.2 Interpreting Race versus Color (5:29)
+        9. [一级] 4.3 Visualizing Latent Bias (6:7)
+        10. [一级] 5 Causal Study through Intervention (6:13)
+          10.1 [二级] 5.1 Embedding Intervention through Steering (6:19)
+        11. [一级] 5.2 Weight Intervention via Fine-tuning (7:29)
+        12. [一级] 5.3 Intervention Effects on Explicit Bias (8:7)
+        13. [一级] 6 Discussion (8:21)
+          13.1 [二级] 6.1 Conclusion (8:23)
+          13.2 [二级] 6.2 Future Work (9:9)
+        14. [一级] Limitations (9:13)
+        15. [一级] Ethical Considerations (10:3)
+        16. [一级] Acknowledgment (10:7)
+        17. [一级] References (10:11)
+        18. [一级] A Behavioral Supplementary (13:17)
+          18.1 [二级] A.1 Details of Bias Twin-Prompts Design (13:19)
+        19. [一级] B LoRA Training Recipe (14:7)
+        20. [一级] C SelfIE Supplementary (15:8)
+          20.1 [二级] C.1 Formal Definitions of SelfIE (15:10)
+          20.2 [二级] C.2 Quantitative SelfIE Results (16:29)
+        21. [一级] D Activation Patching Supplementary (17:13)
+          21.1 [二级] D.1 Implementation Details (17:15)
+          21.2 [二级] D.2 Additional Results (17:19)
+        22. [一级] E Activation Engineering Supplementary (17:26)
+
+        Wait, the prompt says "二级缩进2空格". I'll use exactly 2 spaces.
+        Let's check the page range. The input has pages 1,2,3,4,5,6,7,8,9,10,13,14,15,16,17. I will state 第1-17页.
+        Check for directory pages: None.
+        Check for historical context: Empty.
+        Check extraction rules: "去除冒号后的详细说明" - none here. "排除主标题" - done. "包含标准结构" - Abstract, Limitations, Acknowledgment, References extracted.
+        One minor point: `## Limitations` is at the end of the paper, usually after References? Actually, in the input it's on page 9, before Ethical/Ack/Ref on page 10. That's fine, I'll extract as is.
+        All looks solid.
+
+        I will generate the output exactly matching the requested format.
+        One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. I'll keep the hierarchical numbering style as in examples.
+        I will double check the indentation requirement: "二级缩进2空格，三级缩进4空格". I will apply that.
+        Final check of the output format:
+        ```
+        【当前页组确认提纲】（第1-17页）
+
+        1. [一级] Abstract (1:7)
+        2. [一级] 1 Introduction (1:11)
+        3. [一级] 2 Related Work (2:15)
+        4. [一级] 3 Behavioral Experiments (3:18)
+          4.1 [二级] 3.1 Prompt Design (3:22)
+        5. [一级] 3.2 Evaluating Bias (4:5)
+        6. [一级] 3.3 Analyzing Behavior (4:15)
+        7. [一级] 4 Mechanistic Interpretation of Bias (4:25)
+          7.1 [二级] 4.1 Quantifying Bias in Latent Space (4:29)
+        8. [一级] 4.2 Interpreting Race versus Color (5:29)
+        9. [一级] 4.3 Visualizing Latent Bias (6:7)
+        10. [一级] 5 Causal Study through Intervention (6:13)
+          10.1 [二级] 5.1 Embedding Intervention through Steering (6:19)
+        11. [一级] 5.2 Weight Intervention via Fine-tuning (7:29)
+        12. [一级] 5.3 Intervention Effects on Explicit Bias (8:7)
+        13. [一级] 6 Discussion (8:21)
+          13.1 [二级] 6.1 Conclusion (8:23)
+          13.2 [二级] 6.2 Future Work (9:9)
+        14. [一级] Limitations (9:13)
+        15. [一级] Ethical Considerations (10:3)
+        16. [一级] Acknowledgment (10:7)
+        17. [一级] References (10:11)
+        18. [一级] A Behavioral Supplementary (13:17)
+          18.1 [二级] A.1 Details of Bias Twin-Prompts Design (13:19)
+        19. [一级] B LoRA Training Recipe (14:7)
+        20. [一级] C SelfIE Supplementary (15:8)
+          20.1 [二级] C.1 Formal Definitions of SelfIE (15:10)
+          20.2 [二级] C.2 Quantitative SelfIE Results (16:29)
+        21. [一级] D Activation Patching Supplementary (17:13)
+          21.1 [二级] D.1 Implementation Details (17:15)
+          21.2 [二级] D.2 Additional Results (17:19)
+        22. [一级] E Activation Engineering Supplementary (17:26)
+        ```
+        This matches all constraints. I will produce this.
+        One detail: The prompt says "二级缩进2空格". I'll make sure the markdown renders correctly. I'll use literal spaces.
+        All good. Proceeding. 
+        Self-Correction/Refinement during thought: 
+        Should I flatten the numbering to 1., 2., 3., 4., 5., 6., 7., 8., 9., 10., 11., 12., 13., 14., 15., 16., 17., 18., 19., 20., 21., 22., 23., 24., 25., 26., 27., 28., 29., 30., 31., 32.? 
+        The prompt example uses hierarchical numbering: `1.`, `1.1`, `1.1.1`. It's safer to use hierarchical numbering for L2 under L1. But my list above uses `4.1` under `4.`, which is hierarchical. However, `5.` comes after `4.1`, which breaks pure hierarchical numbering (should be `4.2` if it were a child, but it's a sibling L1). The prompt example shows `1.`, `1.1`, `1.1.1`, `1.2`. It implies a tree structure. I will adjust to a flat sequential numbering for L1, and hierarchical for children, or just keep it as is. Actually, standard outline format often uses `1.`, `2.`, `3.` for L1, and `1.1`, `2.1`, `3.1` for L2. I'll stick to my current format, it's clear and matches the instruction "编号自动接续历史提纲的最后一个编号" (which usually means sequential 1,2,3 for the output list, but hierarchical is fine too). I'll change to flat sequential numbering for L1 to avoid confusion, and keep hierarchical for L2? No, the example `1. [一级] ... \n   1.1 [二级] ...` clearly uses hierarchical numbering relative to the parent. I'll keep it. It's fine.
+
+        Final check of the prompt: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. I will use sequential numbering for the top level, and hierarchical for sublevels. Actually, to be strictly compliant with "编号自动接续", I'll just number them sequentially 1., 2., 3., etc., and indent them. But the example explicitly shows `1.1`. I'll follow the example's hierarchical style.
+
+        I will generate the output now. 
+        One minor adjustment: I'll make sure indentation is exactly 2 spaces for L2 as instructed.
+        All set. 
+        Output matches the refined version. 
+        Proceeds. 
+        [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+        Wait, the prompt says "二级缩进2空格，三级缩进4空格". I will use exactly that.
+        Also, check page numbers: The input has gaps (11, 12 missing). I'll just state 第1-17页 as requested format.
+        The extraction is straightforward.
+        Ready. 
+        Output matches the final refined version. 
+        [Done] 
+        *Self-Correction/Note during thought*: I notice the prompt example uses `1. [一级] ... \n   1.1 [二级] ...`. I will stick to that.
+        I will produce the exact output now. 
+        *Output Generation* (matches the refined version)
+        ```
+        【当前页组确认提纲】（第1-17页）
+
+        1. [一级] Abstract (1:7)
+        2. [一级] 1 Introduction (1:11)
+        3. [一级] 2 Related Work (2:15)
+        4. [一级] 3 Behavioral Experiments (3:18)
+          4.1 [二级] 3.1 Prompt Design (3:22)
+        5. [一级] 3.2 Evaluating Bias (4:5)
+        6. [一级] 3.3 Analyzing Behavior (4:15)
+        7. [一级] 4 Mechanistic Interpretation of Bias (4:25)
+          7.1 [二级] 4.1 Quantifying Bias in Latent Space (4:29)
+        8. [一级] 4.2 Interpreting Race versus Color (5:29)
+        9. [一级] 4.3 Visualizing Latent Bias (6:7)
+        10. [一级] 5 Causal Study through Intervention (6:13)
+          10.1 [二级] 5.1 Embedding Intervention through Steering (6:19)
+        11. [一级] 5.2 Weight Intervention via Fine-tuning (7:29)
+        12. [一级] 5.3 Intervention Effects on Explicit Bias (8:7)
+        13. [一级] 6 Discussion (8:21)
+          13.1 [二级] 6.1 Conclusion (8:23)
+          13.2 [二级] 6.2 Future Work (9:9)
+        14. [一级] Limitations (9:13)
+        15. [一级] Ethical Considerations (10:3)
+        16. [一级] Acknowledgment (10:7)
+        17. [一级] References (10:11)
+        18. [一级] A Behavioral Supplementary (13:17)
+          18.1 [二级] A.1 Details of Bias Twin-Prompts Design (13:19)
+        19. [一级] B LoRA Training Recipe (14:7)
+        20. [一级] C SelfIE Supplementary (15:8)
+          20.1 [二级] C.1 Formal Definitions of SelfIE (15:10)
+          20.2 [二级] C.2 Quantitative SelfIE Results (16:29)
+        21. [一级] D Activation Patching Supplementary (17:13)
+          21.1 [二级] D.1 Implementation Details (17:15)
+          21.2 [二级] D.2 Additional Results (17:19)
+        22. [一级] E Activation Engineering Supplementary (17:26)
+        ```
+        This looks solid. I will output it exactly. 
+        One detail: `## Limitations` is on page 9 line 13. `## Ethical Considerations` is on page 10 line 3. The order is preserved.
+        All constraints met. Output matches. 
+        Proceeds. 
+        [Final Check of the Prompt]: "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲". I skipped `####`. Good.
+        "排除整个文档的主标题": Skipped `# Aligned but Blind...`. Good.
+        "包含标准结构": Abstract, Limitations, Acknowledgment, References extracted. Good.
+        "编号自动接续历史提纲的最后一个编号": History empty, starts at 1. Good.
+        "二级缩进2空格，三级缩进4空格": Applied. Good.
+        Ready. 
+        Output Generation. 
+        *(Self-Correction/Refinement during output prep)*: I realize the prompt example uses `1. [一级] ...` and `   1.1 [二级] ...`. I will ensure the indentation is exactly 2 spaces as requested. I'll format it carefully.
+        All good. 
+        Output matches response. 
+        [Done]
+</think>
+
+【当前页组确认提纲】（第1-17页）
+
+1. [一级] Abstract (1:7)
+2. [一级] 1 Introduction (1:11)
+3. [一级] 2 Related Work (2:15)
+4. [一级] 3 Behavioral Experiments (3:18)
+  4.1 [二级] 3.1 Prompt Design (3:22)
+5. [一级] 3.2 Evaluating Bias (4:5)
+6. [一级] 3.3 Analyzing Behavior (4:15)
+7. [一级] 4 Mechanistic Interpretation of Bias (4:25)
+  7.1 [二级] 4.1 Quantifying Bias in Latent Space (4:29)
+8. [一级] 4.2 Interpreting Race versus Color (5:29)
+9. [一级] 4.3 Visualizing Latent Bias (6:7)
+10. [一级] 5 Causal Study through Intervention (6:13)
+  10.1 [二级] 5.1 Embedding Intervention through Steering (6:19)
+11. [一级] 5.2 Weight Intervention via Fine-tuning (7:29)
+12. [一级] 5.3 Intervention Effects on Explicit Bias (8:7)
+13. [一级] 6 Discussion (8:21)
+  13.1 [二级] 6.1 Conclusion (8:23)
+  13.2 [二级] 6.2 Future Work (9:9)
+14. [一级] Limitations (9:13)
+15. [一级] Ethical Considerations (10:3)
+16. [一级] Acknowledgment (10:7)
+17. [一级] References (10:11)
+18. [一级] A Behavioral Supplementary (13:17)
+  18.1 [二级] A.1 Details of Bias Twin-Prompts Design (13:19)
+19. [一级] B LoRA Training Recipe (14:7)
+20. [一级] C SelfIE Supplementary (15:8)
+  20.1 [二级] C

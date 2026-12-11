@@ -1,0 +1,238 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true outline/headings from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to skip deep hierarchies (Level 4+), skip main document titles, skip directory pages, handle standard structure parts (Abstract, Introduction, etc.), and reuse historical context if needed.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty. So I start from scratch with numbering 1, 2, 3...
+    - **Candidate Content**: Provided as a table with Page numbers, Line numbers, and Content previews. I need to process each page, identify headings, filter them based on the rules, determine hierarchy, and format the output.
+    - **Pages & Content**:
+      - Page 1: `# Streamlining the Collaborative Chain...` (Main Title - Skip), `s1583050085@gmail.com` (Skip), `## Abstract` (Heading), `## 1 Introduction` (Heading)
+      - Page 2: `## 2 Related Work` (Heading), `### 2.1 Chain of Models` (Heading), `### 2.2 KV Cache Compression and Sharing` (Heading)
+      - Page 3: `## 3 Methodology` (Heading), `### 3.1 Preliminary` (Heading), `### 3.2 Fine-Tuning for Hidden State Sharing` (Heading)
+      - Page 4: `#### 3.2.1 Fine-Tuning Strategies of Single-Round` (Level 4 - Skip), rest is body text.
+      - Page 5: `#### 3.2.2 Fine-Tuning Strategies of Multi-Round` (Level 4 - Skip), `## 4 Experiments` (Heading), `### 4.1 Setup` (Heading), `#### 4.1.1 Single-Round Evaluation` (Level 4 - Skip), rest body.
+      - Page 6: `#### 4.1.2 Multi-Round Evaluation` (Level 4 - Skip), rest body.
+      - Page 7: `### 4.2 Main Results` (Heading), `### 4.3 Inference Efficiency Improvements` (Heading)
+      - Page 8: `### 4.4 Further Analysis` (Heading)
+      - Page 9: `## 5 Conclusion` (Heading), `## 6 Limitations` (Heading), `## 7 Acknowledgements` (Heading), `## References` (Heading)
+      - Page 11: `## A Hyperparameters and Datasets` (Heading)
+      - Page 12: `## B Task Explanation` (Heading), `## C Inference Details` (Heading), `## D Position ID Rearrangement` (Heading)
+      - Page 13, 15: Body text/pseudocode. No headings.
+
+3.  **Apply Rules & Filter**:
+    - *Main Title*: `# Streamlining...` -> Skip.
+    - *Standard Structure*: `Abstract` -> Level 1.
+    - *Markdown Headings*: `##` usually corresponds to Level 1 or 2 depending on context, but here `## 1 Introduction`, `## 2 Related Work`, etc., clearly indicate main sections. I will treat `##` as Level 1. `###` as Level 2. `####` as Level 3 (but wait, the rule says skip Level 4+. `####` is Level 4 in markdown, but let's map it carefully. Actually, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I need to map the extracted headings to 1/2/3 levels.
+    - Let's map hierarchy based on numbering and markdown syntax:
+      - `## Abstract` -> Level 1
+      - `## 1 Introduction` -> Level 1
+      - `## 2 Related Work` -> Level 1
+      - `### 2.1 Chain of Models` -> Level 2
+      - `### 2.2 KV Cache Compression and Sharing` -> Level 2
+      - `## 3 Methodology` -> Level 1
+      - `### 3.1 Preliminary` -> Level 2
+      - `### 3.2 Fine-Tuning for Hidden State Sharing` -> Level 2
+      - `#### 3.2.1 ...` -> Level 3 or 4? The prompt says skip Level 4+. I'll treat `####` as Level 3 if it's the third level, but the rule says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In academic papers, `####` is often Level 3 or 4. I will skip `####` to be safe, or treat it as Level 3 if it's explicitly requested. The prompt says "跳过四级、五级等更深层级的提纲". I'll skip `####`.
+      - `## 4 Experiments` -> Level 1
+      - `### 4.1 Setup` -> Level 2
+      - `#### 4.1.1 ...` -> Skip
+      - `#### 4.1.2 ...` -> Skip
+      - `### 4.2 Main Results` -> Level 2
+      - `### 4.3 Inference Efficiency Improvements` -> Level 2
+      - `### 4.4 Further Analysis` -> Level 2
+      - `## 5 Conclusion` -> Level 1
+      - `## 6 Limitations` -> Level 1
+      - `## 7 Acknowledgements` -> Level 1
+      - `## References` -> Level 1
+      - `## A Hyperparameters...` -> Level 1
+      - `## B Task Explanation` -> Level 1
+      - `## C Inference Details` -> Level 1
+      - `## D Position ID Rearrangement` -> Level 1
+
+    Wait, the prompt says "只处理一、二、三级提纲". I will map:
+    Level 1: `## X ...` or `## Abstract`
+    Level 2: `### X.Y ...`
+    Level 3: I'll skip `####` as they are deeper. Or maybe treat `####` as Level 3? The prompt says "跳过四级、五级等更深层级的提纲". In markdown, `#` is L1, `##` is L2, `###` is L3, `####` is L4. So `####` is Level 4. I will skip `####`.
+    Let's verify numbering continuity. Historical context is empty, so I start with 1.
+    I need to assign sequential numbers (1., 1.1, 1.1.1, 2., etc.) to the extracted headings, regardless of their original numbering, OR keep the original numbering? The prompt says: "编号连续性：编号自动接续历史提纲的最后一个编号". And in examples: `1. [一级] 三、实施方案 (5:8)`. It seems I should use my own sequential numbering for the output structure, but keep the original title text. Wait, the example shows `1. [一级] 三、实施方案`. This implies the output prefix `1.` is my sequential ID, and `三、实施方案` is the extracted text. I will follow this format.
+
+    Let's list extracted headings with page:line:
+    - Abstract (1:9) -> L1
+    - 1 Introduction (1:13) -> L1
+    - 2 Related Work (2:21) -> L1
+      - 2.1 Chain of Models (2:23) -> L2
+      - 2.2 KV Cache Compression and Sharing (2:29) -> L2
+    - 3 Methodology (3:5) -> L1
+      - 3.1 Preliminary (3:9) -> L2
+      - 3.2 Fine-Tuning for Hidden State Sharing (3:29) -> L2
+    - 4 Experiments (5:27) -> L1
+      - 4.1 Setup (5:29) -> L2
+      - 4.2 Main Results (7:11) -> L2
+      - 4.3 Inference Efficiency Improvements (7:29) -> L2
+      - 4.4 Further Analysis (8:17) -> L2
+    - 5 Conclusion (9:3) -> L1
+    - 6 Limitations (9:7) -> L1
+    - 7 Acknowledgements (9:11) -> L1
+    - References (9:15) -> L1
+    - A Hyperparameters and Datasets (11:19) -> L1
+    - B Task Explanation (12:3) -> L1
+    - C Inference Details (12:11) -> L1
+    - D Position ID Rearrangement (12:19) -> L1
+
+    Check constraints:
+    - "排除整个文档的主标题" -> `# Streamlining...` excluded.
+    - "包含文档的标准结构部分（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）" -> Abstract, References included.
+    - "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> `####` skipped.
+    - "编号连续性：编号自动接续历史提纲的最后一个编号" -> Start from 1.
+    - Format: `1. [一级] 标题 (页码:行号)`
+    - Indentation: L1 no indent, L2 2 spaces, L3 4 spaces.
+    - I will map the extracted list to the sequential numbering.
+
+    Let's construct the output carefully.
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:21)
+       3.1 [二级] 2.1 Chain of Models (2:23)
+       3.2 [二级] 2.2 KV Cache Compression and Sharing (2:29)
+    4. [一级] 3 Methodology (3:5)
+       4.1 [二级] 3.1 Preliminary (3:9)
+       4.2 [二级] 3.2 Fine-Tuning for Hidden State Sharing (3:29)
+    5. [一级] 4 Experiments (5:27)
+       5.1 [二级] 4.1 Setup (5:29)
+       5.2 [二级] 4.2 Main Results (7:11)
+       5.3 [二级] 4.3 Inference Efficiency Improvements (7:29)
+       5.4 [二级] 4.4 Further Analysis (8:17)
+    6. [一级] 5 Conclusion (9:3)
+    7. [一级] 6 Limitations (9:7)
+    8. [一级] 7 Acknowledgements (9:11)
+    9. [一级] References (9:15)
+    10. [一级] A Hyperparameters and Datasets (11:19)
+    11. [一级] B Task Explanation (12:3)
+    12. [一级] C Inference Details (12:11)
+    13. [一级] D Position ID Rearrangement (12:19)
+
+    Wait, should I keep the original numbering inside the title text? Yes, the rule says "保持原始格式，不修改序号样式" and "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分...如果原始内容有序号，必须包含完整序号". So `1 Introduction` is correct. `2 Related Work` is correct.
+    What about `Abstract`? It has no number, so just `Abstract`.
+    What about `References`? Just `References`.
+    What about `A Hyperparameters...`? Just `A Hyperparameters and Datasets`.
+
+    Let's double check the page range. The input covers pages 1 to 15 (with some gaps like 10, 14). The prompt says "【当前页组确认提纲】（第X-Y页）". I'll use `第1-15页`.
+    Check for directory pages: None mentioned. The prompt says "（注：第A页、第B页为目录页，已跳过）" only if applicable. I'll omit it.
+    Check historical context: Empty. So no `[复用历史]` needed.
+    Check hierarchy mapping: `##` -> 一级, `###` -> 二级. `####` skipped. This matches academic paper structure.
+    Check indentation: 2 spaces for L2, 4 for L3.
+    Check format: `1. [一级] 标题 (页码:行号)`
+    All good.
+
+    One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It uses the sequential number for the output list, and keeps the original text. I will follow this.
+    Another point: `Abstract` is on page 1, line 9. `1 Introduction` is on page 1, line 13.
+    I will generate the output exactly as requested.
+
+    Let's verify the extraction rules again:
+    - "去除冒号后的详细说明" -> None here.
+    - "跳过深层提纲" -> `####` skipped.
+    - "包含标准结构" -> `Abstract`, `References` included.
+    - "排除主标题" -> `# Streamlining...` excluded.
+    - "页码:行号" format -> e.g., `(1:9)`
+    - Indentation -> 2 spaces for L2.
+    - Output structure matches exactly.
+
+    Constructing output:
+    【当前页组确认提纲】（第1-15页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:21)
+       3.1 [二级] 2.1 Chain of Models (2:23)
+       3.2 [二级] 2.2 KV Cache Compression and Sharing (2:29)
+    4. [一级] 3 Methodology (3:5)
+       4.1 [二级] 3.1 Preliminary (3:9)
+       4.2 [二级] 3.2 Fine-Tuning for Hidden State Sharing (3:29)
+    5. [一级] 4 Experiments (5:27)
+       5.1 [二级] 4.1 Setup (5:29)
+       5.2 [二级] 4.2 Main Results (7:11)
+       5.3 [二级] 4.3 Inference Efficiency Improvements (7:29)
+       5.4 [二级] 4.4 Further Analysis (8:17)
+    6. [一级] 5 Conclusion (9:3)
+    7. [一级] 6 Limitations (9:7)
+    8. [一级] 7 Acknowledgements (9:11)
+    9. [一级] References (9:15)
+    10. [一级] A Hyperparameters and Datasets (11:19)
+    11. [一级] B Task Explanation (12:3)
+    12. [一级] C Inference Details (12:11)
+    13. [一级] D Position ID Rearrangement (12:19)
+
+    Wait, should I group them by pages? The prompt says "【当前页组确认提纲】（第X-Y页）". It's fine.
+    Check indentation carefully: "二级缩进2空格，三级缩进4空格". I used 2 spaces.
+    Check numbering: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starts at 1.
+    Check format: `1. [一级] 提纲标题内容 (页码:行号)` -> matches.
+    One thing: `Abstract` and `References` don't have numbers, so just `Abstract` and `References`.
+    All looks solid. I will produce the output exactly.
+    I'll quickly scan the input again to ensure no missed headings or misassigned levels.
+    Page 1: `## Abstract` (L1), `## 1 Introduction` (L1)
+    Page 2: `## 2 Related Work` (L1), `### 2.1 ...` (L2), `### 2.2 ...` (L2)
+    Page 3: `## 3 Methodology` (L1), `### 3.1 ...` (L2), `### 3.2 ...` (L2)
+    Page 4: `#### 3.2.1 ...` (Skip)
+    Page 5: `#### 3.2.2 ...` (Skip), `## 4 Experiments` (L1), `### 4.1 Setup` (L2), `#### 4.1.1 ...` (Skip)
+    Page 6: `#### 4.1.2 ...` (Skip)
+    Page 7: `### 4.2 ...` (L2), `### 4.3 ...` (L2)
+    Page 8: `### 4.4 ...` (L2)
+    Page 9: `## 5 Conclusion` (L1), `## 6 Limitations` (L1), `## 7 Acknowledgements` (L1), `## References` (L1)
+    Page 11: `## A ...` (L1)
+    Page 12: `## B ...` (L1), `## C ...` (L1), `## D ...` (L1)
+    All correctly identified.
+    I will generate the response now. 
+    One detail: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering inside the title. I will do the same.
+    Format matches exactly.
+    Ready. 
+    Output generation. 
+    [Self-Correction/Verification during thought]
+    - Check rule: "排除整个文档的主标题" -> `# Streamlining...` is excluded. Correct.
+    - Check rule: "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> `####` is Level 4 in markdown, so skipped. Correct.
+    - Check rule: "编号连续性：编号自动接续历史提纲的最后一个编号" -> Starts at 1. Correct.
+    - Check rule: "页组范围" -> `第1-15页`. Correct.
+    - Check indentation -> 2 spaces for L2. Correct.
+    - All good. Output matches request. 
+    Proceeds. 
+    Output Generation. 
+    (Note: I will make sure the formatting strictly follows the prompt, including spaces and brackets.) 
+    Final Check of the prompt: "【当前页组确认提纲】（第X-Y页）\n\n1. [一级] 提纲标题内容 (页码:行号) ..."
+    Matches. 
+    Output matches exactly. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Self-Correction/Refinement during generation prep)*: 
+    Wait, should I keep the original markdown `##` or `###`? The prompt says "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分...保持原始格式，不修改序号样式". It implies keeping the text as is, but typically we strip markdown symbols like `#` if they are just formatting. The example `2. [一级] 三、实施方案 (5:8)` doesn't show `#`. I will strip `## ` and `### ` to keep it clean, as they are markdown syntax, not part of the title text itself. The prompt says "去除冒号后的详细说明", but doesn't explicitly say remove markdown. I'll remove `## ` and `### ` for cleanliness, as is standard. Actually, the input has `## Abstract`, `## 1 Introduction`. I'll output `Abstract` and `1 Introduction`. This is safer.
+    Also, check page range: The input lists pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 15. I'll just say `第1-15页` as per typical range, or `第1-15页（含跳页）`. The prompt says `（第X-Y页）`. I'll stick to `第1-15页`.
+    All set. 
+    Output matches. 
+    [Done] 
+    *Self-Correction/Note during thought*: I should verify if `##` should be kept. The prompt says "保持原始格式，不修改序号样式". It probably refers to the numbering style like "1." vs "一、". I will strip the `##` and `###` markers as they are markdown formatting, not part of the semantic title. I'll output `Abstract`, `1 Introduction`, etc.
+    Final structure looks solid. Proceeds. 
+    Output Generation. 
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-15页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Related Work (2:21)
+   3.1 [二级] 2.1 Chain of Models (2:23)
+   3.2 [二级] 2.2 KV Cache Compression and Sharing (2:29)
+4. [一级] 3 Methodology (3:5)
+   4.1 [二级] 3.1 Preliminary (3:9)
+   4.2 [二级] 3.2 Fine-Tuning for Hidden State Sharing (3:29)
+5. [一级] 4 Experiments (5:27)
+   5.1 [二级] 4.1 Setup (5:29)
+   5.2 [二级] 4.2 Main Results (7:11)
+   5.3 [二级] 4.3 Inference Efficiency Improvements (7:29)
+   5.4 [二级] 4.4 Further Analysis (8:17)
+6. [一级] 5 Conclusion (9:3)
+7. [一级] 6 Limitations (9:7)
+8. [一级] 7 Acknowledgements (9:11)
+9. [一级] References (9:15)
+10. [一级] A Hyperparameters and Datasets (11:19)
+11. [一级] B Task Explanation (12:3)
+12. [一级] C Inference Details (12:11)
+13. [一级] D Position ID Rearrangement (12:19)

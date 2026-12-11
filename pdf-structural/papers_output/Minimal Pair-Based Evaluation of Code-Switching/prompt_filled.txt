@@ -1,0 +1,443 @@
+# 任务描述
+你是一个专业的文档分析助手，负责从OCR提取的文本中识别真正的文档提纲内容，并确定其层级关系。这是一个**提取任务**，你需要从给定的候选内容中提取出真正属于提纲的标题部分，并按照指定格式输出。
+
+# 提纲判断标准
+## 1. 典型的提纲标题形式
+以下形式的内容**可能**属于提纲：
+- 以数字序号开头：如"1."、"2、"、"3．"、"1.1"、"1.1.1"
+- 以中文数字序号开头：如"一、"、"二、"、"（一）"、"（二）"、"第一章"、"第一节"
+- 以字母序号开头：如"A."、"B、"、"（A）"、"（B）"
+- 以特定词语开头：如"附录"、"附表"、"附件"、"附则"、"摘要"、"Abstract"、"引言"、"结论"、"参考文献"、"致谢"等文档标准结构部分
+- 带有明显的层级标记：如"§1"、"§2"、"第1条"、"第2条"
+
+## 2. 提纲内容特征
+- 提纲标题通常较短（一般不超过50个字符）
+- 提纲标题后通常有换行或明显的内容分隔
+- 提纲标题往往概括性较强，而不是具体的论述内容
+- **排除整个文档的主标题**（如论文标题、报告标题、文件名称等）
+- **包含文档的标准结构部分**（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）
+
+## 3. 需要排除的非提纲内容
+以下情况**不应**作为提纲提取：
+- 整个文档的主标题、论文标题、报告标题、文件名称等
+- 虽然以序号开头，但实际上是正文内容（如"1. 我们知道，在历史上..."）
+- 序号后跟着详细说明或冒号后的具体内容（只提取提纲标题部分，去除后续说明）
+- 目录页内容（当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面）
+- 页眉、页脚、页码等非正文内容
+- 表格内的序号内容（除非整个表格是提纲列表）
+- 四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）
+
+## 4. 提取规则
+- **提取完整标题**：提取从序号或特定标题词开始，直到标题核心语义结束的部分
+  - 如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）
+  - 如果以"附录"、"附件"、"摘要"等特定词语开头，包含该词语及后续标题（如"附录A：数据表格"提取为"附录A"）
+  - **对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身**（如"摘要"、"Abstract"）
+  - 去除冒号后的详细说明、页码标记等非标题内容
+  - 保持原始格式，不修改序号样式
+- **示例**：
+  - 输入："2. 项目背景：本项目旨在..." → 提取："2. 项目背景"
+  - 输入："附录A：数据表格" → 提取："附录A"
+  - 输入："致谢" → 提取："致谢"
+  - 输入："3.2 预算安排（单位：万元）" → 提取："3.2 预算安排"
+  - 输入："《XX项目可行性研究报告》" → 排除：这是文档标题
+  - 输入："基于深度学习的图像识别算法研究" → 排除：这是论文标题
+  - **输入："摘要" → 提取："摘要"**
+  - **输入："Abstract: This paper proposes..." → 提取："Abstract"**
+- 保持原始序号格式（如"一、"、"1."等）
+- 去除开头多余的空白字符
+
+# 任务要求
+## 核心任务
+1. **结合上下文筛选**：基于历史提纲的层级结构，分析当前候选提纲中真正属于文档提纲的内容
+2. **确定层级关系**：为每个确认的提纲内容分配正确的层级（一级、二级、三级）
+3. **保持连续性**：确保提纲编号与历史提纲自然衔接，维持文档整体结构的连贯性
+4. **复用历史提纲**：当当前候选页面只出现二级或三级提纲时，需要复用历史上下文中的上级提纲，使输出结构完整
+5. **跳过深层提纲**：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲
+
+## 具体步骤
+1. **逐页判断是否为目录页**：
+   - 对输入的每一页，检查是否包含"目录"字样，且内容呈现"标题+页码"格式（如"第一章 引言 ...... 5"）
+   - 如果某页被判定为目录页，则**仅跳过该页**，不参与提纲提取
+   - 其他非目录页仍按正常流程处理
+
+2. **理解历史结构**：分析历史提纲的当前状态，了解文档已建立的层级框架
+
+3. **筛选候选内容**：从当前候选提纲中排除以下内容：
+   - **整个文档的主标题、论文标题、报告标题等**
+   - 非提纲的正文内容
+   - 误匹配的标题行
+   - 过长或过短的无效行
+   - 目录页内容
+   - 四级及更深的提纲标题
+
+4. **提取提纲标题**：对于确认的提纲内容，提取从序号或特定标题词开始到标题核心语义结束的部分：
+   - 如果有序号，保留完整序号和标题短语
+   - 如果无序号但以特定词语开头（如"摘要"、"Abstract"、"参考文献"等），保留该词语作为标题
+   - **对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取**
+   - 去除冒号后的详细说明
+   - 去除后续的页码标记
+   - 保留完整的原始格式
+
+5. **层级判断**：根据以下线索判断层级：
+   - 序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）
+   - 内容长度和特征
+   - 与历史提纲的上下文关系
+   - 页面位置和行号信息
+   - **注意：文档标准结构部分（摘要、引言、结论等）通常为一级提纲**
+
+6. **复用历史提纲**：
+   - 如果当前候选页面只出现二级或三级提纲，而没有对应的一级提纲
+   - 需要复用历史上下文中的上级提纲来保持结构完整
+   - 在输出中包含这些复用的历史提纲
+
+# 输出格式要求
+请严格按照以下格式输出结果：
+```
+【当前页组确认提纲】（第X-Y页）
+（注：第A页、第B页为目录页，已跳过）
+
+1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+   1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+      1.1.1 [三级] 详细标题内容 (页码:行号)
+      1.1.2 [三级] 详细标题内容 (页码:行号)
+   1.2 [二级] 子标题内容 (页码:行号)
+
+2. [一级] 提纲标题内容 (页码:行号)
+   2.1 [二级] 子标题内容 (页码:行号)
+      2.1.1 [三级] 详细标题内容 (页码:行号)
+```
+
+## 输出说明
+1. **页组范围**：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）
+2. **目录页标注**：若存在目录页，在第二行以"（注：第X页为目录页，已跳过）"形式说明；若无目录页，则省略此行
+3. **层级缩进**：使用缩进表示层级关系（一级无缩进，二级缩进2空格，三级缩进4空格）
+4. **标签标注**：每个提纲前用`[一级]`、`[二级]`、`[三级]`明确标注层级
+5. **位置信息**：每个提纲后跟`(页码:行号)`格式的位置信息
+6. **编号连续性**：编号自动接续历史提纲的最后一个编号
+7. **内容提取**：只输出提纲标题部分，去除后续的详细说明
+8. **复用标记**：复用的历史提纲需要标记`[复用历史]`
+9. **跳过深层**：四级、五级等深层提纲直接跳过，不提取
+10. **完整标题保留**：对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。
+
+## 特殊情况处理
+1. **整组均为目录页**：如果当前页组所有页面均为目录页，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   本页组均为目录页，跳过提纲提取。
+   ```
+
+2. **无新提纲内容**：如果当前页组中非目录页未发现新的提纲内容，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   （注：第A页为目录页，已跳过）
+   本页组未发现新的提纲内容。
+   ```
+   （若无目录页，则省略注释行）
+
+3. **复用历史**：如果当前只有二级或三级提纲，需要复用历史一级提纲：
+   ```
+   1. [一级] 项目概况 (1:10) [复用历史]
+      1.1 [二级] 项目背景 (5:12)
+   ```
+
+4. **提取示例**：
+   - 输入候选："2. 项目背景：本项目旨在解决..."
+   - 输出格式："2. 项目背景"
+   - 不保留冒号及后续内容
+
+5. **跳过深层**：遇到四级提纲如"1.1.1.1"或五级提纲如"(1)"等，直接跳过
+
+6. **排除主标题**：遇到整个文档的主标题、论文标题等，直接排除，不提取为提纲
+
+7. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+# 示例输出
+## 示例1：单页输入（非目录）
+```
+【当前页组确认提纲】（第5-5页）
+
+1. [一级] 三、实施方案 (5:8)
+   1.1 [二级] 3.1 实施步骤 (5:12)
+      1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+```
+
+## 示例2：含部分目录页（多页）
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、项目背景 (2:5)
+   1.1 [二级] （一）政策依据 (2:12)
+      1.1.1 [三级] 1.国家层面 (2:18)
+      1.1.2 [三级] 2.地方层面 (3:2)
+```
+
+## 示例3：整组为目录页
+```
+【当前页组确认提纲】（第1-1页）
+本页组均为目录页，跳过提纲提取。
+```
+
+## 示例4：复用历史提纲
+```
+【当前页组确认提纲】（第8-9页）
+
+1. [一级] 二、项目背景与意义 (5:12) [复用历史]
+   1.3 [二级] （三）市场分析 (8:5)
+      1.3.1 [三级] 1.市场规模 (8:15)
+      1.3.2 [三级] 2.竞争格局 (9:3)
+```
+
+## 示例5：跳过深层提纲
+```
+【当前页组确认提纲】（第10-11页）
+
+2. [一级] 三、实施方案 (6:22) [复用历史]
+   2.2 [二级] 3.2 预算安排 (10:8)
+      2.2.1 [三级] 3.2.1 设备费用 (10:15)
+      （跳过四级提纲：3.2.1.1 详细设备清单）
+      2.2.2 [三级] 3.2.2 人力成本 (11:5)
+```
+
+## 示例6：无序号提纲
+```
+【当前页组确认提纲】（第12-12页）
+
+1. [一级] 参考文献 (12:3)
+```
+
+## 示例7：排除文档主标题
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、引言 (2:5)
+   1.1 [二级] （一）研究背景 (2:10)
+```
+（假设第1行是"《XX项目可行性研究报告》"，已排除）
+
+## 示例8：包含摘要
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] 摘要 (2:3)
+2. [一级] 引言 (2:12)
+```
+
+## 示例9：英文摘要
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] Abstract (2:3)
+2. [一级] Introduction (2:12)
+```
+
+# 注意事项
+1. **保守筛选**：宁可漏选不要误选，确保提纲内容的准确性
+2. **上下文依赖**：充分利用历史提纲信息，避免孤立判断当前页内容
+3. **位置保持**：严格保留每个提纲的原始位置信息，便于后续内容归属
+4. **格式严格**：请务必按照指定格式输出，不要添加额外解释或说明
+5. **目录识别**：注意识别并跳过目录页
+6. **提取精简**：只提取提纲标题部分，去除后续详细说明
+7. **复用历史**：当需要时正确复用历史上级提纲
+8. **层级限制**：只处理一、二、三级提纲，跳过更深层级
+9. **完整保留**：对于有序号的提纲，必须完整保留序号和标题文本；对于无序号但以特定词语开头的提纲，也需完整保留
+10. **排除主标题**：注意识别并排除整个文档的主标题、论文标题等，避免将其误认为一级提纲
+11. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+现在请开始分析，输出结果请严格遵循上述格式要求。
+
+# 输入信息
+## 第一部分：历史上下文提纲（已确认的）
+以下是之前页面已经确认的提纲结构，请作为当前分析的参考：
+
+```
+
+```
+
+## 第二部分：当前候选提纲（单页或多页）
+以下是当前处理页面的候选提纲内容，通过启发式规则初步识别得到：
+```
+第1页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 1 | 1 | # Minimal Pair-Based Evaluation of Code-Switching |
+| 1 | 3 | Igor Sterner and Simone Teufel |
+| 1 | 7 | University of Cambridge |
+| 1 | 9 | United Kingdom |
+| 1 | 11 | {is473, sht25}@cam.ac.uk |
+| 1 | 13 | ## Abstract |
+| 1 | 17 | ## 1 Introduction |
+
+第2页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 2 | 18 | ## In this paper, we |
+| 2 | 20 | 1. Create a benchmark corpus of minimal pairs of CS covering 11 language pairs. Three examples are given in Examples 1-3 (for glosses and translations see Appx. C.1); 1a, 2a and 3a are sampled from naturally occurring, observed |
+
+第3页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 3 | 3 | 2. Validate it with human judgments, showing that bilinguals consistently prefer the observed CS in each minimal pair. We also show that bilinguals agree with one another on the task, to a reasonable degree ( $ \kappa=0.57 $). |
+| 3 | 5 | 3. Evaluate current LLMs on the benchmark. Most LLMs we test perform poorly. The best-performing one was the largest LLM we run (Llama-3.1 405B). In accordance with theoretical claims, our analysis also shows a consistent trend that minimal pairs involving manipulating closed-class words leads to larger differences in LLM probability, as compared to open-class words. |
+| 3 | 7 | ## 2 Minimal Pairs of CS |
+| 3 | 19 | ### 2.1 Data Collection |
+
+第4页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 4 | 15 | ### 2.2 Generating Minimal Pairs |
+
+第5页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 5 | 23 | ### 2.3 Human Data Validation |
+
+第6页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 6 | 13 | agreement only for this language pair. |
+| 6 | 29 | ## 3 Experiments on Automatic Evaluation |
+| 6 | 33 | ### 3.1 Setup |
+
+第7页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 7 | 25 | ### 3.2 Results |
+
+第9页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 9 | 15 | ## 4 Conclusion |
+| 9 | 19 | ## Limitations |
+
+第10页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 10 | 9 | ## Ethics Statement |
+| 10 | 19 | ## Acknowledgements |
+| 10 | 23 | ## References |
+
+第14页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 14 | 1 | ## A Pre-Processing Details |
+| 14 | 5 | 1. One of the problems in our previous corpus was Swiss German sentences, because we decided to include Swiss and Austrian wordlists in the compilation process. For the work here, we do not include these wordlists. |
+| 14 | 7 | 2. We also exclude tweets which contain words with an umlaut but not in the German wordlist. Such words are almost never German/English words. |
+| 14 | 9 | 5. We found many monolingual tweets which arise due to incorrectly identified interlingual homographs and other shared words between the languages. We search for German words in a bilingual dictionary (dict.cc) which have identical corresponding English entries, and vice versa. We remove all such words from their wordlists of each language. A second aspect of this problem is with interlingual homographs. These words cause a bias in their corpus towards tweets with a small number of incorrectly d... |
+| 14 | 11 | 4. We only keep tweets with fewer than 50% unknown words. |
+
+第15页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 15 | 1 | ## B Results of POS-Based Analysis |
+
+第16页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 16 | 16 | ## C Benchmark |
+| 16 | 28 | ### C.1 Glosses and Translations |
+| 16 | 30 | (4) a. @USER And I said maybe  $ \underline{\text{etwas}} $ leiser singer, sonst ruf ich die Polizei |
+| 16 | 38 | (5) a. Would do it  $ \underline{\text{myself}} $ om inte make var bilmek och nördig med det. |
+| 16 | 46 | (6) a. 同学们 会 大概  $ \underline{\text{知道}} $ what they want to do in the future |
+| 16 | 50 | Students will generally |
+
+第17页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 17 | 1 | ### C.2 Danish-English |
+| 17 | 3 | (7) a. i am  $ \underline{\text{begging}} $ en eller anden få et crush på mig |
+| 17 | 7 | (8) a. the way jeg var mere excited over at være på skolen hvor de filmede pagten end rent [...] |
+| 17 | 11 | (9) a. Men han har også  $ \underline{a} $ way with the ladies. |
+| 17 | 15 | ### C.3 Spanish-English |
+| 17 | 17 | (10) a. si mi prima también  $ \underline{\text{walk}} $ around central park |
+| 17 | 21 | (11) a. I pranked myself  $ \underline{\text{sintiéndome}} $ culpable por ti, cuando realmente eras tu el CDV |
+| 17 | 25 | (12) a. @USER Amor, talk to  $ \underline{him} $ y establece acuerdos: ((b. @USER Amor, talk to  $ \underline{él} $ y establece acuerdos: (( |
+| 17 | 27 | ### C.4 German-English |
+| 17 | 29 | (13) a. müsste vorher noch bissl wachsen lassen wegen undercut but i wanna try it |
+| 17 | 33 | (14) a. wenn jmd beleidigt dann direkt no friendship, thats a obvious for me |
+| 17 | 37 | (15) a. at this point I'm convinced  $ \underline{\text{here}} $ gibts nur weirdos |
+| 17 | 41 | ### C.5 Italian–English |
+| 17 | 43 | (16) a. e tbh I would be pissed  $ \underline{\text{anche}} $ se uno fosse più bravo di me in qualcosa che faccio da [...] |
+| 17 | 47 | (17) a. [...]sola in un fosso smatto veramente e Non Ironicamente mi do upset in the worst way |
+| 17 | 51 | (18) a. [...] che non ti caga proprio perché tu non vedresti l'ora di litigarci per far show #gfvip |
+
+第18页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 18 | 1 | ### C.6 Dutch-English |
+| 18 | 3 | (19) a. Wat mooi: een héél concret voorbeeld van  $ \underline{\text{exploring}} $ the potential of nature to improve [...] |
+| 18 | 7 | (20) a. lotte is  $ \underline{\text{shook}} $ omdat ik nog nooit divergent gezien heb lol |
+| 18 | 11 | (21) a. Maar echt, als dit serieus is,  $ \underline{\text{go see ein}} $ Herr Doctor! |
+| 18 | 15 | ### C.7 Swedish-English |
+| 18 | 17 | (22) a. att han  $ \underline{\text{pops}} $ up in my mind randomly skrämmer mig, sluta ockupera mina tankar tack |
+| 18 | 21 | (23) a. Mindre pladder och mer implicit story hade passat mig bättre - det är inte min favoritgenre. |
+| 18 | 25 | (24) a. Would do it  $ \underline{\text{myself}} $ om inte make var bilmek och nördig med det. |
+| 18 | 29 | ### C.8 French–English |
+| 18 | 31 | (25) a. on my road  $ \underline{\text{to}} $ la deuxième dose alors que je suis déjà épuisée |
+| 18 | 35 | (26) a. Watch us  $ \underline{\text{revenir}} $ comme des queens dans notre château |
+| 18 | 39 | (27) a. still accurate mais je me contrôle mieux |
+| 18 | 43 | ### C.9 Indonesian-English |
+| 18 | 45 | (28) a. I  $ \underline{\text{shopping}} $ luar sbb nk compare dgn harga dlm shopee |
+| 18 | 49 | (29) a. @USER @USER Bismillah, semoga mama sponsor get fast  $ \underline{\text{recover}} $ dan kembali sehat, aamiin b. @USER @USER Bismillah, semoga mama sponsor get fast  $ \underline{\text{sembuh}} $ dan kembali sehat, aamiin |
+| 18 | 51 | (30) a. Sebab nya, asal aku  $ \underline{lapor} $ or craving something mesti notification dia pop up! |
+
+第19页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 19 | 1 | ### C.10 Turkish-English |
+| 19 | 3 | (31) a. ben de  $ \underline{\text{feel}} $ the festival getting closer ama katilamiyo olmak cigerimi yakiyo |
+| 19 | 7 | (32) a. Her zaman derim  $ \underline{\text{better}} $ deserves better |
+| 19 | 11 | (33) a. [...]bu kadar insanın willingly kendini kandırma sebebi feels good and keeps you  $ \underline{\text{sane}} $ olması da |
+| 19 | 15 | ### C.11 Turkish-German |
+| 19 | 17 | (34) a. Er ist gestorben  $ \underline{\text{iki üc}} $ ay önce öldü. |
+| 19 | 21 | (35) a. Ingilizce öyle fazla da konuşmadım  $ \underline{\text{irgendwie}} $ in dem Bachelor und ich habe eben das Gefühl sanki böyle unuttum gibime geliyor. |
+| 19 | 25 | (36) a. In dem Winter ist eben so bir kazağı üç kere  $ \underline{\text{giyinebiliyorsun}} $ bevor du es waschen musst. |
+| 19 | 29 | ### C.12 Chinese-English |
+| 19 | 31 | (37) a.   i think 他们在当时 shouldn't have made empty promises to  $ \underline{\text{安抚}} $我的心 |
+| 19 | 35 | (38) a. 本来还以为 i was getting used to it  $ \underline{until} $ 我在考试期间搬回家的时候 found that my sleep [...] |
+| 19 | 39 | (39) a. 如果你就比如说呃做些好事啊或者说你及时的  $ \underline{\text{pay}} $ in 你的你的 tax 啊或者什么的你的 credit rate 会增加 |
+
+第20页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 20 | 1 | ### C.13 German–English Disagreement with the Gold Standard |
+| 20 | 5 | (40) a. Nein, so einfach lasse ich die Politischen Powers that were da nicht entkommen. |
+| 20 | 9 | (41) a. Ihr linken werdet auf dem Altar der wokeness  $ \underline{due} $ nächsten Wahlen opfern. |
+| 20 | 13 | (42) a. [...]und dann  $ \underline{\text{suddenly}} $ is februar and i still haven't planed anything |
+| 20 | 17 | (43) a. I mean  $ \underline{\text{better}} $ als alle anderen Optionen |
+| 20 | 21 | (44) a. Ranking the people im Wartezimmer von 1-10 on how  $ \underline{\text{wahrscheinlich}} $ es wäre für me to win in a fight. |
+| 20 | 25 | (45) a. 'Leider' hat der von Mir gewuenschte Artist, der auch in der Vergangenheit Coverart fuer mich gemacht hat, seine Commissions  $ \underline{\text{closed}} $ da er vom Freelancer zum Full Employment aufgestiegen is |
+| 20 | 29 | (46) a. Das macht mich  $ \underline{\text{wütend}} $ and I Dunno why |
+| 20 | 33 | (47) a. I  $ \underline{be} $ kurz vor a relationship then get an ick sodass Icj die Person nicht mehr ansehen kann |
+| 20 | 37 | (48) a. ist bisschen  $ \underline{\text{unnotig}} $ but I enjoy drama so. |
+| 20 | 41 | (49) a. I would cheat  $ \underline{\text{sofort}} $ fur und mit euch. |
+| 20 | 45 | (50) a. I am once again asking  $ \underline{\text{inwiefern}} $ das Konzept FLINTA irgendeinen Sinn ergibt. |
+| 20 | 49 | (51) a. @USER @USER find das jetzt aber  $ \underline{\text{not}} $ so heavy und it helps a lot with Hautbild |
+| 20 | 53 | (52) a. I get the Innenleben und du den  $ \underline{\text{crunchy}} $ part |
+
+第21页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 21 | 1 | (53) a. Daraus it's  $ \underline{\text{wahrscheinlich}} $ eine große Skepsis gegenüber Normen die im westlichen Länder formuliert würden. |
+| 21 | 5 | (54) a. But not because of the schwachsinnigen "menschgemachten" Klimawandel and also not because of the bescheuerte angebliche Pandemie, but because of the really very gefährliche sogenannte 'Impfung'!!! |
+| 21 | 9 | (55) a. i miss you  $ \underline{\text{just}} $ und ich hab mich gerade in den nächsten jahren in der schule [...] |
+| 21 | 13 | (56) a. (und hab  $ \underline{\text{probably}} $ adhd/autism but thats not the point) |
+| 21 | 17 | (57) a. [...] also i believe i can  $ \underline{fahr} $ sozusagen #haltdiefressejudithholofernes |
+| 21 | 21 | (58) a. because of Hallux Valgus OP and irgendwas with Schräubchen and Plättchen and Arthrose and a little bit of komplizierte Geschichte |
+| 21 | 25 | (59) a. @USER @USER I wanna see the  $ \underline{\text{gekauft}} $ Zeichen |
+| 21 | 29 | (60) a. wenigstens weiß ich jetzt, dass mein eyeliner  $ \underline{\text{actually}} $ wasserfest ist i guess |
+| 21 | 33 | (61) a. i spoke to my dad and he said he might  $ \underline{\text{überweisen}} $ meine schwester sum for me so she can gimme it |
+
+第22页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 22 | 1 | ## D Llama-3 Model Performance |
+
+第23页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 23 | 1 | ## E Numerical Results |
+```

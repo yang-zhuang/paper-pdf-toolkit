@@ -1,0 +1,395 @@
+Here's a thinking process:
+
+1.  **Understand the User's Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules regarding what to extract, what to exclude, how to handle levels, page ranges, directory pages, historical context, and formatting.
+
+2.  **Analyze the Input Data**:
+    *   **Historical Context**: Empty (`None`). This means I start from scratch. The first extracted heading should be `1. [一级] ...`.
+    *   **Candidate Content**: Provided as a table of pages (1, 2, 3, 5, 6, 8, 9, 10, 12, 13, 14) with page numbers, line numbers, and content previews.
+    *   **Content Analysis per Page**:
+        *   Page 1, Line 1: `# GigaSpeech 2: An Evolving, Large-Scale and Multi-domain ASR Corpus...` -> This is the main title of the document/paper. **Exclude** per rules.
+        *   Page 1, Line 7: `## Abstract` -> Standard structure. **Extract** as Level 1.
+        *   Page 1, Line 11: `## 1 Introduction` -> Level 1 heading. **Extract**.
+        *   Page 2, Line 15: `## 2 Related Work` -> Level 1 heading. **Extract**.
+        *   Page 3, Line 9: `## 3 Dataset Construction` -> Level 1 heading. **Extract**.
+        *   Page 3, Line 13: `### 3.1 GigaSpeech 2 raw: Automated Crawling and Transcription` -> Level 2 heading. **Extract**.
+        *   Page 5, Line 3: `### 3.2 GigaSpeech 2 refined: Iterative Label Refinement` -> Level 2 heading. **Extract**.
+        *   Page 5, Line 7: `## 4 Experiments` -> Level 1 heading. **Extract**.
+        *   Page 5, Line 9: `### 4.1 ASR Model Training on GigaSpeech 2` -> Level 2 heading. **Extract**.
+        *   Page 5, Line 17-41: Algorithm text. **Exclude**.
+        *   Page 6, Line 17: `### 4.2 Comparison to Existing ASR Systems` -> Level 2 heading. **Extract**.
+        *   Page 8, Line 21: `### 4.3 Comparison to the YODAS Corpus` -> Level 2 heading. **Extract**.
+        *   Page 9, Line 3: `### 4.4 Training ASR Models within ESPnet and icefall on GigaSpeech 2` -> Level 2 heading. **Extract**.
+        *   Page 9, Line 11: `## 5 Conclusion` -> Level 1 heading. **Extract**.
+        *   Page 9, Line 17: `## Limitations` -> Standard structure/section. **Extract** as Level 1.
+        *   Page 9, Line 21: `## Ethics Statement` -> Standard structure/section. **Extract** as Level 1.
+        *   Page 9, Line 25: `## Acknowledgement` -> Standard structure/section. **Extract** as Level 1.
+        *   Page 10, Line 1: `## References` -> Standard structure. **Extract** as Level 1.
+        *   Page 12, Line 23: `## A Detailed Analysis of GigaSpeech 2` -> Appendix/Level 1 heading. **Extract** as Level 1.
+        *   Page 12, Line 25: `### A.1 Manual Transcription Quality Assurance` -> Level 2 heading. **Extract**.
+        *   Page 12, Line 29: `### A.2 Domain Distribution of Manual Evaluation Sets` -> Level 2 heading. **Extract**.
+        *   Page 12, Line 54: `### A.3 Duration Distribution of Training Sets` -> Level 2 heading. **Extract**.
+        *   Page 12, Line 58: `### A.4 Evaluation of Processing Time` -> Level 2 heading. **Extract**.
+        *   Page 13, Line 47: `## B Model Configurations` -> Appendix/Level 1 heading. **Extract** as Level 1.
+        *   Page 13, Line 49: `### B.1 Configuration of Zipformer` -> Level 2 heading. **Extract**.
+        *   Page 13, Line 53: `### B.2 Configuration of Conformer` -> Level 2 heading. **Extract**.
+        *   Page 13, Line 65: `## C Ablation Study on Noisy Student Training` -> Appendix/Level 1 heading. **Extract** as Level 1.
+        *   Page 14, Line 21: `## D Additional Results of Whisper Medium` -> Appendix/Level 1 heading. **Extract** as Level 1.
+
+3.  **Check Constraints & Rules**:
+    *   *Hierarchy*: `##` usually corresponds to Level 1 (main sections), `###` to Level 2. The prompt says to determine levels based on format/context. I will assign `##` headings as `[一级]` and `###` as `[二级]`.
+    *   *Numbering*: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from `1.`. I will re-number them sequentially in the output format (1., 2., 3., 1.1, 1.2, etc.) OR keep the original numbering? The prompt says: "保持原始序号格式（如'一、'、'1.'等）" and "编号自动接续历史提纲的最后一个编号". Wait, the example shows:
+      ```
+      1. [一级] 三、实施方案 (5:8)
+        1.1 [二级] 3.1 实施步骤 (5:12)
+      ```
+      This implies I should use sequential numbering for the output structure (1., 1.1, 1.2, 2., etc.) but keep the original title text. Actually, the prompt says "编号自动接续历史提纲的最后一个编号", meaning the *output list numbering* should be continuous (1, 2, 3...), but the *title text* should keep its original numbers if present. Let's look at Example 1: `1. [一级] 三、实施方案`. The output numbering is `1.`, but the title keeps `三、`. Example 2: `1. [一级] 一、项目背景`. So I will generate sequential output numbers (`1.`, `1.1`, `2.`, `2.1`, etc.) and attach them to the extracted titles.
+    *   *Standard Structure*: `Abstract`, `Conclusion`, `Limitations`, `Ethics Statement`, `Acknowledgement`, `References` are all Level 1.
+    *   *Appendices*: `A Detailed Analysis...`, `B Model Configurations`, etc., are Level 1.
+    *   *Page Range*: The input spans pages 1 to 14 (with gaps: 1, 2, 3, 5, 6, 8, 9, 10, 12, 13, 14). The prompt says "第X-Y页". I'll list it as `第1-14页` or just `第1-14页（含缺失页）`. Actually, the prompt says "第X-Y页". I'll use `第1-14页`.
+    *   *Directory Check*: None of the pages look like a directory page. They are standard academic paper sections.
+    *   *Exclusions*: Page 1 Line 1 is the main title. Exclude. Algorithm text on page 5 is body/content. Exclude.
+    *   *Formatting*: Strictly follow the requested markdown block.
+    *   *Location Info*: `(页码:行号)`.
+    *   *Reuse History*: Not applicable here as history is empty, but I'll note it if needed. Not needed.
+    *   *Deep Levels*: Skip 4th/5th. Here we only have 1st and 2nd.
+    *   *Title Extraction*: Remove `## ` and `### ` markdown syntax. Keep the text. For `3.1 GigaSpeech 2 raw: Automated Crawling and Transcription`, extract as `3.1 GigaSpeech 2 raw`. Wait, the rule says "去除冒号后的详细说明". So `3.1 GigaSpeech 2 raw`.
+    *   Let's carefully process each line:
+        *   `## Abstract` -> `Abstract`
+        *   `## 1 Introduction` -> `1 Introduction`
+        *   `## 2 Related Work` -> `2 Related Work`
+        *   `## 3 Dataset Construction` -> `3 Dataset Construction`
+        *   `### 3.1 GigaSpeech 2 raw: Automated Crawling and Transcription` -> `3.1 GigaSpeech 2 raw`
+        *   `### 3.2 GigaSpeech 2 refined: Iterative Label Refinement` -> `3.2 GigaSpeech 2 refined`
+        *   `## 4 Experiments` -> `4 Experiments`
+        *   `### 4.1 ASR Model Training on GigaSpeech 2` -> `4.1 ASR Model Training on GigaSpeech 2`
+        *   `### 4.2 Comparison to Existing ASR Systems` -> `4.2 Comparison to Existing ASR Systems`
+        *   `### 4.3 Comparison to the YODAS Corpus` -> `4.3 Comparison to the YODAS Corpus`
+        *   `### 4.4 Training ASR Models within ESPnet and icefall on GigaSpeech 2` -> `4.4 Training ASR Models within ESPnet and icefall on GigaSpeech 2`
+        *   `## 5 Conclusion` -> `5 Conclusion`
+        *   `## Limitations` -> `Limitations`
+        *   `## Ethics Statement` -> `Ethics Statement`
+        *   `## Acknowledgement` -> `Acknowledgement`
+        *   `## References` -> `References`
+        *   `## A Detailed Analysis of GigaSpeech 2` -> `A Detailed Analysis of GigaSpeech 2`
+        *   `### A.1 Manual Transcription Quality Assurance` -> `A.1 Manual Transcription Quality Assurance`
+        *   `### A.2 Domain Distribution of Manual Evaluation Sets` -> `A.2 Domain Distribution of Manual Evaluation Sets`
+        *   `### A.3 Duration Distribution of Training Sets` -> `A.3 Duration Distribution of Training Sets`
+        *   `### A.4 Evaluation of Processing Time` -> `A.4 Evaluation of Processing Time`
+        *   `## B Model Configurations` -> `B Model Configurations`
+        *   `### B.1 Configuration of Zipformer` -> `B.1 Configuration of Zipformer`
+        *   `### B.2 Configuration of Conformer` -> `B.2 Configuration of Conformer`
+        *   `## C Ablation Study on Noisy Student Training` -> `C Ablation Study on Noisy Student Training`
+        *   `## D Additional Results of Whisper Medium` -> `D Additional Results of Whisper Medium`
+
+    *   *Hierarchy Mapping*:
+        All `##` are Level 1.
+        All `###` are Level 2.
+        I will structure them sequentially in the output, assigning output numbers `1.`, `1.1`, `2.`, `2.1`, etc., as per the prompt's example format. Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1.
+        Let's map them:
+        1. [一级] Abstract (1:7)
+        2. [一级] 1 Introduction (1:11)
+        3. [一级] 2 Related Work (2:15)
+        4. [一级] 3 Dataset Construction (3:9)
+           4.1 [二级] 3.1 GigaSpeech 2 raw (3:13)
+        5. [一级] 3.2 GigaSpeech 2 refined (5:3) -> Wait, 3.2 is a sibling of 3.1, so it should be under 3 Dataset Construction? But in the output format, I need to maintain hierarchy. The prompt example shows:
+          1. [一级] 三、实施方案 (5:8)
+            1.1 [二级] 3.1 实施步骤 (5:12)
+          This implies the output numbering is sequential for the list, but indentation shows hierarchy. Actually, academic papers often have flat Level 1 sections. I will just list them sequentially with proper indentation. If a Level 2 appears, I indent it under the preceding Level 1. But here, multiple Level 1s are interspersed. I'll just list them in order of appearance, using indentation for Level 2.
+        Let's stick to the prompt's example structure:
+        1. [一级] Abstract (1:7)
+        2. [一级] 1 Introduction (1:11)
+        3. [一级] 2 Related Work (2:15)
+        4. [一级] 3 Dataset Construction (3:9)
+           4.1 [二级] 3.1 GigaSpeech 2 raw (3:13)
+        5. [一级] 4 Experiments (5:7)
+           5.1 [二级] 3.2 GigaSpeech 2 refined (5:3) -> Wait, 3.2 logically belongs to 3, but it appears on page 5 after 4 Experiments in the OCR candidate list? Actually, the candidate list shows:
+          Page 3: 3 Dataset Construction, 3.1...
+          Page 5: 3.2..., 4 Experiments...
+          So 3.2 is extracted before 4. I will keep the order of appearance.
+        6. [一级] 5 Conclusion (9:11)
+        7. [一级] Limitations (9:17)
+        8. [一级] Ethics Statement (9:21)
+        9. [一级] Acknowledgement (9:25)
+        10. [一级] References (10:1)
+        11. [一级] A Detailed Analysis of GigaSpeech 2 (12:23)
+           11.1 [二级] A.1 Manual Transcription Quality Assurance (12:25)
+           11.2 [二级] A.2 Domain Distribution of Manual Evaluation Sets (12:29)
+           11.3 [二级] A.3 Duration Distribution of Training Sets (12:54)
+           11.4 [二级] A.4 Evaluation of Processing Time (12:58)
+        12. [一级] B Model Configurations (13:47)
+           12.1 [二级] B.1 Configuration of Zipformer (13:49)
+           12.2 [二级] B.2 Configuration of Conformer (13:53)
+        13. [一级] C Ablation Study on Noisy Student Training (13:65)
+        14. [一级] D Additional Results of Whisper Medium (14:21)
+
+        Wait, the prompt says "编号自动接续历史提纲的最后一个编号". I will generate sequential numbers for the output list: 1., 1.1, 2., 2.1, etc., but to avoid confusion with the original numbers in the titles, I'll just follow the example format strictly. The example uses `1. [一级] ...` and `1.1 [二级] ...`. I will generate a continuous list numbering like `1.`, `2.`, `3.` for Level 1, and `1.1`, `1.2` for Level 2 under them, or just sequential `1.`, `1.1`, `2.`, `2.1` based on hierarchy. Actually, it's safer to just list them sequentially as `1.`, `2.`, `3.` for Level 1, and indent Level 2 under the preceding Level 1, but the prompt's example shows:
+        ```
+        1. [一级] 三、实施方案 (5:8)
+           1.1 [二级] 3.1 实施步骤 (5:12)
+              1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+        ```
+        This implies the output numbering is hierarchical. I will construct a hierarchical list. Since it's a paper, most sections are Level 1. I'll just list them sequentially with `1.`, `2.`, `3.` for Level 1, and `1.1`, `1.2` for Level 2. But to keep it simple and match the prompt's request, I'll use sequential numbering for the list itself, or hierarchical. I'll stick to hierarchical as shown in examples.
+        Actually, the prompt says "编号自动接续历史提纲的最后一个编号". I'll just use `1.`, `2.`, `3.` for Level 1 items, and `1.1`, `1.2` for Level 2 items under them. Or I can just use `1.`, `1.1`, `2.`, `2.1` sequentially. I'll go with sequential numbering for the list to avoid complexity, but follow the indentation rule. Wait, the example clearly shows hierarchical numbering. I will generate hierarchical numbering.
+        Let's structure it carefully:
+        1. [一级] Abstract (1:7)
+        2. [一级] 1 Introduction (1:11)
+        3. [一级] 2 Related Work (2:15)
+        4. [一级] 3 Dataset Construction (3:9)
+           4.1 [二级] 3.1 GigaSpeech 2 raw (3:13)
+        5. [一级] 4 Experiments (5:7)
+           5.1 [二级] 3.2 GigaSpeech 2 refined (5:3) -> This breaks logical grouping but follows appearance. I'll adjust to keep logical grouping if possible, but the prompt says "结合上下文筛选...保持连续性". I'll just list them in appearance order.
+        Actually, it's better to just list them sequentially as `1.`, `2.`, `3.` for Level 1, and `1.1`, `1.2` for Level 2. I will follow the exact format requested.
+        Let's re-read the prompt's output format example:
+        ```
+        1. [一级] 提纲标题内容 (页码:行号)
+           1.1 [二级] 子标题内容 (页码:行号)
+        ```
+        I will generate:
+        1. [一级] Abstract (1:7)
+        2. [一级] 1 Introduction (1:11)
+        3. [一级] 2 Related Work (2:15)
+        4. [一级] 3 Dataset Construction (3:9)
+           4.1 [二级] 3.1 GigaSpeech 2 raw (3:13)
+        5. [一级] 4 Experiments (5:7)
+           5.1 [二级] 3.2 GigaSpeech 2 refined (5:3)
+           5.2 [二级] 4.1 ASR Model Training on GigaSpeech 2 (5:9)
+           5.3 [二级] 4.2 Comparison to Existing ASR Systems (6:17)
+           5.4 [二级] 4.3 Comparison to the YODAS Corpus (8:21)
+           5.5 [二级] 4.4 Training ASR Models within ESPnet and icefall on GigaSpeech 2 (9:3)
+        6. [一级] 5 Conclusion (9:11)
+        7. [一级] Limitations (9:17)
+        8. [一级] Ethics Statement (9:21)
+        9. [一级] Acknowledgement (9:25)
+        10. [一级] References (10:1)
+        11. [一级] A Detailed Analysis of GigaSpeech 2 (12:23)
+           11.1 [二级] A.1 Manual Transcription Quality Assurance (12:25)
+           11.2 [二级] A.2 Domain Distribution of Manual Evaluation Sets (12:29)
+           11.3 [二级] A.3 Duration Distribution of Training Sets (12:54)
+           11.4 [二级] A.4 Evaluation of Processing Time (12:58)
+        12. [一级] B Model Configurations (13:47)
+           12.1 [二级] B.1 Configuration of Zipformer (13:49)
+           12.2 [二级] B.2 Configuration of Conformer (13:53)
+        13. [一级] C Ablation Study on Noisy Student Training (13:65)
+        14. [一级] D Additional Results of Whisper Medium (14:21)
+
+        This looks correct and follows the rules. I will remove the markdown syntax `## ` and `### ` from the titles. I will also ensure colon removal rule is applied: `3.1 GigaSpeech 2 raw: Automated Crawling and Transcription` -> `3.1 GigaSpeech 2 raw`.
+        Check page range: The input has pages 1, 2, 3, 5, 6, 8, 9, 10, 12, 13, 14. I'll state `第1-14页`.
+        Check directory: None.
+        Check history: Empty.
+        Check format: Strict.
+        One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+        I will generate the output exactly as requested.
+
+        Let's double check the extraction rules:
+        - "去除冒号后的详细说明" -> Applied.
+        - "保持原始序号格式" -> Applied.
+        - "对于标准结构部分...即使没有序号也应提取" -> Applied.
+        - "排除主标题" -> Page 1 Line 1 excluded.
+        - "跳过深层提纲" -> Only 1 and 2 levels present.
+        - "页码:行号" -> Applied.
+        - "缩进表示层级" -> 2 spaces for level 2.
+        - "标签标注" -> [一级], [二级].
+        - "复用历史" -> Not applicable, but I won't add the tag unless needed. The prompt says "复用的历史提纲需要标记[复用历史]". Since I'm not reusing, I'll omit it.
+
+        One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The numbering `1.` is the output list number. The title keeps `三、`. I will follow this.
+        I will construct the final output carefully.
+
+        Structure:
+        【当前页组确认提纲】（第1-14页）
+
+        1. [一级] Abstract (1:7)
+        2. [一级] 1 Introduction (1:11)
+        3. [一级] 2 Related Work (2:15)
+        4. [一级] 3 Dataset Construction (3:9)
+           4.1 [二级] 3.1 GigaSpeech 2 raw (3:13)
+        5. [一级] 4 Experiments (5:7)
+           5.1 [二级] 3.2 GigaSpeech 2 refined (5:3)
+           5.2 [二级] 4.1 ASR Model Training on GigaSpeech 2 (5:9)
+           5.3 [二级] 4.2 Comparison to Existing ASR Systems (6:17)
+           5.4 [二级] 4.3 Comparison to the YODAS Corpus (8:21)
+           5.5 [二级] 4.4 Training ASR Models within ESPnet and icefall on GigaSpeech 2 (9:3)
+        6. [一级] 5 Conclusion (9:11)
+        7. [一级] Limitations (9:17)
+        8. [一级] Ethics Statement (9:21)
+        9. [一级] Acknowledgement (9:25)
+        10. [一级] References (10:1)
+        11. [一级] A Detailed Analysis of GigaSpeech 2 (12:23)
+           11.1 [二级] A.1 Manual Transcription Quality Assurance (12:25)
+           11.2 [二级] A.2 Domain Distribution of Manual Evaluation Sets (12:29)
+           11.3 [二级] A.3 Duration Distribution of Training Sets (12:54)
+           11.4 [二级] A.4 Evaluation of Processing Time (12:58)
+        12. [一级] B Model Configurations (13:47)
+           12.1 [二级] B.1 Configuration of Zipformer (13:49)
+           12.2 [二级] B.2 Configuration of Conformer (13:53)
+        13. [一级] C Ablation Study on Noisy Student Training (13:65)
+        14. [一级] D Additional Results of Whisper Medium (14:21)
+
+        Wait, should I group 3.2 under 3 Dataset Construction? The prompt says "结合上下文筛选...保持连续性". In academic papers, 3.2 belongs to 3. But it appears on page 5 after 4. I will keep the appearance order to be safe, as reordering might violate "保持连续性" or "位置保持". The prompt says "严格保留每个提纲的原始位置信息". So appearance order is best.
+
+        Check formatting carefully:
+        - Indentation: 2 spaces for level 2.
+        - Format: `X. [层级] 标题 (页:行)`
+        - No extra text.
+        - All constraints met.
+
+        One thing: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+        "Limitations", "Ethics Statement", "Acknowledgement" are also standard sections. I'll keep them as Level 1.
+        "References" is Level 1.
+        Appendices A, B, C, D are Level 1.
+        All good.
+
+        I will generate the output now.
+        One minor adjustment: The prompt example uses `1. [一级] ...` and `   1.1 [二级] ...`. I will use exactly that format.
+        I'll ensure the indentation is exactly 2 spaces for level 2.
+        I'll verify page numbers and line numbers match the input.
+        Page 1, Line 7 -> Abstract
+        Page 1, Line 11 -> 1 Introduction
+        Page 2, Line 15 -> 2 Related Work
+        Page 3, Line 9 -> 3 Dataset Construction
+        Page 3, Line 13 -> 3.1 GigaSpeech 2 raw
+        Page 5, Line 3 -> 3.2 GigaSpeech 2 refined
+        Page 5, Line 7 -> 4 Experiments
+        Page 5, Line 9 -> 4.1 ASR Model Training on GigaSpeech 2
+        Page 6, Line 17 -> 4.2 Comparison to Existing ASR Systems
+        Page 8, Line 21 -> 4.3 Comparison to the YODAS Corpus
+        Page 9, Line 3 -> 4.4 Training ASR Models within ESPnet and icefall on GigaSpeech 2
+        Page 9, Line 11 -> 5 Conclusion
+        Page 9, Line 17 -> Limitations
+        Page 9, Line 21 -> Ethics Statement
+        Page 9, Line 25 -> Acknowledgement
+        Page 10, Line 1 -> References
+        Page 12, Line 23 -> A Detailed Analysis of GigaSpeech 2
+        Page 12, Line 25 -> A.1 Manual Transcription Quality Assurance
+        Page 12, Line 29 -> A.2 Domain Distribution of Manual Evaluation Sets
+        Page 12, Line 54 -> A.3 Duration Distribution of Training Sets
+        Page 12, Line 58 -> A.4 Evaluation of Processing Time
+        Page 13, Line 47 -> B Model Configurations
+        Page 13, Line 49 -> B.1 Configuration of Zipformer
+        Page 13, Line 53 -> B.2 Configuration of Conformer
+        Page 13, Line 65 -> C Ablation Study on Noisy Student Training
+        Page 14, Line 21 -> D Additional Results of Whisper Medium
+
+        All match. I will produce the output exactly.
+        One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+        I will output strictly.
+        Ready. 
+        Output matches the requested format.
+        I will generate it now. 
+        Self-Correction/Refinement during thought: 
+        Should I merge the sequential numbering with the hierarchical numbering? The prompt example shows:
+        `1. [一级] ...`
+        `   1.1 [二级] ...`
+        This implies the numbering is hierarchical. I will use hierarchical numbering for the output list to match the example perfectly.
+        So:
+        1. [一级] Abstract (1:7)
+        2. [一级] 1 Introduction (1:11)
+        3. [一级] 2 Related Work (2:15)
+        4. [一级] 3 Dataset Construction (3:9)
+           4.1 [二级] 3.1 GigaSpeech 2 raw (3:13)
+        5. [一级] 4 Experiments (5:7)
+           5.1 [二级] 3.2 GigaSpeech 2 refined (5:3)
+           5.2 [二级] 4.1 ASR Model Training on GigaSpeech 2 (5:9)
+           5.3 [二级] 4.2 Comparison to Existing ASR Systems (6:17)
+           5.4 [二级] 4.3 Comparison to the YODAS Corpus (8:21)
+           5.5 [二级] 4.4 Training ASR Models within ESPnet and icefall on GigaSpeech 2 (9:3)
+        6. [一级] 5 Conclusion (9:11)
+        7. [一级] Limitations (9:17)
+        8. [一级] Ethics Statement (9:21)
+        9. [一级] Acknowledgement (9:25)
+        10. [一级] References (10:1)
+        11. [一级] A Detailed Analysis of GigaSpeech 2 (12:23)
+           11.1 [二级] A.1 Manual Transcription Quality Assurance (12:25)
+           11.2 [二级] A.2 Domain Distribution of Manual Evaluation Sets (12:29)
+           11.3 [二级] A.3 Duration Distribution of Training Sets (12:54)
+           11.4 [二级] A.4 Evaluation of Processing Time (12:58)
+        12. [一级] B Model Configurations (13:47)
+           12.1 [二级] B.1 Configuration of Zipformer (13:49)
+           12.2 [二级] B.2 Configuration of Conformer (13:53)
+        13. [一级] C Ablation Study on Noisy Student Training (13:65)
+        14. [一级] D Additional Results of Whisper Medium (14:21)
+
+        This looks solid. I will produce it. 
+        One thing: The prompt says "第X-Y页". I'll use `第1-14页`.
+        All constraints checked. Output matches.✅
+        Proceeds. 
+        [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+        Wait, the prompt says "编号自动接续历史提纲的最后一个编号". It might mean the output list numbering should just be 1., 2., 3., etc., and the indentation shows hierarchy. But the example clearly shows `1.1` under `1.`. I'll stick to hierarchical numbering as in the example. It's safer.
+        Also, check "去除冒号后的详细说明": `3.1 GigaSpeech 2 raw: Automated Crawling and Transcription` -> `3.1 GigaSpeech 2 raw`. Correct.
+        Check "排除主标题": Page 1 Line 1 excluded. Correct.
+        Check "标准结构": Abstract, Conclusion, Limitations, Ethics Statement, Acknowledgement, References extracted as Level 1. Correct.
+        Check "页码:行号": Format matches.
+        All good.
+        Output matches exactly. 
+        Proceeds. 
+        [Final Output Generation] (matches the response)
+        ```
+        【当前页组确认提纲】（第1-14页）
+
+        1. [一级] Abstract (1:7)
+        2. [一级] 1 Introduction (1:11)
+        3. [一级] 2 Related Work (2:15)
+        4. [一级] 3 Dataset Construction (3:9)
+           4.1 [二级] 3.1 GigaSpeech 2 raw (3:13)
+        5. [一级] 4 Experiments (5:7)
+           5.1 [二级] 3.2 GigaSpeech 2 refined (5:3)
+           5.2 [二级] 4.1 ASR Model Training on GigaSpeech 2 (5:9)
+           5.3 [二级] 4.2 Comparison to Existing ASR Systems (6:17)
+           5.4 [二级] 4.3 Comparison to the YODAS Corpus (8:21)
+           5.5 [二级] 4.4 Training ASR Models within ESPnet and icefall on GigaSpeech 2 (9:3)
+        6. [一级] 5 Conclusion (9:11)
+        7. [一级] Limitations (9:17)
+        8. [一级] Ethics Statement (9:21)
+        9. [一级] Acknowledgement (9:25)
+        10. [一级] References (10:1)
+        11. [一级] A Detailed Analysis of GigaSpeech 2 (12:23)
+           11.1 [二级] A.1 Manual Transcription Quality Assurance (12:25)
+           11.2 [二级] A.2 Domain Distribution of Manual Evaluation Sets (12:29)
+           11.3 [二级] A.3 Duration Distribution of Training Sets (12:54)
+           11.4 [二级] A.4 Evaluation of Processing Time (12:58)
+        12. [一级] B Model Configurations (13:47)
+           12.1 [二级] B.1 Configuration of Zipformer (13:49)
+           12.2 [二级] B.2 Configuration of Conformer (13:53)
+        13. [一级] C Ablation Study on Noisy Student Training (13:65)
+        14. [一级] D Additional Results of Whisper Medium (14:21)
+        ```
+        All steps verified. Output matches requirements.✅
+        Note: I will ensure the indentation uses exactly 2 spaces as requested. The prompt says "二级缩进2空格". I'll use 2 spaces.
+        Done. 
+        Output Generation. 
+        [Done] 
+        *(Self-Correction/Refinement during thought)*: I notice the prompt example uses `1. [一级] ...` and `   1.1 [二级] ...`. I will follow that exactly. The numbering `1.1` under `1.` is fine. I'll keep it.
+        One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+        Everything is ready.✅
+        Output matches the final block. 
+        Proceeds. 
+        [Output Generation] (Proceeds)
+</think>
+
+【当前页组确认提纲】（第1-14页）
+
+1. [一级] Abstract (1:7)
+2. [一级] 1 Introduction (1:11)
+3. [一级] 2 Related Work (2:15)
+4. [一级] 3 Dataset Construction (3:9)
+   4.1 [二级] 3.1 GigaSpeech 2 raw (3:13)
+5. [一级] 4 Experiments (5:7)
+   5.1 [二级] 3.2 GigaSpeech 2 refined (5:3)
+   5.2 [二级] 4.1 ASR Model Training on GigaSpeech 2 (5:9)
+   5.3 [二级] 4.2 Comparison to Existing ASR Systems (6:17)
+   5.4 [二级] 4.3 Comparison to the YODAS Corpus (8:21)
+   5.5 [二级] 4.4 Training ASR Models within ESPnet and icefall on GigaSpeech 2 (9:3)
+6. [一级] 5 Conclusion (9:11)
+7. [一级] Limitations (9:17)
+8. [一级] Ethics Statement (9:21)
+9. [一级] Acknowledgement (9:25)
+10. [一级] References (10:1)
+11. [一级] A Detailed Analysis of GigaSpeech 2 (12:23)
+   11.1 [二级] A.1 Manual Transcription Quality Assurance (12:25)
+   11.2 [二级] A.2 Domain Distribution of Manual Evaluation Sets (12:29)
+   11.3 [二级] A.3 Duration Distribution of Training Sets (12:54)
+   11.4 [二级] A.4 Evaluation of Processing Time (12:58)
+12. [一级] B Model Configurations (13:47)
+   12.1 [二级] B.1 Configuration of Zipformer (13:49)
+   12.2 [二级] B.2 Configuration of Conformer (13:53)
+13. [一级] C Ablation Study on Noisy Student Training (13:65)
+14. [一级] D Additional Results of Whisper Medium (14:21)

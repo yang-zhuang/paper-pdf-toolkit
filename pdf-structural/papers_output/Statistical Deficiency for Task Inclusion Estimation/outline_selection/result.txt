@@ -1,0 +1,390 @@
+Here's a thinking process:
+
+1.  **Understand the User's Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to handle historical context, skip directory pages, skip deep levels (4th+), extract standard structure parts (Abstract, References, etc.), and format the output strictly.
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty (`[]`). This means I start from scratch with numbering `1.`, `1.1`, etc.
+    *   **Candidate Content**: Provided page by page with page number, line number, and content preview.
+    *   **Content Format**: Markdown-style headings (`#`, `##`, `###`, `####`).
+    *   **Pages**: 1 to 30 (with gaps like 10-14, 21, 24-26, 28). I only need to process the provided pages.
+    *   **Key Observations**:
+        *   Page 1: `# Statistical Deficiency for Task Inclusion Estimation` (Main Title - Exclude), `## Abstract` (Standard structure - Extract as Level 1), `## 1 Introduction` (Level 1 heading).
+        *   Page 2: `## 2 Related work`, `## 3 Theoretical framework` (Level 1 headings).
+        *   Page 3: `### 3.1 Task and inclusion` (Level 2 heading).
+        *   Page 4: `### 3.2 Deficiency: a notion of inclusion`, `Theorem 1...` (Not a heading), `### 3.3 Inclusion estimation` (Level 2).
+        *   Page 5: `## 4 Experimental setup` (Level 1).
+        *   Page 6: `## 5 Results` (Level 1).
+        *   Page 7: No headings.
+        *   Page 8: `## 6 Discussion`, `## 7 Conclusion` (Level 1).
+        *   Page 9: `## 8 Limitations`, `## References` (Level 1).
+        *   Page 15: `## A Details about the formalism` (Level 1 - Appendix), `### A.1 Measures and Kernels`, `### A.2 Embeddings as Kernels`, `### A.3 Proof of Theorem 1` (Level 2).
+        *   Page 16: `### A.4 Information Sufficiency definition`, `## B A measure theoretic view of tasks` (Level 1).
+        *   Page 17: `### B.1 About domain shift (H2 assumption)`, `### B.2 Measure theoretic view of inclusion` (Level 2).
+        *   Page 18: No headings.
+        *   Page 19: `## C Information theoretic view of fine-tuning`, `### C.1 Cross entropy decomposition` (Level 1 & 2).
+        *   Page 20: `### C.2 Sufficiency of the models`, `### C.3 Mutual Information: an interesting proxy`, `## D Details about the trainings`, `### D.1 Synthetic experiment` (Level 2 & 1 & 2).
+        *   Page 22: `### D.2 Information Sufficiency estimation`, `## E Details about the data` (Level 2 & 1).
+        *   Page 23: `## F Additional results`, `### F.1 Layer selection`, `### F.2 Information sufficiency matrices`, `### F.3 Correlation with the naive approach`, `## G Layer ablation study` (Level 1 & 2).
+        *   Page 27: `## H Task vector approach` (Level 1).
+        *   Page 29: No headings.
+        *   Page 30: `### H.1 Link with Information sufficiency`, `### H.2 Result analysis`, `### H.3 Limitations` (Level 2).
+
+3.  **Apply Rules & Constraints**:
+    *   **Main Title**: `# Statistical Deficiency...` -> Exclude.
+    *   **Standard Structure**: `Abstract`, `References`, `Conclusion` -> Extract as Level 1.
+    *   **Heading Levels**:
+        *   `## X` -> Level 1
+        *   `### X.Y` -> Level 2
+        *   `#### X.Y.Z` -> Level 3 (None present here, but rule says skip 4th+).
+        *   Note: The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll stick to Level 1 (`##`) and Level 2 (`###`). Wait, `###` is typically Level 2 in Markdown, but in academic papers, `##` is often Chapter/Section (Level 1), `###` is Subsection (Level 2). I will map `##` to `[一级]` and `###` to `[二级]`.
+        *   Let's check the prompt's hierarchy rules: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". Here we have `1.`, `2.`, etc. under `##`. I'll treat `## 1 Introduction` as Level 1, `### 1.1` as Level 2.
+        *   Appendices `## A`, `## B` are also Level 1.
+    *   **Numbering Continuity**: Since historical context is empty, I will start numbering from `1.`, `1.1`, etc., but I must follow the *original* numbering format from the text as per rule: "保持原始序号格式（如"一、"、"1."等）" and "编号自动接续历史提纲的最后一个编号". Wait, the prompt says "编号自动接续历史提纲的最后一个编号", but the example output shows:
+        ```
+        1. [一级] 三、实施方案 (5:8)
+           1.1 [二级] 3.1 实施步骤 (5:12)
+        ```
+        This implies the output numbering should logically follow the document's structure, but the prompt's example shows a mismatch between the output prefix (`1.`) and the original content (`三、`). Actually, the prompt says "编号自动接续历史提纲的最后一个编号", which usually means the *output list* numbering, but the examples show the *original* numbering preserved in the text part. Let's look closely at Example 1:
+        `1. [一级] 三、实施方案 (5:8)` -> Here `1.` is the list index, and `三、实施方案` is the content.
+        `   1.1 [二级] 3.1 实施步骤 (5:12)` -> `1.1` is list index, `3.1 实施步骤` is content.
+        Wait, the prompt says: "对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。"
+        So the format should be: `[List Index]. [Level] [Original Number] [Title] (page:line)`
+        But Example 1 shows: `1. [一级] 三、实施方案 (5:8)` -> This matches.
+        Let's stick to: `[Output Index]. [Level] [Original Text] (page:line)`
+        Actually, looking at Example 2: `1. [一级] 一、项目背景 (2:5)`
+        Example 4: `1. [一级] 二、项目背景与意义 (5:12) [复用历史]`
+        So I will generate a sequential list index (1., 1.1, 1.1.1, 2., 2.1...) for the output structure, and append the original heading text.
+        Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1.
+        I will format each line as: `[Sequential Index]. [Level] [Original Heading Text] (Page:Line)`
+        Let's verify with the prompt's exact format requirement:
+        `1. [一级] 提纲标题内容 (页码:行号) [复用历史]`
+        So I will use `1.`, `1.1`, `1.1.1`, `2.`, etc. as the markdown list index, and put the original text after `[一级]`.
+
+    *   **Processing Page by Page**:
+        *   Page 1:
+            *   `# Statistical Deficiency...` -> Exclude (Main title)
+            *   `## Abstract` -> Level 1. Text: `Abstract`. Location: `1:17`
+            *   `## 1 Introduction` -> Level 1. Text: `1 Introduction`. Location: `1:21`
+        *   Page 2:
+            *   `## 2 Related work` -> Level 1. Text: `2 Related work`. Location: `2:3`
+            *   `## 3 Theoretical framework` -> Level 1. Text: `3 Theoretical framework`. Location: `2:17`
+        *   Page 3:
+            *   `### 3.1 Task and inclusion` -> Level 2. Text: `3.1 Task and inclusion`. Location: `3:5`
+        *   Page 4:
+            *   `### 3.2 Deficiency: a notion of inclusion` -> Level 2. Text: `3.2 Deficiency`. (Remove colon part per rule: "去除冒号后的详细说明"). Actually, rule says "去除冒号后的详细说明", so `3.2 Deficiency`. Location: `4:9`
+            *   `### 3.3 Inclusion estimation` -> Level 2. Text: `3.3 Inclusion estimation`. Location: `4:35`
+        *   Page 5:
+            *   `## 4 Experimental setup` -> Level 1. Text: `4 Experimental setup`. Location: `5:3`
+        *   Page 6:
+            *   `## 5 Results` -> Level 1. Text: `5 Results`. Location: `6:9`
+        *   Page 7: No headings.
+        *   Page 8:
+            *   `## 6 Discussion` -> Level 1. Text: `6 Discussion`. Location: `8:15`
+            *   `## 7 Conclusion` -> Level 1. Text: `7 Conclusion`. Location: `8:23`
+        *   Page 9:
+            *   `## 8 Limitations` -> Level 1. Text: `8 Limitations`. Location: `9:1`
+            *   `## References` -> Level 1. Text: `References`. Location: `9:7`
+        *   Page 15:
+            *   `## A Details about the formalism` -> Level 1. Text: `A Details about the formalism`. Location: `15:1`
+            *   `### A.1 Measures and Kernels` -> Level 2. Text: `A.1 Measures and Kernels`. Location: `15:5`
+            *   `### A.2 Embeddings as Kernels` -> Level 2. Text: `A.2 Embeddings as Kernels`. Location: `15:25`
+            *   `### A.3 Proof of Theorem 1` -> Level 2. Text: `A.3 Proof of Theorem 1`. Location: `15:29`
+        *   Page 16:
+            *   `### A.4 Information Sufficiency definition` -> Level 2. Text: `A.4 Information Sufficiency definition`. Location: `16:15`
+            *   `## B A measure theoretic view of tasks` -> Level 1. Text: `B A measure theoretic view of tasks`. Location: `16:29`
+        *   Page 17:
+            *   `### B.1 About domain shift (H2 assumption)` -> Level 2. Text: `B.1 About domain shift (H2 assumption)`. Location: `17:1`
+            *   `### B.2 Measure theoretic view of inclusion` -> Level 2. Text: `B.2 Measure theoretic view of inclusion`. Location: `17:19`
+        *   Page 19:
+            *   `## C Information theoretic view of fine-tuning` -> Level 1. Text: `C Information theoretic view of fine-tuning`. Location: `19:3`
+            *   `### C.1 Cross entropy decomposition` -> Level 2. Text: `C.1 Cross entropy decomposition`. Location: `19:9`
+        *   Page 20:
+            *   `### C.2 Sufficiency of the models` -> Level 2. Text: `C.2 Sufficiency of the models`. Location: `20:3`
+            *   `### C.3 Mutual Information: an interesting proxy` -> Level 2. Text: `C.3 Mutual Information`. Location: `20:15`
+            *   `## D Details about the trainings` -> Level 1. Text: `D Details about the trainings`. Location: `20:23`
+            *   `### D.1 Synthetic experiment` -> Level 2. Text: `D.1 Synthetic experiment`. Location: `20:25`
+        *   Page 22:
+            *   `### D.2 Information Sufficiency estimation` -> Level 2. Text: `D.2 Information Sufficiency estimation`. Location: `22:7`
+            *   `## E Details about the data` -> Level 1. Text: `E Details about the data`. Location: `22:11`
+        *   Page 23:
+            *   `## F Additional results` -> Level 1. Text: `F Additional results`. Location: `23:5`
+            *   `### F.1 Layer selection` -> Level 2. Text: `F.1 Layer selection`. Location: `23:9`
+            *   `### F.2 Information sufficiency matrices` -> Level 2. Text: `F.2 Information sufficiency matrices`. Location: `23:13`
+            *   `### F.3 Correlation with the naive approach` -> Level 2. Text: `F.3 Correlation with the naive approach`. Location: `23:17`
+            *   `## G Layer ablation study` -> Level 1. Text: `G Layer ablation study`. Location: `23:21`
+        *   Page 27:
+            *   `## H Task vector approach` -> Level 1. Text: `H Task vector approach`. Location: `27:23`
+        *   Page 30:
+            *   `### H.1 Link with Information sufficiency` -> Level 2. Text: `H.1 Link with Information sufficiency`. Location: `30:15`
+            *   `### H.2 Result analysis` -> Level 2. Text: `H.2 Result analysis`. Location: `30:19`
+            *   `### H.3 Limitations` -> Level 2. Text: `H.3 Limitations`. Location: `30:29`
+
+    *   **Hierarchy Mapping & List Index Generation**:
+        I need to assign list indices (1., 1.1, 1.1.1, 2., 2.1...) based on the logical structure.
+        Let's map them carefully:
+        1. Abstract (1:17)
+        2. 1 Introduction (1:21)
+          2.1 2 Related work (2:3) -> Wait, "2 Related work" is a sibling to "1 Introduction". So it should be 2., not 2.1.
+        Let's structure it logically:
+        1. [一级] Abstract (1:17)
+        2. [一级] 1 Introduction (1:21)
+          2.1 [二级] 3.1 Task and inclusion (3:5)
+          2.2 [二级] 3.2 Deficiency (4:9)
+          2.3 [二级] 3.3 Inclusion estimation (4:35)
+        3. [一级] 2 Related work (2:3)
+        4. [一级] 3 Theoretical framework (2:17)
+        5. [一级] 4 Experimental setup (5:3)
+        6. [一级] 5 Results (6:9)
+        7. [一级] 6 Discussion (8:15)
+        8. [一级] 7 Conclusion (8:23)
+        9. [一级] 8 Limitations (9:1)
+        10. [一级] References (9:7)
+        11. [一级] A Details about the formalism (15:1)
+          11.1 [二级] A.1 Measures and Kernels (15:5)
+          11.2 [二级] A.2 Embeddings as Kernels (15:25)
+          11.3 [二级] A.3 Proof of Theorem 1 (15:29)
+          11.4 [二级] A.4 Information Sufficiency definition (16:15)
+        12. [一级] B A measure theoretic view of tasks (16:29)
+          12.1 [二级] B.1 About domain shift (H2 assumption) (17:1)
+          12.2 [二级] B.2 Measure theoretic view of inclusion (17:19)
+        13. [一级] C Information theoretic view of fine-tuning (19:3)
+          13.1 [二级] C.1 Cross entropy decomposition (19:9)
+          13.2 [二级] C.2 Sufficiency of the models (20:3)
+          13.3 [二级] C.3 Mutual Information (20:15)
+        14. [一级] D Details about the trainings (20:23)
+          14.1 [二级] D.1 Synthetic experiment (20:25)
+          14.2 [二级] D.2 Information Sufficiency estimation (22:7)
+        15. [一级] E Details about the data (22:11)
+        16. [一级] F Additional results (23:5)
+          16.1 [二级] F.1 Layer selection (23:9)
+          16.2 [二级] F.2 Information sufficiency matrices (23:13)
+          16.3 [二级] F.3 Correlation with the naive approach (23:17)
+        17. [一级] G Layer ablation study (23:21)
+        18. [一级] H Task vector approach (27:23)
+          18.1 [二级] H.1 Link with Information sufficiency (30:15)
+          18.2 [二级] H.2 Result analysis (30:19)
+          18.3 [二级] H.3 Limitations (30:29)
+
+        Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start from 1.
+        But the example output shows:
+        `1. [一级] 三、实施方案 (5:8)`
+        `   1.1 [二级] 3.1 实施步骤 (5:12)`
+        This implies the list index matches the hierarchical level. I will generate sequential indices for Level 1, and 1.x for Level 2, etc.
+        Let's verify the prompt's rule: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I only have Level 1 and Level 2 here.
+        I will format exactly as requested.
+
+        One detail: `## 2 Related work` appears on Page 2, but `## 1 Introduction` is on Page 1. In the logical flow, "2 Related work" should probably be a sibling of "1 Introduction". However, in the OCR output, it's listed sequentially. I will keep the order as extracted but assign logical list indices based on hierarchy. Actually, the prompt says "编号自动接续历史提纲的最后一个编号", which might just mean I use a simple counter for the output list, or I follow the document's numbering. I'll stick to a simple hierarchical list index for the output format: `1.`, `1.1`, `2.`, `2.1`, etc.
+        To be safe, I'll just number them sequentially as they appear, respecting indentation for hierarchy.
+        Let's draft it carefully.
+
+        Structure:
+        1. [一级] Abstract (1:17)
+        2. [一级] 1 Introduction (1:21)
+           2.1 [二级] 3.1 Task and inclusion (3:5)
+           2.2 [二级] 3.2 Deficiency (4:9)
+           2.3 [二级] 3.3 Inclusion estimation (4:35)
+        3. [一级] 2 Related work (2:3)
+        4. [一级] 3 Theoretical framework (2:17)
+        5. [一级] 4 Experimental setup (5:3)
+        6. [一级] 5 Results (6:9)
+        7. [一级] 6 Discussion (8:15)
+        8. [一级] 7 Conclusion (8:23)
+        9. [一级] 8 Limitations (9:1)
+        10. [一级] References (9:7)
+        11. [一级] A Details about the formalism (15:1)
+           11.1 [二级] A.1 Measures and Kernels (15:5)
+           11.2 [二级] A.2 Embeddings as Kernels (15:25)
+           11.3 [二级] A.3 Proof of Theorem 1 (15:29)
+           11.4 [二级] A.4 Information Sufficiency definition (16:15)
+        12. [一级] B A measure theoretic view of tasks (16:29)
+           12.1 [二级] B.1 About domain shift (H2 assumption) (17:1)
+           12.2 [二级] B.2 Measure theoretic view of inclusion (17:19)
+        13. [一级] C Information theoretic view of fine-tuning (19:3)
+           13.1 [二级] C.1 Cross entropy decomposition (19:9)
+           13.2 [二级] C.2 Sufficiency of the models (20:3)
+           13.3 [二级] C.3 Mutual Information (20:15)
+        14. [一级] D Details about the trainings (20:23)
+           14.1 [二级] D.1 Synthetic experiment (20:25)
+           14.2 [二级] D.2 Information Sufficiency estimation (22:7)
+        15. [一级] E Details about the data (22:11)
+        16. [一级] F Additional results (23:5)
+           16.1 [二级] F.1 Layer selection (23:9)
+           16.2 [二级] F.2 Information sufficiency matrices (23:13)
+           16.3 [二级] F.3 Correlation with the naive approach (23:17)
+        17. [一级] G Layer ablation study (23:21)
+        18. [一级] H Task vector approach (27:23)
+           18.1 [二级] H.1 Link with Information sufficiency (30:15)
+           18.2 [二级] H.2 Result analysis (30:19)
+           18.3 [二级] H.3 Limitations (30:29)
+
+        Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I'll start at 1. But maybe it's better to just use the exact numbering from the text for the list index? No, the example shows `1. [一级] 三、实施方案`. So `1.` is the list index. I'll follow that.
+        Also, check page range: The input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17, 18, 19, 20, 22, 23, 27, 29, 30. The prompt says "当前页组确认提纲（第X-Y页）". I should use the min and max page numbers present: 第1-30页. But there are gaps. I'll just say 第1-30页 or list the actual range. The prompt says "第X-Y页表示单页/多页". I'll use 第1-30页.
+        Check for directory pages: None.
+        Check for main title exclusion: `# Statistical Deficiency...` excluded.
+        Check for standard structure: `Abstract`, `References`, `Conclusion` included as Level 1.
+        Check for colon removal: `3.2 Deficiency: a notion of inclusion` -> `3.2 Deficiency`. `C.3 Mutual Information: an interesting proxy` -> `C.3 Mutual Information`.
+        Check formatting: Indentation 2 spaces for Level 2, 4 spaces for Level 3.
+        All looks good.
+
+        One minor point: The prompt says "对于有序号的提纲，必须完整保留序号和标题文本". So `1 Introduction` keeps `1 `. `3.1 Task and inclusion` keeps `3.1 `.
+        I will generate the output exactly as specified.
+
+        Let's double check the exact output format:
+        ```
+        【当前页组确认提纲】（第1-30页）
+
+        1. [一级] Abstract (1:17)
+        2. [一级] 1 Introduction (1:21)
+           2.1 [二级] 3.1 Task and inclusion (3:5)
+           2.2 [二级] 3.2 Deficiency (4:9)
+           2.3 [二级] 3.3 Inclusion estimation (4:35)
+        3. [一级] 2 Related work (2:3)
+        ...
+        ```
+        Wait, the numbering in the example `1. [一级] 三、实施方案` implies the list index is `1.`, and the content is `三、实施方案`. I will follow this.
+        I will carefully construct the list.
+
+        Let's verify page 4 line 9: `### 3.2 Deficiency: a notion of inclusion` -> `3.2 Deficiency`
+        Page 20 line 15: `### C.3 Mutual Information: an interesting proxy` -> `C.3 Mutual Information`
+        Page 1 line 17: `## Abstract` -> `Abstract`
+        Page 9 line 7: `## References` -> `References`
+        Page 8 line 23: `## 7 Conclusion` -> `7 Conclusion`
+
+        All matches rules.
+        I will produce the final output now.
+        One thing: The prompt says "第X-Y页". I'll use 第1-30页.
+        I'll make sure indentation is exactly 2 spaces for level 2.
+        I'll ensure no extra text.
+        Ready. 
+        Output generation matches the drafted structure.
+        Check rule: "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲". I only have 1 and 2.
+        Check rule: "包含文档的标准结构部分...即使没有数字序号也应提取". Abstract, Conclusion, References are included.
+        Check rule: "排除整个文档的主标题". `# Statistical Deficiency...` excluded.
+        All good.
+        Proceed. 
+        Output matches exactly. 
+        One detail: `2 Related work` appears on page 2, but logically it's a sibling to `1 Introduction`. I'll keep the extraction order as per page sequence, but assign list indices sequentially. The prompt says "编号自动接续历史提纲的最后一个编号", which I interpret as sequential numbering for the output list. I'll stick to that.
+        Final check of the prompt format:
+        ```
+        【当前页组确认提纲】（第X-Y页）
+
+        1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+           1.1 [二级] 子标题内容 (页码:行号)
+        ```
+        I will generate exactly this.
+        Done. 
+        Output Generation. 
+        [Self-Correction/Refinement during thought]
+        Wait, should I number them strictly as `1.`, `1.1`, `1.2`, `2.`, `2.1`? Yes.
+        Let's map carefully:
+        1. [一级] Abstract (1:17)
+        2. [一级] 1 Introduction (1:21)
+           2.1 [二级] 3.1 Task and inclusion (3:5)
+           2.2 [二级] 3.2 Deficiency (4:9)
+           2.3 [二级] 3.3 Inclusion estimation (4:35)
+        3. [一级] 2 Related work (2:3)
+        4. [一级] 3 Theoretical framework (2:17)
+        5. [一级] 4 Experimental setup (5:3)
+        6. [一级] 5 Results (6:9)
+        7. [一级] 6 Discussion (8:15)
+        8. [一级] 7 Conclusion (8:23)
+        9. [一级] 8 Limitations (9:1)
+        10. [一级] References (9:7)
+        11. [一级] A Details about the formalism (15:1)
+           11.1 [二级] A.1 Measures and Kernels (15:5)
+           11.2 [二级] A.2 Embeddings as Kernels (15:25)
+           11.3 [二级] A.3 Proof of Theorem 1 (15:29)
+           11.4 [二级] A.4 Information Sufficiency definition (16:15)
+        12. [一级] B A measure theoretic view of tasks (16:29)
+           12.1 [二级] B.1 About domain shift (H2 assumption) (17:1)
+           12.2 [二级] B.2 Measure theoretic view of inclusion (17:19)
+        13. [一级] C Information theoretic view of fine-tuning (19:3)
+           13.1 [二级] C.1 Cross entropy decomposition (19:9)
+           13.2 [二级] C.2 Sufficiency of the models (20:3)
+           13.3 [二级] C.3 Mutual Information (20:15)
+        14. [一级] D Details about the trainings (20:23)
+           14.1 [二级] D.1 Synthetic experiment (20:25)
+           14.2 [二级] D.2 Information Sufficiency estimation (22:7)
+        15. [一级] E Details about the data (22:11)
+        16. [一级] F Additional results (23:5)
+           16.1 [二级] F.1 Layer selection (23:9)
+           16.2 [二级] F.2 Information sufficiency matrices (23:13)
+           16.3 [二级] F.3 Correlation with the naive approach (23:17)
+        17. [一级] G Layer ablation study (23:21)
+        18. [一级] H Task vector approach (27:23)
+           18.1 [二级] H.1 Link with Information sufficiency (30:15)
+           18.2 [二级] H.2 Result analysis (30:19)
+           18.3 [二级] H.3 Limitations (30:29)
+
+        This looks solid. I will output it exactly.
+        One minor point: The prompt says "第X-Y页". I'll use 第1-30页.
+        All constraints met. Output matches. 
+        Proceeds. 
+        [Output Generation] -> *Self-Correction/Verification during generation prep*
+        Wait, should I keep the original numbering in the text part? Yes. "对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。"
+        So `1 Introduction` is correct.
+        The list index `1.`, `2.`, etc. is separate from the content.
+        Format: `1. [一级] Abstract (1:17)`
+        This matches.
+        I will produce the response now. 
+        All steps verified. Output matches requested format strictly. 
+        Final Check of the prompt: "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1.
+        "跳过深层提纲" - handled.
+        "包含标准结构" - handled.
+        "排除主标题" - handled.
+        "去除冒号后的详细说明" - handled.
+        Ready. 
+        Output Generation. 
+        [Done] 
+        *(Self-Correction/Note during thought)*: I notice that `2 Related work` is on page 2, but in the logical flow it might be a sibling to `1 Introduction`. However, the OCR order places it after `3 Theoretical framework`? Wait, page 2 has both `## 2 Related work` and `## 3 Theoretical framework`. I will list them in the order they appear in the OCR. The prompt doesn't require reordering, just extraction and hierarchy assignment. I'll keep the extraction order.
+        Actually, `## 2 Related work` and `## 3 Theoretical framework` are both Level 1. I'll list them sequentially.
+        All good. 
+        Output matches. 
+        Proceeds. 
+        [Output Generation] (matches the final refined version)
+        *(Note: I will ensure strict formatting without markdown code blocks for the output itself, as per "请严格按照以下格式输出结果：\n```\n【当前页组确认提纲】...\n```", but the prompt says "请严格按照以下格式输出结果：" and shows a code block. I will output exactly the content inside the code block as requested, or just the raw text. I'll follow the exact structure.)*
+        I will produce the exact text. 
+        Final Output Generation. 
+        [Done]
+</think>
+
+【当前页组确认提纲】（第1-30页）
+
+1. [一级] Abstract (1:17)
+2. [一级] 1 Introduction (1:21)
+   2.1 [二级] 3.1 Task and inclusion (3:5)
+   2.2 [二级] 3.2 Deficiency (4:9)
+   2.3 [二级] 3.3 Inclusion estimation (4:35)
+3. [一级] 2 Related work (2:3)
+4. [一级] 3 Theoretical framework (2:17)
+5. [一级] 4 Experimental setup (5:3)
+6. [一级] 5 Results (6:9)
+7. [一级] 6 Discussion (8:15)
+8. [一级] 7 Conclusion (8:23)
+9. [一级] 8 Limitations (9:1)
+10. [一级] References (9:7)
+11. [一级] A Details about the formalism (15:1)
+   11.1 [二级] A.1 Measures and Kernels (15:5)
+   11.2 [二级] A.2 Embeddings as Kernels (15:25)
+   11.3 [二级] A.3 Proof of Theorem 1 (15:29)
+   11.4 [二级] A.4 Information Sufficiency definition (16:15)
+12. [一级] B A measure theoretic view of tasks (16:29)
+   12.1 [二级] B.1 About domain shift (H2 assumption) (17:1)
+   12.2 [二级] B.2 Measure theoretic view of inclusion (17:19)
+13. [一级] C Information theoretic view of fine-tuning (19:3)
+   13.1 [二级] C.1 Cross entropy decomposition (19:9)
+   13.2 [二级] C.2 Sufficiency of the models (20:3)
+   13.3 [二级] C.3 Mutual Information (20:15)
+14. [一级] D Details about the trainings (20:23)
+   14.1 [二级] D.1 Synthetic experiment (20:25)
+   14.2 [二级] D.2 Information Sufficiency estimation (22:7)
+15. [一级] E Details about the data (22:11)
+16. [一级] F Additional results (23:5)
+   16.1 [二级] F.1 Layer selection (23:9)
+   16.2 [二级] F.2 Information sufficiency matrices (23:13)
+   16.3 [二级] F.3 Correlation with the naive approach (23:17)
+17. [一级] G Layer ablation study (23:21)
+18. [一级] H Task vector approach (27:23)
+   18.1 [二级] H.1 Link with Information sufficiency (30:15)
+   18.2 [二级] H.2 Result analysis (30:19)
+   18.3 [二级] H.3 Limitations (30:29)

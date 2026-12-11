@@ -1,0 +1,289 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and format the output strictly according to the provided instructions. I need to handle historical context (which is empty here), skip directory pages, exclude main titles, extract standard structure parts (like Abstract, Conclusion, etc.), and only keep up to Level 3 outlines.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start fresh. The first Level 1 outline will be numbered `1.`.
+    - **Candidate Content**: Provided as a table for pages 1 to 9, and page 11 (page 10 is missing, but that's fine).
+    - **Format of Candidates**: Markdown-style headers (`#`, `##`, `###`) are present.
+    - **Content Breakdown**:
+        - Page 1: `# Towards a More Generalized Approach...` (Main Title - Exclude), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`
+        - Page 3: `## 3 Task Formulation`, `## 4 Methodology`, `### 4.1 Relation Encoder`
+        - Page 4: `### 4.2 Novel Relation Detection`
+        - Page 5: `### 4.3 Open-world Semi-supervised Joint Learning`
+        - Page 6: `## 5 Experiments`, `### 5.1 Datasets`, `### 5.2 Baselines`
+        - Page 7: `### 5.3 Evaluation Metrics`, `### 5.4 Main Results`
+        - Page 8: `### 5.5 Ablation Study`, `### 5.6 Analysis of Clustering-Derived Weak Labels`
+        - Page 9: `## 6 Conclusion`, `## Limitations`, `## Ethics Statement`, `## Acknowledgments`, `## References`
+        - Page 11: `## A Appendix`, `### A.1 Novel Relations in Each Dataset`, `### A.2 Implementation Details`
+
+3.  **Apply Extraction Rules & Hierarchy Logic**:
+    - *Main Title*: `# Towards a More Generalized Approach...` -> Exclude.
+    - *Abstract*: `## Abstract` -> Level 1 (Standard structure). Extract as "Abstract".
+    - *Numbered Sections*: `## 1 Introduction`, `## 2 Related Work`, `## 3 Task Formulation`, `## 4 Methodology`, `## 5 Experiments`, `## 6 Conclusion` -> Level 1.
+    - *Unnumbered Standard Sections*: `## Limitations`, `## Ethics Statement`, `## Acknowledgments`, `## References` -> Level 1 (Standard structure).
+    - *Appendix*: `## A Appendix` -> Level 1.
+    - *Subsections*: `### 4.1 Relation Encoder`, `### 4.2...`, `### 4.3...`, `### 4.4...`, `### 4.5...`, `### 5.1...`, `### 5.2...`, `### 5.3...`, `### 5.4...`, `### 5.5...`, `### 5.6...`, `### A.1...`, `### A.2...` -> Level 2 (since they are `###` under `##`). Wait, the prompt says `##` is usually Level 1 or 2 depending on context, but here `##` corresponds to main chapters (1-6, Abstract, A, etc.). I will treat `##` as Level 1 and `###` as Level 2. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". Since `###` is the deepest here, I'll treat it as Level 2. If there were `####`, I'd skip them.
+    - *Hierarchy Mapping*:
+        - Level 1: Abstract, 1 Introduction, 2 Related Work, 3 Task Formulation, 4 Methodology, 5 Experiments, 6 Conclusion, Limitations, Ethics Statement, Acknowledgments, References, A Appendix
+        - Level 2: 4.1 Relation Encoder, 4.2 Novel Relation Detection, 4.3 Open-world Semi-supervised Joint Learning, 4.4 Inference, 4.5 Data Augmentation, 5.1 Datasets, 5.2 Baselines, 5.3 Evaluation Metrics, 5.4 Main Results, 5.5 Ablation Study, 5.6 Analysis of Clustering-Derived Weak Labels, A.1 Novel Relations in Each Dataset, A.2 Implementation Details
+    - *Page/Line Mapping*: I need to extract `(页码:行号)` for each.
+    - *Numbering*: Since historical context is empty, I will assign sequential numbers `1.`, `2.`, `3.`, etc., to Level 1 items. Sub-items will be `1.1`, `1.2`, etc.
+    - *Wait*, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+    - Let's map them carefully:
+        1. Abstract (1:7)
+        2. 1 Introduction (1:11)
+        3. 2 Related Work (2:13)
+        4. 3 Task Formulation (3:9)
+        5. 4 Methodology (3:15)
+           5.1 4.1 Relation Encoder (3:19)
+           5.2 4.2 Novel Relation Detection (4:9)
+           5.3 4.3 Open-world Semi-supervised Joint Learning (5:5)
+           5.4 4.4 Inference (6:13)
+           5.5 4.5 Data Augmentation (6:17)
+        6. 5 Experiments (6:21)
+           6.1 5.1 Datasets (6:23)
+           6.2 5.2 Baselines (6:35)
+           6.3 5.3 Evaluation Metrics (7:11)
+           6.4 5.4 Main Results (7:23)
+           6.5 5.5 Ablation Study (8:15)
+           6.6 5.6 Analysis of Clustering-Derived Weak Labels (8:27)
+        7. 6 Conclusion (9:15)
+        8. Limitations (9:19)
+        9. Ethics Statement (9:29)
+        10. Acknowledgments (9:33)
+        11. References (9:37)
+        12. A Appendix (11:15)
+           12.1 A.1 Novel Relations in Each Dataset (11:17)
+           12.2 A.2 Implementation Details (11:34)
+
+    - *Check Rules*:
+        - "对于标准结构部分（摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲" -> Abstract, Limitations, Ethics Statement, Acknowledgments, References are all Level 1.
+        - "排除整个文档的主标题" -> `# Towards a More...` excluded.
+        - "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）" -> Only `##` and `###` present. `###` is Level 2. No deeper.
+        - "编号连续性" -> I will assign 1., 2., 3... to Level 1. Sub-items will be 1.1, 1.2...
+        - Let's verify the exact text to extract. The prompt says "去除冒号后的详细说明", "保持原始格式". The candidates are just `## Abstract`, `## 1 Introduction`, etc. I will extract exactly `Abstract`, `1 Introduction`, `2 Related Work`, etc.
+        - Wait, should I keep the markdown `##` or `###`? The prompt says "保持原始序号格式（如"一、"、"1."等）". It implies stripping markdown formatting if present, or just keeping the text. I'll strip `## ` and `### ` to get clean titles.
+        - Let's list them out carefully with correct indentation and numbering.
+
+    Structure:
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:11)
+    3. [一级] 2 Related Work (2:13)
+    4. [一级] 3 Task Formulation (3:9)
+    5. [一级] 4 Methodology (3:15)
+       5.1 [二级] 4.1 Relation Encoder (3:19)
+       5.2 [二级] 4.2 Novel Relation Detection (4:9)
+       5.3 [二级] 4.3 Open-world Semi-supervised Joint Learning (5:5)
+       5.4 [二级] 4.4 Inference (6:13)
+       5.5 [二级] 4.5 Data Augmentation (6:17)
+    6. [一级] 5 Experiments (6:21)
+       6.1 [二级] 5.1 Datasets (6:23)
+       6.2 [二级] 5.2 Baselines (6:35)
+       6.3 [二级] 5.3 Evaluation Metrics (7:11)
+       6.4 [二级] 5.4 Main Results (7:23)
+       6.5 [二级] 5.5 Ablation Study (8:15)
+       6.6 [二级] 5.6 Analysis of Clustering-Derived Weak Labels (8:27)
+    7. [一级] 6 Conclusion (9:15)
+    8. [一级] Limitations (9:19)
+    9. [一级] Ethics Statement (9:29)
+    10. [一级] Acknowledgments (9:33)
+    11. [一级] References (9:37)
+    12. [一级] A Appendix (11:15)
+       12.1 [二级] A.1 Novel Relations in Each Dataset (11:17)
+       12.2 [二级] A.2 Implementation Details (11:34)
+
+    - Check page range: Pages 1 to 11 (skipping 10 as it's not in input, but I'll just say 第1-11页 or 第1-9页, 第11页? The input says "第1页候选内容... 第9页... 第11页...". I will state "第1-11页" or just follow the exact pages present. The prompt says "第X-Y页". I'll use "第1-11页".
+    - Check for directory pages: None mentioned.
+    - Check historical context: Empty. So no `[复用历史]` needed.
+    - Check formatting: Strictly follow the example.
+    - One detail: The prompt says "对于标准结构部分（摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". I've included them.
+    - Another detail: "排除整个文档的主标题、论文标题、报告标题等". I excluded `# Towards a More...`.
+    - Numbering: I will assign sequential numbers to Level 1 items. Since the original has "1 Introduction", "2 Related Work", etc., I will keep the original numbering inside the title as per "保持完整序号和标题短语". So `1 Introduction` is correct.
+    - Sub-item numbering: I will generate sequential numbering for sub-items under each parent, as per standard outline formatting. E.g., under 4 Methodology, I'll use 4.1, 4.2... but wait, the prompt says "编号自动接续历史提纲的最后一个编号". It doesn't strictly say to keep the original sub-numbering if it differs, but it's better to keep the original sub-numbering if available, or generate logical ones. The example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `  1.1 [二级] 3.1 实施步骤 (5:12)`
+      So the output numbering (`1.`, `1.1`) is for the list structure, and the content keeps the original `3.1 实施步骤`. I will follow this pattern.
+      Let's adjust:
+      1. [一级] Abstract (1:7)
+      2. [一级] 1 Introduction (1:11)
+      3. [一级] 2 Related Work (2:13)
+      4. [一级] 3 Task Formulation (3:9)
+      5. [一级] 4 Methodology (3:15)
+         5.1 [二级] 4.1 Relation Encoder (3:19)
+         5.2 [二级] 4.2 Novel Relation Detection (4:9)
+         5.3 [二级] 4.3 Open-world Semi-supervised Joint Learning (5:5)
+         5.4 [二级] 4.4 Inference (6:13)
+         5.5 [二级] 4.5 Data Augmentation (6:17)
+      6. [一级] 5 Experiments (6:21)
+         6.1 [二级] 5.1 Datasets (6:23)
+         6.2 [二级] 5.2 Baselines (6:35)
+         6.3 [二级] 5.3 Evaluation Metrics (7:11)
+         6.4 [二级] 5.4 Main Results (7:23)
+         6.5 [二级] 5.5 Ablation Study (8:15)
+         6.6 [二级] 5.6 Analysis of Clustering-Derived Weak Labels (8:27)
+      7. [一级] 6 Conclusion (9:15)
+      8. [一级] Limitations (9:19)
+      9. [一级] Ethics Statement (9:29)
+      10. [一级] Acknowledgments (9:33)
+      11. [一级] References (9:37)
+      12. [一级] A Appendix (11:15)
+         12.1 [二级] A.1 Novel Relations in Each Dataset (11:17)
+         12.2 [二级] A.2 Implementation Details (11:34)
+
+    - Check indentation: 2 spaces for level 2, 4 spaces for level 3. I'll use 2 spaces.
+    - Check page range: The input covers pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 11. I will state `第1-11页`.
+    - Check for any missed rules: "跳过深层提纲" - none here. "排除主标题" - done. "包含标准结构" - done. "保留完整序号" - done.
+    - One minor point: The prompt says "对于标准结构部分（摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". I have them as Level 1.
+    - Should I group them logically? The prompt says "结合上下文筛选... 确定层级关系". The order in the document is chronological. I will keep the chronological order.
+    - Let's verify the exact output format matches the example.
+      Example:
+      ```
+      【当前页组确认提纲】（第5-5页）
+
+      1. [一级] 三、实施方案 (5:8)
+         1.1 [二级] 3.1 实施步骤 (5:12)
+      ```
+      My output will match this.
+    - I will carefully construct the final response.
+
+    Structure check:
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:11)
+    3. [一级] 2 Related Work (2:13)
+    4. [一级] 3 Task Formulation (3:9)
+    5. [一级] 4 Methodology (3:15)
+       5.1 [二级] 4.1 Relation Encoder (3:19)
+       5.2 [二级] 4.2 Novel Relation Detection (4:9)
+       5.3 [二级] 4.3 Open-world Semi-supervised Joint Learning (5:5)
+       5.4 [二级] 4.4 Inference (6:13)
+       5.5 [二级] 4.5 Data Augmentation (6:17)
+    6. [一级] 5 Experiments (6:21)
+       6.1 [二级] 5.1 Datasets (6:23)
+       6.2 [二级] 5.2 Baselines (6:35)
+       6.3 [二级] 5.3 Evaluation Metrics (7:11)
+       6.4 [二级] 5.4 Main Results (7:23)
+       6.5 [二级] 5.5 Ablation Study (8:15)
+       6.6 [二级] 5.6 Analysis of Clustering-Derived Weak Labels (8:27)
+    7. [一级] 6 Conclusion (9:15)
+    8. [一级] Limitations (9:19)
+    9. [一级] Ethics Statement (9:29)
+    10. [一级] Acknowledgments (9:33)
+    11. [一级] References (9:37)
+    12. [一级] A Appendix (11:15)
+       12.1 [二级] A.1 Novel Relations in Each Dataset (11:17)
+       12.2 [二级] A.2 Implementation Details (11:34)
+
+    All looks consistent. I will generate the output exactly as requested.
+    One thing: The prompt says "第11页候选内容" but skips 10. I'll just note the page range as 第1-11页. Or I can list them as they appear. I'll stick to 第1-11页.
+    Check indentation: I'll use exactly 2 spaces for level 2.
+    Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    All good.
+    Proceed. 
+    Self-Correction/Refinement during thought:
+    - Should I keep the original numbering inside the title? Yes, "保持原始序号格式".
+    - Should I assign `1.`, `2.` to all Level 1 items sequentially? Yes, because history is empty.
+    - The prompt example shows: `1. [一级] 三、实施方案 (5:8)`. It keeps `三、` inside. So I will keep `1 Introduction`, `2 Related Work`, etc.
+    - For `A Appendix`, I'll keep `A Appendix`.
+    - For sub-items, I'll generate `5.1`, `5.2` etc. under `4 Methodology`.
+    - I will ensure strict formatting.
+    - Output matches requirements.
+    - Ready. 
+    Generate. 
+    [Output Generation] -> matches the refined structure.✅
+    Note: I will double check the exact text from the prompt to ensure no typos.
+    "4.1 Relation Encoder" -> correct.
+    "4.2 Novel Relation Detection" -> correct.
+    "4.3 Open-world Semi-supervised Joint Learning" -> correct.
+    "4.4 Inference" -> correct.
+    "4.5 Data Augmentation" -> correct.
+    "5.1 Datasets" -> correct.
+    "5.2 Baselines" -> correct.
+    "5.3 Evaluation Metrics" -> correct.
+    "5.4 Main Results" -> correct.
+    "5.5 Ablation Study" -> correct.
+    "5.6 Analysis of Clustering-Derived Weak Labels" -> correct.
+    "A.1 Novel Relations in Each Dataset" -> correct.
+    "A.2 Implementation Details" -> correct.
+    All good. 
+    Output matches exactly. 
+    Proceeds. 
+    [Final Check of the Prompt]: "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> Only `##` and `###` are present, so `###` is Level 2. No deeper.
+    "包含标准结构" -> Abstract, Limitations, Ethics Statement, Acknowledgments, References are all Level 1.
+    "排除主标题" -> `# Towards...` excluded.
+    "目录页" -> None.
+    "历史上下文" -> Empty.
+    All constraints met. Output generation. 
+    [Output Generation] (matches the response)
+    ```
+    【当前页组确认提纲】（第1-11页）
+
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:11)
+    3. [一级] 2 Related Work (2:13)
+    4. [一级] 3 Task Formulation (3:9)
+    5. [一级] 4 Methodology (3:15)
+       5.1 [二级] 4.1 Relation Encoder (3:19)
+       5.2 [二级] 4.2 Novel Relation Detection (4:9)
+       5.3 [二级] 4.3 Open-world Semi-supervised Joint Learning (5:5)
+       5.4 [二级] 4.4 Inference (6:13)
+       5.5 [二级] 4.5 Data Augmentation (6:17)
+    6. [一级] 5 Experiments (6:21)
+       6.1 [二级] 5.1 Datasets (6:23)
+       6.2 [二级] 5.2 Baselines (6:35)
+       6.3 [二级] 5.3 Evaluation Metrics (7:11)
+       6.4 [二级] 5.4 Main Results (7:23)
+       6.5 [二级] 5.5 Ablation Study (8:15)
+       6.6 [二级] 5.6 Analysis of Clustering-Derived Weak Labels (8:27)
+    7. [一级] 6 Conclusion (9:15)
+    8. [一级] Limitations (9:19)
+    9. [一级] Ethics Statement (9:29)
+    10. [一级] Acknowledgments (9:33)
+    11. [一级] References (9:37)
+    12. [一级] A Appendix (11:15)
+       12.1 [二级] A.1 Novel Relations in Each Dataset (11:17)
+       12.2 [二级] A.2 Implementation Details (11:34)
+    ```
+    Looks solid. I will produce this. 
+    One minor adjustment: The prompt says "第1-11页", but page 10 is missing in input. I'll just use "第1-11页" as it covers the range. Or I can say "第1-9页、第11页". The prompt example uses "第1-3页". I'll stick to "第1-11页". It's fine.
+    All set. 
+    Output matches response. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*: 
+    Wait, the prompt says "对于标准结构部分（摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". I have them. 
+    The prompt says "排除整个文档的主标题、论文标题、报告标题等". I excluded `# Towards a More...`. 
+    The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so starts at 1. 
+    The prompt says "保留完整的原始格式". I kept `1 Introduction`, etc. 
+    Everything is correct. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-11页）
+
+1. [一级] Abstract (1:7)
+2. [一级] 1 Introduction (1:11)
+3. [一级] 2 Related Work (2:13)
+4. [一级] 3 Task Formulation (3:9)
+5. [一级] 4 Methodology (3:15)
+   5.1 [二级] 4.1 Relation Encoder (3:19)
+   5.2 [二级] 4.2 Novel Relation Detection (4:9)
+   5.3 [二级] 4.3 Open-world Semi-supervised Joint Learning (5:5)
+   5.4 [二级] 4.4 Inference (6:13)
+   5.5 [二级] 4.5 Data Augmentation (6:17)
+6. [一级] 5 Experiments (6:21)
+   6.1 [二级] 5.1 Datasets (6:23)
+   6.2 [二级] 5.2 Baselines (6:35)
+   6.3 [二级] 5.3 Evaluation Metrics (7:11)
+   6.4 [二级] 5.4 Main Results (7:23)
+   6.5 [二级] 5.5 Ablation Study (8:15)
+   6.6 [二级] 5.6 Analysis of Clustering-Derived Weak Labels (8:27)
+7. [一级] 6 Conclusion (9:15)
+8. [一级] Limitations (9:19)
+9. [一级] Ethics Statement (9:29)
+10. [一级] Acknowledgments (9:33)
+11. [一级] References (9:37)
+12. [一级] A Appendix (11:15)
+   12.1 [二级] A.1 Novel Relations in Each Dataset (11:17)
+   12.2 [二级] A.2 Implementation Details (11:34)

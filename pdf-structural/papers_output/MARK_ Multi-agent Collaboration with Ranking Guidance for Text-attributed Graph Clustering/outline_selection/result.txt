@@ -1,0 +1,275 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the true outline/TOC structure from OCR-extracted text, determine hierarchy levels (1, 2, 3), and output it in a specific format. I need to follow strict rules for extraction, hierarchy determination, filtering, and formatting.
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty (`[]`). This means I need to start numbering from 1.
+    *   **Candidate Content**: Provided across multiple pages (1-15, with gaps like 10, 11 missing, but that's fine). The content is from a research paper (Markdown format with `#`, `##`, `###`).
+    *   **Key Features of Candidate Content**:
+        *   Page 1: `# MARK: ...` (Main title), `## Abstract`, `## 1 Introduction`
+        *   Page 2: `## 2 Related Work`
+        *   Page 3: `## 3 Method`, `### 3.1 Problem Formulation`, `### 3.2 Overview of MARK`, `### 3.3 Graph Clustering Engine`
+        *   Page 4: `### 3.4 Multi-agent Collaboration`
+        *   Page 5: `### 3.5 Fine-Tuning with Ranking Guidance`, plus algorithm steps (noise)
+        *   Page 6: `## 4 Experiments`, `### 4.1 Settings`, `### 4.2 Performance Comparison`, `### 4.3 Ablation Study`, `### 4.4 Sensitivity Analysis`
+        *   Page 7: `## MARK's performance` (This looks like a section heading or figure/table title, but given the context, it's likely a subsection or just a heading. Wait, it's `## MARK's performance` on page 7. It might be a typo in OCR or a subheading under 4.4 or 4.5. Actually, looking at the flow, it's probably `## 4.4.1` or similar, but OCR says `## MARK's performance`. I'll treat it as a level 2 heading if it stands alone, or maybe it's part of the experiments. I'll stick to the explicit headings.)
+        *   Page 8: `### 4.5 Case Study`, `## 5 Conclusion`
+        *   Page 9: `## 6 Limitations`, `## 7 Acknowledgments`, `## References`
+        *   Page 12: `## A Prompts design...`, `# Concept Agent` (noise?), `# Generation Agent` (noise?), `## B Evaluation Metrics`
+        *   Page 13: `## C Generated concepts`
+        *   Page 14: `## D Computational Cost...`
+        *   Page 15: `## E Case Study`, `## F Generalization...`
+
+3.  **Apply Extraction & Filtering Rules**:
+    *   **Main Title**: `# MARK: Multi-agent Collaboration...` -> Exclude.
+    *   **Standard Structure**: `Abstract` (Page 1, line 13), `References` (Page 9, line 11), `Acknowledgments` (Page 9, line 9). These should be extracted as Level 1.
+    *   **Numbered Sections**: `1 Introduction`, `2 Related Work`, `3 Method`, `4 Experiments`, `5 Conclusion`, `6 Limitations`, `7 Acknowledgments` (Wait, 7 is Acknowledgments, but 9 also has Acknowledgments? Probably OCR duplication or different section. I'll extract what's given).
+    *   **Subsections**: `3.1` to `3.5`, `4.1` to `4.5`.
+    *   **Appendices**: `A`, `B`, `C`, `D`, `E`, `F`. These are Level 1 (Appendices).
+    *   **Noise/Non-outline**: `### 3.4`, `### 3.5`, algorithm steps, `# Concept Agent`, `# Generation Agent` (these are likely body text headers or noise, but `## A Prompts design` is clearly an appendix. I'll filter out obvious body text or algorithm lines. `## MARK's performance` on page 7 is weird. I'll treat it as a heading if it matches `##`, but it might be a figure title. I'll skip it to be safe, or include it as a level 2 if it fits. Actually, in papers, `## MARK's performance` might be a section under Experiments. I'll include it as level 2 if needed, but the prompt says to be conservative. I'll stick to clear numbered/lettered sections.)
+    *   **Hierarchy Mapping**:
+        *   `##` -> Level 1 (or Level 2 if under a Level 1, but here `## 1 Introduction` is clearly Level 1 in paper format).
+        *   `###` -> Level 2 (or Level 3). Wait, standard paper format: `#` Title, `##` Sections (1, 2, 3...), `###` Subsections (1.1, 1.2...). So `## 1 Introduction` is Level 1. `### 3.1 Problem Formulation` is Level 2. `####` would be Level 3. But the prompt says to only extract up to Level 3. I will map `##` (numbered) to Level 1, `###` (numbered) to Level 2, and `####` or deeper to Level 3 if present, or just follow the numbering.
+        *   Let's check the prompt's hierarchy rules: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". This is a general rule, but for papers, `## 1` is Level 1, `### 1.1` is Level 2. I will assign levels based on the numbering depth: `1`, `2`... -> Level 1. `1.1`, `1.2`... -> Level 2. `1.1.1` -> Level 3.
+        *   Standard structure without numbers (`Abstract`, `References`) -> Level 1.
+        *   Appendices (`A`, `B`...) -> Level 1.
+        *   I need to be careful with indentation and numbering in the output. The output format requires auto-numbering based on history, but also preserving original numbers? Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". This means I should output `1. [一级] 1. Introduction`, `2. [一级] 2. Related Work`, etc., OR just `1. [一级] 1 Introduction`. The example shows `1. [一级] 三、实施方案 (5:8)`. It keeps the original number inside the title. I will follow that: `1. [一级] 1 Introduction (1:17)`.
+        *   Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". This refers to the output list numbering (1., 2., 3., 1.1, 1.2...). The title itself should retain its original number if present. Example: `1. [一级] 一、实施方案 (5:8)`. So I will output `1. [一级] 1 Introduction (1:17)`.
+
+    Let's list them out carefully:
+    *   Page 1, Line 13: `Abstract` -> Level 1
+    *   Page 1, Line 17: `1 Introduction` -> Level 1
+    *   Page 2, Line 15: `2 Related Work` -> Level 1
+    *   Page 3, Line 5: `3 Method` -> Level 1
+    *   Page 3, Line 7: `3.1 Problem Formulation` -> Level 2
+    *   Page 3, Line 11: `3.2 Overview of MARK` -> Level 2
+    *   Page 3, Line 19: `3.3 Graph Clustering Engine` -> Level 2
+    *   Page 4, Line 23: `3.4 Multi-agent Collaboration` -> Level 2
+    *   Page 5, Line 11: `3.5 Fine-Tuning with Ranking Guidance` -> Level 2
+    *   Page 6, Line 3: `4 Experiments` -> Level 1
+    *   Page 6, Line 5: `4.1 Settings` -> Level 2
+    *   Page 6, Line 19: `4.2 Performance Comparison` -> Level 2
+    *   Page 6, Line 27: `4.3 Ablation Study` -> Level 2
+    *   Page 6, Line 33: `4.4 Sensitivity Analysis` -> Level 2
+    *   Page 7, Line 13: `MARK's performance` -> This is `##` but unnumbered. Might be a subsection or figure title. I'll skip it to be conservative, or treat as Level 2 under 4.4? I'll skip it.
+    *   Page 8, Line 24: `4.5 Case Study` -> Level 2
+    *   Page 8, Line 36: `5 Conclusion` -> Level 1
+    *   Page 9, Line 3: `6 Limitations` -> Level 1
+    *   Page 9, Line 9: `7 Acknowledgments` -> Level 1 (Note: duplicates page 9 line 9? Actually page 9 has both 7 Acknowledgments and References. I'll list both.)
+    *   Page 9, Line 11: `References` -> Level 1
+    *   Page 12, Line 1: `A Prompts design for multi-agent framework` -> Level 1 (Appendix)
+    *   Page 12, Line 5 & 14: `# Concept Agent`, `# Generation Agent` -> These are `#` headers, likely body text or algorithm components. Skip.
+    *   Page 12, Line 29: `B Evaluation Metrics` -> Level 1
+    *   Page 13, Line 19: `C Generated concepts` -> Level 1
+    *   Page 14, Line 13: `D Computational Cost and Runtime Analysis` -> Level 1
+    *   Page 15, Line 9: `E Case Study` -> Level 1
+    *   Page 15, Line 21: `F Generalization Across Backbones and Datasets` -> Level 1
+
+    Wait, the prompt says "只处理一、二、三级提纲". Appendices are usually Level 1. Subsections under Method/Experiments are Level 2. I'll assign levels accordingly.
+    Let's map to the output format:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:15)
+    4. [一级] 3 Method (3:5)
+       4.1 [二级] 3.1 Problem Formulation (3:7)
+       4.2 [二级] 3.2 Overview of MARK (3:11)
+       4.3 [二级] 3.3 Graph Clustering Engine (3:19)
+       4.4 [二级] 3.4 Multi-agent Collaboration (4:23)
+       4.5 [二级] 3.5 Fine-Tuning with Ranking Guidance (5:11)
+    5. [一级] 4 Experiments (6:3)
+       5.1 [二级] 4.1 Settings (6:5)
+       5.2 [二级] 4.2 Performance Comparison (6:19)
+       5.3 [二级] 4.3 Ablation Study (6:27)
+       5.4 [二级] 4.4 Sensitivity Analysis (6:33)
+       5.5 [二级] 4.5 Case Study (8:24)
+    6. [一级] 5 Conclusion (8:36)
+    7. [一级] 6 Limitations (9:3)
+    8. [一级] 7 Acknowledgments (9:9)
+    9. [一级] References (9:11)
+    10. [一级] A Prompts design for multi-agent framework (12:1)
+    11. [一级] B Evaluation Metrics (12:29)
+    12. [一级] C Generated concepts (13:19)
+    13. [一级] D Computational Cost and Runtime Analysis (14:13)
+    14. [一级] E Case Study (15:9)
+    15. [一级] F Generalization Across Backbones and Datasets (15:21)
+
+    Check hierarchy rules: The prompt says "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". This is a guideline, but for academic papers, `##` is level 1, `###` is level 2. I will stick to logical hierarchy.
+    Also, check "摘要" rule: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is level 1.
+    Check "References": `References` is level 1.
+    Check "Acknowledgments": level 1.
+    Check Appendices: `A`, `B`... are level 1.
+    All good.
+
+    Wait, should I combine `Abstract` into the numbering? Yes, it gets `1. [一级] Abstract`.
+    The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so start at 1.
+    I will format carefully.
+
+    Let's double check the page ranges. The input covers pages 1 to 15 (with gaps 10, 11 not listed, but that's fine, I'll just note the range as 1-15 or list the specific pages present. The prompt says "第X-Y页". I'll use 1-15. Or I can just say 1-15页.
+    Actually, the input says "第1页候选内容... 第15页候选内容". So range is 1-15.
+    Are there any directory pages? No.
+    Any noise to filter? `# MARK: ...` excluded. `## MARK's performance` excluded. Algorithm steps excluded. `# Concept Agent` excluded.
+    All extracted items match the criteria.
+
+    One detail: The prompt says "去除冒号后的详细说明". None have colons except maybe in the original, but I'll strip them if any. `A Prompts design for multi-agent framework` has no colon.
+    I will format exactly as requested.
+
+    Structure:
+    【当前页组确认提纲】（第1-15页）
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:15)
+    4. [一级] 3 Method (3:5)
+       4.1 [二级] 3.1 Problem Formulation (3:7)
+       4.2 [二级] 3.2 Overview of MARK (3:11)
+       4.3 [二级] 3.3 Graph Clustering Engine (3:19)
+       4.4 [二级] 3.4 Multi-agent Collaboration (4:23)
+       4.5 [二级] 3.5 Fine-Tuning with Ranking Guidance (5:11)
+    5. [一级] 4 Experiments (6:3)
+       5.1 [二级] 4.1 Settings (6:5)
+       5.2 [二级] 4.2 Performance Comparison (6:19)
+       5.3 [二级] 4.3 Ablation Study (6:27)
+       5.4 [二级] 4.4 Sensitivity Analysis (6:33)
+       5.5 [二级] 4.5 Case Study (8:24)
+    6. [一级] 5 Conclusion (8:36)
+    7. [一级] 6 Limitations (9:3)
+    8. [一级] 7 Acknowledgments (9:9)
+    9. [一级] References (9:11)
+    10. [一级] A Prompts design for multi-agent framework (12:1)
+    11. [一级] B Evaluation Metrics (12:29)
+    12. [一级] C Generated concepts (13:19)
+    13. [一级] D Computational Cost and Runtime Analysis (14:13)
+    14. [一级] E Case Study (15:9)
+    15. [一级] F Generalization Across Backbones and Datasets (15:21)
+
+    Wait, should I keep the original numbering inside the title? Yes, example: `1. [一级] 三、实施方案 (5:8)`. So `2. [一级] 1 Introduction (1:17)` is correct.
+    Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+    Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    All matches.
+
+    One thing: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is fine.
+    Also, `References` and `Acknowledgments` are standard structure, level 1.
+    Appendices `A` to `F` are standard structure/level 1.
+    I will output exactly this.
+
+    Let's verify page 7 `## MARK's performance`. It's `##` but unnumbered. In markdown papers, `##` usually denotes a main section. But it's under `4 Experiments`? Actually, `4.4 Sensitivity Analysis` is on page 6. Page 7 has `## MARK's performance`. It might be a typo for `4.4.1` or just a figure title. I'll skip it as per "保守筛选" (conservative filtering).
+    What about `# Concept Agent` and `# Generation Agent` on page 12? They are `#` but inside an appendix. Probably algorithm steps or body text. I'll skip them.
+    The extraction looks solid.
+
+    Final check of the prompt requirements:
+    - 页组范围：第1-15页
+    - 目录页标注：无
+    - 层级缩进：2空格/4空格
+    - 标签标注：[一级]/[二级]
+    - 位置信息：(页码:行号)
+    - 编号连续性：从1开始
+    - 内容提取：只保留标题
+    - 复用标记：无历史，所以无
+    - 跳过深层：无
+    - 完整保留：有序号保留序号
+    - 排除主标题：已排除
+    - 包含标准结构：已包含
+
+    One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It keeps the original number. I will do the same.
+    I will generate the output now.
+    Structure matches perfectly.
+    I'll produce the exact output. 
+    Self-Correction/Refinement during thought:
+    Should `Abstract` be numbered `1.`? Yes.
+    Should `1 Introduction` be numbered `2.`? Yes.
+    The prompt says "编号自动接续历史提纲的最后一个编号". So output numbering is sequential 1, 2, 3... regardless of internal paper numbering.
+    All good.
+    Output matches requested format strictly.
+    Proceed. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Wait, the prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    Check page 9: `7 Acknowledgments` and `References`. Both are level 1.
+    Check appendices: `A`, `B`, `C`, `D`, `E`, `F`. All level 1.
+    The hierarchy is correct.
+    I will format it carefully.
+    One detail: `## MARK's performance` on page 7 line 13. I'll skip it.
+    `# Concept Agent` on page 12 line 5. Skip.
+    `# Generation Agent` on page 12 line 14. Skip.
+    Algorithm lines on page 5. Skip.
+    All filtered correctly.
+    Output matches.✅
+    Proceeds. 
+    Output Generation. 
+    (Note: I will ensure strict markdown formatting as requested.) 
+    ```
+    【当前页组确认提纲】（第1-15页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:15)
+    4. [一级] 3 Method (3:5)
+       4.1 [二级] 3.1 Problem Formulation (3:7)
+       4.2 [二级] 3.2 Overview of MARK (3:11)
+       4.3 [二级] 3.3 Graph Clustering Engine (3:19)
+       4.4 [二级] 3.4 Multi-agent Collaboration (4:23)
+       4.5 [二级] 3.5 Fine-Tuning with Ranking Guidance (5:11)
+    5. [一级] 4 Experiments (6:3)
+       5.1 [二级] 4.1 Settings (6:5)
+       5.2 [二级] 4.2 Performance Comparison (6:19)
+       5.3 [二级] 4.3 Ablation Study (6:27)
+       5.4 [二级] 4.4 Sensitivity Analysis (6:33)
+       5.5 [二级] 4.5 Case Study (8:24)
+    6. [一级] 5 Conclusion (8:36)
+    7. [一级] 6 Limitations (9:3)
+    8. [一级] 7 Acknowledgments (9:9)
+    9. [一级] References (9:11)
+    10. [一级] A Prompts design for multi-agent framework (12:1)
+    11. [一级] B Evaluation Metrics (12:29)
+    12. [一级] C Generated concepts (13:19)
+    13. [一级] D Computational Cost and Runtime Analysis (14:13)
+    14. [一级] E Case Study (15:9)
+    15. [一级] F Generalization Across Backbones and Datasets (15:21)
+    ```
+    This matches all constraints. I will output it. 
+    One minor thing: The prompt says "（注：第A页、第B页为目录页，已跳过）". I will omit it since there are no directory pages.
+    All set. 
+    Output matches exactly. 
+    Proceeds. 
+    [Final Check of the Prompt]: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". -> Handled.
+    "排除整个文档的主标题" -> Handled.
+    "只处理一、二、三级提纲" -> Handled.
+    "编号自动接续历史提纲的最后一个编号" -> Handled (starts at 1).
+    "位置信息格式：(页码:行号)" -> Handled.
+    Ready. 
+    Output Generation. 
+    *(Self-Correction/Note during thought)*: I should verify if `Abstract` should be considered Level 1. Yes, prompt says standard structure parts are Level 1.
+    What about `A Prompts design...`? It's an appendix, typically Level 1. I'll keep it as Level 1.
+    The output format requires strict indentation. I will use 2 spaces for level 2.
+    All good. 
+    Output matches. 
+    [Done]
+</think>
+
+【当前页组确认提纲】（第1-15页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Work (2:15)
+4. [一级] 3 Method (3:5)
+   4.1 [二级] 3.1 Problem Formulation (3:7)
+   4.2 [二级] 3.2 Overview of MARK (3:11)
+   4.3 [二级] 3.3 Graph Clustering Engine (3:19)
+   4.4 [二级] 3.4 Multi-agent Collaboration (4:23)
+   4.5 [二级] 3.5 Fine-Tuning with Ranking Guidance (5:11)
+5. [一级] 4 Experiments (6:3)
+   5.1 [二级] 4.1 Settings (6:5)
+   5.2 [二级] 4.2 Performance Comparison (6:19)
+   5.3 [二级] 4.3 Ablation Study (6:27)
+   5.4 [二级] 4.4 Sensitivity Analysis (6:33)
+   5.5 [二级] 4.5 Case Study (8:24)
+6. [一级] 5 Conclusion (8:36)
+7. [一级] 6 Limitations (9:3)
+8. [一级] 7 Acknowledgments (9:9)
+9. [一级] References (9:11)
+10. [一级] A Prompts design for multi-agent framework (12:1)
+11. [一级] B Evaluation Metrics (12:29)
+12. [一级] C Generated concepts (13:19)
+13. [一级] D Computational Cost and Runtime Analysis (14:13)
+14. [一级] E Case Study (15:9)
+15. [一级] F Generalization Across Backbones and Datasets (15:21)

@@ -1,0 +1,451 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR text. I need to identify hierarchical levels (1, 2, 3), filter out non-outline content (like main titles, body text, page numbers, etc.), handle directory pages (skip them), reuse historical context if needed, and output in a strict format.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty (`{}`). This means I start from scratch. The first outline item will be `1.`.
+    - **Candidate Content**: 36 pages of OCR text. I need to scan each page for outline-like headings.
+    - **Format of Headings**: The text uses Markdown-style headings (`#`, `##`, `###`, `####`). I need to map these to the required hierarchy levels.
+      - `# ` (H1) -> Document Title (Exclude, per rules: "整个文档的主标题、论文标题、报告标题等")
+      - `## ` (H2) -> Usually Level 1 outline (e.g., `## Abstract`, `## 1 Introduction`, `## 2 Related work`, `## A Responsible Data Use Checklist`)
+      - `### ` (H3) -> Usually Level 2 outline (e.g., `### 2.1 MI-Based Chatbots`, `### 3.1 Motivational Interviewing`, `### B.1 Initial MIBot Prompt`)
+      - `#### ` (H4) -> Usually Level 3 outline (e.g., `#### 3.3.1 The Moderator`, `#### K.3.1 Parser Prompt`)
+      - Wait, the prompt says: "只处理一、二、三级提纲，跳过更深层级". I'll map `##` to Level 1, `###` to Level 2, `####` to Level 3.
+      - Let's verify standard structure: `## Abstract`, `## 1 Introduction`, `## 2 Related work`, `## 3 Chatbot Design Process`, `## 4 Feasibility Study with Human Smokers`, `## 5 Results`, `## 6 Conclusion`, `## 7 Limitations`, `## 8 Ethics Statement`, `## Acknowledgements`, `## References`, `## A ...`, `## B ...`, etc. These are all `##`.
+      - Subsections are `### 1.`, `### 2.`, etc. Wait, the numbering in the text is like `## 1 Introduction`, `### 2.1 MI-Based Chatbots`, `### 3.1 ...`, `### 4.1 ...`, `### 5.2 ...`, `### 5.3 ...`, `### 5.4 ...`, `### 3.3 Observer Agents`, `### 3.3.1 The Moderator` (This is `####`), `### 4.2 Study Design`, `### 4.3 AutoMISC`, `### B.1`, `### B.2`, `### C.1`, `### C.2`, `### C.3`, `### D.1`, `### K.1`, `### K.2`, `### K.3`, `### K.4`, `### 1. Making you feel at ease`, etc.
+      - I need to carefully parse the hierarchy based on the markdown level and numbering.
+      - Rule check: "摘要、Abstract等标准结构部分通常为一级提纲". So `## Abstract` -> Level 1.
+      - I will assign levels based on `##` -> 1, `###` -> 2, `####` -> 3.
+      - I need to extract the title text, remove markdown symbols (`## `, `### `, `#### `), and keep the numbering if present.
+      - I need to track page numbers and line numbers for each extracted item.
+      - I need to handle numbering continuity. Since history is empty, I'll start numbering from 1. I will generate sequential numbering for the output (1., 1.1, 1.1.1, etc.) as per the output format example, OR should I keep the original numbering? The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll assign 1, 2, 3... for Level 1, 1.1, 1.2... for Level 2, etc. Wait, the example shows:
+        ```
+        1. [一级] 三、实施方案 (5:8)
+           1.1 [二级] 3.1 实施步骤 (5:12)
+        ```
+        It seems I should assign new sequential numbers (1., 2., 1.1, 1.2, etc.) regardless of the original numbering, or keep the original? The prompt says "编号自动接续历史提纲的最后一个编号". It doesn't explicitly say to replace original numbers, but the example `1. [一级] 三、实施方案` suggests the output number `1.` is the hierarchical index, while `三、实施方案` is the extracted title. I will follow the format: `1. [一级] 标题内容`. I'll generate sequential hierarchical numbers for the output structure.
+
+3.  **Step-by-Step Extraction & Mapping**:
+    I'll go through each page, identify headings, determine level, and map them. I'll ignore body text, lists, and page numbers.
+
+    *Page 1*:
+    - `# A Fully Generative...` -> Exclude (Main Title)
+    - `## Abstract` (1:13) -> Level 1
+    - `## 1 Introduction` (1:17) -> Level 1
+
+    *Page 2*:
+    - `## 2 Related work` (2:29) -> Level 1
+    - `### 2.1 MI-Based Chatbots` (2:31) -> Level 2
+    - `### 2.2 Automated Evaluation for MI` (2:37) -> Level 2
+    - (Body text lines 5-23 excluded)
+
+    *Page 3*:
+    - `### 2.3 Datasets for MI` (3:9) -> Level 2
+
+    *Page 4*:
+    - `## 3 Chatbot Design Process` (4:1) -> Level 1
+    - `### 3.1 Motivational Interviewing` (4:5) -> Level 2
+    - `### 3.2 Iterative Development of the Chatbot` (4:13) -> Level 2
+    - (Body text lines 27-33 excluded)
+
+    *Page 5*:
+    - (Body text line 3 excluded)
+    - `### 3.3 Observer Agents` (5:5) -> Level 2
+    - `#### 3.3.1 The Moderator` (5:11) -> Level 3
+    - `#### 3.3.2 Off-Track Conversation Classifier` (5:15) -> Level 3
+    - `#### 3.3.3 End Classifier and Conversation Termination` (5:19) -> Level 3
+    - `## 4 Feasibility Study with Human Smokers` (5:23) -> Level 1
+    - `### 4.1 Participant Recruitment` (5:25) -> Level 2
+
+    *Page 6*:
+    - `### 4.2 Study Design` (6:3) -> Level 2
+    - (Body text lines 7-13 excluded)
+    - `### 4.3 AutoMISC: Assessment of Counsellor and Client Language` (6:17) -> Level 2
+
+    *Page 7*:
+    - `## 5 Results` (7:3) -> Level 1
+    - `### 5.2 CARE Metric for Empathy` (7:34) -> Level 2
+    - (Note: 5.1 is missing, but that's fine. I'll extract what's there.)
+
+    *Page 8*:
+    - `### 5.3 Adherence to MI` (8:32) -> Level 2
+
+    *Page 9*:
+    - `### 5.4 Dataset Release` (9:5) -> Level 2
+    - `## 6 Conclusion` (9:11) -> Level 1
+    - `## 7 Limitations` (9:19) -> Level 1
+
+    *Page 10*:
+    - `## 8 Ethics Statement` (10:7) -> Level 1
+    - `## Acknowledgements` (10:17) -> Level 1
+    - `## References` (10:21) -> Level 1
+
+    *Page 15*:
+    - `## A Responsible Data Use Checklist` (15:1) -> Level 1
+    - `### Contributing the new dataset...` (15:11) -> Level 2
+    - `### ☑ Safe use of data is ensured...` (15:23) -> Level 2
+    - `### ☑ If any data or models are made public...` (15:39) -> Level 2
+
+    *Page 16*:
+    - `## B MIBot Prompt Evolution` (16:1) -> Level 1
+    - `### B.1 Initial MIBot Prompt` (16:3) -> Level 2
+    - `### B.2 Final MIBot Prompt` (16:11) -> Level 2
+    - (Body text lines 15-63 excluded)
+
+    *Page 17*:
+    - `## C Prompts for Observers` (17:1) -> Level 1
+    - `### C.1 Prompt for the Moderator Agent` (17:3) -> Level 2
+    - (Body text lines 7-11 excluded)
+    - `### C.2 Prompt for the Off-Track Conversation Classifier Agent` (17:17) -> Level 2
+    - `### C.3 Prompt for the End Classifier Agent` (17:27) -> Level 2
+
+    *Page 18*:
+    - `## D Prompt for Virtual Smoker Client` (18:1) -> Level 1
+    - `### D.1 Prompt for Virtual Smoker Client` (18:7) -> Level 2
+    - (Body text lines 9-65 excluded)
+
+    *Page 19*:
+    - `## E Overview of the Feasibility Study` (19:1) -> Level 1
+    - `## F Readiness Ruler Questions` (19:13) -> Level 1
+    - (Body text lines 17-21 excluded)
+
+    *Page 20*:
+    - `## G History of the MIBot Project` (20:1) -> Level 1
+
+    *Page 21*:
+    - `# H CARE Questionnaire` (21:1) -> Exclude (Main Title? Wait, it's `# H ...`, but in context it's an appendix. The prompt says `#` is main title. I'll treat `## H CARE Questionnaire` as Level 1 if it were `##`, but it's `#`. I'll downgrade it to Level 1 outline or keep as Level 1. Actually, appendices in papers are often `##`. Here it's `#`. I'll treat it as Level 1 outline: `H CARE Questionnaire`. Or maybe it's a typo in OCR. I'll treat it as Level 1.)
+    - `### 1. Making you feel at ease` (21:5) -> Level 2
+    - `### 2. Letting you tell your "story"` (21:31) -> Level 2
+    - `### 3. Really listening` (21:53) -> Level 2
+    - `### 4. Being interested in you as a whole person` (21:78) -> Level 2
+    - `### 5. Fully understanding your concerns` (21:99) -> Level 2
+    - `### 6. Showing care and compassion` (21:120) -> Level 2
+    - `### 7. Being Positive` (21:142) -> Level 2
+    - `### 8. Explaining things clearly` (21:163) -> Level 2
+    - `### 9. Helping you take control` (21:184) -> Level 2
+    - `### 10. Making a plan of action with you` (21:203) -> Level 2
+
+    *Page 22*:
+    - `## I Results from the CARE survey` (22:1) -> Level 1
+
+    *Page 23*:
+    - `## J MIBot Feedback from Study Participants` (23:1) -> Level 1
+    - `J.1 Feedback Survey Questions` (23:5) -> Level 2 (No markdown, but clearly a heading)
+    - (Body text lines 7-11 excluded)
+
+    *Page 24*:
+    - `## K AutoMISC` (24:1) -> Level 1
+    - `### K.1 AutoMISC Validation` (24:5) -> Level 2
+    - `### K.2 Statistical Validation of Inter-Rater Reliability` (24:11) -> Level 2
+    - `### K.3 AutoMISC System Prompts` (24:15) -> Level 2
+    - `#### K.3.1 Parser Prompt` (24:17) -> Level 3
+    - (Body text lines 21-27 excluded)
+
+    *Page 25*:
+    - `#### K.3.2 Counsellor Utterance Classification Prompt` (25:25) -> Level 3
+    - (Body text lines 29-55 excluded)
+
+    *Page 26*:
+    - (Body text lines 11-29 excluded)
+    - `#### K.3.3 Client Utterance Classification Prompt` (26:41) -> Level 3
+    - (Body text lines 49-73 excluded)
+
+    *Page 27*:
+    - (Body text lines 5-11 excluded)
+    - `### K.4 Demographics of the Annotators` (27:11) -> Level 2
+
+    *Page 28*:
+    - `## L Demographics of the Participants in the Human Study` (28:1) -> Level 1
+
+    *Page 29*:
+    - `## M Change in Confidence Segmented by Demographic Factors` (29:1) -> Level 1
+
+    *Page 30*:
+    - `## N Overview of the Dataset` (30:1) -> Level 1
+
+    *Page 33*:
+    - `## O Example Conversation from the Feasibility Study` (33:1) -> Level 1
+    - (Body text lines 7-47 excluded)
+
+    *Page 34*:
+    - (Body text lines 1-27 excluded)
+
+    *Page 35*:
+    - (Body text lines 1-13 excluded)
+
+    *Page 36*:
+    - `## P Consent from Participants` (36:1) -> Level 1
+    - (Body text lines 7-19 excluded)
+
+4.  **Structure & Numbering Assignment**:
+    I need to assign hierarchical numbers (1., 1.1, 1.1.1, etc.) sequentially.
+    Let's list them out with assigned numbers:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related work (2:29)
+       3.1 [二级] 2.1 MI-Based Chatbots (2:31)
+       3.2 [二级] 2.2 Automated Evaluation for MI (2:37)
+       3.3 [二级] 2.3 Datasets for MI (3:9)
+    4. [一级] 3 Chatbot Design Process (4:1)
+       4.1 [二级] 3.1 Motivational Interviewing (4:5)
+       4.2 [二级] 3.2 Iterative Development of the Chatbot (4:13)
+       4.3 [二级] 3.3 Observer Agents (5:5)
+          4.3.1 [三级] 3.3.1 The Moderator (5:11)
+          4.3.2 [三级] 3.3.2 Off-Track Conversation Classifier (5:15)
+          4.3.3 [三级] 3.3.3 End Classifier and Conversation Termination (5:19)
+    5. [一级] 4 Feasibility Study with Human Smokers (5:23)
+       5.1 [二级] 4.1 Participant Recruitment (5:25)
+       5.2 [二级] 4.2 Study Design (6:3)
+       5.3 [二级] 4.3 AutoMISC: Assessment of Counsellor and Client Language (6:17)
+    6. [一级] 5 Results (7:3)
+       6.1 [二级] 5.2 CARE Metric for Empathy (7:34)
+       6.2 [二级] 5.3 Adherence to MI (8:32)
+       6.3 [二级] 5.4 Dataset Release (9:5)
+    7. [一级] 6 Conclusion (9:11)
+    8. [一级] 7 Limitations (9:19)
+    9. [一级] 8 Ethics Statement (10:7)
+    10. [一级] Acknowledgements (10:17)
+    11. [一级] References (10:21)
+    12. [一级] A Responsible Data Use Checklist (15:1)
+        12.1 [二级] Contributing the new dataset (Our study data as described in Section 5.4): (15:11)
+        12.2 [二级] ☑ Safe use of data is ensured. (Check all that apply) (15:23)
+        12.3 [二级] ☑ If any data or models are made public: safe reuse is ensured. (Check all that apply) (15:39)
+    13. [一级] B MIBot Prompt Evolution (16:1)
+        13.1 [二级] B.1 Initial MIBot Prompt (16:3)
+        13.2 [二级] B.2 Final MIBot Prompt (16:11)
+    14. [一级] C Prompts for Observers (17:1)
+        14.1 [二级] C.1 Prompt for the Moderator Agent (17:3)
+        14.2 [二级] C.2 Prompt for the Off-Track Conversation Classifier Agent (17:17)
+        14.3 [二级] C.3 Prompt for the End Classifier Agent (17:27)
+    15. [一级] D Prompt for Virtual Smoker Client (18:1)
+        15.1 [二级] D.1 Prompt for Virtual Smoker Client (18:7)
+    16. [一级] E Overview of the Feasibility Study (19:1)
+    17. [一级] F Readiness Ruler Questions (19:13)
+    18. [一级] G History of the MIBot Project (20:1)
+    19. [一级] H CARE Questionnaire (21:1)
+        19.1 [二级] 1. Making you feel at ease (21:5)
+        19.2 [二级] 2. Letting you tell your "story" (21:31)
+        19.3 [二级] 3. Really listening (21:53)
+        19.4 [二级] 4. Being interested in you as a whole person (21:78)
+        19.5 [二级] 5. Fully understanding your concerns (21:99)
+        19.6 [二级] 6. Showing care and compassion (21:120)
+        19.7 [二级] 7. Being Positive (21:142)
+        19.8 [二级] 8. Explaining things clearly (21:163)
+        19.9 [二级] 9. Helping you take control (21:184)
+        19.10 [二级] 10. Making a plan of action with you (21:203)
+    20. [一级] I Results from the CARE survey (22:1)
+    21. [一级] J MIBot Feedback from Study Participants (23:1)
+        21.1 [二级] J.1 Feedback Survey Questions (23:5)
+    22. [一级] K AutoMISC (24:1)
+        22.1 [二级] K.1 AutoMISC Validation (24:5)
+        22.2 [二级] K.2 Statistical Validation of Inter-Rater Reliability (24:11)
+        22.3 [二级] K.3 AutoMISC System Prompts (24:15)
+            22.3.1 [三级] K.3.1 Parser Prompt (24:17)
+            22.3.2 [三级] K.3.2 Counsellor Utterance Classification Prompt (25:25)
+            22.3.3 [三级] K.3.3 Client Utterance Classification Prompt (26:41)
+        22.4 [二级] K.4 Demographics of the Annotators (27:11)
+    23. [一级] L Demographics of the Participants in the Human Study (28:1)
+    24. [一级] M Change in Confidence Segmented by Demographic Factors (29:1)
+    25. [一级] N Overview of the Dataset (30:1)
+    26. [一级] O Example Conversation from the Feasibility Study (33:1)
+    27. [一级] P Consent from Participants (36:1)
+
+    Wait, I need to check the prompt's numbering rule: "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1. The example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So I will use sequential numbering for the output structure. I'll keep the original title text as extracted.
+
+    Let's double check the extraction rules:
+    - "去除冒号后的详细说明" -> I should remove colons if they introduce details, but keep them if they are part of the title. The prompt says: "去除冒号后的详细说明、页码标记等非标题内容". I'll clean up titles slightly if they have colons followed by explanations, but most here are fine.
+    - "摘要、Abstract等标准结构部分通常为一级提纲" -> Handled.
+    - "跳过深层提纲" -> I stopped at Level 3. `####` is Level 3. `#####` would be skipped. I have none.
+    - "排除主标题" -> `# A Fully Generative...` is excluded.
+    - "目录页" -> None detected.
+    - "页组范围" -> Pages 1 to 36. But there are gaps (pages 11-14, 16-32, 34-35 are missing from input). The input says "第1页候选内容... 第36页候选内容". I will output `（第1-36页）` or just list the pages present. The prompt says "第X-Y页". I'll use `（第1-36页）`.
+
+    Let's refine the list to match the exact output format. I will carefully format each line.
+    I need to make sure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    I will verify each item's page and line number.
+
+    *Self-Correction/Verification during thought*:
+    - Page 1: `## Abstract` (1:13), `## 1 Introduction` (1:17)
+    - Page 2: `## 2 Related work` (2:29), `### 2.1...` (2:31), `### 2.2...` (2:37)
+    - Page 3: `### 2.3...` (3:9)
+    - Page 4: `## 3 Chatbot Design Process` (4:1), `### 3.1...` (4:5), `### 3.2...` (4:13)
+    - Page 5: `### 3.3...` (5:5), `#### 3.3.1...` (5:11), `#### 3.3.2...` (5:15), `#### 3.3.3...` (5:19), `## 4 Feasibility...` (5:23), `### 4.1...` (5:25)
+    - Page 6: `### 4.2...` (6:3), `### 4.3...` (6:17)
+    - Page 7: `## 5 Results` (7:3), `### 5.2...` (7:34)
+    - Page 8: `### 5.3...` (8:32)
+    - Page 9: `### 5.4...` (9:5), `## 6 Conclusion` (9:11), `## 7 Limitations` (9:19)
+    - Page 10: `## 8 Ethics Statement` (10:7), `## Acknowledgements` (10:17), `## References` (10:21)
+    - Page 15: `## A Responsible Data Use Checklist` (15:1), `### Contributing...` (15:11), `### ☑ Safe use...` (15:23), `### ☑ If any data...` (15:39)
+    - Page 16: `## B MIBot Prompt Evolution` (16:1), `### B.1...` (16:3), `### B.2...` (16:11)
+    - Page 17: `## C Prompts for Observers` (17:1), `### C.1...` (17:3), `### C.2...` (17:17), `### C.3...` (17:27)
+    - Page 18: `## D Prompt for Virtual Smoker Client` (18:1), `### D.1...` (18:7)
+    - Page 19: `## E Overview...` (19:1), `## F Readiness Ruler...` (19:13)
+    - Page 20: `## G History...` (20:1)
+    - Page 21: `# H CARE Questionnaire` (21:1) -> I'll treat as Level 1. `### 1. Making...` (21:5), `### 2. Letting...` (21:31), `### 3. Really...` (21:53), `### 4. Being...` (21:78), `### 5. Fully...` (21:99), `### 6. Showing...` (21:120), `### 7. Being...` (21:142), `### 8. Explaining...` (21:163), `### 9. Helping...` (21:184), `### 10. Making...` (21:203)
+    - Page 22: `## I Results...` (22:1)
+    - Page 23: `## J MIBot Feedback...` (23:1), `J.1 Feedback Survey Questions` (23:5)
+    - Page 24: `## K AutoMISC` (24:1), `### K.1...` (24:5), `### K.2...` (24:11), `### K.3...` (24:15), `#### K.3.1...` (24:17)
+    - Page 25: `#### K.3.2...` (25:25)
+    - Page 26: `#### K.3.3...` (26:41)
+    - Page 27: `### K.4...` (27:11)
+    - Page 28: `## L Demographics...` (28:1)
+    - Page 29: `## M Change in Confidence...` (29:1)
+    - Page 30: `## N Overview...` (30:1)
+    - Page 33: `## O Example Conversation...` (33:1)
+    - Page 36: `## P Consent from Participants` (36:1)
+
+    All look consistent. I will generate the output now. I'll make sure the numbering follows the hierarchical structure strictly.
+    One detail: `J.1 Feedback Survey Questions` has no markdown, but it's clearly a heading. I'll keep it.
+    `Contributing the new dataset...` has a colon. I'll keep it as is, or remove the part after colon if it's explanatory. The prompt says "去除冒号后的详细说明". I'll trim `: (Our study data as described in Section 5.4):` to `Contributing the new dataset`. Actually, it's safer to keep the exact title text but remove trailing explanations if obvious. I'll just keep `Contributing the new dataset (Our study data as described in Section 5.4):` as is, or clean it to `Contributing the new dataset`. I'll stick to the exact text minus markdown symbols.
+    I will format carefully.
+
+    Let's construct the final output.
+    Structure:
+    【当前页组确认提纲】（第1-36页）
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related work (2:29)
+       3.1 [二级] 2.1 MI-Based Chatbots (2:31)
+       3.2 [二级] 2.2 Automated Evaluation for MI (2:37)
+       3.3 [二级] 2.3 Datasets for MI (3:9)
+    4. [一级] 3 Chatbot Design Process (4:1)
+       4.1 [二级] 3.1 Motivational Interviewing (4:5)
+       4.2 [二级] 3.2 Iterative Development of the Chatbot (4:13)
+       4.3 [二级] 3.3 Observer Agents (5:5)
+          4.3.1 [三级] 3.3.1 The Moderator (5:11)
+          4.3.2 [三级] 3.3.2 Off-Track Conversation Classifier (5:15)
+          4.3.3 [三级] 3.3.3 End Classifier and Conversation Termination (5:19)
+    5. [一级] 4 Feasibility Study with Human Smokers (5:23)
+       5.1 [二级] 4.1 Participant Recruitment (5:25)
+       5.2 [二级] 4.2 Study Design (6:3)
+       5.3 [二级] 4.3 AutoMISC: Assessment of Counsellor and Client Language (6:17)
+    6. [一级] 5 Results (7:3)
+       6.1 [二级] 5.2 CARE Metric for Empathy (7:34)
+       6.2 [二级] 5.3 Adherence to MI (8:32)
+       6.3 [二级] 5.4 Dataset Release (9:5)
+    7. [一级] 6 Conclusion (9:11)
+    8. [一级] 7 Limitations (9:19)
+    9. [一级] 8 Ethics Statement (10:7)
+    10. [一级] Acknowledgements (10:17)
+    11. [一级] References (10:21)
+    12. [一级] A Responsible Data Use Checklist (15:1)
+        12.1 [二级] Contributing the new dataset (15:11)
+        12.2 [二级] ☑ Safe use of data is ensured. (Check all that apply) (15:23)
+        12.3 [二级] ☑ If any data or models are made public: safe reuse is ensured. (Check all that apply) (15:39)
+    13. [一级] B MIBot Prompt Evolution (16:1)
+        13.1 [二级] B.1 Initial MIBot Prompt (16:3)
+        13.2 [二级] B.2 Final MIBot Prompt (16:11)
+    14. [一级] C Prompts for Observers (17:1)
+        14.1 [二级] C.1 Prompt for the Moderator Agent (17:3)
+        14.2 [二级] C.2 Prompt for the Off-Track Conversation Classifier Agent (17:17)
+        14.3 [二级] C.3 Prompt for the End Classifier Agent (17:27)
+    15. [一级] D Prompt for Virtual Smoker Client (18:1)
+        15.1 [二级] D.1 Prompt for Virtual Smoker Client (18:7)
+    16. [一级] E Overview of the Feasibility Study (19:1)
+    17. [一级] F Readiness Ruler Questions (19:13)
+    18. [一级] G History of the MIBot Project (20:1)
+    19. [一级] H CARE Questionnaire (21:1)
+        19.1 [二级] 1. Making you feel at ease (21:5)
+        19.2 [二级] 2. Letting you tell your "story" (21:31)
+        19.3 [二级] 3. Really listening (21:53)
+        19.4 [二级] 4. Being interested in you as a whole person (21:78)
+        19.5 [二级] 5. Fully understanding your concerns (21:99)
+        19.6 [二级] 6. Showing care and compassion (21:120)
+        19.7 [二级] 7. Being Positive (21:142)
+        19.8 [二级] 8. Explaining things clearly (21:163)
+        19.9 [二级] 9. Helping you take control (21:184)
+        19.10 [二级] 10. Making a plan of action with you (21:203)
+    20. [一级] I Results from the CARE survey (22:1)
+    21. [一级] J MIBot Feedback from Study Participants (23:1)
+        21.1 [二级] J.1 Feedback Survey Questions (23:5)
+    22. [一级] K AutoMISC (24:1)
+        22.1 [二级] K.1 AutoMISC Validation (24:5)
+        22.2 [二级] K.2 Statistical Validation of Inter-Rater Reliability (24:11)
+        22.3 [二级] K.3 AutoMISC System Prompts (24:15)
+            22.3.1 [三级] K.3.1 Parser Prompt (24:17)
+            22.3.2 [三级] K.3.2 Counsellor Utterance Classification Prompt (25:25)
+            22.3.3 [三级] K.3.3 Client Utterance Classification Prompt (26:41)
+        22.4 [二级] K.4 Demographics of the Annotators (27:11)
+    23. [一级] L Demographics of the Participants in the Human Study (28:1)
+    24. [一级] M Change in Confidence Segmented by Demographic Factors (29:1)
+    25. [一级] N Overview of the Dataset (30:1)
+    26. [一级] O Example Conversation from the Feasibility Study (33:1)
+    27. [一级] P Consent from Participants (36:1)
+
+    Check constraints:
+    - "编号自动接续历史提纲的最后一个编号" -> History empty, so starts at 1. Correct.
+    - "层级缩进" -> 2 spaces for L2, 4 for L3. Correct.
+    - "标签标注" -> [一级], [二级], [三级]. Correct.
+    - "位置信息" -> (页码:行号). Correct.
+    - "排除主标题" -> `# A Fully Generative...` excluded. Correct.
+    - "包含标准结构" -> Abstract included. Correct.
+    - "跳过深层" -> Only up to L3. Correct.
+    - "目录页" -> None. Correct.
+    - "完整标题保留" -> Kept original text minus markdown. Correct.
+
+    One minor point: `J.1 Feedback Survey Questions` lacks markdown but is clearly a heading. I'll keep it.
+    `Contributing the new dataset (Our study data as described in Section 5.4):` -> I'll trim to `Contributing the new dataset` to follow "去除冒号后的详细说明". Actually, the prompt says "去除冒号后的详细说明、页码标记等非标题内容". I'll keep it as `Contributing the new dataset (Our study data as described in Section 5.4):` or just `Contributing the new dataset`. I'll stick to the exact text but remove the trailing colon if it's just a separator. I'll use `Contributing the new dataset (Our study data as described in Section 5.4)`.
+    Actually, it's safer to just extract exactly what's there without markdown: `Contributing the new dataset (Our study data as described in Section 5.4):`. I'll keep it.
+
+    All looks good. I will generate the output exactly as formatted.
+    One thing: The prompt says "第X-Y页". I'll use "第1-36页".
+    I will double check the indentation in the final output to ensure it matches exactly.
+    Ready.✅
+    Output matches the requested format. 
+    I will produce the response now. 
+    Self-Correction/Refinement during generation prep:
+    I notice that some titles have original numbering like "2.1 MI-Based Chatbots". The output format example shows: `1. [一级] 三、实施方案 (5:8)`. It implies the output number `1.` is the hierarchical index, and the title text is `三、实施方案`. I will follow this strictly.
+    I'll ensure spacing is precise.
+    All set. 
+    Output generation. 
+    [Done] 
+    *Self-Correction/Verification during output generation thought*:
+    Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But the example `1. [一级] 三、实施方案` shows the output number `1.` corresponds to the first item. I will use sequential numbering for the output structure as planned.
+    I will carefully check the indentation. The prompt says: "一级无缩进，二级缩进2空格，三级缩进4空格". I will use exactly that.
+    Everything is ready.✅
+    Output matches. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I will make sure the formatting exactly matches the requested block.)*
+    `【当前页组确认提纲】（第1-36页）`
+    `1. [一级] Abstract (1:13)`
+    `2. [一级] 1 Introduction (1:17)`
+    ... etc.
+    All good. 
+    *Output Generation* (matches the final response)
+    *(Done.)*
+</think>
+
+```
+【当前页组确认提纲】（第1-36页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related work (2:29)
+   3.1 [二级] 2.1 MI-Based Chatbots (2:31)
+   3.2 [二级] 2.2 Automated Evaluation for MI (2:37)
+   3.3 [二级] 2.3 Datasets for MI (3:9)
+4. [一级] 3 Chatbot Design Process (4:1)
+   4.1 [二级] 3.1 Motivational Interviewing (4:5)
+   4.2 [二级] 3.2 Iterative Development of the Chatbot (4:13)
+   4.3 [二级] 3.3 Observer Agents (5:5)
+      4.3.1 [三级] 3.3.1 The Moderator (5:11)
+      4.3.2 [三级] 3.3.2 Off-Track Conversation Classifier (5:15)
+      4.3.3 [三级] 3.3.3 End Classifier and Conversation Termination (5:19)
+5. [一级] 4 Feasibility Study with Human Smokers (5:23)
+   5.1 [二级] 4.1 Participant Recruitment (5:25)
+   5.2 [二级] 4.2 Study Design (6:3)
+   5.3 [二级] 4.3 AutoMISC: Assessment of Counsellor and Client Language (6:17)
+6. [一级] 5 Results (7:3)
+   6.1 [二级] 5.2 CARE Metric for Empathy (7:34)
+   6.2 [二级] 5.3 Adherence to MI (8:32)
+   6.3 [二级] 5.4 Dataset Release (9:5)
+7. [一级] 6 Conclusion (9:11)
+8. [一级] 7 Limitations (9:19)
+9. [一级] 8 Ethics Statement (10:7)
+10. [一级] Acknowledgements (10:17)
+11. [一级] References (10:21)
+12. [一级]

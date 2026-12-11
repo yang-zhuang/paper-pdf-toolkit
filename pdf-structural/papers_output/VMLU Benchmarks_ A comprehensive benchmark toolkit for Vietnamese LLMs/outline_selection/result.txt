@@ -1,0 +1,291 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract document outline from OCR text, determine hierarchy (Level 1, 2, 3), and output in a specific format.
+    - **Rules:**
+        - Identify typical outline formats (numbers, Chinese numbers, letters, specific words like Abstract, Introduction, References, etc.).
+        - Short titles, usually followed by newline/space.
+        - Exclude main document title, body text, page numbers, headers/footers, tables, 4th/5th level outlines.
+        - Extract complete title (keep number/word, remove colons/descriptions/page numbers).
+        - Handle standard structure parts (Abstract, Introduction, Conclusion, References) as Level 1.
+        - Determine hierarchy based on numbering format and context.
+        - Reuse historical outline if current page only has Level 2/3.
+        - Skip directory pages.
+        - Output format strictly follows the template.
+    - **Input Data:**
+        - Historical outline: Empty `[]`
+        - Candidate content: Provided page by page (1 to 21, with some gaps like 7, 10, 11, 13). I need to process all provided pages.
+        - Content is from a research paper about "VMLU Benchmarks".
+        - Format uses Markdown headers (`#`, `##`, `###`, `####`).
+        - I need to map Markdown headers to the outline hierarchy.
+        - `#` -> Main Title (Exclude)
+        - `##` -> Level 1 (Abstract, 1 Introduction, 2 Related Work, 3 VMLU Benchmarks, 4 Evaluating..., 5 Conclusion..., Limitations, Ethics Statement, References, A Dataset Details, B Prompt Inference, C Prompt Evaluate, D Comparison..., E Breakdown...)
+        - `###` -> Level 2 (3.1, 3.2, 4.1, 4.2, 4.3, 4.4, A.1, A.2, A.3, A.4, A.5, B.1, B.3, C.2)
+        - `####` -> Level 3 (3.2.1, 3.2.2, 3.2.3, 3.2.4, B.1.2, B.3.1, B.3.2) -> Wait, the prompt says skip Level 4 and deeper. `####` is usually Level 3 in Markdown, but here it corresponds to a 3rd level in the outline hierarchy (e.g., 3.2.1). I will treat `####` as Level 3.
+        - Let's check the numbering: `## 1 Introduction` -> Level 1. `### 3.1 Dataset construction...` -> Level 2. `#### 3.2.1 Vi-MQA` -> Level 3.
+        - I need to assign sequential numbers to the extracted outline based on the prompt's rule: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+        - I will map them to 1., 1.1, 1.1.1, 2., 2.1, etc., based on hierarchy, OR I can keep the original numbering if it's clearer, but the prompt says "编号自动接续历史提纲的最后一个编号" and gives examples like `1. [一级] 三、实施方案`. This implies I should generate sequential outline numbers for the output, or I can just use the original numbers if they fit. Actually, the prompt says "编号自动接续历史提纲的最后一个编号", which usually means generating a new sequential list (1., 2., 3.) or continuing from history. I'll stick to generating sequential numbers 1., 2., 3... for Level 1, and 1.1, 1.2, 2.1, 2.2 for Level 2, etc., OR I can just output the extracted text with the hierarchical structure. The prompt examples show generated numbers (`1. [一级] ...`, `1.1 [二级] ...`). I will generate sequential outline numbers for clarity, or I can just use the original numbers if they are preserved. Wait, the prompt says "对于有序号的提纲，必须完整保留序号和标题文本，如'3.2 预算安排'需要完整输出。" This is a strong rule. I will keep the original numbering from the text if present.
+        - Let's list out the candidates and filter them according to rules:
+          - Page 1: `# VMLU Benchmarks...` -> Exclude (Main Title)
+          - Page 1: `## Abstract` -> Level 1
+          - Page 1: `## 1 Introduction` -> Level 1
+          - Page 2: `1. Our paper...` -> Body text, exclude.
+          - Page 2: `## 2 Related Work` -> Level 1
+          - Page 3: `### 3.1 Dataset construction...` -> Level 2
+          - Page 3: `## 3 VMLU Benchmarks` -> Level 1
+          - Page 3: `### 3.2 Dataset` -> Level 2
+          - Page 3: `#### 3.2.1 Vi-MQA` -> Level 3
+          - Page 4: `#### 3.2.2 Vi-SQuAD` -> Level 3
+          - Page 5: `#### 3.2.3 Vi-DROP` -> Level 3
+          - Page 5: `#### 3.2.4 Vi-Dialog` -> Level 3
+          - Page 5: `## 4 Evaluating public LLMs with VMLU Benchmarks` -> Level 1
+          - Page 5: `### 4.1 Experimental settings` -> Level 2
+          - Page 6: `### 4.2 Inference Method` -> Level 2
+          - Page 6: `### 4.3 Evaluation Method` -> Level 2
+          - Page 8: `### 4.4 Benchmark results` -> Level 2
+          - Page 9: `## 5 Conclusion and Future works` -> Level 1
+          - Page 9: `## Limitations` -> Level 1
+          - Page 9: `## Ethics Statement` -> Level 1
+          - Page 9: `## References` -> Level 1
+          - Page 12: `## A Dataset Details` -> Level 1
+          - Page 12: `### A.1 Vi-MQA Examples` -> Level 2
+          - Page 12: `### A.2 Vi-MQA Category` -> Level 2
+          - Page 14: `### A.3 Vi-SQuAD Examples` -> Level 2
+          - Page 14: `## Category: Answerable question` -> This looks like body text/formatting, not a main outline section. I'll skip it or treat as Level 2? The prompt says "排除整个文档的主标题...". I'll skip non-outline lines.
+          - Page 14: `## Question:`, `## Possible answers:`, etc. -> Body/Format, skip.
+          - Page 15: `## Passage:`, `## Question:`, etc. -> Skip.
+          - Page 16: `### A.5 Vi-Dialog Examples` -> Level 2
+          - Page 17: `## B Prompt Inference` -> Level 1
+          - Page 17: `### B.1 Vi-MQA` -> Level 2
+          - Page 17: `#### B.1.2 Prompt inference...` -> Level 3
+          - Page 18: `### B.3 Vi-DROP` -> Level 2
+          - Page 18: `#### B.3.1 Prompt inference...` -> Level 3
+          - Page 18: `#### B.3.2 Prompt inference...` -> Level 3
+          - Page 19: `## C Prompt Evaluate` -> Level 1
+          - Page 19: `### C.2 Vi-Dialog` -> Level 2
+          - Page 20: `## [Output Rules]` -> Skip (format instruction)
+          - Page 20: `## D Comparison of LLMs...` -> Level 1
+          - Page 21: `## E Breakdown comparison...` -> Level 1
+
+        - Now, I need to structure them into Level 1, 2, 3 hierarchy.
+        - I will generate sequential outline numbers for the output as per the prompt's example format, but I'll keep the original text. Actually, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start numbering from 1.
+        - Let's map them carefully:
+          1. Abstract (1:21) [Level 1]
+          2. 1 Introduction (1:25) [Level 1]
+          3. 2 Related Work (2:17) [Level 1]
+          4. 3 VMLU Benchmarks (3:7) [Level 1]
+             4.1 3.1 Dataset construction and evaluation (3:5) [Level 2]
+             4.2 3.2 Dataset (3:21) [Level 2]
+                4.2.1 3.2.1 Vi-MQA (3:23) [Level 3]
+                4.2.2 3.2.2 Vi-SQuAD (4:13) [Level 3]
+                4.2.3 3.2.3 Vi-DROP (5:3) [Level 3]
+                4.2.4 3.2.4 Vi-Dialog (5:17) [Level 3]
+          5. 4 Evaluating public LLMs with VMLU Benchmarks (5:23) [Level 1]
+             5.1 4.1 Experimental settings (5:25) [Level 2]
+             5.2 4.2 Inference Method (6:13) [Level 2]
+             5.3 4.3 Evaluation Method (6:23) [Level 2]
+             5.4 4.4 Benchmark results (8:7) [Level 2]
+          6. 5 Conclusion and Future works (9:7) [Level 1]
+          7. Limitations (9:13) [Level 1]
+          8. Ethics Statement (9:17) [Level 1]
+          9. References (9:21) [Level 1]
+          10. A Dataset Details (12:1) [Level 1]
+              10.1 A.1 Vi-MQA Examples (12:3) [Level 2]
+              10.2 A.2 Vi-MQA Category (12:11) [Level 2]
+              10.3 A.3 Vi-SQuAD Examples (14:7) [Level 2]
+              10.4 A.5 Vi-Dialog Examples (16:4) [Level 2]
+          11. B Prompt Inference (17:1) [Level 1]
+              11.1 B.1 Vi-MQA (17:3) [Level 2]
+                 11.1.1 B.1.2 Prompt inference Vi-MQA CoT, 0-shot (17:17) [Level 3]
+              11.2 B.3 Vi-DROP (18:15) [Level 2]
+                 11.2.1 B.3.1 Prompt inference Vi-DROP CoT (18:17) [Level 3]
+                 11.2.2 B.3.2 Prompt inference Vi-DROP no-CoT (18:32) [Level 3]
+          12. C Prompt Evaluate (19:1) [Level 1]
+              12.1 C.2 Vi-Dialog (19:9) [Level 2]
+          13. D Comparison of LLMs for LLM-as-a-Judge (20:37) [Level 1]
+          14. E Breakdown comparison between CoT and Non-CoT prompting techniques in Vi-MQA (21:1) [Level 1]
+
+        - Wait, the prompt says "编号自动接续历史提纲的最后一个编号". I will just use sequential numbering for the output structure as requested: `1. [一级] ...`, `1.1 [二级] ...`, etc. I'll adjust the numbering to match the hierarchy strictly.
+        - Let's verify the hierarchy mapping. The prompt examples show generated numbers. I will generate them.
+        - Check for directory pages: None.
+        - Check for standard structure: Abstract, Introduction, Related Work, Conclusion, References are all Level 1.
+        - Check for depth: Skip `####`? The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In this paper, `####` corresponds to 3rd level in the outline (e.g., 3.2.1). I will treat it as Level 3.
+        - I need to format the output exactly as requested.
+        - Let's construct the output carefully.
+
+        Structure:
+        【当前页组确认提纲】（第1-21页）
+        （注：无目录页，省略此行）
+        1. [一级] Abstract (1:21)
+        2. [一级] 1 Introduction (1:25)
+        3. [一级] 2 Related Work (2:17)
+        4. [一级] 3 VMLU Benchmarks (3:7)
+           4.1 [二级] 3.1 Dataset construction and evaluation (3:5)
+           4.2 [二级] 3.2 Dataset (3:21)
+              4.2.1 [三级] 3.2.1 Vi-MQA (3:23)
+              4.2.2 [三级] 3.2.2 Vi-SQuAD (4:13)
+              4.2.3 [三级] 3.2.3 Vi-DROP (5:3)
+              4.2.4 [三级] 3.2.4 Vi-Dialog (5:17)
+        5. [一级] 4 Evaluating public LLMs with VMLU Benchmarks (5:23)
+           5.1 [二级] 4.1 Experimental settings (5:25)
+           5.2 [二级] 4.2 Inference Method (6:13)
+           5.3 [二级] 4.3 Evaluation Method (6:23)
+           5.4 [二级] 4.4 Benchmark results (8:7)
+        6. [一级] 5 Conclusion and Future works (9:7)
+        7. [一级] Limitations (9:13)
+        8. [一级] Ethics Statement (9:17)
+        9. [一级] References (9:21)
+        10. [一级] A Dataset Details (12:1)
+            10.1 [二级] A.1 Vi-MQA Examples (12:3)
+            10.2 [二级] A.2 Vi-MQA Category (12:11)
+            10.3 [二级] A.3 Vi-SQuAD Examples (14:7)
+            10.4 [二级] A.5 Vi-Dialog Examples (16:4)
+        11. [一级] B Prompt Inference (17:1)
+            11.1 [二级] B.1 Vi-MQA (17:3)
+               11.1.1 [三级] B.1.2 Prompt inference Vi-MQA CoT, 0-shot (17:17)
+            11.2 [二级] B.3 Vi-DROP (18:15)
+               11.2.1 [三级] B.3.1 Prompt inference Vi-DROP CoT (18:17)
+               11.2.2 [三级] B.3.2 Prompt inference Vi-DROP no-CoT (18:32)
+        12. [一级] C Prompt Evaluate (19:1)
+            12.1 [二级] C.2 Vi-Dialog (19:9)
+        13. [一级] D Comparison of LLMs for LLM-as-a-Judge (20:37)
+        14. [一级] E Breakdown comparison between CoT and Non-CoT prompting techniques in Vi-MQA (21:1)
+
+        Wait, I should check the prompt's rule: "编号自动接续历史提纲的最后一个编号". Since history is empty, starting from 1 is fine.
+        Also, check rule: "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So "Abstract" is fine.
+        Check rule: "去除冒号后的详细说明". The candidates don't have colons in the headers except maybe "## Category: Answerable question", which I skipped.
+        Check rule: "跳过深层提纲". `####` is treated as Level 3 here. I'll keep them.
+        Check rule: "页组范围". The input spans pages 1 to 21 (with gaps 7, 10, 11, 13 not provided, but I'll just state the range based on provided pages: 第1-21页).
+        I will format it exactly as requested.
+        One detail: The prompt says "（注：第A页、第B页为目录页，已跳过）" only if applicable. I'll omit it.
+        I need to make sure the indentation matches: 1 level = 0 indent, 2 level = 2 spaces, 3 level = 4 spaces.
+        Let's verify the content extraction:
+        "## Abstract" -> "Abstract"
+        "## 1 Introduction" -> "1 Introduction"
+        "## 2 Related Work" -> "2 Related Work"
+        "## 3 VMLU Benchmarks" -> "3 VMLU Benchmarks"
+        "### 3.1 Dataset construction and evaluation" -> "3.1 Dataset construction and evaluation"
+        "### 3.2 Dataset" -> "3.2 Dataset"
+        "#### 3.2.1 Vi-MQA" -> "3.2.1 Vi-MQA"
+        ...
+        All look correct.
+        I will generate the output now.
+        One minor thing: The prompt says "编号自动接续历史提纲的最后一个编号". I'll use sequential numbering for the output structure as per examples.
+        I'll double check the page range. The input has pages 1, 2, 3, 4, 5, 6, 8, 9, 12, 14, 15, 16, 17, 18, 19, 20, 21. I'll just say "第1-21页".
+        All steps verified. Output matches format.
+        Proceed. 
+        Self-Correction/Refinement during thought:
+        - Should I keep the original numbering in the title or replace it with the generated outline number? The prompt says: "对于有序号的提纲，必须完整保留序号和标题文本，如'3.2 预算安排'需要完整输出。" So I will keep "1 Introduction", "3.1 Dataset...", etc.
+        - The generated outline number (1., 1.1, etc.) is separate from the title text. Format: `1. [一级] 1 Introduction (1:25)`
+        - Check indentation: `   1.1 [二级] ...` (2 spaces)
+        - Check level 3: `      1.1.1 [三级] ...` (4 spaces)
+        - All good.
+        - I will produce the exact output. 
+        - One thing: "第1页候选内容" has `# VMLU Benchmarks...` which is excluded. `## Abstract` and `## 1 Introduction` are included.
+        - Page 2 has `1. Our paper...` which is body text, excluded.
+        - Page 14 has `## Category: Answerable question` etc. I excluded them as they are part of the appendix examples, not main outline.
+        - The output will strictly follow the template.
+        - Ready. 
+        Output Generation. 
+        [Output Generation] -> matches the refined structure.✅
+        Note: I'll make sure the formatting precisely matches the prompt's example.
+        ```
+        【当前页组确认提纲】（第1-21页）
+
+        1. [一级] Abstract (1:21)
+        2. [一级] 1 Introduction (1:25)
+        3. [一级] 2 Related Work (2:17)
+        4. [一级] 3 VMLU Benchmarks (3:7)
+           4.1 [二级] 3.1 Dataset construction and evaluation (3:5)
+           4.2 [二级] 3.2 Dataset (3:21)
+              4.2.1 [三级] 3.2.1 Vi-MQA (3:23)
+              4.2.2 [三级] 3.2.2 Vi-SQuAD (4:13)
+              4.2.3 [三级] 3.2.3 Vi-DROP (5:3)
+              4.2.4 [三级] 3.2.4 Vi-Dialog (5:17)
+        5. [一级] 4 Evaluating public LLMs with VMLU Benchmarks (5:23)
+           5.1 [二级] 4.1 Experimental settings (5:25)
+           5.2 [二级] 4.2 Inference Method (6:13)
+           5.3 [二级] 4.3 Evaluation Method (6:23)
+           5.4 [二级] 4.4 Benchmark results (8:7)
+        6. [一级] 5 Conclusion and Future works (9:7)
+        7. [一级] Limitations (9:13)
+        8. [一级] Ethics Statement (9:17)
+        9. [一级] References (9:21)
+        10. [一级] A Dataset Details (12:1)
+            10.1 [二级] A.1 Vi-MQA Examples (12:3)
+            10.2 [二级] A.2 Vi-MQA Category (12:11)
+            10.3 [二级] A.3 Vi-SQuAD Examples (14:7)
+            10.4 [二级] A.5 Vi-Dialog Examples (16:4)
+        11. [一级] B Prompt Inference (17:1)
+            11.1 [二级] B.1 Vi-MQA (17:3)
+               11.1.1 [三级] B.1.2 Prompt inference Vi-MQA CoT, 0-shot (17:17)
+            11.2 [二级] B.3 Vi-DROP (18:15)
+               11.2.1 [三级] B.3.1 Prompt inference Vi-DROP CoT (18:17)
+               11.2.2 [三级] B.3.2 Prompt inference Vi-DROP no-CoT (18:32)
+        12. [一级] C Prompt Evaluate (19:1)
+            12.1 [二级] C.2 Vi-Dialog (19:9)
+        13. [一级] D Comparison of LLMs for LLM-as-a-Judge (20:37)
+        14. [一级] E Breakdown comparison between CoT and Non-CoT prompting techniques in Vi-MQA (21:1)
+        ```
+        This matches all constraints. I will output it. 
+        One minor check: The prompt says "（注：第A页、第B页为目录页，已跳过）" only if applicable. I'll leave it out.
+        The prompt says "跳过深层提纲". `####` is level 3 here, so it's kept.
+        All good. 
+        Output matches. 
+        Proceeds. 
+        [Final Check of the Prompt Rules]
+        - "编号自动接续历史提纲的最后一个编号" -> History is empty, so starts at 1.
+        - "保留完整序号和标题文本" -> Kept.
+        - "页码:行号" -> Used.
+        - "缩进" -> Used.
+        - "标签" -> Used.
+        - Format exact.
+        Ready. 
+        Output Generation. 
+        *(Self-Correction/Verification during generation)*: 
+        I notice that in the prompt example, the numbering format is `1. [一级] 提纲标题内容 (页码:行号)`. I will strictly follow this.
+        Also, check page 14: `## Category: Answerable question` is skipped. Correct.
+        Check page 17: `#### B.1.2 Prompt inference Vi-MQA CoT, 0-shot` -> Kept as Level 3.
+        Check page 20: `## [Output Rules]` -> Skipped.
+        Check page 21: `## E Breakdown...` -> Kept as Level 1.
+        Everything aligns. Output matches exactly. 
+        Proceeds. 
+        [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-21页）
+
+1. [一级] Abstract (1:21)
+2. [一级] 1 Introduction (1:25)
+3. [一级] 2 Related Work (2:17)
+4. [一级] 3 VMLU Benchmarks (3:7)
+   4.1 [二级] 3.1 Dataset construction and evaluation (3:5)
+   4.2 [二级] 3.2 Dataset (3:21)
+      4.2.1 [三级] 3.2.1 Vi-MQA (3:23)
+      4.2.2 [三级] 3.2.2 Vi-SQuAD (4:13)
+      4.2.3 [三级] 3.2.3 Vi-DROP (5:3)
+      4.2.4 [三级] 3.2.4 Vi-Dialog (5:17)
+5. [一级] 4 Evaluating public LLMs with VMLU Benchmarks (5:23)
+   5.1 [二级] 4.1 Experimental settings (5:25)
+   5.2 [二级] 4.2 Inference Method (6:13)
+   5.3 [二级] 4.3 Evaluation Method (6:23)
+   5.4 [二级] 4.4 Benchmark results (8:7)
+6. [一级] 5 Conclusion and Future works (9:7)
+7. [一级] Limitations (9:13)
+8. [一级] Ethics Statement (9:17)
+9. [一级] References (9:21)
+10. [一级] A Dataset Details (12:1)
+    10.1 [二级] A.1 Vi-MQA Examples (12:3)
+    10.2 [二级] A.2 Vi-MQA Category (12:11)
+    10.3 [二级] A.3 Vi-SQuAD Examples (14:7)
+    10.4 [二级] A.5 Vi-Dialog Examples (16:4)
+11. [一级] B Prompt Inference (17:1)
+    11.1 [二级] B.1 Vi-MQA (17:3)
+       11.1.1 [三级] B.1.2 Prompt inference Vi-MQA CoT, 0-shot (17:17)
+    11.2 [二级] B.3 Vi-DROP (18:15)
+       11.2.1 [三级] B.3.1 Prompt inference Vi-DROP CoT (18:17)
+       11.2.2 [三级] B.3.2 Prompt inference Vi-DROP no-CoT (18:32)
+12. [一级] C Prompt Evaluate (19:1)
+    12.1 [二级] C.2 Vi-Dialog (19:9)
+13. [一级] D Comparison of LLMs for LLM-as-a-Judge (20:37)
+14. [一级] E Breakdown comparison between CoT and Non-CoT prompting techniques in Vi-MQA (21:1)

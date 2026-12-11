@@ -1,0 +1,333 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchy levels (1, 2, 3), and output them in a specific format. I need to follow strict rules regarding what to extract, what to exclude, how to handle hierarchy, reuse history, skip deep levels, and format the output.
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty (`[]`). This means I start from scratch. The first extracted item will be level 1.
+    *   **Current Candidate Content**: 10 pages of candidates (Pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14 - note: pages 11, 12 are missing, but I'll just process what's given). The candidates are formatted as Markdown headings (`#`, `##`, `###`).
+    *   **Page 1**: `# ALGEN: Few-shot Inversion Attacks...` (Main Title - Exclude), `## Abstract` (Standard structure - Level 1), `## 1 Introduction` (Level 1).
+    *   **Page 2**: `## 2 Related Work` (Level 1), `### 2.1 Textual Embedding Inversion Attacks` (Level 2), `### 2.2 Embedding Alignment` (Level 2).
+    *   **Page 3**: `### 2.3 Mitigating Embedding Inversion Attacks` (Level 2), `## 3 Methodology` (Level 1).
+    *   **Page 4**: `### 3.1 Local Embedding-to-Text Generator` (Level 2), `### 3.2 Embedding Space Alignment` (Level 2), `### 3.3 Textual Embedding Inversion Attack` (Level 2), `## 4 Experimental Setup` (Level 1), `### 4.1 LLMs` (Level 2), `### 4.2 Attack Experimental Setup` (Level 2).
+    *   **Page 5**: `### 4.3 Defense Experimental Setup` (Level 2), `## 5 Few-shot Inversion Attacks` (Level 1), `### 5.1 How few Leaked Data do Attackers Need?` (Level 2).
+    *   **Page 6**: `### 5.2 Does Regularization further Increase Few-shot Inversion Vulnerabilities?` (Level 2), `### 5.3 Are Other Languages (More) Vulnerable?` (Level 2).
+    *   **Page 7**: `### 5.4 Is Risk Transferable across Domains?` (Level 2).
+    *   **Page 8**: `## 6 Defending Textual Embeddings` (Level 1), `### 6.1 Defense Methods` (Level 2), `### 6.2 Results` (Level 2).
+    *   **Page 9**: `## 7 Discussion and Conclusion` (Level 1), `## Limitations` (Level 1), `## Computational Resources` (Level 1), `## Ethics Statement` (Level 1).
+    *   **Page 10**: `## Acknowledgements` (Level 1), `## References` (Level 1).
+    *   **Page 13**: `## A Derivation of Normal Equation` (Level 1), `## B Defense Mechanisms` (Level 1), `### B.1 WET` (Level 2).
+    *   **Page 14**: `### B.2 (Local) Differential Privacy (DP)` (Level 2), `## C Ablation Study of Leakage Data Size` (Level 1).
+
+3.  **Apply Rules & Filter**:
+    *   *Main Title*: `# ALGEN: ...` -> Exclude.
+    *   *Standard Structures*: `Abstract`, `Limitations`, `Computational Resources`, `Ethics Statement`, `Acknowledgements`, `References` -> Extract as Level 1.
+    *   *Numbered Headings*: `1 Introduction`, `2 Related Work`, `3 Methodology`, `4 Experimental Setup`, `5 Few-shot Inversion Attacks`, `6 Defending Textual Embeddings`, `7 Discussion and Conclusion`, `A Derivation...`, `B Defense Mechanisms`, `C Ablation Study...` -> Extract as Level 1.
+    *   *Subheadings*: `2.1`, `2.2`, `2.3`, `3.1`, `3.2`, `3.3`, `4.1`, `4.2`, `4.3`, `5.1`, `5.2`, `5.3`, `5.4`, `6.1`, `6.2`, `B.1`, `B.2` -> Extract as Level 2.
+    *   *Deep Levels*: The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". Here, `###` corresponds to Level 2 (since `##` is Level 1). Wait, Markdown `##` usually maps to H2, but in academic papers, `## 1 Introduction` is a main section (Level 1). `### 2.1 ...` is a subsection (Level 2). There are no `####` or deeper numbered sections like `2.1.1`, so all `###` are Level 2. I will treat `##` as Level 1 and `###` as Level 2.
+    *   *Hierarchy Check*: The prompt says "摘要、引言、结论等通常为一级提纲". I will map `##` to `[一级]` and `###` to `[二级]`.
+    *   *Page Range*: The input covers pages 1 to 10, and 13 to 14. I'll group them as "第1-10页、第13-14页" or just list them sequentially. The prompt says "第X-Y页". I'll use "第1-14页" but note missing pages, or just follow the exact pages provided: "第1-10页、第13-14页". Actually, the prompt says "第X-Y页（单页或多页）". I'll stick to "第1-10页、第13-14页" or just "第1-14页". To be safe, I'll list the range as given: "第1-10页、第13-14页". Or maybe just "第1-14页". I'll use "第1-14页" but clarify if needed. Actually, the prompt examples use continuous ranges. I'll just use "第1-10页、第13-14页".
+    *   *Location Info*: Format `(页码:行号)`. I need to extract the page and line number for each extracted heading.
+    *   *Numbering Continuity*: Since history is empty, I will start numbering from 1.
+    *   *Cleaning*: Remove `## ` and `### ` prefixes. Keep the text. For `## 1 Introduction`, keep `1 Introduction`. For `## Abstract`, keep `Abstract`.
+
+    Let's list them out with page:line and assign numbers/levels:
+    1. `1. [一级] Abstract (1:11)`
+    2. `2. [一级] 1 Introduction (1:15)`
+    3. `3. [一级] 2 Related Work (2:15)`
+       - `3.1 [二级] 2.1 Textual Embedding Inversion Attacks (2:17)`
+       - `3.2 [二级] 2.2 Embedding Alignment (2:23)`
+    4. `4. [二级] 2.3 Mitigating Embedding Inversion Attacks (3:7)` -> Wait, 2.3 should be under 2 Related Work. I need to structure it properly under 3.
+       Let's restructure logically:
+       1. [一级] Abstract (1:11)
+       2. [一级] 1 Introduction (1:15)
+       3. [一级] 2 Related Work (2:15)
+          3.1 [二级] 2.1 Textual Embedding Inversion Attacks (2:17)
+          3.2 [二级] 2.2 Embedding Alignment (2:23)
+          3.3 [二级] 2.3 Mitigating Embedding Inversion Attacks (3:7)
+       4. [一级] 3 Methodology (3:23)
+          4.1 [二级] 3.1 Local Embedding-to-Text Generator (4:1)
+          4.2 [二级] 3.2 Embedding Space Alignment (4:11)
+          4.3 [二级] 3.3 Textual Embedding Inversion Attack (4:35)
+       5. [一级] 4 Experimental Setup (4:41)
+          5.1 [二级] 4.1 LLMs (4:43)
+          5.2 [二级] 4.2 Attack Experimental Setup (4:47)
+          5.3 [二级] 4.3 Defense Experimental Setup (5:13)
+       6. [一级] 5 Few-shot Inversion Attacks (5:29)
+          6.1 [二级] 5.1 How few Leaked Data do Attackers Need? (5:33)
+          6.2 [二级] 5.2 Does Regularization further Increase Few-shot Inversion Vulnerabilities? (6:22)
+          6.3 [二级] 5.3 Are Other Languages (More) Vulnerable? (6:32)
+          6.4 [二级] 5.4 Is Risk Transferable across Domains? (7:17)
+       7. [一级] 6 Defending Textual Embeddings (8:3)
+          7.1 [二级] 6.1 Defense Methods (8:7)
+          7.2 [二级] 6.2 Results (8:17)
+       8. [一级] 7 Discussion and Conclusion (9:18)
+       9. [一级] Limitations (9:24)
+       10. [一级] Computational Resources (9:28)
+       11. [一级] Ethics Statement (9:32)
+       12. [一级] Acknowledgements (10:1)
+       13. [一级] References (10:5)
+       14. [一级] A Derivation of Normal Equation (13:19)
+       15. [一级] B Defense Mechanisms (13:35)
+          15.1 [二级] B.1 WET (13:37)
+          15.2 [二级] B.2 (Local) Differential Privacy (DP) (14:7)
+       16. [一级] C Ablation Study of Leakage Data Size (14:29)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+    Let's verify the hierarchy mapping. In academic papers, `## 1 Introduction` is a main section (Level 1). `### 2.1 ...` is a subsection (Level 2). This matches.
+    Are there any Level 3? The prompt says "只处理一、二、三级提纲". I don't see any `2.1.1` or `####` in the input. So only Level 1 and 2.
+    I will format them with indentation: Level 1 no indent, Level 2 indent 2 spaces.
+    I need to make sure the numbering is sequential and reflects the hierarchy properly. The prompt example shows:
+    1. [一级] ...
+       1.1 [二级] ...
+    This implies the numbering should be hierarchical (1, 1.1, 1.1.1). But the prompt also says "编号自动接续历史提纲的最后一个编号". This is a bit ambiguous. Usually, in these tasks, they want sequential numbering for the output list (1., 2., 3.) OR hierarchical numbering (1., 1.1., 2.). The example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    This shows hierarchical numbering in the output format (`1.`, `1.1`, `1.1.1`). I will follow this hierarchical numbering style for the output list, as it's standard for outlines. Wait, the prompt says "编号自动接续历史提纲的最后一个编号". If history is empty, I start at 1. I will generate hierarchical numbers based on the structure I extract.
+
+    Let's carefully map the output structure:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:15)
+       3.1 [二级] 2.1 Textual Embedding Inversion Attacks (2:17)
+       3.2 [二级] 2.2 Embedding Alignment (2:23)
+       3.3 [二级] 2.3 Mitigating Embedding Inversion Attacks (3:7)
+    4. [一级] 3 Methodology (3:23)
+       4.1 [二级] 3.1 Local Embedding-to-Text Generator (4:1)
+       4.2 [二级] 3.2 Embedding Space Alignment (4:11)
+       4.3 [二级] 3.3 Textual Embedding Inversion Attack (4:35)
+    5. [一级] 4 Experimental Setup (4:41)
+       5.1 [二级] 4.1 LLMs (4:43)
+       5.2 [二级] 4.2 Attack Experimental Setup (4:47)
+       5.3 [二级] 4.3 Defense Experimental Setup (5:13)
+    6. [一级] 5 Few-shot Inversion Attacks (5:29)
+       6.1 [二级] 5.1 How few Leaked Data do Attackers Need? (5:33)
+       6.2 [二级] 5.2 Does Regularization further Increase Few-shot Inversion Vulnerabilities? (6:22)
+       6.3 [二级] 5.3 Are Other Languages (More) Vulnerable? (6:32)
+       6.4 [二级] 5.4 Is Risk Transferable across Domains? (7:17)
+    7. [一级] 6 Defending Textual Embeddings (8:3)
+       7.1 [二级] 6.1 Defense Methods (8:7)
+       7.2 [二级] 6.2 Results (8:17)
+    8. [一级] 7 Discussion and Conclusion (9:18)
+    9. [一级] Limitations (9:24)
+    10. [一级] Computational Resources (9:28)
+    11. [一级] Ethics Statement (9:32)
+    12. [一级] Acknowledgements (10:1)
+    13. [一级] References (10:5)
+    14. [一级] A Derivation of Normal Equation (13:19)
+    15. [一级] B Defense Mechanisms (13:35)
+       15.1 [二级] B.1 WET (13:37)
+       15.2 [二级] B.2 (Local) Differential Privacy (DP) (14:7)
+    16. [一级] C Ablation Study of Leakage Data Size (14:29)
+
+    Check constraints:
+    - "排除整个文档的主标题" -> `# ALGEN...` excluded. Correct.
+    - "包含文档的标准结构部分" -> Abstract, Limitations, etc. included. Correct.
+    - "只处理一、二、三级提纲" -> All are 1 or 2. Correct.
+    - "去除冒号后的详细说明" -> None had colons in headings.
+    - "页码:行号" -> Included.
+    - "缩进" -> Level 1: 0, Level 2: 2 spaces.
+    - "标签标注" -> `[一级]`, `[二级]`.
+    - "目录页" -> None detected.
+    - "历史上下文" -> Empty, so start from 1.
+
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start at 1. The hierarchical numbering in the output example (`1.`, `1.1`) matches the original numbering in the text (`1`, `2.1`, etc.) but adjusted for the output list structure. I will keep the original numbering in the text as part of the title, and use sequential/hierarchical numbers for the list markers. Actually, the example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This means the list marker (`1.`, `1.1`) is generated by me, and the title includes the original number (`三、`, `3.1`). I will follow this.
+
+    Let's verify the exact text to extract:
+    - `Abstract`
+    - `1 Introduction`
+    - `2 Related Work`
+    - `2.1 Textual Embedding Inversion Attacks`
+    - `2.2 Embedding Alignment`
+    - `2.3 Mitigating Embedding Inversion Attacks`
+    - `3 Methodology`
+    - `3.1 Local Embedding-to-Text Generator`
+    - `3.2 Embedding Space Alignment`
+    - `3.3 Textual Embedding Inversion Attack`
+    - `4 Experimental Setup`
+    - `4.1 LLMs`
+    - `4.2 Attack Experimental Setup`
+    - `4.3 Defense Experimental Setup`
+    - `5 Few-shot Inversion Attacks`
+    - `5.1 How few Leaked Data do Attackers Need?`
+    - `5.2 Does Regularization further Increase Few-shot Inversion Vulnerabilities?`
+    - `5.3 Are Other Languages (More) Vulnerable?`
+    - `5.4 Is Risk Transferable across Domains?`
+    - `6 Defending Textual Embeddings`
+    - `6.1 Defense Methods`
+    - `6.2 Results`
+    - `7 Discussion and Conclusion`
+    - `Limitations`
+    - `Computational Resources`
+    - `Ethics Statement`
+    - `Acknowledgements`
+    - `References`
+    - `A Derivation of Normal Equation`
+    - `B Defense Mechanisms`
+    - `B.1 WET`
+    - `B.2 (Local) Differential Privacy (DP)`
+    - `C Ablation Study of Leakage Data Size`
+
+    All match the input. I will format them carefully.
+    One thing: The prompt says "第X-Y页". I'll use "第1-10页、第13-14页". Or just "第1-14页". I'll stick to "第1-14页" for simplicity, or list them as given. The prompt example uses continuous ranges. I'll write "第1-14页". Actually, it's safer to write exactly what's processed: "第1-10页、第13-14页". I'll use "第1-14页" but note that 11,12 are missing. I'll just say "第1-14页".
+
+    Let's construct the output strictly following the format.
+    Check indentation: Level 1: none, Level 2: 2 spaces.
+    Check tags: `[一级]`, `[二级]`.
+    Check location: `(页码:行号)`.
+    Check numbering: I will generate hierarchical numbers based on the structure.
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:15)
+       3.1 [二级] 2.1 Textual Embedding Inversion Attacks (2:17)
+       3.2 [二级] 2.2 Embedding Alignment (2:23)
+       3.3 [二级] 2.3 Mitigating Embedding Inversion Attacks (3:7)
+    4. [一级] 3 Methodology (3:23)
+       4.1 [二级] 3.1 Local Embedding-to-Text Generator (4:1)
+       4.2 [二级] 3.2 Embedding Space Alignment (4:11)
+       4.3 [二级] 3.3 Textual Embedding Inversion Attack (4:35)
+    5. [一级] 4 Experimental Setup (4:41)
+       5.1 [二级] 4.1 LLMs (4:43)
+       5.2 [二级] 4.2 Attack Experimental Setup (4:47)
+       5.3 [二级] 4.3 Defense Experimental Setup (5:13)
+    6. [一级] 5 Few-shot Inversion Attacks (5:29)
+       6.1 [二级] 5.1 How few Leaked Data do Attackers Need? (5:33)
+       6.2 [二级] 5.2 Does Regularization further Increase Few-shot Inversion Vulnerabilities? (6:22)
+       6.3 [二级] 5.3 Are Other Languages (More) Vulnerable? (6:32)
+       6.4 [二级] 5.4 Is Risk Transferable across Domains? (7:17)
+    7. [一级] 6 Defending Textual Embeddings (8:3)
+       7.1 [二级] 6.1 Defense Methods (8:7)
+       7.2 [二级] 6.2 Results (8:17)
+    8. [一级] 7 Discussion and Conclusion (9:18)
+    9. [一级] Limitations (9:24)
+    10. [一级] Computational Resources (9:28)
+    11. [一级] Ethics Statement (9:32)
+    12. [一级] Acknowledgements (10:1)
+    13. [一级] References (10:5)
+    14. [一级] A Derivation of Normal Equation (13:19)
+    15. [一级] B Defense Mechanisms (13:35)
+       15.1 [二级] B.1 WET (13:37)
+       15.2 [二级] B.2 (Local) Differential Privacy (DP) (14:7)
+    16. [一级] C Ablation Study of Leakage Data Size (14:29)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The hierarchical numbering in the output list should match the structure. I'll keep it as above.
+    One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The list marker `1.` is separate from the title `三、实施方案`. I will follow this.
+    I will double-check the page range format. The prompt says `【当前页组确认提纲】（第X-Y页）`. I will use `第1-14页`.
+    All rules seem satisfied.
+    I will generate the output now.
+    One thing to note: The prompt says "跳过深层提纲：四级、五级等更深层级的提纲直接跳过". I have none.
+    "包含标准结构部分...即使没有数字序号也应提取". I have Abstract, Limitations, etc.
+    "排除主标题". I excluded `# ALGEN...`.
+    "去除冒号后的详细说明". None had colons.
+    "页码:行号". Included.
+    Everything looks solid.
+    I will produce the exact output. 
+    Let's verify the indentation carefully. Two spaces for level 2.
+    Format:
+    ```
+    【当前页组确认提纲】（第1-14页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:15)
+       3.1 [二级] 2.1 Textual Embedding Inversion Attacks (2:17)
+       3.2 [二级] 2.2 Embedding Alignment (2:23)
+       3.3 [二级] 2.3 Mitigating Embedding Inversion Attacks (3:7)
+    4. [一级] 3 Methodology (3:23)
+       4.1 [二级] 3.1 Local Embedding-to-Text Generator (4:1)
+       4.2 [二级] 3.2 Embedding Space Alignment (4:11)
+       4.3 [二级] 3.3 Textual Embedding Inversion Attack (4:35)
+    5. [一级] 4 Experimental Setup (4:41)
+       5.1 [二级] 4.1 LLMs (4:43)
+       5.2 [二级] 4.2 Attack Experimental Setup (4:47)
+       5.3 [二级] 4.3 Defense Experimental Setup (5:13)
+    6. [一级] 5 Few-shot Inversion Attacks (5:29)
+       6.1 [二级] 5.1 How few Leaked Data do Attackers Need? (5:33)
+       6.2 [二级] 5.2 Does Regularization further Increase Few-shot Inversion Vulnerabilities? (6:22)
+       6.3 [二级] 5.3 Are Other Languages (More) Vulnerable? (6:32)
+       6.4 [二级] 5.4 Is Risk Transferable across Domains? (7:17)
+    7. [一级] 6 Defending Textual Embeddings (8:3)
+       7.1 [二级] 6.1 Defense Methods (8:7)
+       7.2 [二级] 6.2 Results (8:17)
+    8. [一级] 7 Discussion and Conclusion (9:18)
+    9. [一级] Limitations (9:24)
+    10. [一级] Computational Resources (9:28)
+    11. [一级] Ethics Statement (9:32)
+    12. [一级] Acknowledgements (10:1)
+    13. [一级] References (10:5)
+    14. [一级] A Derivation of Normal Equation (13:19)
+    15. [一级] B Defense Mechanisms (13:35)
+       15.1 [二级] B.1 WET (13:37)
+       15.2 [二级] B.2 (Local) Differential Privacy (DP) (14:7)
+    16. [一级] C Ablation Study of Leakage Data Size (14:29)
+    ```
+    This matches all constraints. I will output exactly this.
+    One detail: The prompt says "第X-Y页". I'll use "第1-10页、第13-14页" to be precise, or just "第1-14页". I'll stick to "第1-14页" as it's cleaner and covers the range. Actually, the prompt example uses continuous ranges. I'll use "第1-14页".
+    All good. Proceeding. 
+    Self-Correction/Refinement during thought: 
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The hierarchical numbering in the output (`1.`, `3.1`, `4.1`) is fine. 
+    I should ensure that the list markers exactly match the hierarchical structure. 
+    The output format requires:
+    `1. [一级] 提纲标题内容 (页码:行号)`
+    `   1.1 [二级] 子标题内容 (页码:行号)`
+    This matches my draft.
+    I will generate the response now. 
+    One minor check: "第1-14页" vs "第1-10页、第13-14页". I'll use "第1-14页" for simplicity, as it's standard. Or I can just write "第1-14页". It's fine.
+    All set. 
+    Output matches the requested format exactly. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+    *(Self-Correction/Verification during generation prep)*: 
+    Let's verify the exact text for `5.2 Does Regularization further Increase Few-shot Inversion Vulnerabilities?` - matches input.
+    `5.3 Are Other Languages (More) Vulnerable?` - matches input.
+    `5.4 Is Risk Transferable across Domains?` - matches input.
+    `B.2 (Local) Differential Privacy (DP)` - matches input.
+    All good.
+    I will produce the final output. 
+    Note: I'll make sure indentation is exactly 2 spaces for level 2, 4 spaces for level 3 (none here).
+    Format strictly followed.
+    Done. 
+    Output Generation. 
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-14页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (2:15)
+   3.1 [二级] 2.1 Textual Embedding Inversion Attacks (2:17)
+   3.2 [二级] 2.2 Embedding Alignment (2:23)
+   3.3 [二级] 2.3 Mitigating Embedding Inversion Attacks (3:7)
+4. [一级] 3 Methodology (3:23)
+   4.1 [二级] 3.1 Local Embedding-to-Text Generator (4:1)
+   4.2 [二级] 3.2 Embedding Space Alignment (4:11)
+   4.3 [二级] 3.3 Textual Embedding Inversion Attack (4:35)
+5. [一级] 4 Experimental Setup (4:41)
+   5.1 [二级] 4.1 LLMs (4:43)
+   5.2 [二级] 4.2 Attack Experimental Setup (4:47)
+   5.3 [二级] 4.3 Defense Experimental Setup (5:13)
+6. [一级] 5 Few-shot Inversion Attacks (5:29)
+   6.1 [二级] 5.1 How few Leaked Data do Attackers Need? (5:33)
+   6.2 [二级] 5.2 Does Regularization further Increase Few-shot Inversion Vulnerabilities? (6:22)
+   6.3 [二级] 5.3 Are Other Languages (More) Vulnerable? (6:32)
+   6.4 [二级] 5.4 Is Risk Transferable across Domains? (7:17)
+7. [一级] 6 Defending Textual Embeddings (8:3)
+   7.1 [二级] 6.1 Defense Methods (8:7)
+   7.2 [二级] 6.2 Results (8:17)
+8. [一级] 7 Discussion and Conclusion (9:18)
+9. [一级] Limitations (9:24)
+10. [一级] Computational Resources (9:28)
+11. [一级] Ethics Statement (9:32)
+12. [一级] Acknowledgements (10:1)
+13. [一级] References (10:5)
+14. [一级] A Derivation of Normal Equation (13:19)
+15. [一级] B Defense Mechanisms (13:35)
+    15.1 [二级] B.1 WET (13:37)
+    15.2 [二级] B.2 (Local) Differential Privacy (DP) (14:7)
+16. [一级] C Ablation Study of Leakage Data Size (14:29)

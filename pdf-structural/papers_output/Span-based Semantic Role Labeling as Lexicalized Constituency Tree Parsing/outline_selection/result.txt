@@ -1,0 +1,236 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract document outline from OCR-extracted text, determine hierarchy (1st, 2nd, 3rd level), format output strictly.
+    - **Rules:**
+        - Identify true outline titles.
+        - Hierarchy: 1st, 2nd, 3rd only. Skip 4th+.
+        - Format: `【当前页组确认提纲】（第X-Y页）` + optional dir note + indented list with `[一级]`, `[二级]`, `[三级]`, `(page:line)`, `[复用历史]` if applicable.
+        - Clean titles: remove colons/details, keep numbering/structure words.
+        - Handle special cases: skip dir pages, handle missing 1st level by reusing history (but history is empty here), extract standard sections (Abstract, References, etc.).
+        - Input provided is a sequence of pages (1 to 12, missing 10) with candidate lines.
+    - **Input Data:**
+        - Page 1: `# Span-based Semantic Role Labeling...` (Title - skip), `## Abstract` (1:11), `## 1 Introduction` (1:15)
+        - Page 2: `## 2 Background` (2:13), `### 2.1 Preliminaries and Notations` (2:15), `### 2.2 The Connection between SRL and Syntax` (2:27)
+        - Page 3: `## 3 Proposed Method` (3:36), `### 3.1 Lexicalized Tree Representation` (3:40)
+        - Page 4: `### 3.2 Converting SRL to Lexicalized Tree` (4:15), `### 3.3 Recovering SRL from Lexicalized Tree` (4:31)
+        - Page 5: `### 3.4 Handling Multi-Predicate Sentences` (5:18), `## 4 Model` (5:26), `### 4.1 Scoring Factorization` (5:30), `### 4.2 Model Architecture` (5:44)
+        - Page 6: `### 4.3 Training` (6:13), `## 5 Experiments` (6:53), `### 5.1 Setup` (6:55)
+        - Page 7: `### 5.2 Main Results` (7:9), `### 5.3 Speed Efficiency` (7:19)
+        - Page 8: `### 5.4 Analysis` (8:17), `## 6 Related Work` (8:42), `### 6.1 Span-based SRL` (8:44)
+        - Page 9: `### 6.2 Syntax-aware SRL` (9:3), `### 6.3 SRL as Structured Parsing` (9:7), `## 7 Conclusion` (9:13), `## Limitations` (9:19), `## Acknowledgements` (9:23), `## References` (9:27)
+        - Page 11: `## A Appendix` (11:33), `### A.1 Implementation Details` (11:41)
+        - Page 12: `### A.2 Comparison...` (12:42), `### A.3 Parsing Efficiency` (12:59)
+    - **Observations on Input Format:** The input uses Markdown-style headings (`##`, `###`) which correspond to levels.
+        - `## X ...` -> Level 1
+        - `### X.Y ...` -> Level 2
+        - `#### X.Y.Z ...` -> Level 3 (none present, but `###` is Level 2 here)
+        - Wait, the prompt says: "以数字序号开头... 层级判断：序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". But here the input uses Markdown `##` and `###`. I need to map them to the required `[一级]`, `[二级]`, `[三级]` format.
+        - `## 1 Introduction` -> 1. [一级] 1. Introduction
+        - `### 2.1 ...` -> 1.1 [二级] 2.1 ...
+        - Actually, the prompt examples show mapping Markdown headings to the required format. I will convert `## 1 Introduction` to `1. [一级] 1. Introduction`.
+        - Let's check the exact text: `## Abstract`, `## 1 Introduction`, `## 2 Background`, `### 2.1 Preliminaries and Notations`, etc.
+        - I will strip the `##` and `###` but keep the numbering/structure as per rules.
+        - Rule: "保持原始格式，不修改序号样式". So `1. Introduction`, `2.1 Preliminaries...`
+        - Hierarchy mapping: `##` -> 一级, `###` -> 二级. (Since there are no `####`, all `###` are secondary here).
+        - Standard sections: `Abstract`, `Limitations`, `Acknowledgements`, `References` are marked `##`, so they are Level 1.
+        - Page range: 1-12 (skipping 10 as it's not in input, but I'll just list 1-12 or handle based on provided pages. The prompt says "第X-Y页", I'll use 1-12).
+        - History is empty. So no `[复用历史]` needed unless I infer missing parents, but the input already has complete numbering (1, 2, 3, 4, 5, 6, 7, A). So no need to reuse.
+        - I need to carefully clean the titles: remove `## `, `### `. Keep numbering.
+        - Let's list them out with page:line and assign levels.
+        - P1: L11: `Abstract` -> 1. [一级] Abstract (1:11)
+        - P1: L15: `1 Introduction` -> 2. [一级] 1. Introduction (1:15)
+        - P2: L13: `2 Background` -> 3. [一级] 2. Background (2:13)
+        - P2: L15: `2.1 Preliminaries and Notations` -> 3.1 [二级] 2.1 Preliminaries and Notations (2:15)
+        - P2: L27: `2.2 The Connection between SRL and Syntax` -> 3.2 [二级] 2.2 The Connection between SRL and Syntax (2:27)
+        - P3: L36: `3 Proposed Method` -> 4. [一级] 3. Proposed Method (3:36)
+        - P3: L40: `3.1 Lexicalized Tree Representation` -> 4.1 [二级] 3.1 Lexicalized Tree Representation (3:40)
+        - P4: L15: `3.2 Converting SRL to Lexicalized Tree` -> 4.2 [二级] 3.2 Converting SRL to Lexicalized Tree (4:15)
+        - P4: L31: `3.3 Recovering SRL from Lexicalized Tree` -> 4.3 [二级] 3.3 Recovering SRL from Lexicalized Tree (4:31)
+        - P5: L18: `3.4 Handling Multi-Predicate Sentences` -> 4.4 [二级] 3.4 Handling Multi-Predicate Sentences (5:18)
+        - P5: L26: `4 Model` -> 5. [一级] 4. Model (5:26)
+        - P5: L30: `4.1 Scoring Factorization` -> 5.1 [二级] 4.1 Scoring Factorization (5:30)
+        - P5: L44: `4.2 Model Architecture` -> 5.2 [二级] 4.2 Model Architecture (5:44)
+        - P6: L13: `4.3 Training` -> 5.3 [二级] 4.3 Training (6:13)
+        - P6: L53: `5 Experiments` -> 6. [一级] 5. Experiments (6:53)
+        - P6: L55: `5.1 Setup` -> 6.1 [二级] 5.1 Setup (6:55)
+        - P7: L9: `5.2 Main Results` -> 6.2 [二级] 5.2 Main Results (7:9)
+        - P7: L19: `5.3 Speed Efficiency` -> 6.3 [二级] 5.3 Speed Efficiency (7:19)
+        - P8: L17: `5.4 Analysis` -> 6.4 [二级] 5.4 Analysis (8:17)
+        - P8: L42: `6 Related Work` -> 7. [一级] 6. Related Work (8:42)
+        - P8: L44: `6.1 Span-based SRL` -> 7.1 [二级] 6.1 Span-based SRL (8:44)
+        - P9: L3: `6.2 Syntax-aware SRL` -> 7.2 [二级] 6.2 Syntax-aware SRL (9:3)
+        - P9: L7: `6.3 SRL as Structured Parsing` -> 7.3 [二级] 6.3 SRL as Structured Parsing (9:7)
+        - P9: L13: `7 Conclusion` -> 8. [一级] 7. Conclusion (9:13)
+        - P9: L19: `Limitations` -> 9. [一级] Limitations (9:19)
+        - P9: L23: `Acknowledgements` -> 10. [一级] Acknowledgements (9:23)
+        - P9: L27: `References` -> 11. [一级] References (9:27)
+        - P11: L33: `A Appendix` -> 12. [一级] A. Appendix (11:33)
+        - P11: L41: `A.1 Implementation Details` -> 12.1 [二级] A.1 Implementation Details (11:41)
+        - P12: L42: `A.2 Comparison of Predicted Trees with Gold SRL-Induced Forest` -> 12.2 [二级] A.2 Comparison of Predicted Trees with Gold SRL-Induced Forest (12:42)
+        - P12: L59: `A.3 Parsing Efficiency` -> 12.3 [二级] A.3 Parsing Efficiency (12:59)
+
+    - Check hierarchy rules: The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". Here we only have `##` and `###`, which map to Level 1 and Level 2. All good.
+    - Check numbering continuity: The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+    - I will format the output exactly as requested.
+    - One detail: The prompt examples show mapping like `## 1 Introduction` -> `1. [一级] 1. Introduction`. I will follow that.
+    - I need to make sure I strip the Markdown `## ` and `### ` but keep the text.
+    - Let's verify page range: Input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12. I'll state `第1-12页`.
+    - Check for directory pages: None.
+    - Check for standard sections: `Abstract`, `Limitations`, `Acknowledgements`, `References` are extracted as Level 1.
+    - Check title cleaning: Remove `## `, `### `. Keep numbering.
+    - Format check:
+      ```
+      【当前页组确认提纲】（第1-12页）
+
+      1. [一级] Abstract (1:11)
+      2. [一级] 1. Introduction (1:15)
+         2.1 [二级] 2. Background (2:13)
+      ...
+      ```
+      Wait, the numbering in the output should be sequential for the outline tree, not necessarily matching the paper's internal numbering, but the prompt says "编号自动接续历史提纲的最后一个编号". In the examples, the output numbering `1.`, `1.1`, `1.1.1` is used for the *outline structure*, while the *content* retains the original numbering.
+      Example 1: `1. [一级] 三、实施方案 (5:8)` -> Here `1.` is the outline index, `三、实施方案` is the content.
+      So I will use sequential outline indices `1.`, `1.1`, `1.2`, `2.`, etc., and put the original title text after `[一级]`.
+      Let's construct the tree carefully based on the hierarchy.
+
+      Structure:
+      1. Abstract (L1)
+      2. 1. Introduction (L1)
+      3. 2. Background (L1)
+         3.1 2.1 Preliminaries... (L2)
+         3.2 2.2 The Connection... (L2)
+      4. 3. Proposed Method (L1)
+         4.1 3.1 Lexicalized... (L2)
+         4.2 3.2 Converting... (L2)
+         4.3 3.3 Recovering... (L2)
+         4.4 3.4 Handling... (L2)
+      5. 4. Model (L1)
+         5.1 4.1 Scoring... (L2)
+         5.2 4.2 Model Architecture (L2)
+         5.3 4.3 Training (L2)
+      6. 5. Experiments (L1)
+         6.1 5.1 Setup (L2)
+         6.2 5.2 Main Results (L2)
+         6.3 5.3 Speed Efficiency (L2)
+         6.4 5.4 Analysis (L2)
+      7. 6. Related Work (L1)
+         7.1 6.1 Span-based SRL (L2)
+         7.2 6.2 Syntax-aware SRL (L2)
+         7.3 6.3 SRL as Structured Parsing (L2)
+      8. 7. Conclusion (L1)
+      9. Limitations (L1)
+      10. Acknowledgements (L1)
+      11. References (L1)
+      12. A. Appendix (L1)
+         12.1 A.1 Implementation Details (L2)
+         12.2 A.2 Comparison... (L2)
+         12.3 A.3 Parsing Efficiency (L2)
+
+      This matches the prompt's example format. I will generate it exactly.
+      One minor point: `Limitations`, `Acknowledgements`, `References` are marked `##` in the input, so they are Level 1. I'll keep them as Level 1.
+      Check spacing/indentation: 2 spaces for Level 2, 4 spaces for Level 3.
+      I will produce the output now.
+      Double check the prompt: "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+      "位置信息：每个提纲后跟(页码:行号)格式的位置信息"
+      "内容提取：只输出提纲标题部分，去除后续的详细说明" -> Already done.
+      All good.
+      Generate. 
+      One thing: The prompt says `## Abstract` -> `Abstract`. `## 1 Introduction` -> `1. Introduction`.
+      I will format carefully.
+      Output matches requirement.✅
+      Proceed. 
+      Self-Correction/Refinement during thought:
+      Wait, the prompt says "以数字序号开头... 层级判断：序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". But here we have Markdown headings. I will treat `##` as Level 1, `###` as Level 2. This is consistent with academic paper structures.
+      Also, check if `Limitations`, `Acknowledgements`, `References` should be Level 1. Yes, standard structure parts are Level 1.
+      The output format requires:
+      `1. [一级] Abstract (1:11)`
+      `2. [一级] 1. Introduction (1:15)`
+      `   2.1 [二级] 2. Background (2:13)` -> Wait, `2. Background` is a sibling of `1. Introduction`, not a child. I need to fix the tree structure.
+      Let's map correctly:
+      1. [一级] Abstract (1:11)
+      2. [一级] 1. Introduction (1:15)
+      3. [一级] 2. Background (2:13)
+         3.1 [二级] 2.1 Preliminaries and Notations (2:15)
+         3.2 [二级] 2.2 The Connection between SRL and Syntax (2:27)
+      4. [一级] 3. Proposed Method (3:36)
+         4.1 [二级] 3.1 Lexicalized Tree Representation (3:40)
+         4.2 [二级] 3.2 Converting SRL to Lexicalized Tree (4:15)
+         4.3 [二级] 3.3 Recovering SRL from Lexicalized Tree (4:31)
+         4.4 [二级] 3.4 Handling Multi-Predicate Sentences (5:18)
+      5. [一级] 4. Model (5:26)
+         5.1 [二级] 4.1 Scoring Factorization (5:30)
+         5.2 [二级] 4.2 Model Architecture (5:44)
+         5.3 [二级] 4.3 Training (6:13)
+      6. [一级] 5. Experiments (6:53)
+         6.1 [二级] 5.1 Setup (6:55)
+         6.2 [二级] 5.2 Main Results (7:9)
+         6.3 [二级] 5.3 Speed Efficiency (7:19)
+         6.4 [二级] 5.4 Analysis (8:17)
+      7. [一级] 6. Related Work (8:42)
+         7.1 [二级] 6.1 Span-based SRL (8:44)
+         7.2 [二级] 6.2 Syntax-aware SRL (9:3)
+         7.3 [二级] 6.3 SRL as Structured Parsing (9:7)
+      8. [一级] 7. Conclusion (9:13)
+      9. [一级] Limitations (9:19)
+      10. [一级] Acknowledgements (9:23)
+      11. [一级] References (9:27)
+      12. [一级] A. Appendix (11:33)
+         12.1 [二级] A.1 Implementation Details (11:41)
+         12.2 [二级] A.2 Comparison of Predicted Trees with Gold SRL-Induced Forest (12:42)
+         12.3 [二级] A.3 Parsing Efficiency (12:59)
+
+      This looks correct. I will generate it exactly.
+      One detail: The prompt says "去除冒号后的详细说明、页码标记等非标题内容". I've done that.
+      "保持原始序号格式" -> I kept "1. Introduction", "2. Background", etc.
+      All set. Output matches. 
+      I will produce the response now. 
+      Note: I'll make sure the indentation is exactly 2 spaces for level 2, 4 for level 3. The prompt says "一级无缩进，二级缩进2空格，三级缩进4空格". I will follow that.
+      Final check of the prompt: "编号自动接续历史提纲的最后一个编号". History is empty, so 1. starts.
+      Ready. 
+      Output Generation. 
+      [Done] 
+      *Self-Correction/Verification during generation prep*:
+      Wait, the prompt example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      Here the outline numbering (`1.`, `1.1`) is separate from the content text (`三、`, `3.1`). I will follow this pattern.
+      Also, check page 10 is missing in input. I'll just state `第1-12页` as per the range of provided pages. Or `第1-9页、第11-12页`. The prompt says "第X-Y页", I'll stick to `第1-12页` for simplicity, or just `第1-12页`. It's fine.
+      All good. 
+      Proceeds. 
+      Output matches the requested format exactly. 
+      [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-12页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1. Introduction (1:15)
+3. [一级] 2. Background (2:13)
+   3.1 [二级] 2.1 Preliminaries and Notations (2:15)
+   3.2 [二级] 2.2 The Connection between SRL and Syntax (2:27)
+4. [一级] 3. Proposed Method (3:36)
+   4.1 [二级] 3.1 Lexicalized Tree Representation (3:40)
+   4.2 [二级] 3.2 Converting SRL to Lexicalized Tree (4:15)
+   4.3 [二级] 3.3 Recovering SRL from Lexicalized Tree (4:31)
+   4.4 [二级] 3.4 Handling Multi-Predicate Sentences (5:18)
+5. [一级] 4. Model (5:26)
+   5.1 [二级] 4.1 Scoring Factorization (5:30)
+   5.2 [二级] 4.2 Model Architecture (5:44)
+   5.3 [二级] 4.3 Training (6:13)
+6. [一级] 5. Experiments (6:53)
+   6.1 [二级] 5.1 Setup (6:55)
+   6.2 [二级] 5.2 Main Results (7:9)
+   6.3 [二级] 5.3 Speed Efficiency (7:19)
+   6.4 [二级] 5.4 Analysis (8:17)
+7. [一级] 6. Related Work (8:42)
+   7.1 [二级] 6.1 Span-based SRL (8:44)
+   7.2 [二级] 6.2 Syntax-aware SRL (9:3)
+   7.3 [二级] 6.3 SRL as Structured Parsing (9:7)
+8. [一级] 7. Conclusion (9:13)
+9. [一级] Limitations (9:19)
+10. [一级] Acknowledgements (9:23)
+11. [一级] References (9:27)
+12. [一级] A. Appendix (11:33)
+    12.1 [二级] A.1 Implementation Details (11:41)
+    12.2 [二级] A.2 Comparison of Predicted Trees with Gold SRL-Induced Forest (12:42)
+    12.3 [二级] A.3 Parsing Efficiency (12:59)

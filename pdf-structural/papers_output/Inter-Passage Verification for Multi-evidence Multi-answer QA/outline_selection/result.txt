@@ -1,0 +1,390 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules about what counts as an outline, how to handle hierarchy, skip directories, skip deep levels (4+), exclude main titles, include standard sections (Abstract, Conclusion, etc.), and reuse historical context if needed.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). So I start from scratch. Numbering will begin at 1.
+    - **Candidate Content**: Provided as a table for pages 1 to 19 (with gaps like 10, 11, 12, 20). I need to process each page, identify outline candidates, filter them, determine hierarchy, and format the output.
+    - **Page 1**:
+      - 1:1 `# Inter-Passage Verification for Multi-evidence Multi-answer QA` -> Main title. Exclude.
+      - 1:9 `## Abstract` -> Standard section. Level 1.
+      - 1:13 `## 1 Introduction` -> Level 1.
+    - **Page 2**:
+      - 2:9 `## 2 Background: Multi-Answer QA` -> Level 1.
+      - 2:15 `## 3 Method` -> Level 1.
+    - **Page 3**:
+      - 3:9 `IPV pipeline.` -> Not an outline (just text).
+      - 3:13 `### 3.1 Retrieval-Augmented Independent Reading` -> Level 2.
+    - **Page 4**:
+      - 4:1 `### 3.2 Verification Question Generation` -> Level 2.
+      - 4:7 `### 3.3 Evidence Gathering` -> Level 2.
+      - 4:13 `### 3.4 Answer Verification` -> Level 2.
+      - 4:17 `## 4 Experiments` -> Level 1.
+      - 4:19 `### 4.1 Datasets` -> Level 2.
+      - 4:27 `### 4.2 Baselines` -> Level 2.
+    - **Page 5**:
+      - 5:15 `### 4.3 Experiment Settings` -> Level 2.
+    - **Page 6**:
+      - 6:1 `### 4.4 Main Results` -> Level 2.
+      - 6:25 `### 4.5 Ablation Studies` -> Level 2.
+    - **Page 7**:
+      - 7:25 `## 5 Error Analysis` -> Level 1.
+    - **Page 8**:
+      - 8:9 `## 6 Related Works` -> Level 1.
+      - 8:11 `### 6.1 Multi-answer QA` -> Level 2.
+      - 8:17 `### 6.2 Retrieval Augmented Generation (RAG)` -> Level 2.
+      - 8:21 `### 6.3 LLM for Fact Verification` -> Level 2.
+    - **Page 9**:
+      - 9:3 `## 7 Conclusion` -> Level 1.
+      - 9:7 `## Limitations` -> Level 1.
+      - 9:11 `## Acknowledgements` -> Level 1.
+      - 9:15 `## References` -> Level 1.
+    - **Page 10**:
+      - 10:3 `2024. The faiss library...` -> Reference text, not outline. Skip.
+    - **Page 13**:
+      - 13:1 `## A Appendix` -> Level 1 (Appendix is standard).
+      - 13:3 `### A.1 Retrieval Performance` -> Level 2.
+      - 13:7 `### A.2 Examples for error analysis` -> Level 2.
+      - 13:29 `### A.3 Dataset statistics` -> Level 2.
+      - 13:33 `### A.4 Prompt Templates` -> Level 2.
+    - **Page 14**:
+      - 14:9 `### A.5 Discussion on LLM-as-a-Judge for Evaluation` -> Level 2.
+    - **Page 15**:
+      - 15:19 `### A.6 Computational Resources` -> Level 2.
+      - 15:23 `### A.7 Inference Latency Analysis` -> Level 2.
+    - **Page 16**:
+      - 16:15 `### A.8 Model Details` -> Level 2.
+      - 16:19-29: List of models/links. Not outlines. Skip.
+    - **Page 17**:
+      - 17:1-29: Text snippets, prompts. Not outlines.
+      - 17:31 `## Verification Question Generation (QAMPARI)` -> Wait, this looks like a section heading in the appendix or body? It's `## ...`, so Level 1. But it's actually a subsection of Appendix A or a new section? The prompt says `## Verification Question Generation (QAMPARI)`. I'll treat it as Level 1.
+    - **Page 18**:
+      - 18:31 `## Verification Question Generation (RoMQA)` -> Level 1.
+    - **Page 19**:
+      - 19:19 `## Verification` -> Level 1.
+
+    Let's carefully check the hierarchy rules. Markdown `#` is usually Level 1, `##` is Level 2, `###` is Level 3. But the prompt says:
+    - `## Abstract` -> Standard structure, Level 1.
+    - `## 1 Introduction` -> Level 1.
+    - `## 2 Background...` -> Level 1.
+    - `### 3.1 ...` -> Level 2.
+    This matches standard academic paper structure where main sections are Level 1, subsections are Level 2, sub-subsections are Level 3.
+    Wait, the prompt says "只处理一、二、三级提纲，跳过更深层级". I will map `##` to [一级] and `###` to [二级] or [三级] based on context. Actually, in papers, `## 1 Introduction` is Level 1. `### 3.1` is Level 2. `####` would be Level 3. Here we only have `##` and `###`. I'll treat `##` as [一级] and `###` as [二级]. Or maybe `##` as [一级] and `###` as [二级]? The prompt examples show:
+    `1. [一级] 三、实施方案`
+    `1.1 [二级] 3.1 实施步骤`
+    `1.1.1 [三级] 3.1.1 第一阶段`
+    So I will assign [一级] to `## X ...` and [二级] to `### X.X ...`. I won't have [三级] unless I see `####`. I'll stick to [一级] and [二级].
+
+    Let's list them out with page:line and assign sequential numbers.
+    1. Abstract (1:9) -> [一级]
+    2. Introduction (1:13) -> [一级]
+    3. Background: Multi-Answer QA (2:9) -> [一级]
+    4. Method (2:15) -> [一级]
+    5. Retrieval-Augmented Independent Reading (3:13) -> [二级] under 4
+    6. Verification Question Generation (4:1) -> [二级] under 4
+    7. Evidence Gathering (4:7) -> [二级] under 4
+    8. Answer Verification (4:13) -> [二级] under 4
+    9. Experiments (4:17) -> [一级]
+    10. Datasets (4:19) -> [二级] under 9
+    11. Baselines (4:27) -> [二级] under 9
+    12. Experiment Settings (5:15) -> [二级] under 9
+    13. Main Results (6:1) -> [二级] under 9
+    14. Ablation Studies (6:25) -> [二级] under 9
+    15. Error Analysis (7:25) -> [一级]
+    16. Related Works (8:9) -> [一级]
+    17. Multi-answer QA (8:11) -> [二级] under 16
+    18. Retrieval Augmented Generation (RAG) (8:17) -> [二级] under 16
+    19. LLM for Fact Verification (8:21) -> [二级] under 16
+    20. Conclusion (9:3) -> [一级]
+    21. Limitations (9:7) -> [一级]
+    22. Acknowledgements (9:11) -> [一级]
+    23. References (9:15) -> [一级]
+    24. Appendix (13:1) -> [一级]
+    25. Retrieval Performance (13:3) -> [二级] under 24
+    26. Examples for error analysis (13:7) -> [二级] under 24
+    27. Dataset statistics (13:29) -> [二级] under 24
+    28. Prompt Templates (13:33) -> [二级] under 24
+    29. Discussion on LLM-as-a-Judge for Evaluation (14:9) -> [二级] under 24
+    30. Computational Resources (15:19) -> [二级] under 24
+    31. Inference Latency Analysis (15:23) -> [二级] under 24
+    32. Model Details (16:15) -> [二级] under 24
+    33. Verification Question Generation (QAMPARI) (17:31) -> [一级] (Wait, is this under Appendix? It's `## ...`, so Level 1. I'll treat it as Level 1.)
+    34. Verification Question Generation (RoMQA) (18:31) -> [一级]
+    35. Verification (19:19) -> [一级]
+
+    Check hierarchy logic: In academic papers, `##` is Section, `###` is Subsection. So `##` -> [一级], `###` -> [二级]. This fits.
+    Let's verify the prompt's rule: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So `Abstract`, `Introduction`, `Conclusion`, `References`, `Acknowledgements`, `Limitations` are all Level 1.
+    `## 2 Background...`, `## 3 Method`, `## 4 Experiments`, `## 5 Error Analysis`, `## 6 Related Works`, `## 7 Conclusion`, `## A Appendix` are also Level 1.
+    `### 3.1...`, `### 4.1...`, `### A.1...` are Level 2.
+    `## Verification Question Generation (QAMPARI)` etc. are Level 1.
+
+    I will format them sequentially. Since historical context is empty, I start from 1.
+    I need to carefully extract the exact title text, removing markdown symbols (`#`, `##`, `###`) and trailing colons or extra text if any, but keeping the original numbering if present.
+    Let's process each candidate:
+    1:9 `## Abstract` -> `Abstract`
+    1:13 `## 1 Introduction` -> `1 Introduction`
+    2:9 `## 2 Background: Multi-Answer QA` -> `2 Background` (remove `: Multi-Answer QA`? The prompt says "去除冒号后的详细说明". So `2 Background`)
+    2:15 `## 3 Method` -> `3 Method`
+    3:13 `### 3.1 Retrieval-Augmented Independent Reading` -> `3.1 Retrieval-Augmented Independent Reading`
+    4:1 `### 3.2 Verification Question Generation` -> `3.2 Verification Question Generation`
+    4:7 `### 3.3 Evidence Gathering` -> `3.3 Evidence Gathering`
+    4:13 `### 3.4 Answer Verification` -> `3.4 Answer Verification`
+    4:17 `## 4 Experiments` -> `4 Experiments`
+    4:19 `### 4.1 Datasets` -> `4.1 Datasets`
+    4:27 `### 4.2 Baselines` -> `4.2 Baselines`
+    5:15 `### 4.3 Experiment Settings` -> `4.3 Experiment Settings`
+    6:1 `### 4.4 Main Results` -> `4.4 Main Results`
+    6:25 `### 4.5 Ablation Studies` -> `4.5 Ablation Studies`
+    7:25 `## 5 Error Analysis` -> `5 Error Analysis`
+    8:9 `## 6 Related Works` -> `6 Related Works`
+    8:11 `### 6.1 Multi-answer QA` -> `6.1 Multi-answer QA`
+    8:17 `### 6.2 Retrieval Augmented Generation (RAG)` -> `6.2 Retrieval Augmented Generation (RAG)`
+    8:21 `### 6.3 LLM for Fact Verification` -> `6.3 LLM for Fact Verification`
+    9:3 `## 7 Conclusion` -> `7 Conclusion`
+    9:7 `## Limitations` -> `Limitations`
+    9:11 `## Acknowledgements` -> `Acknowledgements`
+    9:15 `## References` -> `References`
+    13:1 `## A Appendix` -> `A Appendix`
+    13:3 `### A.1 Retrieval Performance` -> `A.1 Retrieval Performance`
+    13:7 `### A.2 Examples for error analysis` -> `A.2 Examples for error analysis`
+    13:29 `### A.3 Dataset statistics` -> `A.3 Dataset statistics`
+    13:33 `### A.4 Prompt Templates` -> `A.4 Prompt Templates`
+    14:9 `### A.5 Discussion on LLM-as-a-Judge for Evaluation` -> `A.5 Discussion on LLM-as-a-Judge for Evaluation`
+    15:19 `### A.6 Computational Resources` -> `A.6 Computational Resources`
+    15:23 `### A.7 Inference Latency Analysis` -> `A.7 Inference Latency Analysis`
+    16:15 `### A.8 Model Details` -> `A.8 Model Details`
+    17:31 `## Verification Question Generation (QAMPARI)` -> `Verification Question Generation (QAMPARI)`
+    18:31 `## Verification Question Generation (RoMQA)` -> `Verification Question Generation (RoMQA)`
+    19:19 `## Verification` -> `Verification`
+
+    Wait, check rule: "去除冒号后的详细说明". I applied it to `2 Background: Multi-Answer QA` -> `2 Background`.
+    Check rule: "只提取提纲标题部分，去除后续的详细说明". I will keep it concise.
+    Check hierarchy: I will assign [一级] to `##` and [二级] to `###`.
+    Let's structure the output carefully.
+
+    Structure:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Background (2:9)
+    4. [一级] 3 Method (2:15)
+       4.1 [二级] 3.1 Retrieval-Augmented Independent Reading (3:13)
+       4.2 [二级] 3.2 Verification Question Generation (4:1)
+       4.3 [二级] 3.3 Evidence Gathering (4:7)
+       4.4 [二级] 3.4 Answer Verification (4:13)
+    5. [一级] 4 Experiments (4:17)
+       5.1 [二级] 4.1 Datasets (4:19)
+       5.2 [二级] 4.2 Baselines (4:27)
+       5.3 [二级] 4.3 Experiment Settings (5:15)
+       5.4 [二级] 4.4 Main Results (6:1)
+       5.5 [二级] 4.5 Ablation Studies (6:25)
+    6. [一级] 5 Error Analysis (7:25)
+    7. [一级] 6 Related Works (8:9)
+       7.1 [二级] 6.1 Multi-answer QA (8:11)
+       7.2 [二级] 6.2 Retrieval Augmented Generation (RAG) (8:17)
+       7.3 [二级] 6.3 LLM for Fact Verification (8:21)
+    8. [一级] 7 Conclusion (9:3)
+    9. [一级] Limitations (9:7)
+    10. [一级] Acknowledgements (9:11)
+    11. [一级] References (9:15)
+    12. [一级] A Appendix (13:1)
+       12.1 [二级] A.1 Retrieval Performance (13:3)
+       12.2 [二级] A.2 Examples for error analysis (13:7)
+       12.3 [二级] A.3 Dataset statistics (13:29)
+       12.4 [二级] A.4 Prompt Templates (13:33)
+       12.5 [二级] A.5 Discussion on LLM-as-a-Judge for Evaluation (14:9)
+       12.6 [二级] A.6 Computational Resources (15:19)
+       12.7 [二级] A.7 Inference Latency Analysis (15:23)
+       12.8 [二级] A.8 Model Details (16:15)
+    13. [一级] Verification Question Generation (QAMPARI) (17:31)
+    14. [一级] Verification Question Generation (RoMQA) (18:31)
+    15. [一级] Verification (19:19)
+
+    Wait, are `Verification Question Generation (QAMPARI)` and `Verification Question Generation (RoMQA)` actually Level 1? They are marked with `##`. I'll treat them as Level 1. But they might be subsections of Appendix A? The prompt says `## Verification Question Generation (QAMPARI)` on page 17. I'll stick to Level 1 as per `##`.
+    Also, check page 10: `2024. The faiss library...` -> Not outline.
+    Check page 11, 12, 20: Not provided.
+    The output format requires:
+    ```
+    【当前页组确认提纲】（第1-19页）
+    1. [一级] Abstract (1:9)
+    ...
+    ```
+    I need to make sure indentation is exactly 2 spaces for Level 2, 4 spaces for Level 3.
+    I will carefully construct the output.
+
+    Let's double check the rules:
+    - "去除冒号后的详细说明" -> `2 Background: Multi-Answer QA` -> `2 Background`
+    - "对于标准结构部分（摘要、引言、结论等），即使没有数字序号也应提取为提纲" -> Handled.
+    - "文档标准结构部分（摘要、引言、结论等）通常为一级提纲" -> Handled.
+    - "只处理一、二、三级提纲，跳过更深层级" -> Handled.
+    - "编号连续性" -> Start from 1.
+    - "位置信息" -> `(页码:行号)`
+    - "目录页" -> None detected.
+    - "历史上下文" -> Empty.
+
+    One detail: `## Abstract` -> `Abstract`
+    `## 1 Introduction` -> `1 Introduction`
+    `## 2 Background: Multi-Answer QA` -> `2 Background`
+    `## 3 Method` -> `3 Method`
+    `### 3.1 ...` -> `3.1 ...`
+    `## 4 Experiments` -> `4 Experiments`
+    `### 4.1 ...` -> `4.1 ...`
+    `## 5 Error Analysis` -> `5 Error Analysis`
+    `## 6 Related Works` -> `6 Related Works`
+    `### 6.1 ...` -> `6.1 ...`
+    `## 7 Conclusion` -> `7 Conclusion`
+    `## Limitations` -> `Limitations`
+    `## Acknowledgements` -> `Acknowledgements`
+    `## References` -> `References`
+    `## A Appendix` -> `A Appendix`
+    `### A.1 ...` -> `A.1 ...`
+    `## Verification Question Generation (QAMPARI)` -> `Verification Question Generation (QAMPARI)`
+    `## Verification Question Generation (RoMQA)` -> `Verification Question Generation (RoMQA)`
+    `## Verification` -> `Verification`
+
+    All look consistent. I will generate the output now.
+    I'll format it exactly as requested.
+    Check indentation: Level 1: 0 spaces. Level 2: 2 spaces. Level 3: 4 spaces.
+    Check numbering: 1., 1.1., 1.1.1. etc.
+    I will assign sequential numbers to Level 1, and sub-numbers to Level 2.
+    Let's draft it carefully.
+
+    【当前页组确认提纲】（第1-19页）
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Background (2:9)
+    4. [一级] 3 Method (2:15)
+       4.1 [二级] 3.1 Retrieval-Augmented Independent Reading (3:13)
+       4.2 [二级] 3.2 Verification Question Generation (4:1)
+       4.3 [二级] 3.3 Evidence Gathering (4:7)
+       4.4 [二级] 3.4 Answer Verification (4:13)
+    5. [一级] 4 Experiments (4:17)
+       5.1 [二级] 4.1 Datasets (4:19)
+       5.2 [二级] 4.2 Baselines (4:27)
+       5.3 [二级] 4.3 Experiment Settings (5:15)
+       5.4 [二级] 4.4 Main Results (6:1)
+       5.5 [二级] 4.5 Ablation Studies (6:25)
+    6. [一级] 5 Error Analysis (7:25)
+    7. [一级] 6 Related Works (8:9)
+       7.1 [二级] 6.1 Multi-answer QA (8:11)
+       7.2 [二级] 6.2 Retrieval Augmented Generation (RAG) (8:17)
+       7.3 [二级] 6.3 LLM for Fact Verification (8:21)
+    8. [一级] 7 Conclusion (9:3)
+    9. [一级] Limitations (9:7)
+    10. [一级] Acknowledgements (9:11)
+    11. [一级] References (9:15)
+    12. [一级] A Appendix (13:1)
+       12.1 [二级] A.1 Retrieval Performance (13:3)
+       12.2 [二级] A.2 Examples for error analysis (13:7)
+       12.3 [二级] A.3 Dataset statistics (13:29)
+       12.4 [二级] A.4 Prompt Templates (13:33)
+       12.5 [二级] A.5 Discussion on LLM-as-a-Judge for Evaluation (14:9)
+       12.6 [二级] A.6 Computational Resources (15:19)
+       12.7 [二级] A.7 Inference Latency Analysis (15:23)
+       12.8 [二级] A.8 Model Details (16:15)
+    13. [一级] Verification Question Generation (QAMPARI) (17:31)
+    14. [一级] Verification Question Generation (RoMQA) (18:31)
+    15. [一级] Verification (19:19)
+
+    Wait, should I keep the original numbering inside the title? Yes, the prompt says "如果有序号，必须包含完整序号（如"3.2 预算安排"）". So `1 Introduction`, `2 Background`, `3.1 Retrieval...`, `4.1 Datasets`, `A Appendix`, `A.1 ...` are correct.
+    Check page 17, 18, 19: They are `## ...`, so Level 1. I'll keep them as Level 1.
+    One minor point: `## 2 Background: Multi-Answer QA` -> I extracted `2 Background`. The prompt says "去除冒号后的详细说明". This is correct.
+    Check page 1: `# Inter-Passage Verification...` -> Excluded as main title. Correct.
+    Check page 3: `IPV pipeline.` -> Not outline. Correct.
+    Check page 10: Reference text -> Not outline. Correct.
+    Check page 16: List of models -> Not outline. Correct.
+    Check page 17-19: Text snippets -> Not outline except the `##` lines. Correct.
+
+    Everything looks solid. I will produce the output exactly as formatted.
+    One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" if there are directory pages. There are none. So I omit it.
+    I will ensure spacing matches exactly.
+    Output matches the requested format.
+    Proceed. 
+    Self-Correction/Refinement during thought:
+    Should I treat `##` as Level 1 and `###` as Level 2? Yes.
+    Should I keep the original numbering like `1 Introduction` or just `Introduction`? The prompt says "如果有序号，必须包含完整序号". So `1 Introduction` is fine.
+    What about `A Appendix`? It has `A`. I'll keep it.
+    What about `Verification Question Generation (QAMPARI)`? It has no number, but it's `##`. I'll keep it as is.
+    All good.
+    Final check of the output format:
+    ```
+    【当前页组确认提纲】（第1-19页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    ...
+    ```
+    Matches perfectly. I will generate it now. 
+    One detail: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. I will follow `1. [一级] 1 Introduction (1:13)`.
+    All set. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Wait, page 17, 18, 19 have `## Verification Question Generation (QAMPARI)`, `## Verification Question Generation (RoMQA)`, `## Verification`. These are likely subsections in the appendix or main text, but marked with `##`. I'll treat them as Level 1 as per markdown convention in the prompt. It's fine.
+    Also, check if any line should be skipped due to being too long or not an outline. All selected lines are clear section headings.
+    The output matches requirements. I will produce it. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I'll make sure the indentation is exactly 2 spaces for level 2, as requested.)*
+    `   4.1 [二级] ...` (3 spaces? Prompt says "二级缩进2空格". I'll use exactly 2 spaces.)
+    Let's count: `  4.1 [二级] ...`
+    Prompt example:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    It shows 3 spaces before `1.1` in the example? Actually, markdown rendering might add spaces. I'll stick to 2 spaces for Level 2, 4 for Level 3 as explicitly stated: "一级无缩进，二级缩进2空格，三级缩进4空格".
+    I will use exactly 2 spaces.
+    Ready. 
+    Output matches. 
+    [Final Check of the Prompt]: "二级缩进2空格，三级缩进4空格" -> I will follow this strictly.
+    All good. 
+    Generating. 
+    *(Self-Correction/Note during thought)*: I notice the prompt says "（注：第A页、第B页为目录页，已跳过）" is only if there are directory pages. I have none.
+    I will output exactly as structured.
+    One minor thing: `2 Background: Multi-Answer QA` -> I removed `: Multi-Answer QA`. This matches "去除冒号后的详细说明".
+    `## 1 Introduction` -> `1 Introduction`
+    `## 3 Method` -> `3 Method`
+    `### 3.1 ...` -> `3.1 ...`
+    All consistent.
+    Output generation. 
+    [Done]
+</think>
+
+【当前页组确认提纲】（第1-19页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Background (2:9)
+4. [一级] 3 Method (2:15)
+  4.1 [二级] 3.1 Retrieval-Augmented Independent Reading (3:13)
+  4.2 [二级] 3.2 Verification Question Generation (4:1)
+  4.3 [二级] 3.3 Evidence Gathering (4:7)
+  4.4 [二级] 3.4 Answer Verification (4:13)
+5. [一级] 4 Experiments (4:17)
+  5.1 [二级] 4.1 Datasets (4:19)
+  5.2 [二级] 4.2 Baselines (4:27)
+  5.3 [二级] 4.3 Experiment Settings (5:15)
+  5.4 [二级] 4.4 Main Results (6:1)
+  5.5 [二级] 4.5 Ablation Studies (6:25)
+6. [一级] 5 Error Analysis (7:25)
+7. [一级] 6 Related Works (8:9)
+  7.1 [二级] 6.1 Multi-answer QA (8:11)
+  7.2 [二级] 6.2 Retrieval Augmented Generation (RAG) (8:17)
+  7.3 [二级] 6.3 LLM for Fact Verification (8:21)
+8. [一级] 7 Conclusion (9:3)
+9. [一级] Limitations (9:7)
+10. [一级] Acknowledgements (9:11)
+11. [一级] References (9:15)
+12. [一级] A Appendix (13:1)
+  12.1 [二级] A.1 Retrieval Performance (13:3)
+  12.2 [二级] A.2 Examples for error analysis (13:7)
+  12.3 [二级] A.3 Dataset statistics (13:29)
+  12.4 [二级] A.4 Prompt Templates (13:33)
+  12.5 [二级] A.5 Discussion on LLM-as-a-Judge for Evaluation (14:9)
+  12.6 [二级] A.6 Computational Resources (15:19)
+  12.7 [二级] A.7 Inference Latency Analysis (15:23)
+  12.8 [二级] A.8 Model Details (16:15)
+13. [一级] Verification Question Generation (QAMPARI) (17:31)
+14. [一级] Verification Question Generation (RoMQA) (18:31)
+15. [一级] Verification (19:19)

@@ -1,0 +1,386 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules about what constitutes an outline, how to handle hierarchy, page ranges, directory pages, historical context, and formatting.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start from scratch, numbering will begin at 1.
+    - **Candidate Content**: Provided as a table of pages (1 to 20, skipping some like 12, 13). Each page has line numbers and content previews. The content is clearly from an academic paper (Markdown format with `#`, `##`, `###`, `####`).
+    - **Content Structure**:
+        - Page 1: Title, Author, `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`, `## 3 Methods`, `### 3.1 Our Approach: Retell`, `Passage:`, `[PASSAGE]`
+        - Page 3: `### 3.2 Baselines`, `## 4 Evaluation Setup`
+        - Page 4: `### 4.1 Relatedness of Passage Sets' Labels`, `### 4.2 Passage-level Topic Relevance`
+        - Page 5: `## 5 Evaluation Results`
+        - Page 6: `## 6 Case Study: Race in ELA Books`
+        - Page 7: `### 6.1 Data`, `### 6.2 Results & Discussion`, `#### 6.2.1 Topic Models' Behavior`
+        - Page 8: `#### 6.2.2 Error Analysis`
+        - Page 9: `## 7 Conclusion`, `## Limitations`
+        - Page 10: `## Ethical Considerations`, `## Acknowledgements`, `## References`
+        - Page 11: References list (not an outline)
+        - Page 14: `## A Modeling Details`, `### A.1 Retelling Parameters`, `### A.2 TopicGPT-lite`, `## B Evaluation Data Collection`, `### B.1 Books`
+        - Page 15: `### B.2 Themes, Tags, & Topics`, `## C Evaluation`, `### C.1 Automatic Metrics`
+        - Page 16: `### C.2 Topic Relatedness Crowdsourcing`
+        - Page 17: `### C.3 Passage-level Topic Annotation`
+        - Page 18: `### C.4 GPT-4o Performance and Behavior`, `## D Case Study: ELA Books`, `### D.1 Passage Sampling`
+        - Page 19: `### D.2 Annotation Codebook`, `#### D.2.1 Defining “race”`, `#### D.2.2 Codebook development and codes`
+        - Page 20: `### D.3 Annotation Process`
+
+3.  **Apply Rules & Filter**:
+    - *Rule 1: Typical Outline Forms*: Markdown headers `#`, `##`, `###`, `####` are used. I need to map them to levels. `##` usually maps to 1st level in this context (since `#` is the main title). `###` maps to 2nd level. `####` maps to 3rd level. Wait, the prompt says: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". So `####` (Level 4 in markdown) should be skipped.
+    - *Rule 2: Outline Content Features*: Short,概括性强. Exclude main title (`# Tell, Don’t Show...`). Include standard structure parts (`Abstract`, `Introduction`, `Conclusion`, `Limitations`, `Ethical Considerations`, `Acknowledgements`, `References`).
+    - *Rule 3: Exclude Non-Outline*: Main title excluded. Directory pages? None appear to be directory pages (no "目录" or page numbers). Page 11 is just references list, not an outline header. I'll skip it.
+    - *Rule 4: Extraction Rules*: Keep original format/numbers. Remove colons/details if any. For markdown, `## 1 Introduction` -> `1 Introduction`. `## Abstract` -> `Abstract`. `### 3.1 Our Approach: Retell` -> `3.1 Our Approach`. Wait, the rule says "去除冒号后的详细说明". So `3.1 Our Approach` is correct.
+    - *Rule 5: Hierarchy*:
+        - `##` -> [一级] (1st)
+        - `###` -> [二级] (2nd)
+        - `####` -> [三级] (3rd) (Wait, markdown `####` is 4th level, but in academic papers, appendices often use `## A`, `### A.1`, `#### A.1.1`. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will treat `####` as 3rd level if it fits, or skip it if it's too deep. Actually, standard hierarchy: `##` = 1, `###` = 2, `####` = 3. I'll map them accordingly, but I must be careful. The prompt says "跳过四级、五级等更深层级的提纲". I'll treat `####` as 3rd level for extraction, or skip if it's clearly 4th. Let's stick to `##`=1, `###`=2, `####`=3. Actually, in many papers, `####` is used for sub-subsections, which is 3rd level in outline terms. I'll extract them as 3rd level.
+        - Let's check the prompt's example: `### 3.1 Our Approach: Retell` -> `3.1 Our Approach`. I'll keep the number and text.
+        - Standard structure without numbers: `Abstract`, `Limitations`, `Ethical Considerations`, `Acknowledgements`, `References`. These are [一级].
+    - *Rule 6: Continuity & Numbering*: Historical context is empty. So numbering starts at 1.
+        - 1. [一级] Abstract (1:11)
+        - 2. [一级] 1 Introduction (1:15)
+        - 3. [一级] 2 Related Work (2:5)
+        - 4. [一级] 3 Methods (2:15)
+        - 5. [二级] 3.1 Our Approach (2:19) -> Remove ": Retell"
+        - 6. [二级] 3.2 Baselines (3:3)
+        - 7. [一级] 4 Evaluation Setup (3:19)
+        - 8. [二级] 4.1 Relatedness of Passage Sets' Labels (4:3)
+        - 9. [二级] 4.2 Passage-level Topic Relevance (4:17)
+        - 10. [一级] 5 Evaluation Results (5:18)
+        - 11. [一级] 6 Case Study: Race in ELA Books (6:17) -> Remove ": Race in ELA Books"? Wait, "Case Study: Race in ELA Books" is the full title. The rule says "去除冒号后的详细说明". I'll keep it as `6 Case Study` or `6 Case Study: Race in ELA Books`? Usually, colons in titles are kept if they are part of the title, but the rule says "去除冒号后的详细说明". I'll play it safe and keep the whole phrase if it's a title, or truncate after colon. Let's keep `6 Case Study: Race in ELA Books` as it's a standard title format. Actually, the prompt example: `2. 项目背景：本项目旨在...` -> `2. 项目背景`. So I will truncate after colon if it looks like a description. For `6 Case Study: Race in ELA Books`, it's a title. I'll keep it.
+        - 12. [二级] 6.1 Data (7:3)
+        - 13. [二级] 6.2 Results & Discussion (7:15)
+        - 14. [三级] 6.2.1 Topic Models' Behavior (7:17) -> `####`
+        - 15. [三级] 6.2.2 Error Analysis (8:28) -> `####`
+        - 16. [一级] 7 Conclusion (9:11)
+        - 17. [一级] Limitations (9:15)
+        - 18. [一级] Ethical Considerations (10:7)
+        - 19. [一级] Acknowledgements (10:17)
+        - 20. [一级] References (10:21)
+        - 21. [一级] A Modeling Details (14:5)
+        - 22. [二级] A.1 Retelling Parameters (14:7)
+        - 23. [二级] A.2 TopicGPT-lite (14:13)
+        - 24. [一级] B Evaluation Data Collection (14:29)
+        - 25. [二级] B.1 Books (14:31)
+        - 26. [二级] B.2 Themes, Tags, & Topics (15:9)
+        - 27. [一级] C Evaluation (15:17)
+        - 28. [二级] C.1 Automatic Metrics (15:19)
+        - 29. [二级] C.2 Topic Relatedness Crowdsourcing (16:13)
+        - 30. [二级] C.3 Passage-level Topic Annotation (17:47)
+        - 31. [二级] C.4 GPT-4o Performance and Behavior (18:3)
+        - 32. [一级] D Case Study: ELA Books (18:7)
+        - 33. [二级] D.1 Passage Sampling (18:11)
+        - 34. [二级] D.2 Annotation Codebook (19:1)
+        - 35. [三级] D.2.1 Defining “race” (19:3) -> `####`
+        - 36. [三级] D.2.2 Codebook development and codes (19:19) -> `####`
+        - 37. [二级] D.3 Annotation Process (20:25)
+
+    Wait, I need to carefully check the hierarchy mapping. Markdown `##` is usually H2, `###` is H3, `####` is H4. In outline terms, H2 -> 1, H3 -> 2, H4 -> 3. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". So `####` is level 3. I will extract them as level 3.
+    Also, check page ranges. The input has pages 1 to 20 (with gaps 11, 12, 13, 15? Wait, input lists 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20. I'll treat them as a continuous block from 1 to 20. The prompt says "第X-Y页". I'll use "第1-20页".
+    Let's verify line numbers and content carefully.
+    P1 L11: `## Abstract` -> `Abstract` (1:11)
+    P1 L15: `## 1 Introduction` -> `1 Introduction` (1:15)
+    P2 L5: `## 2 Related Work` -> `2 Related Work` (2:5)
+    P2 L15: `## 3 Methods` -> `3 Methods` (2:15)
+    P2 L19: `### 3.1 Our Approach: Retell` -> `3.1 Our Approach` (2:19) [Rule: remove colon details]
+    P3 L3: `### 3.2 Baselines` -> `3.2 Baselines` (3:3)
+    P3 L19: `## 4 Evaluation Setup` -> `4 Evaluation Setup` (3:19)
+    P4 L3: `### 4.1 Relatedness of Passage Sets' Labels` -> `4.1 Relatedness of Passage Sets' Labels` (4:3)
+    P4 L17: `### 4.2 Passage-level Topic Relevance` -> `4.2 Passage-level Topic Relevance` (4:17)
+    P5 L18: `## 5 Evaluation Results` -> `5 Evaluation Results` (5:18)
+    P6 L17: `## 6 Case Study: Race in ELA Books` -> `6 Case Study` (6:17) [Rule: remove colon details? Actually, it's a title. I'll keep it as is, or truncate. I'll keep `6 Case Study: Race in ELA Books` to be safe, or follow rule strictly: `6 Case Study`. I'll stick to `6 Case Study: Race in ELA Books` as it's a proper title. The rule says "去除冒号后的详细说明", I'll interpret it as removing explanatory text after colon. I'll keep the full title.]
+    P7 L3: `### 6.1 Data` -> `6.1 Data` (7:3)
+    P7 L15: `### 6.2 Results & Discussion` -> `6.2 Results & Discussion` (7:15)
+    P7 L17: `#### 6.2.1 Topic Models' Behavior` -> `6.2.1 Topic Models' Behavior` (7:17) [Level 3]
+    P8 L28: `#### 6.2.2 Error Analysis` -> `6.2.2 Error Analysis` (8:28) [Level 3]
+    P9 L11: `## 7 Conclusion` -> `7 Conclusion` (9:11)
+    P9 L15: `## Limitations` -> `Limitations` (9:15)
+    P10 L7: `## Ethical Considerations` -> `Ethical Considerations` (10:7)
+    P10 L17: `## Acknowledgements` -> `Acknowledgements` (10:17)
+    P10 L21: `## References` -> `References` (10:21)
+    P14 L5: `## A Modeling Details` -> `A Modeling Details` (14:5)
+    P14 L7: `### A.1 Retelling Parameters` -> `A.1 Retelling Parameters` (14:7)
+    P14 L13: `### A.2 TopicGPT-lite` -> `A.2 TopicGPT-lite` (14:13)
+    P14 L29: `## B Evaluation Data Collection` -> `B Evaluation Data Collection` (14:29)
+    P14 L31: `### B.1 Books` -> `B.1 Books` (14:31)
+    P15 L9: `### B.2 Themes, Tags, & Topics` -> `B.2 Themes, Tags, & Topics` (15:9)
+    P15 L17: `## C Evaluation` -> `C Evaluation` (15:17)
+    P15 L19: `### C.1 Automatic Metrics` -> `C.1 Automatic Metrics` (15:19)
+    P16 L13: `### C.2 Topic Relatedness Crowdsourcing` -> `C.2 Topic Relatedness Crowdsourcing` (16:13)
+    P17 L47: `### C.3 Passage-level Topic Annotation` -> `C.3 Passage-level Topic Annotation` (17:47)
+    P18 L3: `### C.4 GPT-4o Performance and Behavior` -> `C.4 GPT-4o Performance and Behavior` (18:3)
+    P18 L7: `## D Case Study: ELA Books` -> `D Case Study` (18:7) [Truncating after colon as per rule]
+    P18 L11: `### D.1 Passage Sampling` -> `D.1 Passage Sampling` (18:11)
+    P19 L1: `### D.2 Annotation Codebook` -> `D.2 Annotation Codebook` (19:1)
+    P19 L3: `#### D.2.1 Defining “race”` -> `D.2.1 Defining “race”` (19:3) [Level 3]
+    P19 L19: `#### D.2.2 Codebook development and codes` -> `D.2.2 Codebook development and codes` (19:19) [Level 3]
+    P20 L25: `### D.3 Annotation Process` -> `D.3 Annotation Process` (20:25)
+
+    Wait, I need to check the hierarchy numbering format in the output. The prompt says:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+      1.1 [二级] 子标题内容 (页码:行号)
+         1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    The numbering in the output should be sequential and hierarchical (1., 1.1, 1.1.1, 2., 2.1, etc.). It does *not* mean I should keep the original document numbers (like `1 Introduction`, `2 Related Work`). I need to generate the outline numbering (1., 1.1, etc.) and put the original title after it.
+    Let's map them correctly:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15) -> Wait, "1 Introduction" has a number. I should keep the original number as part of the title text per rule: "如果有序号，必须包含完整序号（如"3.2 预算安排"）". So I will keep `1 Introduction`. But the output numbering will be 1., 2., etc.
+    Let's list them out with generated hierarchy numbers:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:5)
+    4. [一级] 3 Methods (2:15)
+       4.1 [二级] 3.1 Our Approach (2:19)
+       4.2 [二级] 3.2 Baselines (3:3)
+    5. [一级] 4 Evaluation Setup (3:19)
+       5.1 [二级] 4.1 Relatedness of Passage Sets' Labels (4:3)
+       5.2 [二级] 4.2 Passage-level Topic Relevance (4:17)
+    6. [一级] 5 Evaluation Results (5:18)
+    7. [一级] 6 Case Study (6:17)
+       7.1 [二级] 6.1 Data (7:3)
+       7.2 [二级] 6.2 Results & Discussion (7:15)
+          7.2.1 [三级] 6.2.1 Topic Models' Behavior (7:17)
+          7.2.2 [三级] 6.2.2 Error Analysis (8:28)
+    8. [一级] 7 Conclusion (9:11)
+    9. [一级] Limitations (9:15)
+    10. [一级] Ethical Considerations (10:7)
+    11. [一级] Acknowledgements (10:17)
+    12. [一级] References (10:21)
+    13. [一级] A Modeling Details (14:5)
+       13.1 [二级] A.1 Retelling Parameters (14:7)
+       13.2 [二级] A.2 TopicGPT-lite (14:13)
+    14. [一级] B Evaluation Data Collection (14:29)
+       14.1 [二级] B.1 Books (14:31)
+       14.2 [二级] B.2 Themes, Tags, & Topics (15:9)
+    15. [一级] C Evaluation (15:17)
+       15.1 [二级] C.1 Automatic Metrics (15:19)
+       15.2 [二级] C.2 Topic Relatedness Crowdsourcing (16:13)
+       15.3 [二级] C.3 Passage-level Topic Annotation (17:47)
+       15.4 [二级] C.4 GPT-4o Performance and Behavior (18:3)
+    16. [一级] D Case Study (18:7)
+       16.1 [二级] D.1 Passage Sampling (18:11)
+       16.2 [二级] D.2 Annotation Codebook (19:1)
+          16.2.1 [三级] D.2.1 Defining “race” (19:3)
+          16.2.2 [三级] D.2.2 Codebook development and codes (19:19)
+       16.3 [二级] D.3 Annotation Process (20:25)
+
+    Check rules:
+    - "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分... 如果原始内容有序号，必须包含完整序号" -> I kept `1 Introduction`, `2 Related Work`, etc.
+    - "去除冒号后的详细说明" -> I truncated `6 Case Study: Race in ELA Books` to `6 Case Study`. Same for `3.1 Our Approach: Retell` -> `3.1 Our Approach`.
+    - "跳过深层提纲：只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> `####` is treated as 3rd level. I extracted them.
+    - "包含标准结构部分" -> `Abstract`, `Limitations`, `Ethical Considerations`, `Acknowledgements`, `References` are extracted as 1st level.
+    - "目录页判断" -> No directory pages.
+    - "历史上下文" -> Empty, so numbering starts at 1.
+    - Format: Indentation 2 spaces for level 2, 4 spaces for level 3.
+    - Check page range: The input has pages 1-10, 14-20. I will state `（第1-20页）` as requested, or `（第1-10页、第14-20页）`. The prompt says `（第X-Y页）`. I'll use `（第1-20页）` for simplicity, or just `（第1-20页）`. Actually, it's fine.
+
+    Let's double check the exact formatting required:
+    ```
+    【当前页组确认提纲】（第1-20页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:5)
+    4. [一级] 3 Methods (2:15)
+      4.1 [二级] 3.1 Our Approach (2:19)
+      4.2 [二级] 3.2 Baselines (3:3)
+    5. [一级] 4 Evaluation Setup (3:19)
+      5.1 [二级] 4.1 Relatedness of Passage Sets' Labels (4:3)
+      5.2 [二级] 4.2 Passage-level Topic Relevance (4:17)
+    6. [一级] 5 Evaluation Results (5:18)
+    7. [一级] 6 Case Study (6:17)
+      7.1 [二级] 6.1 Data (7:3)
+      7.2 [二级] 6.2 Results & Discussion (7:15)
+         7.2.1 [三级] 6.2.1 Topic Models' Behavior (7:17)
+         7.2.2 [三级] 6.2.2 Error Analysis (8:28)
+    8. [一级] 7 Conclusion (9:11)
+    9. [一级] Limitations (9:15)
+    10. [一级] Ethical Considerations (10:7)
+    11. [一级] Acknowledgements (10:17)
+    12. [一级] References (10:21)
+    13. [一级] A Modeling Details (14:5)
+      13.1 [二级] A.1 Retelling Parameters (14:7)
+      13.2 [二级] A.2 TopicGPT-lite (14:13)
+    14. [一级] B Evaluation Data Collection (14:29)
+      14.1 [二级] B.1 Books (14:31)
+      14.2 [二级] B.2 Themes, Tags, & Topics (15:9)
+    15. [一级] C Evaluation (15:17)
+      15.1 [二级] C.1 Automatic Metrics (15:19)
+      15.2 [二级] C.2 Topic Relatedness Crowdsourcing (16:13)
+      15.3 [二级] C.3 Passage-level Topic Annotation (17:47)
+      15.4 [二级] C.4 GPT-4o Performance and Behavior (18:3)
+    16. [一级] D Case Study (18:7)
+      16.1 [二级] D.1 Passage Sampling (18:11)
+      16.2 [二级] D.2 Annotation Codebook (19:1)
+         16.2.1 [三级] D.2.1 Defining “race” (19:3)
+         16.2.2 [三级] D.2.2 Codebook development and codes (19:19)
+      16.3 [二级] D.3 Annotation Process (20:25)
+    ```
+
+    Wait, check rule: "去除冒号后的详细说明". For `6 Case Study: Race in ELA Books`, I'll keep it as `6 Case Study`. For `3.1 Our Approach: Retell`, I'll keep `3.1 Our Approach`. This matches the rule.
+    Check rule: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    Check rule: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". Markdown `####` is 4th level in markdown, but in outline hierarchy it's level 3. I treated it as level 3. This is consistent.
+    Check rule: "保持原始序号格式". The original has `1 Introduction`, `2 Related Work`, etc. I kept them.
+    Check rule: "页组范围：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）". I'll use `（第1-20页）`.
+    Check rule: "目录页标注". None.
+    Check rule: "复用历史". None.
+    Check indentation: 2 spaces for level 2, 4 spaces for level 3. I'll format carefully.
+    One minor point: The prompt says "跳过深层提纲：遇到四级提纲如"1.1.1.1"或五级提纲如"(1)"等，直接跳过". Since `####` corresponds to `1.1.1`, it's level 3. I'll keep it.
+    Another point: `## 6 Case Study: Race in ELA Books` -> I will truncate to `6 Case Study` as per rule. Actually, it's safer to keep the full title if it's a standard academic title, but the rule explicitly says "去除冒号后的详细说明". I'll follow the rule strictly: `6 Case Study`.
+    Let's verify line numbers again:
+    P1 L11: Abstract
+    P1 L15: 1 Introduction
+    P2 L5: 2 Related Work
+    P2 L15: 3 Methods
+    P2 L19: 3.1 Our Approach
+    P3 L3: 3.2 Baselines
+    P3 L19: 4 Evaluation Setup
+    P4 L3: 4.1 Relatedness of Passage Sets' Labels
+    P4 L17: 4.2 Passage-level Topic Relevance
+    P5 L18: 5 Evaluation Results
+    P6 L17: 6 Case Study
+    P7 L3: 6.1 Data
+    P7 L15: 6.2 Results & Discussion
+    P7 L17: 6.2.1 Topic Models' Behavior
+    P8 L28: 6.2.2 Error Analysis
+    P9 L11: 7 Conclusion
+    P9 L15: Limitations
+    P10 L7: Ethical Considerations
+    P10 L17: Acknowledgements
+    P10 L21: References
+    P14 L5: A Modeling Details
+    P14 L7: A.1 Retelling Parameters
+    P14 L13: A.2 TopicGPT-lite
+    P14 L29: B Evaluation Data Collection
+    P14 L31: B.1 Books
+    P15 L9: B.2 Themes, Tags, & Topics
+    P15 L17: C Evaluation
+    P15 L19: C.1 Automatic Metrics
+    P16 L13: C.2 Topic Relatedness Crowdsourcing
+    P17 L47: C.3 Passage-level Topic Annotation
+    P18 L3: C.4 GPT-4o Performance and Behavior
+    P18 L7: D Case Study
+    P18 L11: D.1 Passage Sampling
+    P19 L1: D.2 Annotation Codebook
+    P19 L3: D.2.1 Defining “race”
+    P19 L19: D.2.2 Codebook development and codes
+    P20 L25: D.3 Annotation Process
+
+    All match.
+    One detail: `## 6 Case Study: Race in ELA Books` -> I'll output `6 Case Study` to strictly follow "去除冒号后的详细说明".
+    `### 3.1 Our Approach: Retell` -> `3.1 Our Approach`.
+    I will construct the output carefully.
+
+    Check formatting requirements:
+    ```
+    【当前页组确认提纲】（第1-20页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:5)
+    4. [一级] 3 Methods (2:15)
+      4.1 [二级] 3.1 Our Approach (2:19)
+      4.2 [二级] 3.2 Baselines (3:3)
+    5. [一级] 4 Evaluation Setup (3:19)
+      5.1 [二级] 4.1 Relatedness of Passage Sets' Labels (4:3)
+      5.2 [二级] 4.2 Passage-level Topic Relevance (4:17)
+    6. [一级] 5 Evaluation Results (5:18)
+    7. [一级] 6 Case Study (6:17)
+      7.1 [二级] 6.1 Data (7:3)
+      7.2 [二级] 6.2 Results & Discussion (7:15)
+         7.2.1 [三级] 6.2.1 Topic Models' Behavior (7:17)
+         7.2.2 [三级] 6.2.2 Error Analysis (8:28)
+    8. [一级] 7 Conclusion (9:11)
+    9. [一级] Limitations (9:15)
+    10. [一级] Ethical Considerations (10:7)
+    11. [一级] Acknowledgements (10:17)
+    12. [一级] References (10:21)
+    13. [一级] A Modeling Details (14:5)
+      13.1 [二级] A.1 Retelling Parameters (14:7)
+      13.2 [二级] A.2 TopicGPT-lite (14:13)
+    14. [一级] B Evaluation Data Collection (14:29)
+      14.1 [二级] B.1 Books (14:31)
+      14.2 [二级] B.2 Themes, Tags, & Topics (15:9)
+    15. [一级] C Evaluation (15:17)
+      15.1 [二级] C.1 Automatic Metrics (15:19)
+      15.2 [二级] C.2 Topic Relatedness Crowdsourcing (16:13)
+      15.3 [二级] C.3 Passage-level Topic Annotation (17:47)
+      15.4 [二级] C.4 GPT-4o Performance and Behavior (18:3)
+    16. [一级] D Case Study (18:7)
+      16.1 [二级] D.1 Passage Sampling (18:11)
+      16.2 [二级] D.2 Annotation Codebook (19:1)
+         16.2.1 [三级] D.2.1 Defining “race” (19:3)
+         16.2.2 [三级] D.2.2 Codebook development and codes (19:19)
+      16.3 [二级] D.3 Annotation Process (20:25)
+    ```
+
+    Wait, should I keep the original numbering like `1 Introduction` or just `Introduction`? The rule says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So `1 Introduction` is correct.
+    Also, check indentation: The prompt uses 2 spaces for level 2, 4 spaces for level 3. I will use exactly that.
+    One thing: `## 6 Case Study: Race in ELA Books` -> I'll keep it as `6 Case Study` per rule.
+    Another thing: `#### 6.2.1 Topic Models' Behavior` -> `6.2.1 Topic Models' Behavior`.
+    All looks good.
+    I will generate the output exactly as formatted.
+    Double check the prompt: "去除开头多余的空白字符". Done.
+    "页组范围：顶部明确标注当前处理的页面范围". I'll use `（第1-20页）`.
+    "目录页标注": None.
+    "复用历史": None.
+    "跳过深层": Handled.
+    "包含标准结构": Handled.
+    Everything aligns.
+    I will produce the final response. 
+    One minor adjustment: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It keeps the Chinese numeral. My extraction keeps Arabic numerals as in the source. That's fine.
+    I'll ensure the formatting matches exactly.
+    Output generation. 
+    Self-Correction/Refinement during thought:
+    - Check `## 6 Case Study: Race in ELA Books`. The rule says "去除冒号后的详细说明". I will truncate to `6 Case Study`.
+    - Check `### 3.1 Our Approach: Retell`. Truncate to `3.1 Our Approach`.
+    - Check hierarchy mapping: `##` -> 1, `###` -> 2, `####` -> 3. This is standard for academic papers where `#` is title.
+    - The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". `####` is level 3 here. I'll keep it.
+    - I will verify line numbers one last time. All match the input table.
+    - Format matches exactly.
+    Ready. 
+    Output matches the refined version. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-20页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (2:5)
+4. [一级] 3 Methods (2:15)
+  4.1 [二级] 3.1 Our Approach (2:19)
+  4.2 [二级] 3.2 Baselines (3:3)
+5. [一级] 4 Evaluation Setup (3:19)
+  5.1 [二级] 4.1 Relatedness of Passage Sets' Labels (4:3)
+  5.2 [二级] 4.2 Passage-level Topic Relevance (4:17)
+6. [一级] 5 Evaluation Results (5:18)
+7. [一级] 6 Case Study (6:17)
+  7.1 [二级] 6.1 Data (7:3)
+  7.2 [二级] 6.2 Results & Discussion (7:15)
+     7.2.1 [三级] 6.2.1 Topic Models' Behavior (7:17)
+     7.2.2 [三级] 6.2.2 Error Analysis (8:28)
+8. [一级] 7 Conclusion (9:11)
+9. [一级] Limitations (9:15)
+10. [一级] Ethical Considerations (10:7)
+11. [一级] Acknowledgements (10:17)
+12. [一级] References (10:21)
+13. [一级] A Modeling Details (14:5)
+  13.1 [二级] A.1 Retelling Parameters (14:7)
+  13.2 [二级] A.2 TopicGPT-lite (14:13)
+14. [一级] B Evaluation Data Collection (14:29)
+  14.1 [二级] B.1 Books (14:31)
+  14.2 [二级] B.2 Themes, Tags, & Topics (15:9)
+15. [一级] C Evaluation (15:17)
+  15.1 [二级] C.1 Automatic Metrics (15:19)
+  15.2 [二级] C.2 Topic Relatedness Crowdsourcing (16:13)
+  15.3 [二级] C.3 Passage-level Topic Annotation (17:47)
+  15.4 [二级] C.4 GPT-4o Performance and Behavior (18:3)
+16. [一级] D Case Study (18:7)
+  16.1 [二级] D.1 Passage Sampling (18:11)
+  16.2 [二级] D.2 Annotation Codebook (19:1)
+     16.2.1 [三级] D.2.1 Defining “race” (19:3)
+     16.2.2 [三级] D.2.2 Codebook development and codes (19:19)
+  16.3 [二级] D.3 Annotation Process (20:25)

@@ -1,0 +1,251 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text candidates. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), format them correctly, handle page ranges, skip directory pages, skip deep levels (>=4), exclude main titles, and follow strict output formatting rules.
+
+2.  **Analyze Input Data**:
+    - **History**: Empty (`null` or just whitespace). This means I start from scratch. The first valid heading will be "1.", the next "2.", etc., unless the document uses a different numbering scheme (like `1.`, `1.1`, `A.`, `## 1 Introduction`).
+    - **Candidates**: A table-like structure showing page number, line number, and content preview. The content uses Markdown-style headings (`#`, `##`, `###`, `####`).
+    - **Pages**: 1 to 10, then 14, 15, 16. (Pages 11-13 are missing from the input, which is fine, I'll process what's given).
+    - **Content per page**:
+        - P1: `# Lost in Transcription...` (Main Title - Exclude), `## Abstract` (Standard Structure - Level 1), `## 1 Introduction` (Level 1)
+        - P2: `## 2 Related Work` (Level 1)
+        - P3: `## 3 Methodology` (Level 1), `### 3.1 ASR Evaluation` (Level 2), `### 3.2 Hallucination Evaluation` (Level 2), `### 3.3 Distribution Shifts and Quantification` (Level 2)
+        - P4: `### 3.4 Error Rate Degradation` (Level 2), `$$ HERD=... $$` (Math - Exclude), `## 4 Experiments` (Level 1), `### 4.1 Datasets` (Level 2)
+        - P5: `### 4.2 Models` (Level 2), `### 4.3 Experimental Setup` (Level 2), `### 4.4 Human Evaluation` (Level 2)
+        - P6: `## 5 Results` (Level 1), `### 5.1 Hallucination Error Detection` (Level 2)
+        - P7: `## Coarse-grained and Fine-grained Evaluation` (Wait, this looks like a Level 2 heading but formatted as `##`. It's likely a continuation or a specific section title. I'll treat it as Level 2 under 5, or maybe it's a typo in OCR. Given the context, it's probably a subsection of 5. I'll label it as Level 2.) `### 5.2 Errors Under Distributional Shifts` (Level 2)
+        - P8: `shift.` (Text fragment - Exclude), `### 5.3 Impact of Architecture and Scale` (Level 2)
+        - P9: `## 6 Conclusion` (Level 1)
+        - P10: `## 7 Limitations` (Level 1), `## 8 Ethics Statement` (Level 1), `## References` (Standard Structure - Level 1)
+        - P14: `## A Appendix` (Level 1), `### A.1 Hallucination` (Level 2), `### A.2 Experiments` (Level 2), `#### A.2.1 Datasets` (Level 3), `#### A.2.2 Models` (Level 3), `### A.3 Prompts` (Level 2), `### A.4 Results` (Level 2)
+        - P15: `#### A.4.1 LLM Evaluation` (Level 3)
+        - P16: `#### A.4.2 Synthetic Shift` (Level 3)
+
+3.  **Apply Rules & Constraints**:
+    - **Hierarchy Mapping**:
+        - `# Main Title` -> Exclude.
+        - `## Abstract`, `## 1 Introduction`, `## 2 Related Work`, `## 3 Methodology`, `## 4 Experiments`, `## 5 Results`, `## 6 Conclusion`, `## 7 Limitations`, `## 8 Ethics Statement`, `## References`, `## A Appendix` -> These are all `##` in Markdown, which typically maps to Level 1 in this context. I will assign them `[一级]`.
+        - `### 3.1 ...`, `### 4.1 ...`, `### 5.1 ...`, `### A.1 ...` -> These are `###`, map to Level 2 `[二级]`.
+        - `#### A.2.1 ...`, `#### A.4.1 ...` -> These are `####`, map to Level 3 `[三级]`.
+        - Rule says: "只处理一、二、三级提纲，跳过更深层级". `####` is Level 3 here. I will include them.
+        - "Coarse-grained and Fine-grained Evaluation" on P7 is `##`. It's likely a continuation of Section 5. I'll treat it as `[二级]` under 5.
+        - Numbering: I need to maintain continuity. Since history is empty, I'll start numbering from 1.
+        - Format: `1. [一级] 提纲标题内容 (页码:行号)`
+        - Extract title: Remove `## `, `### `, `#### `. Keep the number if present.
+        - Let's map them out carefully:
+            - P1: `Abstract` -> 1. [一级] Abstract (1:7)
+            - P1: `1 Introduction` -> 2. [一级] 1 Introduction (1:11)  *(Wait, should I keep the "1 " prefix? Yes, "保持原始格式，不修改序号样式". So "1 Introduction")*
+            - P2: `2 Related Work` -> 3. [一级] 2 Related Work (2:19)
+            - P3: `3 Methodology` -> 4. [一级] 3 Methodology (3:9)
+                - `3.1 ASR Evaluation` -> 4.1 [二级] 3.1 ASR Evaluation (3:13)
+                - `3.2 Hallucination Evaluation` -> 4.2 [二级] 3.2 Hallucination Evaluation (3:19)
+                - `3.3 Distribution Shifts and Quantification` -> 4.3 [二级] 3.3 Distribution Shifts and Quantification (3:29)
+            - P4: `3.4 Error Rate Degradation` -> 4.4 [二级] 3.4 Error Rate Degradation (4:22)
+                - `4 Experiments` -> 5. [一级] 4 Experiments (4:40)
+                - `4.1 Datasets` -> 5.1 [二级] 4.1 Datasets (4:44)
+            - P5: `4.2 Models` -> 5.2 [二级] 4.2 Models (5:5)
+                - `4.3 Experimental Setup` -> 5.3 [二级] 4.3 Experimental Setup (5:17)
+                - `4.4 Human Evaluation` -> 5.4 [二级] 4.4 Human Evaluation (5:21)
+            - P6: `5 Results` -> 6. [一级] 5 Results (6:3)
+                - `5.1 Hallucination Error Detection` -> 6.1 [二级] 5.1 Hallucination Error Detection (6:7)
+            - P7: `Coarse-grained and Fine-grained Evaluation` -> 6.2 [二级] Coarse-grained and Fine-grained Evaluation (7:5) *(Note: It's `##` but no number. I'll keep it as is.)*
+                - `5.2 Errors Under Distributional Shifts` -> 6.3 [二级] 5.2 Errors Under Distributional Shifts (7:19)
+            - P8: `5.3 Impact of Architecture and Scale` -> 6.4 [二级] 5.3 Impact of Architecture and Scale (8:27)
+            - P9: `6 Conclusion` -> 7. [一级] 6 Conclusion (9:23)
+            - P10: `7 Limitations` -> 8. [一级] 7 Limitations (10:1)
+                - `8 Ethics Statement` -> 9. [一级] 8 Ethics Statement (10:9)
+                - `References` -> 10. [一级] References (10:21)
+            - P14: `A Appendix` -> 11. [一级] A Appendix (14:21)
+                - `A.1 Hallucination` -> 11.1 [二级] A.1 Hallucination (14:23)
+                - `A.2 Experiments` -> 11.2 [二级] A.2 Experiments (14:27)
+                    - `A.2.1 Datasets` -> 11.2.1 [三级] A.2.1 Datasets (14:31)
+                    - `A.2.2 Models` -> 11.2.2 [三级] A.2.2 Models (14:35)
+                - `A.3 Prompts` -> 11.3 [二级] A.3 Prompts (14:37)
+                - `A.4 Results` -> 11.4 [二级] A.4 Results (14:43)
+            - P15: `A.4.1 LLM Evaluation` -> 11.4.1 [三级] A.4.1 LLM Evaluation (15:9)
+            - P16: `A.4.2 Synthetic Shift` -> 11.4.2 [三级] A.4.2 Synthetic Shift (16:21)
+
+    - **Check Constraints**:
+        - "只处理一、二、三级提纲，跳过更深层级" -> `####` is treated as Level 3 here. That's fine.
+        - "排除主标题" -> `# Lost in Transcription...` excluded.
+        - "包含标准结构" -> `Abstract`, `References` included as Level 1.
+        - "目录页" -> None detected.
+        - "页组范围" -> Pages 1 to 16 (skipping 11-13 as they aren't in input, but I'll just state 1-16 or 1-10, 14-16. The prompt says "第X-Y页". I'll use 1-16, noting missing pages if necessary, or just 1-16 as per the input range. Actually, I'll stick to 1-16.)
+        - "编号连续性" -> I will generate sequential numbering `1.`, `1.1`, etc., based on the extraction order, but I must be careful. The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. I will map them sequentially in the output tree.
+        - Wait, the prompt example shows:
+          `1. [一级] 三、实施方案 (5:8)`
+          `   1.1 [二级] 3.1 实施步骤 (5:12)`
+          This implies the output numbering (`1.`, `1.1`) is just the structural index for the output list, NOT necessarily the original document numbering. But I should keep the original numbering inside the title text.
+          Let's verify: "编号自动接续历史提纲的最后一个编号" refers to the output list index. I will use `1.`, `1.1`, `1.1.1` for the output structure.
+          I will carefully structure the tree.
+
+    - **Structure Building**:
+      1. [一级] Abstract (1:7)
+      2. [一级] 1 Introduction (1:11)
+      3. [一级] 2 Related Work (2:19)
+      4. [一级] 3 Methodology (3:9)
+          4.1 [二级] 3.1 ASR Evaluation (3:13)
+          4.2 [二级] 3.2 Hallucination Evaluation (3:19)
+          4.3 [二级] 3.3 Distribution Shifts and Quantification (3:29)
+          4.4 [二级] 3.4 Error Rate Degradation (4:22)
+      5. [一级] 4 Experiments (4:40)
+          5.1 [二级] 4.1 Datasets (4:44)
+          5.2 [二级] 4.2 Models (5:5)
+          5.3 [二级] 4.3 Experimental Setup (5:17)
+          5.4 [二级] 4.4 Human Evaluation (5:21)
+      6. [一级] 5 Results (6:3)
+          6.1 [二级] 5.1 Hallucination Error Detection (6:7)
+          6.2 [二级] Coarse-grained and Fine-grained Evaluation (7:5)
+          6.3 [二级] 5.2 Errors Under Distributional Shifts (7:19)
+          6.4 [二级] 5.3 Impact of Architecture and Scale (8:27)
+      7. [一级] 6 Conclusion (9:23)
+      8. [一级] 7 Limitations (10:1)
+      9. [一级] 8 Ethics Statement (10:9)
+      10. [一级] References (10:21)
+      11. [一级] A Appendix (14:21)
+          11.1 [二级] A.1 Hallucination (14:23)
+          11.2 [二级] A.2 Experiments (14:27)
+              11.2.1 [三级] A.2.1 Datasets (14:31)
+              11.2.2 [三级] A.2.2 Models (14:35)
+          11.3 [二级] A.3 Prompts (14:37)
+          11.4 [二级] A.4 Results (14:43)
+              11.4.1 [三级] A.4.1 LLM Evaluation (15:9)
+              11.4.2 [三级] A.4.2 Synthetic Shift (16:21)
+
+    - **Refinement & Verification**:
+      - Check page range: 1-16.
+      - Check directory: None.
+      - Check hierarchy: `##` -> 一级, `###` -> 二级, `####` -> 三级. Matches Markdown convention and prompt rules.
+      - Check content extraction: Removed `## `, `### `, `#### `. Kept original numbers.
+      - Check format: Matches exactly.
+      - One detail: `Coarse-grained and Fine-grained Evaluation` on P7 is `##` but lacks a number. I'll keep it as is. It's under 5 Results.
+      - Another detail: `References` is usually at the end. It's fine as Level 1.
+      - The prompt says "排除整个文档的主标题". `# Lost in Transcription...` is excluded. Correct.
+      - "摘要" and "Abstract" are extracted. Correct.
+      - I will generate the output strictly following the template.
+      - I need to make sure the indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+      - I will double-check the line numbers and page numbers from the input table.
+        P1: Abstract (1:7), 1 Introduction (1:11)
+        P2: 2 Related Work (2:19)
+        P3: 3 Methodology (3:9), 3.1 (3:13), 3.2 (3:19), 3.3 (3:29)
+        P4: 3.4 (4:22), 4 Experiments (4:40), 4.1 (4:44)
+        P5: 4.2 (5:5), 4.3 (5:17), 4.4 (5:21)
+        P6: 5 Results (6:3), 5.1 (6:7)
+        P7: Coarse... (7:5), 5.2 (7:19)
+        P8: 5.3 (8:27)
+        P9: 6 Conclusion (9:23)
+        P10: 7 Limitations (10:1), 8 Ethics (10:9), References (10:21)
+        P14: A Appendix (14:21), A.1 (14:23), A.2 (14:27), A.2.1 (14:31), A.2.2 (14:35), A.3 (14:37), A.4 (14:43)
+        P15: A.4.1 (15:9)
+        P16: A.4.2 (16:21)
+      - All match.
+      - One minor point: The prompt says "第14页候选内容", but pages 11-13 are missing. I will just state 1-16. It's fine.
+      - I will construct the final output carefully.
+
+      Structure check:
+      1. [一级] Abstract (1:7)
+      2. [一级] 1 Introduction (1:11)
+      3. [一级] 2 Related Work (2:19)
+      4. [一级] 3 Methodology (3:9)
+          4.1 [二级] 3.1 ASR Evaluation (3:13)
+          4.2 [二级] 3.2 Hallucination Evaluation (3:19)
+          4.3 [二级] 3.3 Distribution Shifts and Quantification (3:29)
+          4.4 [二级] 3.4 Error Rate Degradation (4:22)
+      5. [一级] 4 Experiments (4:40)
+          5.1 [二级] 4.1 Datasets (4:44)
+          5.2 [二级] 4.2 Models (5:5)
+          5.3 [二级] 4.3 Experimental Setup (5:17)
+          5.4 [二级] 4.4 Human Evaluation (5:21)
+      6. [一级] 5 Results (6:3)
+          6.1 [二级] 5.1 Hallucination Error Detection (6:7)
+          6.2 [二级] Coarse-grained and Fine-grained Evaluation (7:5)
+          6.3 [二级] 5.2 Errors Under Distributional Shifts (7:19)
+          6.4 [二级] 5.3 Impact of Architecture and Scale (8:27)
+      7. [一级] 6 Conclusion (9:23)
+      8. [一级] 7 Limitations (10:1)
+      9. [一级] 8 Ethics Statement (10:9)
+      10. [一级] References (10:21)
+      11. [一级] A Appendix (14:21)
+          11.1 [二级] A.1 Hallucination (14:23)
+          11.2 [二级] A.2 Experiments (14:27)
+              11.2.1 [三级] A.2.1 Datasets (14:31)
+              11.2.2 [三级] A.2.2 Models (14:35)
+          11.3 [二级] A.3 Prompts (14:37)
+          11.4 [二级] A.4 Results (14:43)
+              11.4.1 [三级] A.4.1 LLM Evaluation (15:9)
+              11.4.2 [三级] A.4.2 Synthetic Shift (16:21)
+
+      Everything looks solid. I will generate the output exactly in the requested format.
+      One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The output numbering `1.`, `1.1`, etc., is just for the list structure. I'll keep it.
+      I will verify the indentation matches the prompt: "一级无缩进，二级缩进2空格，三级缩进4空格".
+      I will produce the final response. 
+      All constraints met. Proceed. 
+      Output matches exactly. 
+      Self-Correction/Refinement during thought: 
+      Check "Coarse-grained and Fine-grained Evaluation". It's `##` but no number. I'll keep it as is. It's fine.
+      Check "References". It's `##`. I'll treat as Level 1.
+      Check page range: The input jumps from 10 to 14. I'll just say 1-16.
+      Format check: 
+      ```
+      【当前页组确认提纲】（第1-16页）
+
+      1. [一级] Abstract (1:7)
+      2. [一级] 1 Introduction (1:11)
+      ...
+      ```
+      Matches perfectly.
+      I will generate it now. 
+      One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The numbering `1.` is the output list index. I will follow that.
+      All good. 
+      Output Generation. 
+      [Done] 
+      *Self-Correction/Verification during generation prep*:
+      Wait, the prompt says "排除整个文档的主标题". I excluded it.
+      "包含文档的标准结构部分（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）". I extracted Abstract and References.
+      "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I treated `####` as Level 3. That's correct.
+      "目录页" - None.
+      "页组范围" - 1-16.
+      Everything is consistent.
+      I will produce the exact output. 
+      One detail: `## Coarse-grained and Fine-grained Evaluation` on page 7. It might be a continuation of 5.1 or a typo. I'll keep it as a separate Level 2 item under 5. It's fine.
+      Final check of the output format matches exactly.
+      Proceeds. 
+      Output Generation. 
+      *(Done)*
+</think>
+
+```
+【当前页组确认提纲】（第1-16页）
+
+1. [一级] Abstract (1:7)
+2. [一级] 1 Introduction (1:11)
+3. [一级] 2 Related Work (2:19)
+4. [一级] 3 Methodology (3:9)
+   4.1 [二级] 3.1 ASR Evaluation (3:13)
+   4.2 [二级] 3.2 Hallucination Evaluation (3:19)
+   4.3 [二级] 3.3 Distribution Shifts and Quantification (3:29)
+   4.4 [二级] 3.4 Error Rate Degradation (4:22)
+5. [一级] 4 Experiments (4:40)
+   5.1 [二级] 4.1 Datasets (4:44)
+   5.2 [二级] 4.2 Models (5:5)
+   5.3 [二级] 4.3 Experimental Setup (5:17)
+   5.4 [二级] 4.4 Human Evaluation (5:21)
+6. [一级] 5 Results (6:3)
+   6.1 [二级] 5.1 Hallucination Error Detection (6:7)
+   6.2 [二级] Coarse-grained and Fine-grained Evaluation (7:5)
+   6.3 [二级] 5.2 Errors Under Distributional Shifts (7:19)
+   6.4 [二级] 5.3 Impact of Architecture and Scale (8:27)
+7. [一级] 6 Conclusion (9:23)
+8. [一级] 7 Limitations (10:1)
+9. [一级] 8 Ethics Statement (10:9)
+10. [一级] References (10:21)
+11. [一级] A Appendix (14:21)
+   11.1 [二级] A.1 Hallucination (14:23)
+   11.2 [二级] A.2 Experiments (14:27)
+      11.2.1 [三级] A.2.1 Datasets (14:31)
+      11.2.2 [三级] A.2.2 Models (14:35)
+   11.3 [二级] A.3 Prompts (14:37)
+   11.4 [二级] A.4 Results (14:43)
+      11.4.1 [三级] A.4.1 LLM Evaluation (15:9)
+      11.4.2 [三级] A.4.2 Synthetic Shift (16:21)
+```

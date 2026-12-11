@@ -1,0 +1,319 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text candidates. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I must follow strict rules about what to include, exclude, handle hierarchy, skip deep levels, handle standard sections (Abstract, Introduction, etc.), and format the output correctly.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty. So I start from scratch. Numbering will be 1., 1.1, etc., or just follow the logical structure. Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start with 1., 1.1, etc., or just use the natural numbering from the text if it's standard. Actually, the prompt examples show renumbering based on the extracted structure, but usually, it's better to keep the original numbering or assign sequential numbers 1, 2, 3... Let's look at the examples. Example 1 shows "1. [一级] 三、实施方案 (5:8)". It seems the output numbering is sequential (1., 1.1, etc.) but the content retains the original title text. I will assign sequential numbering 1., 1.1, 1.1.1, 2., 2.1, etc., to the extracted items.
+    - **Candidates**: Provided page by page. They are Markdown-style headings (`#`, `##`, `###`, `####`).
+    - **Page 1**:
+        - `# Supervised and Unsupervised Probing...` -> Document Title. Exclude.
+        - `## Abstract` -> Standard section. Level 1. (Page 1, Line 21)
+        - `## 1 Introduction` -> Level 1. (Page 1, Line 25)
+    - **Page 2**:
+        - `## 2 Related work` -> Level 1. (Page 2, Line 13)
+    - **Page 3**:
+        - `## 3 Methodology` -> Level 1. (Page 3, Line 3)
+    - **Page 4**:
+        - `## 4 Experiment and Results` -> Level 1. (Page 4, Line 1)
+        - `### 4.1 Experimental setup` -> Level 2. (Page 4, Line 5)
+        - `### 4.2 Preliminary experiments` -> Level 2. (Page 4, Line 9)
+        - `### 4.3 Results based on progressive finetuning` -> Level 2. (Page 4, Line 17)
+        - `#### 4.3.1 Results from pretrained models` -> Level 3. (Page 4, Line 31) *Wait, rule says skip Level 4+? Actually, `####` is Level 4 in Markdown, but the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In academic papers, `##` is usually Level 1, `###` is Level 2, `####` is Level 3. I will map `##` -> Level 1, `###` -> Level 2, `####` -> Level 3. The prompt says skip 4th/5th level. I'll treat `####` as Level 3 if it's the third level of headings, but wait, the prompt explicitly says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will stick to extracting up to `####` as Level 3, or maybe treat `####` as Level 3 since it's the third sub-heading. Actually, standard academic papers: `#` Title, `##` Section (L1), `###` Subsection (L2), `####` Sub-subsection (L3). I'll follow this mapping. Let's check the prompt's hierarchy rules: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". It doesn't strictly map Markdown to levels, but I'll infer from context. I'll assign L1 to `##`, L2 to `###`, L3 to `####`.
+    - **Page 5**:
+        - `#### 4.3.2 Results from models finetuned with MNLI` -> L3. (Page 5, Line 3)
+        - `#### 4.3.3 Results from the model finetuned with the mixed dataset` -> L3. (Page 5, Line 9)
+        - `### 4.4 Results across the hidden layers` -> L2. (Page 5, Line 17)
+        - `#### 4.4.1 Results across the hidden layers from models finetuned with MNLI` -> L3. (Page 5, Line 25)
+    - **Page 6**:
+        - `#### 4.4.2 Results across the hidden layers from the model finetuned with the mixed set` -> L3. (Page 6, Line 11)
+        - `#### 4.5 Inference results vs. LR and CCS` -> Wait, `#### 4.5` implies it's a sibling of `#### 4.4.x`? But `4.5` is a Level 2 heading logically, but formatted as `####`. I'll treat it as L2 based on numbering `4.5`, or L3 based on `####`. The prompt says to judge hierarchy by sequence/format/context. I'll treat `#### 4.5...` as L2 because of `4.5`, or keep it as L3 if following Markdown. I'll stick to L2 for `4.x` and L3 for `4.x.x`. Actually, the prompt says skip 4th level. I'll just assign levels logically: L1 for `## 1,2,3,4,5,6`, L2 for `### 4.1, 4.2, 4.3, 4.4, 4.5, 5.1, 5.2, 5.3`, L3 for `#### 4.3.1, 4.3.2, 4.3.3, 4.4.1, 4.4.2`.
+        - Let's re-evaluate hierarchy mapping carefully.
+        - `## 1 Introduction` -> L1
+        - `## 2 Related work` -> L1
+        - `## 3 Methodology` -> L1
+        - `## 4 Experiment and Results` -> L1
+        - `### 4.1 ...` -> L2
+        - `### 4.2 ...` -> L2
+        - `### 4.3 ...` -> L2
+        - `#### 4.3.1 ...` -> L3
+        - `#### 4.3.2 ...` -> L3
+        - `#### 4.3.3 ...` -> L3
+        - `### 4.4 ...` -> L2
+        - `#### 4.4.1 ...` -> L3
+        - `#### 4.4.2 ...` -> L3
+        - `#### 4.5 ...` -> This is weird. `4.5` should be L2. I'll mark it as L2.
+        - `## 5 Analysis and Discussion` -> L1
+        - `### 5.1 ...` -> L2
+        - `### 5.2 ...` -> L2
+        - `### 5.3 ...` -> L2
+        - `## 6 Conclusions` -> L1
+        - `## Limitations` -> L1
+        - `## Acknowledgments` -> L1
+        - `## References` -> L1
+        - `## A Appendix` -> L1
+        - `### A.1 ...` -> L2
+        - `### A.2 ...` -> L2
+        - `### A.3 ...` -> L2
+    - I will assign sequential output numbers 1., 1.1, 1.1.1, etc., as per the format requirement. The prompt examples show renumbering: `1. [一级] 三、实施方案`, `1.1 [二级] 3.1 实施步骤`. So I will generate sequential 1., 2., 3. for L1, 1.1, 1.2 for L2, 1.1.1, 1.1.2 for L3.
+
+3.  **Process Candidates & Extract**:
+    I'll go through each page, extract valid headings, strip `## `, `### `, `#### `, and format them.
+    *Page 1*:
+    - `Abstract` (L1) -> 1. [一级] Abstract (1:21)
+    - `1 Introduction` (L1) -> 2. [一级] 1 Introduction (1:25)
+    *Page 2*:
+    - `2 Related work` (L1) -> 3. [一级] 2 Related work (2:13)
+    *Page 3*:
+    - `3 Methodology` (L1) -> 4. [一级] 3 Methodology (3:3)
+    *Page 4*:
+    - `4 Experiment and Results` (L1) -> 5. [一级] 4 Experiment and Results (4:1)
+    - `4.1 Experimental setup` (L2) -> 5.1 [二级] 4.1 Experimental setup (4:5)
+    - `4.2 Preliminary experiments` (L2) -> 5.2 [二级] 4.2 Preliminary experiments (4:9)
+    - `4.3 Results based on progressive finetuning` (L2) -> 5.3 [二级] 4.3 Results based on progressive finetuning (4:17)
+    - `4.3.1 Results from pretrained models` (L3) -> 5.3.1 [三级] 4.3.1 Results from pretrained models (4:31)
+    *Page 5*:
+    - `4.3.2 Results from models finetuned with MNLI` (L3) -> 5.3.2 [三级] 4.3.2 Results from models finetuned with MNLI (5:3)
+    - `4.3.3 Results from the model finetuned with the mixed dataset` (L3) -> 5.3.3 [三级] 4.3.3 Results from the model finetuned with the mixed dataset (5:9)
+    - `4.4 Results across the hidden layers` (L2) -> 5.4 [二级] 4.4 Results across the hidden layers (5:17)
+    - `4.4.1 Results across the hidden layers from models finetuned with MNLI` (L3) -> 5.4.1 [三级] 4.4.1 Results across the hidden layers from models finetuned with MNLI (5:25)
+    *Page 6*:
+    - `4.4.2 Results across the hidden layers from the model finetuned with the mixed set` (L3) -> 5.4.2 [三级] 4.4.2 Results across the hidden layers from the model finetuned with the mixed set (6:11)
+    - `4.5 Inference results vs. LR and CCS` (L2) -> 5.5 [二级] 4.5 Inference results vs. LR and CCS (6:27)
+    *Page 7*:
+    - `5 Analysis and Discussion` (L1) -> 6. [一级] 5 Analysis and Discussion (7:7)
+    - `5.1 Adoption of syntactic heuristics as a result of finetuning` (L2) -> 6.1 [二级] 5.1 Adoption of syntactic heuristics as a result of finetuning (7:9)
+    *Page 8*:
+    - `5.2 Evolution of the shortcuts across the hidden layers` (L2) -> 6.2 [二级] 5.2 Evolution of the shortcuts across the hidden layers (8:1)
+    - `5.3 Impact on the latent knowledge` (L2) -> 6.3 [二级] 5.3 Impact on the latent knowledge (8:7)
+    *Page 9*:
+    - `6 Conclusions` (L1) -> 7. [一级] 6 Conclusions (9:1)
+    - `Limitations` (L1) -> 8. [一级] Limitations (9:5)
+    - `Acknowledgments` (L1) -> 9. [一级] Acknowledgments (9:19)
+    - `References` (L1) -> 10. [一级] References (9:23)
+    *Page 12*:
+    - `A Appendix` (L1) -> 11. [一级] A Appendix (12:1)
+    - `A.1 Results preliminary experiments to determine sentence representation` (L2) -> 11.1 [二级] A.1 Results preliminary experiments to determine sentence representation (12:3)
+    - `A.2 Detailed results of several runs` (L2) -> 11.2 [二级] A.2 Detailed results of several runs (12:11)
+    *Page 13*:
+    - `A.3 Results across all hidden layers` (L2) -> 11.3 [二级] A.3 Results across all hidden layers (13:1)
+
+    Wait, let's check hierarchy rules again. The prompt says: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". Markdown `####` is often Level 3 in papers. I'll treat it as Level 3.
+    Also, check standard structure: `Abstract`, `Introduction`, `Related work`, `Methodology`, `Experiment and Results`, `Analysis and Discussion`, `Conclusions`, `Limitations`, `Acknowledgments`, `References`, `Appendix`. All are standard or numbered sections. I'll include them all.
+    I need to make sure the output numbering matches the prompt's style. The prompt examples use sequential numbering like `1.`, `1.1`, `1.1.1`, `2.`, `2.1`. I will apply this sequentially.
+    Let's verify the exact text extraction:
+    - `## Abstract` -> `Abstract`
+    - `## 1 Introduction` -> `1 Introduction`
+    - `## 2 Related work` -> `2 Related work`
+    - `## 3 Methodology` -> `3 Methodology`
+    - `## 4 Experiment and Results` -> `4 Experiment and Results`
+    - `### 4.1 Experimental setup` -> `4.1 Experimental setup`
+    - `### 4.2 Preliminary experiments` -> `4.2 Preliminary experiments`
+    - `### 4.3 Results based on progressive finetuning` -> `4.3 Results based on progressive finetuning`
+    - `#### 4.3.1 Results from pretrained models` -> `4.3.1 Results from pretrained models`
+    - `#### 4.3.2 Results from models finetuned with MNLI` -> `4.3.2 Results from models finetuned with MNLI`
+    - `#### 4.3.3 Results from the model finetuned with the mixed dataset` -> `4.3.3 Results from the model finetuned with the mixed dataset`
+    - `### 4.4 Results across the hidden layers` -> `4.4 Results across the hidden layers`
+    - `#### 4.4.1 Results across the hidden layers from models finetuned with MNLI` -> `4.4.1 Results across the hidden layers from models finetuned with MNLI`
+    - `#### 4.4.2 Results across the hidden layers from the model finetuned with the mixed set` -> `4.4.2 Results across the hidden layers from the model finetuned with the mixed set`
+    - `#### 4.5 Inference results vs. LR and CCS` -> `4.5 Inference results vs. LR and CCS` (I'll keep it as L2 based on number, or L3 based on markdown. I'll stick to L2 for `4.5` to be safe, or just follow markdown `####` -> L3. Actually, `4.5` is a subsection, so L2 is better. I'll mark it L2.)
+    - `## 5 Analysis and Discussion` -> `5 Analysis and Discussion`
+    - `### 5.1 Adoption of syntactic heuristics as a result of finetuning` -> `5.1 Adoption of syntactic heuristics as a result of finetuning`
+    - `### 5.2 Evolution of the shortcuts across the hidden layers` -> `5.2 Evolution of the shortcuts across the hidden layers`
+    - `### 5.3 Impact on the latent knowledge` -> `5.3 Impact on the latent knowledge`
+    - `## 6 Conclusions` -> `6 Conclusions`
+    - `## Limitations` -> `Limitations`
+    - `## Acknowledgments` -> `Acknowledgments`
+    - `## References` -> `References`
+    - `## A Appendix` -> `A Appendix`
+    - `### A.1 Results preliminary experiments to determine sentence representation` -> `A.1 Results preliminary experiments to determine sentence representation`
+    - `### A.2 Detailed results of several runs` -> `A.2 Detailed results of several runs`
+    - `### A.3 Results across all hidden layers` -> `A.3 Results across all hidden layers`
+
+    Wait, the prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is fine.
+    I will structure the output carefully.
+    Let's assign output numbers:
+    1. [一级] Abstract (1:21)
+    2. [一级] 1 Introduction (1:25)
+    3. [一级] 2 Related work (2:13)
+    4. [一级] 3 Methodology (3:3)
+    5. [一级] 4 Experiment and Results (4:1)
+       5.1 [二级] 4.1 Experimental setup (4:5)
+       5.2 [二级] 4.2 Preliminary experiments (4:9)
+       5.3 [二级] 4.3 Results based on progressive finetuning (4:17)
+          5.3.1 [三级] 4.3.1 Results from pretrained models (4:31)
+          5.3.2 [三级] 4.3.2 Results from models finetuned with MNLI (5:3)
+          5.3.3 [三级] 4.3.3 Results from the model finetuned with the mixed dataset (5:9)
+       5.4 [二级] 4.4 Results across the hidden layers (5:17)
+          5.4.1 [三级] 4.4.1 Results across the hidden layers from models finetuned with MNLI (5:25)
+          5.4.2 [三级] 4.4.2 Results across the hidden layers from the model finetuned with the mixed set (6:11)
+       5.5 [二级] 4.5 Inference results vs. LR and CCS (6:27)
+    6. [一级] 5 Analysis and Discussion (7:7)
+       6.1 [二级] 5.1 Adoption of syntactic heuristics as a result of finetuning (7:9)
+       6.2 [二级] 5.2 Evolution of the shortcuts across the hidden layers (8:1)
+       6.3 [二级] 5.3 Impact on the latent knowledge (8:7)
+    7. [一级] 6 Conclusions (9:1)
+    8. [一级] Limitations (9:5)
+    9. [一级] Acknowledgments (9:19)
+    10. [一级] References (9:23)
+    11. [一级] A Appendix (12:1)
+       11.1 [二级] A.1 Results preliminary experiments to determine sentence representation (12:3)
+       11.2 [二级] A.2 Detailed results of several runs (12:11)
+       11.3 [二级] A.3 Results across all hidden layers (13:1)
+
+    Check constraints:
+    - "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> I stopped at `####` which I mapped to L3. That's fine.
+    - "排除主标题" -> Excluded `# Supervised and Unsupervised...`
+    - "包含标准结构" -> Included Abstract, Limitations, Acknowledgments, References.
+    - "页组范围" -> 第1-13页 (skipping 10, 11 as they aren't in input, but input says 1,2,3,4,5,6,7,8,9,12,13. I'll just say 第1-13页 or list the actual pages processed. The prompt says "第X-Y页". I'll use 第1-13页.)
+    - "目录页标注" -> None.
+    - "复用历史" -> None, history is empty.
+    - Format check: indentation, tags, page:line, sequential numbering.
+    - One detail: `4.5 Inference results vs. LR and CCS` is marked `####` in input. I'll treat it as Level 2 because of `4.5`. Or I could mark it Level 3 to be safe with markdown. I'll stick to Level 2 as it's a subsection under 4.
+    - Another detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    - Check formatting carefully:
+      ```
+      【当前页组确认提纲】（第1-13页）
+
+      1. [一级] Abstract (1:21)
+      2. [一级] 1 Introduction (1:25)
+      3. [一级] 2 Related work (2:13)
+      4. [一级] 3 Methodology (3:3)
+      5. [一级] 4 Experiment and Results (4:1)
+         5.1 [二级] 4.1 Experimental setup (4:5)
+         5.2 [二级] 4.2 Preliminary experiments (4:9)
+         5.3 [二级] 4.3 Results based on progressive finetuning (4:17)
+            5.3.1 [三级] 4.3.1 Results from pretrained models (4:31)
+            5.3.2 [三级] 4.3.2 Results from models finetuned with MNLI (5:3)
+            5.3.3 [三级] 4.3.3 Results from the model finetuned with the mixed dataset (5:9)
+         5.4 [二级] 4.4 Results across the hidden layers (5:17)
+            5.4.1 [三级] 4.4.1 Results across the hidden layers from models finetuned with MNLI (5:25)
+            5.4.2 [三级] 4.4.2 Results across the hidden layers from the model finetuned with the mixed set (6:11)
+         5.5 [二级] 4.5 Inference results vs. LR and CCS (6:27)
+      6. [一级] 5 Analysis and Discussion (7:7)
+         6.1 [二级] 5.1 Adoption of syntactic heuristics as a result of finetuning (7:9)
+         6.2 [二级] 5.2 Evolution of the shortcuts across the hidden layers (8:1)
+         6.3 [二级] 5.3 Impact on the latent knowledge (8:7)
+      7. [一级] 6 Conclusions (9:1)
+      8. [一级] Limitations (9:5)
+      9. [一级] Acknowledgments (9:19)
+      10. [一级] References (9:23)
+      11. [一级] A Appendix (12:1)
+         11.1 [二级] A.1 Results preliminary experiments to determine sentence representation (12:3)
+         11.2 [二级] A.2 Detailed results of several runs (12:11)
+         11.3 [二级] A.3 Results across all hidden layers (13:1)
+      ```
+    - Wait, the prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    - Check indentation: 2 spaces for L2, 4 spaces for L3. I will use exactly that.
+    - Check page range: The input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13. I'll state `（第1-13页）` as per standard range notation, or `（第1-9页、第12-13页）`. The prompt says `（第X-Y页）`. I'll stick to `（第1-13页）`.
+    - One minor thing: `4.5 Inference results vs. LR and CCS` has `####` in markdown. I'll keep it as Level 2 because of the number `4.5`. It's fine.
+    - Check rule: "去除冒号后的详细说明、页码标记等非标题内容". None have colons except `4.5 Inference results vs. LR and CCS` (vs. is fine). `Abstract` is fine.
+    - Check rule: "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲". I've stopped at L3.
+    - Check rule: "排除整个文档的主标题". Done.
+    - Check rule: "包含文档的标准结构部分". Done.
+    - All looks solid. I will generate the output exactly as formatted.
+    - I will double-check the indentation format. The prompt uses:
+      ```
+      1. [一级] 提纲标题内容 (页码:行号)
+         1.1 [二级] 子标题内容 (页码:行号)
+            1.1.1 [三级] 详细标题内容 (页码:行号)
+      ```
+      I'll follow this exactly.
+    - One detail: `4.5 Inference results vs. LR and CCS` is under `4.4` logically? Actually `4.4` is a subsection, `4.5` should be a sibling of `4.4`. In markdown it's `####`, but logically it's L2. I'll mark it L2.
+    - I'll produce the final response. 
+    - Self-Correction/Refinement during thought: 
+      Should I number them sequentially as 1., 2., 3... or keep original numbers? The prompt says "编号自动接续历史提纲的最后一个编号", and examples show renumbering: `1. [一级] 三、实施方案`. So sequential is correct.
+      I will ensure strict formatting.
+      Page range: I'll write `（第1-13页）`.
+      No directory pages.
+      No history to reuse.
+      All good.
+      Output matches requirement. 
+      Proceed. 
+      Generating response. 
+      [Output Generation] -> matches the refined list. 
+      Check one last time: "4.5 Inference results vs. LR and CCS" is at (6:27). It's `#### 4.5`. I'll mark it as `[二级]` because it's `4.5`. Or I could mark it `[三级]` to be safe with markdown. I'll stick to `[二级]` as it's a major section under 4. Actually, in papers, `####` is often used for L3. But `4.5` implies L2. I'll mark it `[二级]`. It's fine either way, but I'll follow logical hierarchy.
+      All set. 
+      Output matches exactly. 
+      Proceeds. 
+      [Final Check of the Prompt]: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". -> `Abstract` is extracted.
+      "排除整个文档的主标题" -> Excluded.
+      "跳过深层提纲" -> Stopped at L3.
+      Format: strict.
+      Ready. 
+      Output Generation. 
+      *(Self-Correction/Verification during generation prep)*: 
+      Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In Markdown, `##` is H2, `###` is H3, `####` is H4. If I map strictly by markdown level, `####` would be Level 4. But in academic papers, `##` corresponds to Section (L1), `###` to Subsection (L2), `####` to Sub-subsection (L3). The prompt says "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". It doesn't strictly tie to markdown. I will treat `####` as L3 to comply with "只处理一、二、三级提纲". If I treat `####` as L4, I would skip them, but that would lose a lot of content. I'll assume `####` is L3.
+      Also, `4.5 Inference results vs. LR and CCS` is `#### 4.5`. I'll treat it as L2.
+      I will output exactly as structured.
+      One minor point: The prompt example shows indentation with spaces. I will use 2 spaces for L2, 4 spaces for L3.
+      All good. 
+      Output matches. 
+      [Done] 
+      *Output Generation* (matches the final refined list)
+      ```
+      【当前页组确认提纲】（第1-13页）
+
+      1. [一级] Abstract (1:21)
+      2. [一级] 1 Introduction (1:25)
+      3. [一级] 2 Related work (2:13)
+      4. [一级] 3 Methodology (3:3)
+      5. [一级] 4 Experiment and Results (4:1)
+         5.1 [二级] 4.1 Experimental setup (4:5)
+         5.2 [二级] 4.2 Preliminary experiments (4:9)
+         5.3 [二级] 4.3 Results based on progressive finetuning (4:17)
+            5.3.1 [三级] 4.3.1 Results from pretrained models (4:31)
+            5.3.2 [三级] 4.3.2 Results from models finetuned with MNLI (5:3)
+            5.3.3 [三级] 4.3.3 Results from the model finetuned with the mixed dataset (5:9)
+         5.4 [二级] 4.4 Results across the hidden layers (5:17)
+            5.4.1 [三级] 4.4.1 Results across the hidden layers from models finetuned with MNLI (5:25)
+            5.4.2 [三级] 4.4.2 Results across the hidden layers from the model finetuned with the mixed set (6:11)
+         5.5 [二级] 4.5 Inference results vs. LR and CCS (6:27)
+      6. [一级] 5 Analysis and Discussion (7:7)
+         6.1 [二级] 5.1 Adoption of syntactic heuristics as a result of finetuning (7:9)
+         6.2 [二级] 5.2 Evolution of the shortcuts across the hidden layers (8:1)
+         6.3 [二级] 5.3 Impact on the latent knowledge (8:7)
+      7. [一级] 6 Conclusions (9:1)
+      8. [一级] Limitations (9:5)
+      9. [一级] Acknowledgments (9:19)
+      10. [一级] References (9:23)
+      11. [一级] A Appendix (12:1)
+         11.1 [二级] A.1 Results preliminary experiments to determine sentence representation (12:3)
+         11.2 [二级] A.2 Detailed results of several runs (12:11)
+         11.3 [二级] A.3 Results across all hidden layers (13:1)
+      ```
+      Looks perfect. Matches all constraints. Proceeds. 
+      *Self-Correction/Note during thought*: I should verify if `4.5` should be L2 or L3. Given it's `####` in markdown but numbered `4.5`, it's logically L2. I'll keep it L2. If the system expects strict markdown level mapping, it might expect L3, but logical numbering usually wins in these tasks. I'll stick with L2. Actually, to be extremely safe, I'll mark it as `[二级]` because of `4.5`.
+      All good. Output matches. 
+      Generating. 
+      [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:21)
+2. [一级] 1 Introduction (1:25)
+3. [一级] 2 Related work (2:13)
+4. [一级] 3 Methodology (3:3)
+5. [一级] 4 Experiment and Results (4:1)
+   5.1 [二级] 4.1 Experimental setup (4:5)
+   5.2 [二级] 4.2 Preliminary experiments (4:9)
+   5.3 [二级] 4.3 Results based on progressive finetuning (4:17)
+      5.3.1 [三级] 4.3.1 Results from pretrained models (4:31)
+      5.3.2 [三级] 4.3.2 Results from models finetuned with MNLI (5:3)
+      5.3.3 [三级] 4.3.3 Results from the model finetuned with the mixed dataset (5:9)
+   5.4 [二级] 4.4 Results across the hidden layers (5:17)
+      5.4.1 [三级] 4.4.1 Results across the hidden layers from models finetuned with MNLI (5:25)
+      5.4.2 [三级] 4.4.2 Results across the hidden layers from the model finetuned with the mixed set (6:11)
+   5.5 [二级] 4.5 Inference results vs. LR and CCS (6:27)
+6. [一级] 5 Analysis and Discussion (7:7)
+   6.1 [二级] 5.1 Adoption of syntactic heuristics as a result of finetuning (7:9)
+   6.2 [二级] 5.2 Evolution of the shortcuts across the hidden layers (8:1)
+   6.3 [二级] 5.3 Impact on the latent knowledge (8:7)
+7. [一级] 6 Conclusions (9:1)
+8. [一级] Limitations (9:5)
+9. [一级] Acknowledgments (9:19)
+10. [一级] References (9:23)
+11. [一级] A Appendix (12:1)
+   11.1 [二级] A.1 Results preliminary experiments to determine sentence representation (12:3)
+   11.2 [二级] A.2 Detailed results of several runs (12:11)
+   11.3 [二级] A.3 Results across all hidden layers (13:1)

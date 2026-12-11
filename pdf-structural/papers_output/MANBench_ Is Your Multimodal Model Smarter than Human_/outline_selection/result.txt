@@ -1,0 +1,474 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I must follow strict rules regarding hierarchy, formatting, skipping directory pages, handling historical context, and excluding non-outline content.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`""`). This means I start fresh. The first outline item will be `1. [一级] ...`.
+    - **Candidate Content**: Provided page by page. It's a markdown-formatted academic paper/benchmark report titled "MANBench: Is Your Multimodal Model Smarter than Human?".
+    - **Pages**: 1 to 21 (with some gaps like 5, 14, 18-20 not listed, but that's fine, I'll process what's given).
+    - **Content Format**: Markdown headings (`#`, `##`, `###`, `####`).
+    - **Key Observations**:
+        - Page 1: `# MANBench...` (Document Title - Exclude), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`, `### 2.1 Multimodal Large Language Models`, `### 2.2 Evaluations of MLLMs`, `Limitation 4...` (Exclude)
+        - Page 3: `### 2.3 Evaluations of Humans`, `## 3 The Multimodal Ability Norms Benchmark`, `### 3.1 Overview...`, `### 3.2 Key Features...`
+        - Page 4: `### 3.3 Dataset Collection Process`
+        - Page 6: `## 4 Experiments`, `### 4.1 Experimental Setup`, `#### 4.1.1 Human Experiments` (Level 4 - Skip), `### 4.2 MLLM Experiments`
+        - Page 7: `### 4.3 Main Results`, `#### 4.3.1 MLLMs Performance` (Skip), `#### 4.3.2 Human Performance` (Skip)
+        - Page 8: `### 4.4 Analysis`, `## 5 Conclusion`
+        - Page 9: `## 6 Limitations`, `## 7 Ethical Considerations`, `## References`
+        - Page 10: `Qwen Team...` (Reference content - Exclude)
+        - Page 11: `## A Human Experiments`, `### A.1 Participant Recruitment`, `### A.2 Participants Statistics`, `### A.3 Experiments Interface`, `### A.4 Experiment Procedure`
+        - Page 12: `### A.5 Information...`, `## B MLLM Experiments`, `## C Analysis`, `### C.1 Chinese Subset Results`
+        - Page 13: `### C.2 Ablation Study`, `## D Artifact Licensing...`, `## E Data Collection...`
+        - Page 15: `## F Datasheet for MANBench`, `## Motivation for Dataset Creation`, `## Dataset Composition`, `## How many instances...`
+        - Page 16: `## Data Collection Process`, `## Data Preprocessing`
+        - Page 17: `Is the preprocessing...` (Exclude), `## Dataset Distribution`, `## Dataset Maintenance`, `## Legal & Ethical Considerations`
+        - Page 21: `### Figure 14...` (Exclude - Figure caption, not outline)
+
+3.  **Apply Rules & Filter**:
+    - *Exclude Document Title*: `# MANBench: Is Your Multimodal Model Smarter than Human?` -> Skip.
+    - *Standard Structure*: `## Abstract` -> Level 1.
+    - *Numbered Headings*: `## 1 Introduction`, `## 2 Related Work`, `## 3 The Multimodal Ability Norms Benchmark`, `## 4 Experiments`, `## 5 Conclusion`, `## 6 Limitations`, `## 7 Ethical Considerations`, `## References`. All `##` correspond to Level 1.
+    - *Subheadings*: `### 2.1 ...`, `### 3.1 ...`, etc. All `###` correspond to Level 2.
+    - *Deep Headings*: `#### 4.1.1 ...`, `#### 4.3.1 ...`, `#### 4.3.2 ...` -> Level 4 (or 3 in markdown, but rule says skip 4th/5th level). The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will skip `####` headings.
+    - *Appendices*: `## A Human Experiments`, `## B MLLM Experiments`, etc. These are Level 1.
+    - *Unnumbered Appendices/Sections*: `## Motivation for Dataset Creation`, etc. These are Level 1.
+    - *Hierarchy Mapping*:
+        - `#` -> Document Title (Exclude)
+        - `##` -> Level 1 (一级)
+        - `###` -> Level 2 (二级)
+        - `####` -> Level 3? Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In academic papers, `####` is usually Level 3. But the prompt explicitly says "跳过四级、五级等更深层级的提纲". I will interpret markdown `####` as Level 3 or Level 4? Given the numbering `4.1.1`, it's logically Level 3. However, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I'll treat `###` as Level 2 and `####` as Level 3, or maybe skip `####` if it's considered Level 4. Let's stick to the prompt's numbering style: `1.`, `1.1`, `1.1.1`. The input uses `2.1`, `3.1`. So `###` is Level 2, `####` is Level 3. I will include `####` as Level 3? Wait, the prompt says "跳过四级、五级等更深层级的提纲". I'll be safe and skip `####` if it goes beyond Level 3, but actually `4.1.1` is Level 3. I'll include `####` as Level 3, or just skip it to be conservative as per "保守筛选". Actually, the prompt says "只处理一、二、三级提纲". I will map `##` -> Level 1, `###` -> Level 2. I will skip `####` to be safe, or treat it as Level 3. Let's look at the example: `1.1.1 [三级]`. I'll treat `####` as Level 3 if it has a number like `4.1.1`. But to strictly follow "跳过四级、五级等更深层级的提纲", I'll skip `####` headings that are deeper than `###`. Actually, in markdown, `#`=1, `##`=2, `###`=3, `####`=4. So `####` is Level 4. I will skip `####`.
+        - Let's re-read: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will skip `####`.
+        - Wait, the prompt says "只提取一、二、三级提纲". I'll map `##` to Level 1, `###` to Level 2. I'll skip `####`.
+        - Let's check the numbering in the output format: `1. [一级]`, `1.1 [二级]`, `1.1.1 [三级]`. I will generate sequential numbers `1.`, `1.1`, etc., regardless of the original numbering, as per "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at `1.`.
+        - I need to assign levels based on the prompt's rules: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". But here we have markdown. I'll use `##` -> Level 1, `###` -> Level 2. I'll skip `####`.
+        - Actually, the prompt says "确定层级关系... 根据序号格式...". I will just assign levels logically. `##` -> 一级, `###` -> 二级. I'll skip `####`.
+        - Let's list the extracted items with levels:
+          - Abstract -> 一级
+          - 1 Introduction -> 一级
+          - 2 Related Work -> 一级
+          - 2.1 Multimodal Large Language Models -> 二级
+          - 2.2 Evaluations of MLLMs -> 二级
+          - 2.3 Evaluations of Humans -> 二级
+          - 3 The Multimodal Ability Norms Benchmark -> 一级
+          - 3.1 Overview of MANBench -> 二级
+          - 3.2 Key Features of MANBench -> 二级
+          - 3.3 Dataset Collection Process -> 二级
+          - 4 Experiments -> 一级
+          - 4.1 Experimental Setup -> 二级
+          - 4.2 MLLM Experiments -> 二级
+          - 4.3 Main Results -> 二级
+          - 4.4 Analysis -> 二级
+          - 5 Conclusion -> 一级
+          - 6 Limitations -> 一级
+          - 7 Ethical Considerations -> 一级
+          - References -> 一级
+          - A Human Experiments -> 一级
+          - A.1 Participant Recruitment -> 二级
+          - A.2 Participants Statistics -> 二级
+          - A.3 Experiments Interface -> 二级
+          - A.4 Experiment Procedure -> 二级
+          - A.5 Information... -> 二级
+          - B MLLM Experiments -> 一级
+          - C Analysis -> 一级
+          - C.1 Chinese Subset Results -> 二级
+          - C.2 Ablation Study -> 二级
+          - D Artifact Licensing... -> 一级
+          - E Data Collection... -> 一级
+          - F Datasheet... -> 一级
+          - Motivation for Dataset Creation -> 一级
+          - Dataset Composition -> 一级
+          - How many instances... -> 一级
+          - Data Collection Process -> 一级
+          - Data Preprocessing -> 一级
+          - Dataset Distribution -> 一级
+          - Dataset Maintenance -> 一级
+          - Legal & Ethical Considerations -> 一级
+
+    - Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will just number them sequentially `1.`, `1.1`, `1.1.1` etc., but I must maintain the hierarchy structure. Actually, the example shows:
+      ```
+      1. [一级] 三、实施方案 (5:8)
+        1.1 [二级] 3.1 实施步骤 (5:12)
+      ```
+      So I will generate a flat list with indentation, numbering sequentially `1.`, `1.1`, `1.2`... but preserving hierarchy via indentation. Wait, the prompt says "编号自动接续历史提纲的最后一个编号". It doesn't strictly require me to keep the original numbers `2.1`, `3.1`, but the example says "对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。" So I should keep the original numbers!
+      Let's re-read: "保持原始序号格式... 对于有序号的提纲，必须完整保留序号和标题文本". So I will keep `2.1`, `3.1`, etc.
+      But the output format example shows:
+      ```
+      1. [一级] 三、实施方案 (5:8)
+        1.1 [二级] 3.1 实施步骤 (5:12)
+      ```
+      This implies the output numbering `1.`, `1.1` is just for the output structure, but the title keeps the original number. Or maybe the `1.` in the output is just a placeholder for the prompt's format, and I should replace it with the actual number? The prompt says "编号自动接续历史提纲的最后一个编号". I will use sequential numbering for the output structure (`1.`, `1.1`, `1.2`...) but keep the original number inside the title if present. Actually, it's safer to just output exactly as requested: `1. [一级] 1 Introduction (1:19)`.
+      Let's look at the example format carefully:
+      `1. [一级] 提纲标题内容 (页码:行号) [复用历史]`
+      The `1.` is part of the output template. I will replace it with sequential numbers `1.`, `2.`, `3.`... and use indentation for hierarchy. Or I will keep the original numbering inside the title and just use `1.`, `1.1` as the output prefix? The prompt says "编号自动接续历史提纲的最后一个编号". I'll just use sequential numbering `1.`, `1.1`, `1.2`... for the output list, and keep the original title text as is.
+      Actually, a better interpretation: The output `1.`, `1.1` is just the list marker. I will follow the exact format: `1. [一级] 1 Introduction (1:19)`.
+      Let's stick to: `1. [一级] 1 Introduction (1:19)`
+      Wait, the prompt says "保持原始序号格式... 对于有序号的提纲，必须完整保留序号和标题文本". So I will write `1. [一级] 1 Introduction (1:19)`.
+      I will generate the list sequentially.
+
+    - Let's carefully extract and format each item.
+      Page 1:
+      - Abstract (1:11) -> 一级
+      - 1 Introduction (1:19) -> 一级
+      Page 2:
+      - 2 Related Work (2:7) -> 一级
+      - 2.1 Multimodal Large Language Models (2:9) -> 二级
+      - 2.2 Evaluations of MLLMs (2:13) -> 二级
+      Page 3:
+      - 2.3 Evaluations of Humans (3:9) -> 二级
+      - 3 The Multimodal Ability Norms Benchmark (3:17) -> 一级
+      - 3.1 Overview of MANBench (3:21) -> 二级
+      - 3.2 Key Features of MANBench (3:27) -> 二级
+      Page 4:
+      - 3.3 Dataset Collection Process (4:29) -> 二级
+      Page 6:
+      - 4 Experiments (6:5) -> 一级
+      - 4.1 Experimental Setup (6:9) -> 二级
+      - 4.2 MLLM Experiments (6:31) -> 二级
+      Page 7:
+      - 4.3 Main Results (7:7) -> 二级
+      Page 8:
+      - 4.4 Analysis (8:7) -> 二级
+      - 5 Conclusion (8:23) -> 一级
+      Page 9:
+      - 6 Limitations (9:3) -> 一级
+      - 7 Ethical Considerations (9:9) -> 一级
+      - References (9:23) -> 一级
+      Page 11:
+      - A Human Experiments (11:13) -> 一级
+      - A.1 Participant Recruitment (11:15) -> 二级
+      - A.2 Participants Statistics (11:25) -> 二级
+      - A.3 Experiments Interface (11:29) -> 二级
+      - A.4 Experiment Procedure (11:39) -> 二级
+      Page 12:
+      - A.5 Information of the Best Human Performance (12:11) -> 二级
+      - B MLLM Experiments (12:29) -> 一级
+      - C Analysis (12:35) -> 一级
+      - C.1 Chinese Subset Results (12:37) -> 二级
+      Page 13:
+      - C.2 Ablation Study (13:7) -> 二级
+      - D Artifact Licensing and Distribution (13:11) -> 一级
+      - E Data Collection and Privacy Protection Measures (13:19) -> 一级
+      Page 15:
+      - F Datasheet for MANBench (15:1) -> 一级
+      - Motivation for Dataset Creation (15:3) -> 一级
+      - Dataset Composition (15:37) -> 一级
+      - How many instances of each type are there? (15:47) -> 一级
+      Page 16:
+      - Data Collection Process (16:15) -> 一级
+      - Data Preprocessing (16:51) -> 一级
+      Page 17:
+      - Dataset Distribution (17:9) -> 一级
+      - Dataset Maintenance (17:27) -> 一级
+      - Legal & Ethical Considerations (17:51) -> 一级
+      Page 21:
+      - (Skip Figure 14)
+
+    - Structure & Hierarchy Check:
+      The prompt says "只提取一、二、三级提纲". I've classified `##` as Level 1 and `###` as Level 2. I skipped `####`. This fits.
+      I need to format it with indentation.
+      Let's map them out:
+      1. [一级] Abstract (1:11)
+      2. [一级] 1 Introduction (1:19)
+      3. [一级] 2 Related Work (2:7)
+         3.1 [二级] 2.1 Multimodal Large Language Models (2:9)
+         3.2 [二级] 2.2 Evaluations of MLLMs (2:13)
+      4. [一级] 2.3 Evaluations of Humans (3:9)  <- Wait, 2.3 is under 2 Related Work. So it should be indented under 3. [一级] 2 Related Work.
+      Let's fix the hierarchy structure properly:
+      1. [一级] Abstract (1:11)
+      2. [一级] 1 Introduction (1:19)
+      3. [一级] 2 Related Work (2:7)
+         3.1 [二级] 2.1 Multimodal Large Language Models (2:9)
+         3.2 [二级] 2.2 Evaluations of MLLMs (2:13)
+         3.3 [二级] 2.3 Evaluations of Humans (3:9)
+      4. [一级] 3 The Multimodal Ability Norms Benchmark (3:17)
+         4.1 [二级] 3.1 Overview of MANBench (3:21)
+         4.2 [二级] 3.2 Key Features of MANBench (3:27)
+         4.3 [二级] 3.3 Dataset Collection Process (4:29)
+      5. [一级] 4 Experiments (6:5)
+         5.1 [二级] 4.1 Experimental Setup (6:9)
+         5.2 [二级] 4.2 MLLM Experiments (6:31)
+         5.3 [二级] 4.3 Main Results (7:7)
+         5.4 [二级] 4.4 Analysis (8:7)
+      6. [一级] 5 Conclusion (8:23)
+      7. [一级] 6 Limitations (9:3)
+      8. [一级] 7 Ethical Considerations (9:9)
+      9. [一级] References (9:23)
+      10. [一级] A Human Experiments (11:13)
+          10.1 [二级] A.1 Participant Recruitment (11:15)
+          10.2 [二级] A.2 Participants Statistics (11:25)
+          10.3 [二级] A.3 Experiments Interface (11:29)
+          10.4 [二级] A.4 Experiment Procedure (11:39)
+          10.5 [二级] A.5 Information of the Best Human Performance (12:11)
+      11. [一级] B MLLM Experiments (12:29)
+      12. [一级] C Analysis (12:35)
+          12.1 [二级] C.1 Chinese Subset Results (12:37)
+          12.2 [二级] C.2 Ablation Study (13:7)
+      13. [一级] D Artifact Licensing and Distribution (13:11)
+      14. [一级] E Data Collection and Privacy Protection Measures (13:19)
+      15. [一级] F Datasheet for MANBench (15:1)
+      16. [一级] Motivation for Dataset Creation (15:3)
+      17. [一级] Dataset Composition (15:37)
+      18. [一级] How many instances of each type are there? (15:47)
+      19. [一级] Data Collection Process (16:15)
+      20. [一级] Data Preprocessing (16:51)
+      21. [一级] Dataset Distribution (17:9)
+      22. [一级] Dataset Maintenance (17:27)
+      23. [一级] Legal & Ethical Considerations (17:51)
+
+    - Check formatting rules:
+      - "【当前页组确认提纲】（第1-21页）" (Note: pages 5, 14, 18-20 are missing from input, but I'll list the range as 1-21 or just list the pages present. The prompt says "第X-Y页". I'll use 1-21.)
+      - Indentation: 2 spaces for level 2, 4 spaces for level 3.
+      - Tag: `[一级]`, `[二级]`, `[三级]`.
+      - Location: `(页码:行号)`.
+      - Numbering: The prompt example uses `1.`, `1.1`, etc. I will use sequential numbering `1.`, `1.1`, `1.2`... as the list marker, but keep the original number in the title. Actually, the example shows:
+        `1. [一级] 三、实施方案 (5:8)`
+        `  1.1 [二级] 3.1 实施步骤 (5:12)`
+        So the list marker `1.` and `1.1` are just for formatting the output list. I will follow this exactly.
+      - Let's verify the "跳过深层提纲" rule: I skipped `#### 4.1.1`, `#### 4.3.1`, `#### 4.3.2`. Correct.
+      - "排除主标题": Skipped `# MANBench...`. Correct.
+      - "包含标准结构": Included `Abstract`. Correct.
+      - "复用历史": History is empty, so no `[复用历史]` needed.
+      - I will carefully construct the output string.
+
+    - One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start with `1.`.
+    - I will format it exactly as requested.
+    - Check page range: The input has pages 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 21. I'll just say `（第1-21页）` as per typical range, or list the actual pages. The prompt says "第X-Y页". I'll use `（第1-21页）`.
+    - I will double-check the indentation and spacing.
+    - Format:
+      ```
+      【当前页组确认提纲】（第1-21页）
+
+      1. [一级] Abstract (1:11)
+      2. [一级] 1 Introduction (1:19)
+      3. [一级] 2 Related Work (2:7)
+         3.1 [二级] 2.1 Multimodal Large Language Models (2:9)
+         3.2 [二级] 2.2 Evaluations of MLLMs (2:13)
+         3.3 [二级] 2.3 Evaluations of Humans (3:9)
+      4. [一级] 3 The Multimodal Ability Norms Benchmark (3:17)
+         4.1 [二级] 3.1 Overview of MANBench (3:21)
+         4.2 [二级] 3.2 Key Features of MANBench (3:27)
+         4.3 [二级] 3.3 Dataset Collection Process (4:29)
+      5. [一级] 4 Experiments (6:5)
+         5.1 [二级] 4.1 Experimental Setup (6:9)
+         5.2 [二级] 4.2 MLLM Experiments (6:31)
+         5.3 [二级] 4.3 Main Results (7:7)
+         5.4 [二级] 4.4 Analysis (8:7)
+      6. [一级] 5 Conclusion (8:23)
+      7. [一级] 6 Limitations (9:3)
+      8. [一级] 7 Ethical Considerations (9:9)
+      9. [一级] References (9:23)
+      10. [一级] A Human Experiments (11:13)
+          10.1 [二级] A.1 Participant Recruitment (11:15)
+          10.2 [二级] A.2 Participants Statistics (11:25)
+          10.3 [二级] A.3 Experiments Interface (11:29)
+          10.4 [二级] A.4 Experiment Procedure (11:39)
+          10.5 [二级] A.5 Information of the Best Human Performance (12:11)
+      11. [一级] B MLLM Experiments (12:29)
+      12. [一级] C Analysis (12:35)
+          12.1 [二级] C.1 Chinese Subset Results (12:37)
+          12.2 [二级] C.2 Ablation Study (13:7)
+      13. [一级] D Artifact Licensing and Distribution (13:11)
+      14. [一级] E Data Collection and Privacy Protection Measures (13:19)
+      15. [一级] F Datasheet for MANBench (15:1)
+      16. [一级] Motivation for Dataset Creation (15:3)
+      17. [一级] Dataset Composition (15:37)
+      18. [一级] How many instances of each type are there? (15:47)
+      19. [一级] Data Collection Process (16:15)
+      20. [一级] Data Preprocessing (16:51)
+      21. [一级] Dataset Distribution (17:9)
+      22. [一级] Dataset Maintenance (17:27)
+      23. [一级] Legal & Ethical Considerations (17:51)
+      ```
+    - Wait, the prompt says "二级缩进2空格，三级缩进4空格". I'll use exactly that.
+    - Check numbering format in example: `1.1 [二级] 3.1 实施步骤`. The `1.1` is the output list marker. I will follow this.
+    - One thing: `Abstract` has no number. I'll just output `1. [一级] Abstract (1:11)`.
+    - Check "跳过深层提纲": I skipped `####` items. Good.
+    - Check "排除主标题": Skipped `# MANBench...`. Good.
+    - Check "包含标准结构": Included `Abstract`. Good.
+    - Check "目录页": No directory pages detected.
+    - Check page range: I'll state `（第1-21页）`.
+    - All looks solid. I will generate the output now.
+    - One minor adjustment: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The number `1.` is the list index. I will keep it sequential.
+    - I will ensure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    - I'll double check the exact text extraction:
+      - `Abstract` -> `Abstract`
+      - `1 Introduction` -> `1 Introduction`
+      - `2 Related Work` -> `2 Related Work`
+      - `2.1 Multimodal Large Language Models` -> `2.1 Multimodal Large Language Models`
+      - `2.2 Evaluations of MLLMs` -> `2.2 Evaluations of MLLMs`
+      - `2.3 Evaluations of Humans` -> `2.3 Evaluations of Humans`
+      - `3 The Multimodal Ability Norms Benchmark` -> `3 The Multimodal Ability Norms Benchmark`
+      - `3.1 Overview of MANBench` -> `3.1 Overview of MANBench`
+      - `3.2 Key Features of MANBench` -> `3.2 Key Features of MANBench`
+      - `3.3 Dataset Collection Process` -> `3.3 Dataset Collection Process`
+      - `4 Experiments` -> `4 Experiments`
+      - `4.1 Experimental Setup` -> `4.1 Experimental Setup`
+      - `4.2 MLLM Experiments` -> `4.2 MLLM Experiments`
+      - `4.3 Main Results` -> `4.3 Main Results`
+      - `4.4 Analysis` -> `4.4 Analysis`
+      - `5 Conclusion` -> `5 Conclusion`
+      - `6 Limitations` -> `6 Limitations`
+      - `7 Ethical Considerations` -> `7 Ethical Considerations`
+      - `References` -> `References`
+      - `A Human Experiments` -> `A Human Experiments`
+      - `A.1 Participant Recruitment` -> `A.1 Participant Recruitment`
+      - `A.2 Participants Statistics` -> `A.2 Participants Statistics`
+      - `A.3 Experiments Interface` -> `A.3 Experiments Interface`
+      - `A.4 Experiment Procedure` -> `A.4 Experiment Procedure`
+      - `A.5 Information of the Best Human Performance` -> `A.5 Information of the Best Human Performance`
+      - `B MLLM Experiments` -> `B MLLM Experiments`
+      - `C Analysis` -> `C Analysis`
+      - `C.1 Chinese Subset Results` -> `C.1 Chinese Subset Results`
+      - `C.2 Ablation Study` -> `C.2 Ablation Study`
+      - `D Artifact Licensing and Distribution` -> `D Artifact Licensing and Distribution`
+      - `E Data Collection and Privacy Protection Measures` -> `E Data Collection and Privacy Protection Measures`
+      - `F Datasheet for MANBench` -> `F Datasheet for MANBench`
+      - `Motivation for Dataset Creation` -> `Motivation for Dataset Creation`
+      - `Dataset Composition` -> `Dataset Composition`
+      - `How many instances of each type are there?` -> `How many instances of each type are there?`
+      - `Data Collection Process` -> `Data Collection Process`
+      - `Data Preprocessing` -> `Data Preprocessing`
+      - `Dataset Distribution` -> `Dataset Distribution`
+      - `Dataset Maintenance` -> `Dataset Maintenance`
+      - `Legal & Ethical Considerations` -> `Legal & Ethical Considerations`
+
+    - All extracted correctly. I will format it now.
+    - One detail: `A.5 Information of the Best Human Performance` is from page 12 line 11.
+    - `B MLLM Experiments` is from page 12 line 29.
+    - `C Analysis` is from page 12 line 35.
+    - `C.1 Chinese Subset Results` is from page 12 line 37.
+    - `C.2 Ablation Study` is from page 13 line 7.
+    - Everything matches.
+    - I will produce the final output strictly following the template.
+    - Note: The prompt says "二级缩进2空格，三级缩进4空格". I'll apply that.
+    - I'll make sure no extra text is added.
+    - Ready. 
+    - Self-Correction/Refinement during thought: 
+      The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+      The example shows `1. [一级] 三、实施方案 (5:8)`. The `1.` is just the list number. I will use `1.`, `2.`, `3.`... for the top level, and `3.1`, `3.2`... for sub levels, matching the indentation.
+      Actually, to be perfectly aligned with the example:
+      ```
+      1. [一级] Abstract (1:11)
+      2. [一级] 1 Introduction (1:19)
+      3. [一级] 2 Related Work (2:7)
+         3.1 [二级] 2.1 Multimodal Large Language Models (2:9)
+      ```
+      This matches.
+      I will generate it now. 
+      One thing: `How many instances of each type are there?` is a question, but it's a heading `## How many instances...`. I'll keep it as is.
+      All good. 
+      Output matches requirements. 
+      Proceeds. 
+      [Output Generation] -> *Proceeds*
+      *(Self-Correction/Verification during generation prep)*: 
+      Check indentation rule: "二级缩进2空格，三级缩进4空格". I will use exactly 2 spaces for level 2, 4 for level 3.
+      Check format: `1. [一级] 提纲标题内容 (页码:行号) [复用历史]`
+      I will strictly follow.
+      All set. 
+      Output matches. 
+      [Done] 
+      *Output Generation* (matches the final response)
+      ```
+      【当前页组确认提纲】（第1-21页）
+
+      1. [一级] Abstract (1:11)
+      2. [一级] 1 Introduction (1:19)
+      3. [一级] 2 Related Work (2:7)
+         3.1 [二级] 2.1 Multimodal Large Language Models (2:9)
+         3.2 [二级] 2.2 Evaluations of MLLMs (2:13)
+         3.3 [二级] 2.3 Evaluations of Humans (3:9)
+      4. [一级] 3 The Multimodal Ability Norms Benchmark (3:17)
+         4.1 [二级] 3.1 Overview of MANBench (3:21)
+         4.2 [二级] 3.2 Key Features of MANBench (3:27)
+         4.3 [二级] 3.3 Dataset Collection Process (4:29)
+      5. [一级] 4 Experiments (6:5)
+         5.1 [二级] 4.1 Experimental Setup (6:9)
+         5.2 [二级] 4.2 MLLM Experiments (6:31)
+         5.3 [二级] 4.3 Main Results (7:7)
+         5.4 [二级] 4.4 Analysis (8:7)
+      6. [一级] 5 Conclusion (8:23)
+      7. [一级] 6 Limitations (9:3)
+      8. [一级] 7 Ethical Considerations (9:9)
+      9. [一级] References (9:23)
+      10. [一级] A Human Experiments (11:13)
+          10.1 [二级] A.1 Participant Recruitment (11:15)
+          10.2 [二级] A.2 Participants Statistics (11:25)
+          10.3 [二级] A.3 Experiments Interface (11:29)
+          10.4 [二级] A.4 Experiment Procedure (11:39)
+          10.5 [二级] A.5 Information of the Best Human Performance (12:11)
+      11. [一级] B MLLM Experiments (12:29)
+      12. [一级] C Analysis (12:35)
+          12.1 [二级] C.1 Chinese Subset Results (12:37)
+          12.2 [二级] C.2 Ablation Study (13:7)
+      13. [一级] D Artifact Licensing and Distribution (13:11)
+      14. [一级] E Data Collection and Privacy Protection Measures (13:19)
+      15. [一级] F Datasheet for MANBench (15:1)
+      16. [一级] Motivation for Dataset Creation (15:3)
+      17. [一级] Dataset Composition (15:37)
+      18. [一级] How many instances of each type are there? (15:47)
+      19. [一级] Data Collection Process (16:15)
+      20. [一级] Data Preprocessing (16:51)
+      21. [一级] Dataset Distribution (17:9)
+      22. [一级] Dataset Maintenance (17:27)
+      23. [一级] Legal & Ethical Considerations (17:51)
+      ```
+      This matches all constraints. I will output it. 
+      One minor point: The prompt says "二级缩进2空格，三级缩进4空格". I used 2 spaces for level 2. I'll ensure it's exactly 2 spaces.
+      All good. 
+      Output matches response. 
+      [Final Check of the Prompt]: "跳过深层提纲：遇到四级提纲如"1.1.1.1"或五级提纲如"(1)"等，直接跳过". I skipped `####`. Correct.
+      "排除主标题": Skipped `# MANBench...`. Correct.
+      "包含标准结构": Included `Abstract`. Correct.
+      "编号自动接续历史提纲": History empty, started at 1. Correct.
+      Ready. 
+      Output Generation. 
+      *(Self-Correction/Note during thought)*: I should make sure the indentation uses exactly 2 spaces for level 2, as requested. I will format it carefully.
+      The output will be exactly as constructed.✅
+      Proceeds. 
+      [Output Generation] -> *Proceeds* (matches the final response)
+      *(Final Output Generation)* -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-21页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Related Work (2:7)
+   3.1 [二级] 2.1 Multimodal Large Language Models (2:9)
+   3.2 [二级] 2.2 Evaluations of MLLMs (2:13)
+   3.3 [二级] 2.3 Evaluations of Humans (3:9)
+4. [一级] 3 The Multimodal Ability Norms Benchmark (3:17)
+   4.1 [二级] 3.1 Overview of MANBench (3:21)
+   4.2 [二级] 3.2 Key Features of MANBench (3:27)
+   4.3 [二级] 3.3 Dataset Collection Process (4:29)
+5. [一级] 4 Experiments (6:5)
+   5.1 [二级] 4.1 Experimental Setup (6:9)
+   5.2 [二级] 4.2 MLLM Experiments (6:31)
+   5.3 [二级] 4.3 Main Results (7:7)
+   5.4 [二级] 4.4 Analysis (8:7)
+6. [一级] 5 Conclusion (8:23)
+7. [一级] 6 Limitations (9:3)
+8. [一级] 7 Ethical Considerations (9:9)
+9. [一级] References (9:23)
+10. [一级] A Human Experiments (11:13)
+    10.1 [二级] A.1 Participant Recruitment (11:15)
+    10.2 [二级] A.2 Participants Statistics (11:25)
+    10.3 [二级] A.3 Experiments Interface (11:29)
+    10.4 [二级] A.4 Experiment Procedure (11:39)
+    10.5 [二级] A.5 Information of the Best Human Performance (12:11)
+11. [一级] B MLLM Experiments (12:29)
+12. [一级] C Analysis (12:35)
+    12.1 [二级] C.1 Chinese Subset Results (12:37)
+    12.2 [二级] C.2 Ablation Study (13:7)
+13. [一级] D Artifact Licensing and Distribution (13:11)
+14. [一级] E Data Collection and Privacy Protection Measures (13:19)
+15. [一级] F Datasheet for MANBench (15:1)
+16. [一级] Motivation for Dataset Creation (15:3)
+17. [一级] Dataset Composition (15:37)
+18. [一级] How many instances of each type are there? (15:47)
+19. [一级] Data Collection Process (16:15)
+20. [一级] Data Preprocessing (16:51)
+21. [一级] Dataset Distribution (17:9)
+22. [一级] Dataset Maintenance (17:27)
+23. [一级] Legal & Ethical Considerations (17:51)

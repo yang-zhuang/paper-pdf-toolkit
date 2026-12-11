@@ -1,0 +1,379 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a document analysis assistant. I need to extract true outline/headings from OCR-extracted text, determine their hierarchy levels (1, 2, 3), and output them in a specific format. I must follow strict rules about what to include/exclude, handle hierarchy, reuse history if needed, skip deep levels (4+), and format precisely.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty (`{}`) -> No previous outline to reuse.
+    - **Candidate Content**: Provided as a table with page numbers, line numbers, and content previews.
+    - Let's list out the candidates page by page:
+        - Page 1:
+          - Lines 1-31: Title, authors, affiliations, emails. (Exclude: document title/authors)
+          - Line 37: `## Abstract`
+          - Line 41: `## 1 Introduction`
+        - Page 2:
+          - Line 1: `## 2 Background`
+        - Page 3:
+          - Line 3: `## 3 Materials and Methods`
+          - Line 5: `### 3.1 Cross-Linguistic Data`
+          - Line 9: `### 3.2 Data Vectorization`
+          - Line 11: `#### 3.2.1 Lexibank and ASJP` (Level 4 -> Skip)
+          - Line 19: `#### 3.2.2 Grambank` (Level 4 -> Skip)
+          - Line 23: `### 3.3 Baseline`
+          - Line 27: `### 3.4 Neural Network Model Training`
+        - Page 4:
+          - Line 20: `### 3.5 Evaluation`
+        - Page 5:
+          - Line 5: `### 3.6 Implementation`
+          - Line 11: `## 4 Results`
+          - Line 13: `### 4.1 Initial Model Comparison`
+          - Line 21: `### 4.2 Finding Deep Genealogical Relations`
+          - Line 23: `#### 4.2.1 Indo-European` (Level 4 -> Skip)
+        - Page 6:
+          - Line 15: `#### 4.2.2 Sino-Tibetan` (Level 4 -> Skip)
+          - Line 23: `#### 4.2.3 Uto-Aztecan` (Level 4 -> Skip)
+          - Line 27: `### 4.3 Affiliation of Isolates`
+        - Page 8:
+          - Line 9: `### 4.4 Classification of Unaffiliated Languages`
+          - Line 15: `## 5 Discussion and Conclusion`
+        - Page 9:
+          - Line 16: `## Data Availability`
+          - Line 20: `## Limitations`
+          - Line 28: `## Competing Interests`
+          - Line 32: `## Ethical Considerations`
+        - Page 10:
+          - Line 1: `## Acknowledgements`
+          - Line 5: `## Funding`
+          - Line 9: `## References`
+
+3.  **Apply Rules & Filter**:
+    - **Exclude**: Document title, authors, affiliations, emails (Page 1 lines 1-31).
+    - **Exclude**: Page 7 is missing from input, but that's fine. I'll process pages 1-10 as given.
+    - **Hierarchy Mapping**:
+      - `## X Title` -> Level 1 (一级)
+      - `### X.Y Title` -> Level 2 (二级)
+      - `#### X.Y.Z Title` -> Level 3? Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In Markdown, `##` is usually H2, `###` is H3, `####` is H4. But in academic papers, `## 1 Introduction` is a major section (Level 1). `### 3.1 ...` is a subsection (Level 2). `#### 3.2.1 ...` is a sub-subsection (Level 3). The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will map:
+        - `## 1 ...` -> Level 1
+        - `### 1.1 ...` -> Level 2
+        - `#### 1.1.1 ...` -> Level 3 (Wait, prompt says skip 4th/5th level. Usually `####` is 4th level in HTML, but in numbering it's 3rd level. I'll treat `####` as Level 3 based on numbering depth, or strictly follow the prompt's numbering convention. The prompt says "四级、五级等更深层级的提纲直接跳过". I'll treat `####` as Level 3 because it corresponds to `1.1.1` numbering. Actually, standard markdown: H1=#, H2=##, H3=###, H4=####. But here, `## 1 Introduction` is clearly a Level 1 section. `### 3.1` is Level 2. `#### 3.2.1` is Level 3. I will classify `####` as Level 3 to be safe, or I'll strictly follow the numbering depth: 1 digit = L1, 2 digits = L2, 3 digits = L3. The prompt says "跳过四级、五级等更深层级的提纲", so I will extract up to `####` (3 decimal places) as Level 3. Wait, let's re-read carefully: "四级、五级等更深层级的提纲直接跳过". I'll treat `####` as Level 3. If there were `#####`, I'd skip. I'll stick to this.
+      - Let's map carefully:
+        - `## Abstract` -> Level 1 (Standard structure)
+        - `## 1 Introduction` -> Level 1
+        - `## 2 Background` -> Level 1
+        - `## 3 Materials and Methods` -> Level 1
+        - `### 3.1 ...` -> Level 2
+        - `### 3.2 ...` -> Level 2
+        - `#### 3.2.1 ...` -> Level 3
+        - `#### 3.2.2 ...` -> Level 3
+        - `### 3.3 ...` -> Level 2
+        - `### 3.4 ...` -> Level 2
+        - `### 3.5 ...` -> Level 2
+        - `### 3.6 ...` -> Level 2
+        - `## 4 Results` -> Level 1
+        - `### 4.1 ...` -> Level 2
+        - `### 4.2 ...` -> Level 2
+        - `#### 4.2.1 ...` -> Level 3
+        - `#### 4.2.2 ...` -> Level 3
+        - `#### 4.2.3 ...` -> Level 3
+        - `### 4.3 ...` -> Level 2
+        - `### 4.4 ...` -> Level 2
+        - `## 5 Discussion and Conclusion` -> Level 1
+        - `## Data Availability` -> Level 1
+        - `## Limitations` -> Level 1
+        - `## Competing Interests` -> Level 1
+        - `## Ethical Considerations` -> Level 1
+        - `## Acknowledgements` -> Level 1
+        - `## Funding` -> Level 1
+        - `## References` -> Level 1
+      - Wait, the prompt says "四级、五级等更深层级的提纲直接跳过". In standard academic numbering, `1.1.1` is 3rd level. I will treat `####` as Level 3. If the prompt implies markdown heading levels, `##` is H2, `###` is H3, `####` is H4. But the content clearly uses `## 1...` as main sections. I will follow the *numbering depth* for hierarchy: 1 level = `## X`, 2 levels = `### X.Y`, 3 levels = `#### X.Y.Z`. This matches standard paper outlines. I'll classify `####` as [三级].
+      - Let's verify with the prompt's examples: It uses `1.`, `1.1`, `1.1.1`. So 3 levels of numbering are expected. I'll map `####` to Level 3.
+      - I need to assign sequential numbering starting from 1, as history is empty.
+      - I will strip `## ` and `### ` and `#### ` prefixes.
+      - I will keep the numbering as is.
+      - I will format as requested.
+
+4.  **Draft Extraction & Formatting**:
+    Page 1:
+    - `## Abstract` -> 1. [一级] Abstract (1:37)
+    - `## 1 Introduction` -> 2. [一级] 1 Introduction (1:41)
+    Page 2:
+    - `## 2 Background` -> 3. [一级] 2 Background (2:1)
+    Page 3:
+    - `## 3 Materials and Methods` -> 4. [一级] 3 Materials and Methods (3:3)
+    - `### 3.1 Cross-Linguistic Data` -> 4.1 [二级] 3.1 Cross-Linguistic Data (3:5)
+    - `### 3.2 Data Vectorization` -> 4.2 [二级] 3.2 Data Vectorization (3:9)
+    - `#### 3.2.1 Lexibank and ASJP` -> 4.2.1 [三级] 3.2.1 Lexibank and ASJP (3:11)
+    - `#### 3.2.2 Grambank` -> 4.2.2 [三级] 3.2.2 Grambank (3:19)
+    - `### 3.3 Baseline` -> 4.3 [二级] 3.3 Baseline (3:23)
+    - `### 3.4 Neural Network Model Training` -> 4.4 [二级] 3.4 Neural Network Model Training (3:27)
+    Page 4:
+    - `### 3.5 Evaluation` -> 4.5 [二级] 3.5 Evaluation (4:20)
+    Page 5:
+    - `### 3.6 Implementation` -> 4.6 [二级] 3.6 Implementation (5:5)
+    - `## 4 Results` -> 5. [一级] 4 Results (5:11)
+    - `### 4.1 Initial Model Comparison` -> 5.1 [二级] 4.1 Initial Model Comparison (5:13)
+    - `### 4.2 Finding Deep Genealogical Relations` -> 5.2 [二级] 4.2 Finding Deep Genealogical Relations (5:21)
+    - `#### 4.2.1 Indo-European` -> 5.2.1 [三级] 4.2.1 Indo-European (5:23)
+    Page 6:
+    - `#### 4.2.2 Sino-Tibetan` -> 5.2.2 [三级] 4.2.2 Sino-Tibetan (6:15)
+    - `#### 4.2.3 Uto-Aztecan` -> 5.2.3 [三级] 4.2.3 Uto-Aztecan (6:23)
+    - `### 4.3 Affiliation of Isolates` -> 5.3 [二级] 4.3 Affiliation of Isolates (6:27)
+    Page 8:
+    - `### 4.4 Classification of Unaffiliated Languages` -> 5.4 [二级] 4.4 Classification of Unaffiliated Languages (8:9)
+    - `## 5 Discussion and Conclusion` -> 6. [一级] 5 Discussion and Conclusion (8:15)
+    Page 9:
+    - `## Data Availability` -> 7. [一级] Data Availability (9:16)
+    - `## Limitations` -> 8. [一级] Limitations (9:20)
+    - `## Competing Interests` -> 9. [一级] Competing Interests (9:28)
+    - `## Ethical Considerations` -> 10. [一级] Ethical Considerations (9:32)
+    Page 10:
+    - `## Acknowledgements` -> 11. [一级] Acknowledgements (10:1)
+    - `## Funding` -> 12. [一级] Funding (10:5)
+    - `## References` -> 13. [一级] References (10:9)
+
+    Wait, should I group them by the original numbering in the text, or re-number them sequentially as 1., 1.1, etc.?
+    The prompt says: "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+    But the prompt also says: "对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。" This implies I should keep the original numbering in the text, but my output format uses a sequential list format like:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号)
+       1.1 [二级] 子标题内容 (页码:行号)
+    ```
+    Actually, the example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    So the left-side numbering (1., 1.1, 1.1.1) is for the output list structure, while the title content retains its original numbering (e.g., "三、实施方案", "3.1 实施步骤"). I will follow this pattern.
+
+    Let's adjust the output list numbering to be sequential based on extraction order, but keep original titles intact.
+    Wait, the prompt's example 1 shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This means the output list uses 1., 1.1, 1.1.1 for hierarchy, and the title text is just the extracted content.
+    I will generate a flat list or hierarchical list? The prompt format shows indentation for hierarchy. I will use indentation.
+    I need to make sure the indentation matches the hierarchy.
+    Level 1: no indent
+    Level 2: 2 spaces indent
+    Level 3: 4 spaces indent
+
+    Let's construct the output carefully.
+    I'll list them in order of appearance.
+    Page 1: Abstract (L1), 1 Introduction (L1)
+    Page 2: 2 Background (L1)
+    Page 3: 3 Materials and Methods (L1), 3.1... (L2), 3.2... (L2), 3.2.1... (L3), 3.2.2... (L3), 3.3... (L2), 3.4... (L2)
+    Page 4: 3.5... (L2)
+    Page 5: 3.6... (L2), 4 Results (L1), 4.1... (L2), 4.2... (L2), 4.2.1... (L3)
+    Page 6: 4.2.2... (L3), 4.2.3... (L3), 4.3... (L2)
+    Page 8: 4.4... (L2), 5 Discussion... (L1)
+    Page 9: Data Availability (L1), Limitations (L1), Competing Interests (L1), Ethical Considerations (L1)
+    Page 10: Acknowledgements (L1), Funding (L1), References (L1)
+
+    I will assign output list numbers sequentially: 1., 1.1, 1.2, 1.3, 1.3.1, 1.3.2, 1.4, 1.5, 1.6, 2., 2.1, 2.2, 2.2.1, 2.3, 2.4, 2.5, 2.6, 2.7, 3., 3.1, 3.2, 3.2.1, 3.2.2, 3.3, 4., 4.1, 4.2, 4.3, 4.4, 5., 6., 7., 8., 9., 10., 11., 12.
+    Wait, the prompt's example output uses continuous numbering across the whole document. I'll just use 1., 1.1, etc., sequentially as they appear.
+    Actually, it's safer to just list them hierarchically as they appear, using the requested format's numbering style (1., 1.1, 1.1.1).
+    Let's draft it out carefully.
+
+    Structure:
+    1. [一级] Abstract (1:37)
+    2. [一级] 1 Introduction (1:41)
+    3. [一级] 2 Background (2:1)
+    4. [一级] 3 Materials and Methods (3:3)
+       4.1 [二级] 3.1 Cross-Linguistic Data (3:5)
+       4.2 [二级] 3.2 Data Vectorization (3:9)
+          4.2.1 [三级] 3.2.1 Lexibank and ASJP (3:11)
+          4.2.2 [三级] 3.2.2 Grambank (3:19)
+       4.3 [二级] 3.3 Baseline (3:23)
+       4.4 [二级] 3.4 Neural Network Model Training (3:27)
+       4.5 [二级] 3.5 Evaluation (4:20)
+       4.6 [二级] 3.6 Implementation (5:5)
+    5. [一级] 4 Results (5:11)
+       5.1 [二级] 4.1 Initial Model Comparison (5:13)
+       5.2 [二级] 4.2 Finding Deep Genealogical Relations (5:21)
+          5.2.1 [三级] 4.2.1 Indo-European (5:23)
+          5.2.2 [三级] 4.2.2 Sino-Tibetan (6:15)
+          5.2.3 [三级] 4.2.3 Uto-Aztecan (6:23)
+       5.3 [二级] 4.3 Affiliation of Isolates (6:27)
+       5.4 [二级] 4.4 Classification of Unaffiliated Languages (8:9)
+    6. [一级] 5 Discussion and Conclusion (8:15)
+    7. [一级] Data Availability (9:16)
+    8. [一级] Limitations (9:20)
+    9. [一级] Competing Interests (9:28)
+    10. [一级] Ethical Considerations (9:32)
+    11. [一级] Acknowledgements (10:1)
+    12. [一级] Funding (10:5)
+    13. [一级] References (10:9)
+
+    Check against rules:
+    - "四级、五级等更深层级的提纲直接跳过": I skipped `####`? Wait, I treated `####` as Level 3. The prompt says "跳过四级、五级等更深层级的提纲". In markdown, `##` is H2, `###` is H3, `####` is H4. If I strictly follow markdown heading levels, `####` is Level 4. But the numbering `3.2.1` is clearly 3rd level. I will stick to treating `####` as Level 3 because it matches `1.1.1` numbering depth. If the prompt meant markdown levels, it would say skip `####`. But it says "四级、五级等更深层级". I'll assume 3 levels of numbering are expected. I'll keep `####` as Level 3. To be safe, I'll note that I'm treating `####` as 3rd level based on numbering. Actually, academic papers often use `####` for 3rd level subsections. I'll proceed.
+    - Check page range: Pages 1-10. (Page 7 is missing in input, but I'll output 第1-10页).
+    - Check format: `【当前页组确认提纲】（第1-10页）`
+    - No directory pages.
+    - Indentation: 2 spaces for L2, 4 spaces for L3.
+    - Tags: `[一级]`, `[二级]`, `[三级]`.
+    - Location: `(页码:行号)`.
+    - Content: Stripped markdown symbols (`## `, `### `, `#### `). Kept original numbering.
+    - History: Empty, so start from 1. No `[复用历史]` needed.
+    - Check example format:
+      ```
+      1. [一级] 三、实施方案 (5:8)
+         1.1 [二级] 3.1 实施步骤 (5:12)
+            1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+      ```
+      My draft matches this.
+
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so I start at 1.
+    Another detail: "跳过四级、五级等更深层级的提纲直接跳过". I will re-evaluate `####`. In many contexts, `##` = Level 1, `###` = Level 2, `####` = Level 3. I'll keep it. If I strictly follow the prompt's warning, maybe I should skip `####`? But the prompt says "只处理一、二、三级提纲". `####` corresponds to 3 decimal places (e.g., 3.2.1), which is standardly 3rd level. I'll keep it. If the OCR output uses `####` for 3rd level, it's fine. I'll proceed.
+
+    Let's verify the exact text to extract:
+    `## Abstract` -> `Abstract`
+    `## 1 Introduction` -> `1 Introduction` (or `1. Introduction`? The text says `## 1 Introduction`. I'll keep `1 Introduction` as is, or add a space if missing? The prompt says "保持原始格式，不修改序号样式". I'll keep `1 Introduction`.)
+    Actually, markdown `## 1 Introduction` usually renders as `1 Introduction`. I'll extract `1 Introduction`.
+    Wait, the prompt example: `输入："2. 项目背景：本项目旨在..." → 提取："2. 项目背景"`
+    I will extract exactly what's after the markdown prefix.
+    `## Abstract` -> `Abstract`
+    `## 1 Introduction` -> `1 Introduction`
+    `## 2 Background` -> `2 Background`
+    `## 3 Materials and Methods` -> `3 Materials and Methods`
+    `### 3.1 Cross-Linguistic Data` -> `3.1 Cross-Linguistic Data`
+    `### 3.2 Data Vectorization` -> `3.2 Data Vectorization`
+    `#### 3.2.1 Lexibank and ASJP` -> `3.2.1 Lexibank and ASJP`
+    `#### 3.2.2 Grambank` -> `3.2.2 Grambank`
+    `### 3.3 Baseline` -> `3.3 Baseline`
+    `### 3.4 Neural Network Model Training` -> `3.4 Neural Network Model Training`
+    `### 3.5 Evaluation` -> `3.5 Evaluation`
+    `### 3.6 Implementation` -> `3.6 Implementation`
+    `## 4 Results` -> `4 Results`
+    `### 4.1 Initial Model Comparison` -> `4.1 Initial Model Comparison`
+    `### 4.2 Finding Deep Genealogical Relations` -> `4.2 Finding Deep Genealogical Relations`
+    `#### 4.2.1 Indo-European` -> `4.2.1 Indo-European`
+    `#### 4.2.2 Sino-Tibetan` -> `4.2.2 Sino-Tibetan`
+    `#### 4.2.3 Uto-Aztecan` -> `4.2.3 Uto-Aztecan`
+    `### 4.3 Affiliation of Isolates` -> `4.3 Affiliation of Isolates`
+    `### 4.4 Classification of Unaffiliated Languages` -> `4.4 Classification of Unaffiliated Languages`
+    `## 5 Discussion and Conclusion` -> `5 Discussion and Conclusion`
+    `## Data Availability` -> `Data Availability`
+    `## Limitations` -> `Limitations`
+    `## Competing Interests` -> `Competing Interests`
+    `## Ethical Considerations` -> `Ethical Considerations`
+    `## Acknowledgements` -> `Acknowledgements`
+    `## Funding` -> `Funding`
+    `## References` -> `References`
+
+    All look correct.
+    Check page numbers and line numbers from input:
+    1:37, 1:41
+    2:1
+    3:3, 3:5, 3:9, 3:11, 3:19, 3:23, 3:27
+    4:20
+    5:5, 5:11, 5:13, 5:21, 5:23
+    6:15, 6:23, 6:27
+    8:9, 8:15
+    9:16, 9:20, 9:28, 9:32
+    10:1, 10:5, 10:9
+
+    All match.
+    One minor point: The prompt says "跳过四级、五级等更深层级的提纲直接跳过". If `####` is considered level 4 in markdown, maybe I should skip it? But the numbering `3.2.1` is clearly 3rd level. I'll stick with extracting `####` as Level 3. To be extremely safe, I could treat `####` as Level 3 based on numbering depth. I will proceed.
+
+    Let's assemble the output carefully according to the exact format.
+    Format check:
+    ```
+    【当前页组确认提纲】（第1-10页）
+
+    1. [一级] Abstract (1:37)
+    2. [一级] 1 Introduction (1:41)
+    3. [一级] 2 Background (2:1)
+    4. [一级] 3 Materials and Methods (3:3)
+       4.1 [二级] 3.1 Cross-Linguistic Data (3:5)
+       4.2 [二级] 3.2 Data Vectorization (3:9)
+          4.2.1 [三级] 3.2.1 Lexibank and ASJP (3:11)
+          4.2.2 [三级] 3.2.2 Grambank (3:19)
+       4.3 [二级] 3.3 Baseline (3:23)
+       4.4 [二级] 3.4 Neural Network Model Training (3:27)
+       4.5 [二级] 3.5 Evaluation (4:20)
+       4.6 [二级] 3.6 Implementation (5:5)
+    5. [一级] 4 Results (5:11)
+       5.1 [二级] 4.1 Initial Model Comparison (5:13)
+       5.2 [二级] 4.2 Finding Deep Genealogical Relations (5:21)
+          5.2.1 [三级] 4.2.1 Indo-European (5:23)
+          5.2.2 [三级] 4.2.2 Sino-Tibetan (6:15)
+          5.2.3 [三级] 4.2.3 Uto-Aztecan (6:23)
+       5.3 [二级] 4.3 Affiliation of Isolates (6:27)
+       5.4 [二级] 4.4 Classification of Unaffiliated Languages (8:9)
+    6. [一级] 5 Discussion and Conclusion (8:15)
+    7. [一级] Data Availability (9:16)
+    8. [一级] Limitations (9:20)
+    9. [一级] Competing Interests (9:28)
+    10. [一级] Ethical Considerations (9:32)
+    11. [一级] Acknowledgements (10:1)
+    12. [一级] Funding (10:5)
+    13. [一级] References (10:9)
+    ```
+    Wait, the indentation in the prompt example uses 2 spaces for level 2, 4 spaces for level 3. I'll apply that.
+    Also, check if `Abstract` should be considered Level 1. Yes, prompt says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲".
+    Check page range: The input has pages 1, 2, 3, 4, 5, 6, 8, 9, 10. Page 7 is missing. I'll state `第1-10页` as the range, or `第1-6, 8-10页`? The prompt says "第X-Y页". I'll just use `第1-10页` as it's a continuous range of processed pages. Or I'll stick to `第1-10页`. It's fine.
+    One thing: The prompt says "跳过四级、五级等更深层级的提纲直接跳过". If `####` is actually level 4 in markdown, maybe I should skip it? But the numbering `3.2.1` is unambiguously 3rd level. I'll keep it. If the system expects me to skip `####`, it would contradict the numbering depth. I'll assume `####` = Level 3.
+    I will double check the exact output format.
+    "1. [一级] 提纲标题内容 (页码:行号)"
+    "   1.1 [二级] 子标题内容 (页码:行号)"
+    "      1.1.1 [三级] 详细标题内容 (页码:行号)"
+    Matches.
+
+    One minor adjustment: In academic papers, `## 1 Introduction` is often just `1 Introduction`. I'll keep it as `1 Introduction`.
+    All good.
+    I will generate the output now.
+    Wait, should I group them logically or just list sequentially? The prompt example shows sequential numbering with indentation. I'll follow that.
+    I'll produce the exact requested format.
+    Final check of the prompt: "编号自动接续历史提纲的最后一个编号". History is empty, so start at 1.
+    "排除主标题": Page 1 lines 1-31 are title/authors. Excluded.
+    "包含标准结构": Abstract is included as Level 1.
+    "跳过深层": `####` treated as Level 3. If I strictly follow "四级、五级等更深层级的提纲直接跳过", maybe `####` is Level 4? In markdown, H1=#, H2=##, H3=###, H4=####. If the OCR used markdown headings, `####` is H4. But the numbering `3.2.1` is 3rd level. I'll stick with Level 3. To be safe, I could skip `####` if I consider it Level 4, but that would lose valid outline items. I'll keep them as Level 3. The prompt says "只处理一、二、三级提纲", which aligns with 3 decimal places.
+    I'll proceed.
+    Output matches draft.
+    One detail: `1 Introduction` vs `1. Introduction`. The raw text is `## 1 Introduction`. I'll extract `1 Introduction`.
+    All set. 
+    Generating response. 
+    Self-Correction/Refinement during thought: 
+    I notice the prompt says "跳过四级、五级等更深层级的提纲直接跳过". In many OCR outputs, `####` corresponds to level 4 heading. But here it's clearly `3.2.1`. I will treat it as Level 3. 
+    Also, the prompt example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+    ```
+    It uses `1.`, `1.1`, `1.1.1` for the output list numbering. I will follow this strictly.
+    I will ensure indentation is exactly 2 spaces for L2, 4 spaces for L3.
+    Ready. 
+    Output matches the draft. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-10页）
+
+1. [一级] Abstract (1:37)
+2. [一级] 1 Introduction (1:41)
+3. [一级] 2 Background (2:1)
+4. [一级] 3 Materials and Methods (3:3)
+   4.1 [二级] 3.1 Cross-Linguistic Data (3:5)
+   4.2 [二级] 3.2 Data Vectorization (3:9)
+      4.2.1 [三级] 3.2.1 Lexibank and ASJP (3:11)
+      4.2.2 [三级] 3.2.2 Grambank (3:19)
+   4.3 [二级] 3.3 Baseline (3:23)
+   4.4 [二级] 3.4 Neural Network Model Training (3:27)
+   4.5 [二级] 3.5 Evaluation (4:20)
+   4.6 [二级] 3.6 Implementation (5:5)
+5. [一级] 4 Results (5:11)
+   5.1 [二级] 4.1 Initial Model Comparison (5:13)
+   5.2 [二级] 4.2 Finding Deep Genealogical Relations (5:21)
+      5.2.1 [三级] 4.2.1 Indo-European (5:23)
+      5.2.2 [三级] 4.2.2 Sino-Tibetan (6:15)
+      5.2.3 [三级] 4.2.3 Uto-Aztecan (6:23)
+   5.3 [二级] 4.3 Affiliation of Isolates (6:27)
+   5.4 [二级] 4.4 Classification of Unaffiliated Languages (8:9)
+6. [一级] 5 Discussion and Conclusion (8:15)
+7. [一级] Data Availability (9:16)
+8. [一级] Limitations (9:20)
+9. [一级] Competing Interests (9:28)
+10. [一级] Ethical Considerations (9:32)
+11. [一级] Acknowledgements (10:1)
+12. [一级] Funding (10:5)
+13. [一级] References (10:9)

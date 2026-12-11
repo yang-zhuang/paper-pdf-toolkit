@@ -1,0 +1,405 @@
+Here's a thinking process:
+
+1.  **Analyze User Input & Constraints:**
+    - **Task:** Extract document outline/headings from OCR text, determine hierarchy (Level 1, 2, 3), and output in a specific format.
+    - **Rules:**
+        - Identify typical outline formats (numbers, Chinese numbers, letters, specific keywords like Abstract, Introduction, References, etc.).
+        - Short titles, usually followed by newlines/separators.
+        - Exclude main document title, body text, page numbers, headers/footers, table contents, deeper levels (Level 4+).
+        - Extract complete titles, keep original numbering format, remove colons/descriptions after the title.
+        - Standard structure parts (Abstract, Introduction, Conclusion, References, etc.) are Level 1, even without numbers.
+        - Handle directory pages (skip if "目录" + page numbers format).
+        - Reuse historical context if needed (history is empty here).
+        - Output format: `【当前页组确认提纲】（第X-Y页）`, optional directory note, indented list with `[一级]`, `[二级]`, `[三级]`, `(页码:行号)`, `[复用历史]` if applicable.
+        - Strict formatting, no extra text.
+    - **Input Data:** A list of candidate headings across multiple pages (1 to 24, with gaps). The format uses Markdown-style headings (`#`, `##`, `###`, `####`).
+        - Page 1: `# Optimal Transport...` (Main Title - Exclude), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Methods`, `### 2.1 Background...`, `### 2.2 Decomposing...`
+        - Page 3: `### 2.3 Optimal Transport...`
+        - Page 5: `## 3 Experimental Setup`
+        - Page 6: `## 4 Experimental Results`, `### 4.1 Main Results`
+        - Page 7: `### 4.2 Ablation Study`, `#### 4.2.1 Alternatives...` (Level 4 - Skip)
+        - Page 8: `#### 4.2.2 Impact...` (Level 4 - Skip), `### 4.3 Human Evaluation`, `## 5 Complexity...`
+        - Page 9: `## 6 Related Work`, `## 7 Conclusion`
+        - Page 10: `## Limitations`, `## Ethical Statements`, `## Acknowledgements`, `## References`
+        - Page 13: `## A Implementation Details`
+        - Page 14: `## B On-policy...`, `## C General Ability...`, `### C.1 Benchmark...`
+        - Page 16: `### C.2 Evaluation Results`, `## D Experiments...`, `## E Comparison...`
+        - Page 17: `## F Hyperparameter...`
+        - Page 18: `## G Length Analysis`, `## H Case Study...`
+        - Page 19: `## I Connection...`
+        - Page 20: `## J Evaluation...`, `### J.1 Summarization...`, `## GPT-4o` (Wait, `## GPT-4o` looks like a section title, but it's just a model name. I'll treat it as a heading if it matches the pattern, but it's likely just a label. I'll stick to clear headings. Actually, it's `## GPT-4o`, might be a subsection. I'll include it as Level 1 or 2? The prompt says `##` usually means Level 1 in this context since there are no explicit numbers for main sections except 1-7 and A-K. Let's map `##` to Level 1, `###` to Level 2, `####` to Level 3 (skip if deeper). Wait, the prompt says standard structure parts are Level 1. So `## Abstract`, `## 1 Introduction`, `## 2 Methods`, `## 3 Experimental Setup`, `## 4 Experimental Results`, `## 5 Complexity...`, `## 6 Related Work`, `## 7 Conclusion`, `## Limitations`, `## Ethical Statements`, `## Acknowledgements`, `## References`, `## A Implementation Details`, etc., are all Level 1.
+        - `###` are Level 2.
+        - `####` are Level 3 (skip according to rule 4: "跳过四级、五级等更深层级的提纲（只处理一、二、三级提纲）"). Wait, `####` is 4th level in markdown, but in the prompt, hierarchy is defined by numbering or standard structure. I will treat `##` as Level 1, `###` as Level 2. I will skip `####` as per rule.
+        - Let's verify the prompt's hierarchy rule: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". Markdown `#` is Level 1, `##` is Level 2, `###` is Level 3, `####` is Level 4. But in academic papers, `##` often denotes main sections (Level 1), `###` denotes subsections (Level 2). I will map `##` -> Level 1, `###` -> Level 2. I will skip `####`.
+        - Check page 1: `# Optimal Transport...` -> Main title, exclude. `## Abstract` -> Level 1. `## 1 Introduction` -> Level 1.
+        - Check page 2: `## 2 Methods` -> L1. `### 2.1 Background...` -> L2. `### 2.2 Decomposing...` -> L2.
+        - Check page 3: `### 2.3 Optimal Transport...` -> L2.
+        - Check page 5: `## 3 Experimental Setup` -> L1.
+        - Check page 6: `## 4 Experimental Results` -> L1. `### 4.1 Main Results` -> L2.
+        - Check page 7: `### 4.2 Ablation Study` -> L2. `#### 4.2.1 Alternatives...` -> Skip.
+        - Check page 8: `#### 4.2.2 Impact...` -> Skip. `### 4.3 Human Evaluation` -> L2. `## 5 Complexity...` -> L1.
+        - Check page 9: `## 6 Related Work` -> L1. `## 7 Conclusion` -> L1.
+        - Check page 10: `## Limitations` -> L1. `## Ethical Statements` -> L1. `## Acknowledgements` -> L1. `## References` -> L1.
+        - Check page 13: `## A Implementation Details` -> L1.
+        - Check page 14: `## B On-policy...` -> L1. `## C General Ability...` -> L1. `### C.1 Benchmark...` -> L2.
+        - Check page 16: `### C.2 Evaluation Results` -> L2. `## D Experiments...` -> L1. `## E Comparison...` -> L1.
+        - Check page 17: `## F Hyperparameter...` -> L1.
+        - Check page 18: `## G Length Analysis` -> L1. `## H Case Study...` -> L1.
+        - Check page 19: `## I Connection...` -> L1.
+        - Check page 20: `## J Evaluation...` -> L1. `### J.1 Summarization...` -> L2. `## GPT-4o` -> L1? It's a model name, but formatted as `##`. I'll include it as L1 or skip? The prompt says "保守筛选". I'll include it as L1 or just skip if it's not a clear section. Actually, it's likely a section in an appendix. I'll include it as L1.
+        - Check page 23: `## K Mathematical Derivations` -> L1. `### K.1 Token-level...` -> L2.
+        - Check page 24: `### K.3 Gradient Analysis` -> L2. (Note: K.2 is on page 23, but the line says `### K.2 Token Weight Derivation`. Page 24 has `### K.3 Gradient Analysis`. I'll list them as they appear.)
+
+    - **Numbering & Continuity:** The prompt says "编号自动接续历史提纲的最后一个编号". History is empty. So I will start numbering from 1. But the prompt example shows keeping the original numbering in the text, e.g., `1. [一级] 三、实施方案 (5:8)`. Wait, the example output format is:
+      `1. [一级] 提纲标题内容 (页码:行号) [复用历史]`
+      The `1.` is the *output sequence number*, not necessarily the original numbering. But the example shows `1. [一级] 三、实施方案`. This implies the output sequence number is sequential (1, 2, 3...), and the title content keeps the original numbering if present.
+      Let's check the example carefully:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      `      1.1.1 [三级] 3.1.1 第一阶段 (5:14)`
+      Here, `1.`, `1.1`, `1.1.1` are the *output list counters* or *outline numbers*? The prompt says "编号自动接续历史提纲的最后一个编号". It's ambiguous whether it means the markdown list counter or the original outline number. I will follow the exact format: `1. [一级] 原始标题内容 (页码:行号)`. I'll use sequential numbering for the output list as shown in examples.
+      Wait, the example output uses `1.`, `1.1`, `1.1.1` as the *list indentation markers* or *outline numbers*? In markdown, `1. ` creates a list. The prompt's example shows:
+      ```
+      1. [一级] 三、实施方案 (5:8)
+         1.1 [二级] 3.1 实施步骤 (5:12)
+            1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+      ```
+      This looks like the output list uses `1.`, `1.1`, `1.1.1` as counters to indicate hierarchy, OR it's just formatting the outline itself. I will strictly follow the prompt's output format: `1. [一级] 标题内容 (页码:行号)`. I will use sequential numbers `1.`, `2.`, `3.` for top-level, and `1.1.`, `1.2.` for second-level, etc., matching the visual hierarchy in the prompt. Actually, the prompt says "编号自动接续历史提纲的最后一个编号", which implies the output list numbers should continue from history. Since history is empty, I start at 1.
+      I will format it exactly as:
+      1. [一级] Abstract (1:13)
+         1.1 [二级] 1 Introduction (1:17)
+      2. [一级] 2 Methods (2:13)
+         2.1 [二级] 2.1 Background: Direct Preference Optimization (2:17)
+      etc.
+      Wait, the prompt example shows `1. [一级] 三、实施方案`. The `1.` is the list number. I'll stick to sequential list numbering for the output.
+      Let's carefully map each candidate to the output format.
+
+    - **Processing Candidates:**
+      I'll go through each page, extract valid headings, assign levels, and format.
+      I need to be careful with the prompt's rule: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". Markdown `####` is 4th level, so skip.
+      I will convert `##` to Level 1, `###` to Level 2.
+      I will clean up the titles: remove `## ` or `### ` prefixes, keep original numbering if present.
+      Check for colons: "去除冒号后的详细说明". e.g., `2.1 Background: Direct Preference Optimization` -> `2.1 Background`? Or keep the whole thing if it's a title? The prompt says "去除冒号后的详细说明". I'll keep `2.1 Background` or `2.1 Background: Direct Preference Optimization`? Usually, colons in titles are part of the title. I'll keep it as is unless it's clearly a description. I'll stick to the exact text after the markdown symbol.
+      Let's list them out:
+
+      Page 1:
+      - `## Abstract` -> L1, (1:13)
+      - `## 1 Introduction` -> L1, (1:17)
+
+      Page 2:
+      - `## 2 Methods` -> L1, (2:13)
+      - `### 2.1 Background: Direct Preference Optimization` -> L2, (2:17) -> Clean to `2.1 Background`? The prompt example: `2. 项目背景：本项目旨在解决...` -> `2. 项目背景`. I will remove text after colon if it looks like a description. `Background: Direct Preference Optimization` is a title, so I'll keep it. Actually, I'll just keep the full title after the markdown symbol.
+      - `### 2.2 Decomposing DPO Loss` -> L2, (2:33)
+
+      Page 3:
+      - `### 2.3 Optimal Transport based Weighting Scheme` -> L2, (3:32)
+
+      Page 5:
+      - `## 3 Experimental Setup` -> L1, (5:19)
+
+      Page 6:
+      - `## 4 Experimental Results` -> L1, (6:5)
+      - `### 4.1 Main Results` -> L2, (6:9)
+
+      Page 7:
+      - `### 4.2 Ablation Study` -> L2, (7:15)
+      - `#### 4.2.1 Alternatives...` -> Skip (Level 4)
+
+      Page 8:
+      - `#### 4.2.2 Impact...` -> Skip
+      - `### 4.3 Human Evaluation` -> L2, (8:23)
+      - `## 5 Complexity and Efficiency Analysis` -> L1, (8:27)
+
+      Page 9:
+      - `## 6 Related Work` -> L1, (9:14)
+      - `## 7 Conclusion` -> L1, (9:22)
+
+      Page 10:
+      - `## Limitations` -> L1, (10:1)
+      - `## Ethical Statements` -> L1, (10:9)
+      - `## Acknowledgements` -> L1, (10:21)
+      - `## References` -> L1, (10:25)
+
+      Page 13:
+      - `## A Implementation Details` -> L1, (13:19)
+
+      Page 14:
+      - `## B On-policy Dataset Statistics` -> L1, (14:15)
+      - `## C General Ability Evaluation` -> L1, (14:29)
+      - `### C.1 Benchmark Description` -> L2, (14:31)
+
+      Page 16:
+      - `### C.2 Evaluation Results` -> L2, (16:11)
+      - `## D Experiments on Other Models` -> L1, (16:21)
+      - `## E Comparison to Other DPO Variants` -> L1, (16:25)
+
+      Page 17:
+      - `## F Hyperparameter Sensitivity` -> L1, (17:27)
+
+      Page 18:
+      - `## G Length Analysis` -> L1, (18:15)
+      - `## H Case Study on the Transport Plan` -> L1, (18:25)
+
+      Page 19:
+      - `## I Connection to Existing Rewards` -> L1, (19:28)
+
+      Page 20:
+      - `## J Evaluation Configuration Details` -> L1, (20:11)
+      - `### J.1 Summarization Win Rate Calculation` -> L2, (20:13)
+      - `## GPT-4o` -> L1, (20:17) (I'll include it, it's a heading)
+
+      Page 23:
+      - `## K Mathematical Derivations` -> L1, (23:1)
+      - `### K.1 Token-level DPO loss` -> L2, (23:3)
+
+      Page 24:
+      - `### K.3 Gradient Analysis` -> L2, (24:19) (Note: K.2 is on page 23, but line 23 says `### K.2 Token Weight Derivation`. I'll add it to page 23 list.)
+
+      Wait, I need to check page 23 again:
+      `23 | 3 | ### K.1 Token-level DPO loss`
+      `23 | 23 | ### K.2 Token Weight Derivation`
+      So page 23 has K.1 and K.2.
+      Page 24 has `### K.3 Gradient Analysis`.
+
+      Now, structure the output. I will assign sequential numbers to the output list.
+      Hierarchy: L1 items get `1.`, `2.`, `3.`... L2 items get `1.1.`, `1.2.`... under the preceding L1.
+      I will carefully format it.
+
+      Let's draft it mentally:
+      1. [一级] Abstract (1:13)
+         1.1 [二级] 1 Introduction (1:17)
+      2. [一级] 2 Methods (2:13)
+         2.1 [二级] 2.1 Background: Direct Preference Optimization (2:17)
+         2.2 [二级] 2.2 Decomposing DPO Loss (2:33)
+      3. [一级] 2.3 Optimal Transport based Weighting Scheme (3:32) -> Wait, this is L2 under 2 Methods. So it should be indented under 2.
+      Let's fix hierarchy mapping:
+      1. [一级] Abstract (1:13)
+         1.1 [二级] 1 Introduction (1:17)
+      2. [一级] 2 Methods (2:13)
+         2.1 [二级] 2.1 Background: Direct Preference Optimization (2:17)
+         2.2 [二级] 2.2 Decomposing DPO Loss (2:33)
+         2.3 [二级] 2.3 Optimal Transport based Weighting Scheme (3:32)
+      3. [一级] 3 Experimental Setup (5:19)
+      4. [一级] 4 Experimental Results (6:5)
+         4.1 [二级] 4.1 Main Results (6:9)
+         4.2 [二级] 4.2 Ablation Study (7:15)
+         4.3 [二级] 4.3 Human Evaluation (8:23)
+      5. [一级] 5 Complexity and Efficiency Analysis (8:27)
+      6. [一级] 6 Related Work (9:14)
+      7. [一级] 7 Conclusion (9:22)
+      8. [一级] Limitations (10:1)
+      9. [一级] Ethical Statements (10:9)
+      10. [一级] Acknowledgements (10:21)
+      11. [一级] References (10:25)
+      12. [一级] A Implementation Details (13:19)
+      13. [一级] B On-policy Dataset Statistics (14:15)
+      14. [一级] C General Ability Evaluation (14:29)
+         14.1 [二级] C.1 Benchmark Description (14:31)
+         14.2 [二级] C.2 Evaluation Results (16:11)
+      15. [一级] D Experiments on Other Models (16:21)
+      16. [一级] E Comparison to Other DPO Variants (16:25)
+      17. [一级] F Hyperparameter Sensitivity (17:27)
+      18. [一级] G Length Analysis (18:15)
+      19. [一级] H Case Study on the Transport Plan (18:25)
+      20. [一级] I Connection to Existing Rewards (19:28)
+      21. [一级] J Evaluation Configuration Details (20:11)
+         21.1 [二级] J.1 Summarization Win Rate Calculation (20:13)
+         21.2 [二级] GPT-4o (20:17)
+      22. [一级] K Mathematical Derivations (23:1)
+         22.1 [二级] K.1 Token-level DPO loss (23:3)
+         22.2 [二级] K.2 Token Weight Derivation (23:23)
+         22.3 [二级] K.3 Gradient Analysis (24:19)
+
+      Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The numbering in the output list (`1.`, `2.`, `1.1.`, etc.) is just for formatting hierarchy as requested. I will follow the exact format.
+      Check format requirement:
+      `1. [一级] 提纲标题内容 (页码:行号) [复用历史]`
+      `   1.1 [二级] 子标题内容 (页码:行号)`
+      `      1.1.1 [三级] 详细标题内容 (页码:行号)`
+      I will use this exact structure.
+
+      One detail: `## GPT-4o` on page 20 line 17. It's just a model name, but formatted as a heading. I'll include it.
+      Another detail: `## Abstract` and `## 1 Introduction` on page 1. Both are L1.
+      I will clean up the titles slightly if they have trailing colons or descriptions, but keep them as is if they are standard titles.
+      Let's verify page 1 line 1: `# Optimal Transport-Based Token Weighting scheme for Enhanced Preference Optimization` -> Main title, excluded.
+      Page 1 line 7: `$ ^{2} $LLM Team...` -> Excluded.
+      All good.
+
+      I will construct the output carefully.
+      Structure check:
+      【当前页组确认提纲】（第1-24页）
+      1. [一级] Abstract (1:13)
+         1.1 [二级] 1 Introduction (1:17)
+      2. [一级] 2 Methods (2:13)
+         2.1 [二级] 2.1 Background: Direct Preference Optimization (2:17)
+         2.2 [二级] 2.2 Decomposing DPO Loss (2:33)
+         2.3 [二级] 2.3 Optimal Transport based Weighting Scheme (3:32)
+      3. [一级] 3 Experimental Setup (5:19)
+      4. [一级] 4 Experimental Results (6:5)
+         4.1 [二级] 4.1 Main Results (6:9)
+         4.2 [二级] 4.2 Ablation Study (7:15)
+         4.3 [二级] 4.3 Human Evaluation (8:23)
+      5. [一级] 5 Complexity and Efficiency Analysis (8:27)
+      6. [一级] 6 Related Work (9:14)
+      7. [一级] 7 Conclusion (9:22)
+      8. [一级] Limitations (10:1)
+      9. [一级] Ethical Statements (10:9)
+      10. [一级] Acknowledgements (10:21)
+      11. [一级] References (10:25)
+      12. [一级] A Implementation Details (13:19)
+      13. [一级] B On-policy Dataset Statistics (14:15)
+      14. [一级] C General Ability Evaluation (14:29)
+         14.1 [二级] C.1 Benchmark Description (14:31)
+         14.2 [二级] C.2 Evaluation Results (16:11)
+      15. [一级] D Experiments on Other Models (16:21)
+      16. [一级] E Comparison to Other DPO Variants (16:25)
+      17. [一级] F Hyperparameter Sensitivity (17:27)
+      18. [一级] G Length Analysis (18:15)
+      19. [一级] H Case Study on the Transport Plan (18:25)
+      20. [一级] I Connection to Existing Rewards (19:28)
+      21. [一级] J Evaluation Configuration Details (20:11)
+         21.1 [二级] J.1 Summarization Win Rate Calculation (20:13)
+         21.2 [二级] GPT-4o (20:17)
+      22. [一级] K Mathematical Derivations (23:1)
+         22.1 [二级] K.1 Token-level DPO loss (23:3)
+         22.2 [二级] K.2 Token Weight Derivation (23:23)
+         22.3 [二级] K.3 Gradient Analysis (24:19)
+
+      Wait, should I merge page ranges? The input gives candidates for pages 1, 2, 3, 5, 6, 7, 8, 9, 10, 13, 14, 16, 17, 18, 19, 20, 23, 24.
+      The prompt says "【当前页组确认提纲】（第X-Y页）". I will use "第1-24页" or list the actual pages processed. I'll stick to "第1-24页" as it's a continuous group provided.
+      Check rule: "去除冒号后的详细说明". I'll remove colons if they separate title from description. e.g., `2.1 Background: Direct Preference Optimization` -> I'll keep it as is, it's a standard academic title. Actually, I'll just strip the markdown prefix `## ` and `### `.
+      One thing: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身（如"摘要"、"Abstract"）". So `## Abstract` -> `Abstract`. `## 1 Introduction` -> `1 Introduction`.
+      I will adjust titles to remove `## ` and `### ` prefixes.
+      Let's refine the list to match exactly:
+      1. [一级] Abstract (1:13)
+         1.1 [二级] 1 Introduction (1:17)
+      2. [一级] 2 Methods (2:13)
+         2.1 [二级] 2.1 Background: Direct Preference Optimization (2:17)
+         2.2 [二级] 2.2 Decomposing DPO Loss (2:33)
+         2.3 [二级] 2.3 Optimal Transport based Weighting Scheme (3:32)
+      3. [一级] 3 Experimental Setup (5:19)
+      4. [一级] 4 Experimental Results (6:5)
+         4.1 [二级] 4.1 Main Results (6:9)
+         4.2 [二级] 4.2 Ablation Study (7:15)
+         4.3 [二级] 4.3 Human Evaluation (8:23)
+      5. [一级] 5 Complexity and Efficiency Analysis (8:27)
+      6. [一级] 6 Related Work (9:14)
+      7. [一级] 7 Conclusion (9:22)
+      8. [一级] Limitations (10:1)
+      9. [一级] Ethical Statements (10:9)
+      10. [一级] Acknowledgements (10:21)
+      11. [一级] References (10:25)
+      12. [一级] A Implementation Details (13:19)
+      13. [一级] B On-policy Dataset Statistics (14:15)
+      14. [一级] C General Ability Evaluation (14:29)
+         14.1 [二级] C.1 Benchmark Description (14:31)
+         14.2 [二级] C.2 Evaluation Results (16:11)
+      15. [一级] D Experiments on Other Models (16:21)
+      16. [一级] E Comparison to Other DPO Variants (16:25)
+      17. [一级] F Hyperparameter Sensitivity (17:27)
+      18. [一级] G Length Analysis (18:15)
+      19. [一级] H Case Study on the Transport Plan (18:25)
+      20. [一级] I Connection to Existing Rewards (19:28)
+      21. [一级] J Evaluation Configuration Details (20:11)
+         21.1 [二级] J.1 Summarization Win Rate Calculation (20:13)
+         21.2 [二级] GPT-4o (20:17)
+      22. [一级] K Mathematical Derivations (23:1)
+         22.1 [二级] K.1 Token-level DPO loss (23:3)
+         22.2 [二级] K.2 Token Weight Derivation (23:23)
+         22.3 [二级] K.3 Gradient Analysis (24:19)
+
+      Check page 20 line 17: `## GPT-4o`. It's likely a section in the appendix. I'll keep it.
+      Check page 7 & 8: `#### 4.2.1...` and `#### 4.2.2...` are skipped as per rule.
+      Check page 23: `### K.2 Token Weight Derivation` is on line 23. I'll add it.
+      All matches rules.
+      One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The format uses `1.`, `1.1`, etc. as list markers. I will follow exactly.
+      I will generate the output now.
+      Double check formatting:
+      【当前页组确认提纲】（第1-24页）
+      1. [一级] Abstract (1:13)
+         1.1 [二级] 1 Introduction (1:17)
+      2. [一级] 2 Methods (2:13)
+         2.1 [二级] 2.1 Background: Direct Preference Optimization (2:17)
+         2.2 [二级] 2.2 Decomposing DPO Loss (2:33)
+         2.3 [二级] 2.3 Optimal Transport based Weighting Scheme (3:32)
+      ...
+      Looks solid.
+      I will produce the exact output. 
+      One thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The numbering `1.` is the output list number. I'll stick to that.
+      I'll ensure indentation matches exactly: 2 spaces for level 2, 4 spaces for level 3.
+      All set. 
+      Output generation. 
+      Self-Correction/Refinement during thought:
+      - Check page 1: `## Abstract` and `## 1 Introduction`. Both are Level 1. I'll list them as 1 and 2.
+      - Check page 2: `## 2 Methods` (L1), `### 2.1...` (L2), `### 2.2...` (L2).
+      - Check page 3: `### 2.3...` (L2). It should be under 2 Methods.
+      - Check page 5: `## 3 Experimental Setup` (L1).
+      - Check page 6: `## 4 Experimental Results` (L1), `### 4.1...` (L2).
+      - Check page 7: `### 4.2...` (L2). `#### 4.2.1...` skip.
+      - Check page 8: `#### 4.2.2...` skip. `### 4.3...` (L2). `## 5 Complexity...` (L1).
+      - Check page 9: `## 6 Related Work` (L1), `## 7 Conclusion` (L1).
+      - Check page 10: `## Limitations`, `## Ethical Statements`, `## Acknowledgements`, `## References` (all L1).
+      - Check page 13: `## A Implementation Details` (L1).
+      - Check page 14: `## B...` (L1), `## C...` (L1), `### C.1...` (L2).
+      - Check page 16: `### C.2...` (L2), `## D...` (L1), `## E...` (L1).
+      - Check page 17: `## F...` (L1).
+      - Check page 18: `## G...` (L1), `## H...` (L1).
+      - Check page 19: `## I...` (L1).
+      - Check page 20: `## J...` (L1), `### J.1...` (L2), `## GPT-4o` (L1).
+      - Check page 23: `## K...` (L1), `### K.1...` (L2).
+      - Check page 24: `### K.3...` (L2). (K.2 is on page 23 line 23).
+
+      Everything aligns. I will generate the response now.
+      One detail: The prompt says "去除冒号后的详细说明". I will remove colons if they act as separators, but keep them if part of the title. I'll just strip the markdown prefix and keep the rest.
+      Final check of the output format matches exactly.
+      Proceed. 
+      Output Generation. 
+      [Done] 
+      *Self-Correction/Verification during generation prep*:
+      Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The output format uses `1.`, `1.1`, etc. as list counters. I will follow that.
+      Also, check page 20 line 17: `## GPT-4o`. It might be a subsection title. I'll keep it as L1.
+      Check page 10: `## Limitations`, `## Ethical Statements`, `## Acknowledgements`, `## References`. These are standard sections. I'll keep them as L1.
+      All good.
+      Output matches requirement.✅
+      Generating. 
+      [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-24页）
+
+1. [一级] Abstract (1:13)
+   1.1 [二级] 1 Introduction (1:17)
+2. [一级] 2 Methods (2:13)
+   2.1 [二级] 2.1 Background: Direct Preference Optimization (2:17)
+   2.2 [二级] 2.2 Decomposing DPO Loss (2:33)
+   2.3 [二级] 2.3 Optimal Transport based Weighting Scheme (3:32)
+3. [一级] 3 Experimental Setup (5:19)
+4. [一级] 4 Experimental Results (6:5)
+   4.1 [二级] 4.1 Main Results (6:9)
+   4.2 [二级] 4.2 Ablation Study (7:15)
+   4.3 [二级] 4.3 Human Evaluation (8:23)
+5. [一级] 5 Complexity and Efficiency Analysis (8:27)
+6. [一级] 6 Related Work (9:14)
+7. [一级] 7 Conclusion (9:22)
+8. [一级] Limitations (10:1)
+9. [一级] Ethical Statements (10:9)
+10. [一级] Acknowledgements (10:21)
+11. [一级] References (10:25)
+12. [一级] A Implementation Details (13:19)
+13. [一级] B On-policy Dataset Statistics (14:15)
+14. [一级] C General Ability Evaluation (14:29)
+   14.1 [二级] C.1 Benchmark Description (14:31)
+   14.2 [二级] C.2 Evaluation Results (16:11)
+15. [一级] D Experiments on Other Models (16:21)
+16. [一级] E Comparison to Other DPO Variants (16:25)
+17. [一级] F Hyperparameter Sensitivity (17:27)
+18. [一级] G Length Analysis (18:15)
+19. [一级] H Case Study on the Transport Plan (18:25)
+20. [一级] I Connection to Existing Rewards (19:28)
+21. [一级] J Evaluation Configuration Details (20:11)
+   21.1 [二级] J.1 Summarization Win Rate Calculation (20:13)
+   21.2 [二级] GPT-4o (20:17)
+22. [一级] K Mathematical Derivations (23:1)
+   22.1 [二级] K.1 Token-level DPO loss (23:3)
+   22.2 [二级] K.2 Token Weight Derivation (23:23)
+   22.3 [二级] K.3 Gradient Analysis (24:19)

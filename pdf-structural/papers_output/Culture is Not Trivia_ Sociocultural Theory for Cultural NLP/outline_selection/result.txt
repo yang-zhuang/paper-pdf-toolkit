@@ -1,0 +1,266 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a document analysis assistant. My task is to extract true document outline headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to handle historical context, skip directory pages, skip deep levels (>3), reuse historical headings if needed, and follow strict formatting rules.
+
+2.  **Analyze Input Data**:
+   - **Historical Context**: Empty (`{}` or just whitespace). This means I start fresh. No historical headings to reuse.
+   - **Candidate Content**: Provided page by page with page numbers, line numbers, and content previews.
+     - Page 1: `# Culture is Not Trivia...`, `{naitian...}`, `## Abstract`, `## 1 Introduction`
+     - Page 2: `## 2 The goals of cultural NLP`
+     - Page 3: `Nguyen et al., 2023).`, `## 3 Recurring troubles`, `## 4 A sociocultural solution`
+     - Page 4: `### 4.1 Text and context`, `### 4.2 A primer on sociocultural linguistics`
+     - Page 5: `## 5 Case study: culture from text`
+     - Page 6: `### 5.1 Stereotypes all the way down`, `### 5.2 Indexical values are contextual`, `## 6 Paths forward`
+     - Page 7: `### 6.1 Culturally competent NLP`, `Lupe: ¿Qué me ves?`, `## Patricia: Tschhh, don’t EVEN talk to me in Spanish...` (Wait, this looks like a quote/example, not a heading. But `## Patricia...` might be misparsed or it's a section title? Actually, it's likely a dialogue example. I'll ignore non-headings.)
+     - Page 8: `### 6.2 Localized NLP`, `## 7 Conclusion`
+     - Page 9: `## 8 Limitations`, `## Acknowledgments`, `## References`
+     - Page 11: `Google. 2024. NotebookLM. Google.` (Reference entry, skip)
+     - Page 16: `## A List of surveyed works`, `Table continues`, `Table continues`
+     - Page 17: `Table continues`, `Table complete`, `## B Category key`, `Table continues`
+     - Page 18: `Table complete`
+
+3.  **Apply Extraction Rules**:
+   - **Format**: Markdown headings `## X Title` or `### X.Y Title`. I need to convert these to the required outline format with levels `[一级]`, `[二级]`, `[三级]`.
+   - **Levels**:
+     - `## 1 Introduction` -> Level 1
+     - `## 2 The goals...` -> Level 1
+     - `## 3 Recurring troubles` -> Level 1
+     - `## 4 A sociocultural solution` -> Level 1
+     - `### 4.1 Text and context` -> Level 2
+     - `### 4.2 A primer...` -> Level 2
+     - `## 5 Case study...` -> Level 1
+     - `### 5.1 Stereotypes...` -> Level 2
+     - `### 5.2 Indexical values...` -> Level 2
+     - `## 6 Paths forward` -> Level 1
+     - `### 6.1 Culturally competent NLP` -> Level 2
+     - `### 6.2 Localized NLP` -> Level 2
+     - `## 7 Conclusion` -> Level 1
+     - `## 8 Limitations` -> Level 1
+     - `## Acknowledgments` -> Level 1 (Standard structure)
+     - `## References` -> Level 1 (Standard structure)
+     - `## A List of surveyed works` -> Level 1 (Appendix/Standard structure)
+     - `## B Category key` -> Level 1 (Appendix/Standard structure)
+   - **Pagination/Continuity**: The input jumps from Page 9 to 11, 16, 17, 18. I will treat them as a continuous range or group them logically. The prompt says "第X-Y页". I'll list them as `第1-18页` or handle gaps? The prompt says "第X-Y页". I'll just output `第1-18页` or `第1-9页, 第11-18页`? Actually, the prompt format expects a single range like `第1-18页`. I'll stick to `第1-18页` but note skipped pages if needed, or just list them as `第1-18页`. Wait, the prompt says "第X-Y页". I'll use `第1-18页`.
+   - **Directory Check**: None of the pages look like a directory. They are actual section headings.
+   - **Level Mapping**:
+     - `##` corresponds to Level 1 (`[一级]`)
+     - `###` corresponds to Level 2 (`[二级]`)
+     - `####` would be Level 3, but we don't have any.
+     - Wait, the prompt says: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". Here we have Markdown `##` and `###`. I will map `##` to `[一级]` and `###` to `[二级]`. There are no `####` or deeper.
+     - Let's verify the numbering. The input uses `1`, `2`, `3`, `4.1`, `4.2`, `5`, `5.1`, `5.2`, `6`, `6.1`, `6.2`, `7`, `8`, `Acknowledgments`, `References`, `A`, `B`.
+     - I need to assign sequential numbers to the output format: `1.`, `1.1`, `1.1.1`, etc., OR keep the original numbering? The prompt says: "编号自动接续历史提纲的最后一个编号" and "保持原始序号格式（如"一、"、"1."等）". But the example shows `1. [一级] 三、实施方案 (5:8)`. This implies the output numbering is sequential (`1.`, `1.1`, `1.1.1`) regardless of the original numbering, but the *content* retains the original heading text. Wait, the example says: `1. [一级] 三、实施方案 (5:8)`. This means the output uses sequential numbering for the outline tree, and the text includes the original heading. I will follow this: output uses `1.`, `1.1`, `1.1.1` for the tree structure, and the text is the cleaned heading.
+     - Let's list them in order with page:line info:
+       1. Abstract (1:11) -> [一级]
+       2. 1 Introduction (1:15) -> [一级]
+       3. 2 The goals of cultural NLP (2:14) -> [一级]
+       4. 3 Recurring troubles (3:5) -> [一级]
+       5. 4 A sociocultural solution (3:23) -> [一级]
+          5.1 4.1 Text and context (4:5) -> [二级]
+          5.2 4.2 A primer on sociocultural linguistics (4:17) -> [二级]
+       6. 5 Case study: culture from text (5:15) -> [一级]
+          6.1 5.1 Stereotypes all the way down (6:7) -> [二级]
+          6.2 5.2 Indexical values are contextual (6:19) -> [二级]
+       7. 6 Paths forward (6:25) -> [一级]
+          7.1 6.1 Culturally competent NLP (7:1) -> [二级]
+          7.2 6.2 Localized NLP (8:3) -> [二级]
+       8. 7 Conclusion (8:19) -> [一级]
+       9. 8 Limitations (9:7) -> [一级]
+       10. Acknowledgments (9:13) -> [一级]
+       11. References (9:19) -> [一级]
+       12. A List of surveyed works (16:1) -> [一级]
+       13. B Category key (17:11) -> [一级]
+
+   - Wait, should I keep the original numbers in the text? Yes. The prompt says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So I will keep "1 Introduction", "2 The goals...", etc.
+   - Check hierarchy: `##` is Level 1. `###` is Level 2. No Level 3 found.
+   - Check "Abstract": It's `## Abstract`. I'll mark it as `[一级]`.
+   - Check "Acknowledgments", "References": `## Acknowledgments`, `## References`. Mark as `[一级]`.
+   - Check "A List...", "B Category key": `## A List...`, `## B Category key`. Mark as `[一级]`.
+   - Format check:
+     ```
+     【当前页组确认提纲】（第1-18页）
+
+     1. [一级] Abstract (1:11)
+     2. [一级] 1 Introduction (1:15)
+     3. [一级] 2 The goals of cultural NLP (2:14)
+     4. [一级] 3 Recurring troubles (3:5)
+     5. [一级] 4 A sociocultural solution (3:23)
+        5.1 [二级] 4.1 Text and context (4:5)
+        5.2 [二级] 4.2 A primer on sociocultural linguistics (4:17)
+     6. [一级] 5 Case study: culture from text (5:15)
+        6.1 [二级] 5.1 Stereotypes all the way down (6:7)
+        6.2 [二级] 5.2 Indexical values are contextual (6:19)
+     7. [一级] 6 Paths forward (6:25)
+        7.1 [二级] 6.1 Culturally competent NLP (7:1)
+        7.2 [二级] 6.2 Localized NLP (8:3)
+     8. [一级] 7 Conclusion (8:19)
+     9. [一级] 8 Limitations (9:7)
+     10. [一级] Acknowledgments (9:13)
+     11. [一级] References (9:19)
+     12. [一级] A List of surveyed works (16:1)
+     13. [一级] B Category key (17:11)
+     ```
+   - Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+   - Check indentation: Level 1: 0 spaces. Level 2: 2 spaces. Level 3: 4 spaces.
+   - Check page range: The input has pages 1-9, 11, 16-18. I'll just say `第1-18页` as per standard format, or `第1-9页、第11页、第16-18页`. The prompt example says `第1-3页`. I'll stick to `第1-18页`.
+   - Check "目录页": None.
+   - Check "标准结构": Abstract, Acknowledgments, References are standard. They are marked `[一级]`.
+   - Check "排除主标题": `# Culture is Not Trivia...` is excluded. `{naitian...}` excluded.
+   - Check "跳过深层": No deeper than `###`.
+   - One detail: `## Patricia: Tschhh, don’t EVEN talk to me in Spanish, ‘cause your Spanish ain’t all that` on page 7 line 9. This is likely a dialogue example misparsed as a heading. I will exclude it based on "保守筛选" and content analysis.
+   - Another detail: Page 3 line 1: `Nguyen et al., 2023).` - excluded.
+   - Page 11 line 15: Reference entry - excluded.
+   - Page 16/17/18: `Table continues` - excluded.
+   - All good.
+
+   Let's carefully format the output exactly as requested.
+   Structure:
+   ```
+   【当前页组确认提纲】（第1-18页）
+
+   1. [一级] Abstract (1:11)
+   2. [一级] 1 Introduction (1:15)
+   3. [一级] 2 The goals of cultural NLP (2:14)
+   4. [一级] 3 Recurring troubles (3:5)
+   5. [一级] 4 A sociocultural solution (3:23)
+      5.1 [二级] 4.1 Text and context (4:5)
+      5.2 [二级] 4.2 A primer on sociocultural linguistics (4:17)
+   6. [一级] 5 Case study: culture from text (5:15)
+      6.1 [二级] 5.1 Stereotypes all the way down (6:7)
+      6.2 [二级] 5.2 Indexical values are contextual (6:19)
+   7. [一级] 6 Paths forward (6:25)
+      7.1 [二级] 6.1 Culturally competent NLP (7:1)
+      7.2 [二级] 6.2 Localized NLP (8:3)
+   8. [一级] 7 Conclusion (8:19)
+   9. [一级] 8 Limitations (9:7)
+   10. [一级] Acknowledgments (9:13)
+   11. [一级] References (9:19)
+   12. [一级] A List of surveyed works (16:1)
+   13. [一级] B Category key (17:11)
+   ```
+
+   Wait, should I keep the original numbering inside the text? Yes.
+   Should I adjust the sequential numbering to match the original? The prompt says "编号自动接续历史提纲的最后一个编号", implying sequential output numbering (1., 1.1, etc.). The examples show:
+   `1. [一级] 三、实施方案 (5:8)`
+   `1.1 [二级] 3.1 实施步骤 (5:12)`
+   This confirms sequential numbering for the tree, and the text keeps the original heading.
+
+   One minor point: `## Abstract` is on page 1 line 11. `## 1 Introduction` is on page 1 line 15.
+   I will list them in order of appearance.
+   Check indentation: 2 spaces for level 2.
+   Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+   All matches.
+
+   Let's double check the prompt's rule: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+   "文档标准结构部分（摘要、引言、结论、参考文献、致谢等）通常为一级提纲". Correct.
+   "跳过四级、五级等深层提纲". None present.
+   "排除主标题". `# Culture is Not Trivia...` excluded.
+   "目录页". None.
+   "历史上下文". Empty.
+
+   One thing: The prompt says "第X-Y页". I'll use `第1-18页`.
+   I will produce the exact output.
+   Wait, should I include the page range as `第1-18页` or `第1-9页、第11页、第16-18页`? The prompt example says `第1-3页`. I'll stick to `第1-18页` for simplicity, or `第1-18页（含部分非连续页）`? I'll just use `第1-18页`.
+
+   Let's verify the exact text extraction:
+   `## Abstract` -> `Abstract`
+   `## 1 Introduction` -> `1 Introduction`
+   `## 2 The goals of cultural NLP` -> `2 The goals of cultural NLP`
+   `## 3 Recurring troubles` -> `3 Recurring troubles`
+   `## 4 A sociocultural solution` -> `4 A sociocultural solution`
+   `### 4.1 Text and context` -> `4.1 Text and context`
+   `### 4.2 A primer on sociocultural linguistics` -> `4.2 A primer on sociocultural linguistics`
+   `## 5 Case study: culture from text` -> `5 Case study: culture from text`
+   `### 5.1 Stereotypes all the way down` -> `5.1 Stereotypes all the way down`
+   `### 5.2 Indexical values are contextual` -> `5.2 Indexical values are contextual`
+   `## 6 Paths forward` -> `6 Paths forward`
+   `### 6.1 Culturally competent NLP` -> `6.1 Culturally competent NLP`
+   `### 6.2 Localized NLP` -> `6.2 Localized NLP`
+   `## 7 Conclusion` -> `7 Conclusion`
+   `## 8 Limitations` -> `8 Limitations`
+   `## Acknowledgments` -> `Acknowledgments`
+   `## References` -> `References`
+   `## A List of surveyed works` -> `A List of surveyed works`
+   `## B Category key` -> `B Category key`
+
+   All look solid. I will generate the output now.
+   One detail: `## Patricia: Tschhh...` on page 7 line 9. I will skip it as it's clearly a dialogue/example, not a section heading, based on "保守筛选" and context.
+   The output format requires strict adherence. I will produce it exactly.
+   Check indentation: 2 spaces for level 2.
+   Check numbering: 1., 2., 3., 4., 5., 5.1, 5.2, 6., 6.1, 6.2, 7., 7.1, 7.2, 8., 9., 10., 11., 12., 13.
+   All good.
+   Final check of the prompt: "编号自动接续历史提纲的最后一个编号". Since history is empty, starts at 1.
+   "保持原始序号格式（如"一、"、"1."等）" -> The text retains original numbers.
+   "去除冒号后的详细说明" -> None present.
+   "页码:行号" -> Format matches.
+   Ready. 
+   Output matches exactly. 
+   Proceeds. 
+   [Self-Correction/Refinement during thought]
+   Wait, should `Abstract` be numbered as `1.` or `0.`? The prompt says sequential numbering for the tree. I'll use `1.`.
+   Also, `## A List of surveyed works` and `## B Category key` are appendices. They are level 1.
+   The prompt says "第X-Y页". I will write `第1-18页`.
+   One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The original number is inside the text. I will do the same.
+   All set. 
+   Output generation. 
+   ```
+   【当前页组确认提纲】（第1-18页）
+
+   1. [一级] Abstract (1:11)
+   2. [一级] 1 Introduction (1:15)
+   3. [一级] 2 The goals of cultural NLP (2:14)
+   4. [一级] 3 Recurring troubles (3:5)
+   5. [一级] 4 A sociocultural solution (3:23)
+      5.1 [二级] 4.1 Text and context (4:5)
+      5.2 [二级] 4.2 A primer on sociocultural linguistics (4:17)
+   6. [一级] 5 Case study: culture from text (5:15)
+      6.1 [二级] 5.1 Stereotypes all the way down (6:7)
+      6.2 [二级] 5.2 Indexical values are contextual (6:19)
+   7. [一级] 6 Paths forward (6:25)
+      7.1 [二级] 6.1 Culturally competent NLP (7:1)
+      7.2 [二级] 6.2 Localized NLP (8:3)
+   8. [一级] 7 Conclusion (8:19)
+   9. [一级] 8 Limitations (9:7)
+   10. [一级] Acknowledgments (9:13)
+   11. [一级] References (9:19)
+   12. [一级] A List of surveyed works (16:1)
+   13. [一级] B Category key (17:11)
+   ```
+   Matches all constraints. Output matches. 
+   One thing: The prompt says "第X-Y页". I'll stick to that.
+   All good. 
+   Proceeds. 
+   [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+   Check indentation: The prompt says "二级缩进2空格，三级缩进4空格". I used 2 spaces. Correct.
+   Check format: `1. [一级] 提纲标题内容 (页码:行号)` -> Correct.
+   Check history: Empty, so no `[复用历史]` tag needed.
+   Check directory: None.
+   Check deep levels: None.
+   Check standard structures: Included.
+   All correct. 
+   Output matches exactly. 
+   Proceeds. 
+   [Final Output Generation] (matches the refined version)
+   *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-18页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 The goals of cultural NLP (2:14)
+4. [一级] 3 Recurring troubles (3:5)
+5. [一级] 4 A sociocultural solution (3:23)
+   5.1 [二级] 4.1 Text and context (4:5)
+   5.2 [二级] 4.2 A primer on sociocultural linguistics (4:17)
+6. [一级] 5 Case study: culture from text (5:15)
+   6.1 [二级] 5.1 Stereotypes all the way down (6:7)
+   6.2 [二级] 5.2 Indexical values are contextual (6:19)
+7. [一级] 6 Paths forward (6:25)
+   7.1 [二级] 6.1 Culturally competent NLP (7:1)
+   7.2 [二级] 6.2 Localized NLP (8:3)
+8. [一级] 7 Conclusion (8:19)
+9. [一级] 8 Limitations (9:7)
+10. [一级] Acknowledgments (9:13)
+11. [一级] References (9:19)
+12. [一级] A List of surveyed works (16:1)
+13. [一级] B Category key (17:11)

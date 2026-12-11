@@ -1,0 +1,406 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract outline/headings from OCR text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to handle historical context (empty here), identify directory pages (none apparent), skip deep levels (4+), extract standard structure parts, and mark reused historical items if applicable.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty.
+    - **Candidate Content**: Provided as a table with page numbers, line numbers, and content previews. The content uses Markdown-style headings (`#`, `##`, `###`, `####`).
+    - **Pages**: 1 to 21 (with gaps: 10-13 missing from input, but that's fine, I just process what's given).
+    - **Content Structure**:
+        - Page 1: `# SIFT-50M...` (Main Title - Exclude), `## Abstract` (Level 1), `## 1 Introduction` (Level 1), `## 2 Related Work` (Level 1)
+        - Page 2: `## 3 SIFT Dataset Construction` (Level 1), `### 3.1 Metadata Extraction` (Level 2)
+        - Page 3: `### 3.2 Natural Language Instruction Generation` (Level 2)
+        - Page 4: `### 3.3 Quality Assurance` (Level 2)
+        - Page 5: `## 4 Experimental Setup` (Level 1), `### 4.1 SIFT-LLM Architecture` (Level 2), `### 4.2 Model Training` (Level 2), `## 5 Experimental Results` (Level 1), `### 5.1 Evaluation Setup` (Level 2)
+        - Page 6: `### 5.2 Instruction-following Evaluation` (Level 2)
+        - Page 7: `### 5.3 Evaluation on Foundational Tasks` (Level 2)
+        - Page 8: `### 5.4 Evaluation on Controllable Generation` (Level 2), `### 5.5 Ablation Studies` (Level 2)
+        - Page 9: `## 6 Conclusions` (Level 1), `## Limitations` (Level 1), `## Ethics Statement` (Level 1), `## Acknowledgements` (Level 1), `## References` (Level 1)
+        - Page 14: `## B Metadata Extraction` (Level 1), `### B.1 Categorical Values...` (Level 2), `### B.2 Sample Metadata` (Level 2)
+        - Page 15: `#### B.2.1 Sample Word-level Metadata` (Level 4 - Skip), `## C Natural Language Instruction Generation` (Level 1), `### C.1 LLM Hyperparameters` (Level 2), `### C.2 Data Format` (Level 2)
+        - Page 16: `## D Training Setup` (Level 1), `### D.1 Pre-training Datasets` (Level 2), `### D.2 Training Hyper-parameters` (Level 2), `### D.3 Pre-Training Prompt Template Examples` (Level 2)
+        - Page 17: `## E Evaluation Setup` (Level 1), `### E.1 Instruction-Following Benchmarks` (Level 2), `### E.2 Foundational Tasks Benchmarks` (Level 2)
+        - Page 18: `### E.3 Evaluation Prompt Templates` (Level 2), `## F Evaluation Results` (Level 1), `### F.1 EvalSIFT Closed-Ended Results` (Level 2), `### F.2 Dynamic-Superb Detailed Results` (Level 2)
+        - Page 19: `### F.3 Limitations of HuBERT codes` (Level 2)
+        - Page 20: `## G Prompt Templates` (Level 1), `### G.1 Prompts used for Data Generation` (Level 2), `## Acoustic/ Content level Metadata...` (Level 1? Actually looks like a section header in appendix, but markdown shows `##`). Let's treat `## G Prompt Templates` as Level 1. The `## Acoustic/ Content level...` and `## Word-Align Metadata...` seem like sub-sections or notes, but they are marked `##`. I'll treat them as Level 1 or Level 2 under G? Actually, in academic papers, appendices are often Level 1. I'll stick to the markdown hierarchy: `##` = Level 1, `###` = Level 2, `####` = Level 3 (skip 4th). Wait, the prompt says standard structure parts are Level 1. Appendices (A, B, C...) are usually Level 1.
+        - Page 21: `## Controllable Generation Requirements...` (Level 1), `### G.2 Prompts used for Evaluation` (Level 2), `## Closed-ended Evaluation` (Level 1), `## Open-ended Evaluation` (Level 1), `## H Examples of SIFT-LLM’s reasoning abilities` (Level 1)
+
+    Let's carefully map the hierarchy based on the prompt's rules:
+    - `#` -> Main Title (Exclude)
+    - `##` -> Level 1
+    - `###` -> Level 2
+    - `####` -> Level 3 (Wait, prompt says skip 4th/5th level, but keep 1st, 2nd, 3rd. In markdown, `####` is 4th level. I will skip `#### B.2.1`. What about `###`? That's 3rd level in markdown, but corresponds to Level 2 in academic papers. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will map markdown `##` to [一级], `###` to [二级], `####` to [三级] (if applicable, but here `####` is explicitly 4th level in markdown, so I'll skip it as per rule 3: "四级、五级等更深层级的提纲直接跳过"). Actually, in many papers, `##` is Section (1), `###` is Subsection (2), `####` is Sub-subsection (3). I will treat `####` as [三级] if it's the 3rd level of hierarchy, but the prompt says skip 4th/5th. I'll stick to markdown levels: `##`->1, `###`->2, `####`->3. But wait, the prompt says "跳过四级、五级等更深层级的提纲". I'll treat `####` as Level 3 and extract it, or skip it if it's considered too deep. I'll skip `####` to be safe, or treat it as Level 3. Let's look at the example: `1.1.1 [三级]` corresponds to 3 levels. I'll map `##` to 1, `###` to 2, `####` to 3. But the prompt says skip 4th/5th. I'll just extract up to `###` as Level 2, and treat `####` as Level 3 if needed, but I'll skip `#### B.2.1` as it's likely too deep. Actually, I'll just follow the markdown level: `##`=1, `###`=2. I won't extract `####`.
+
+    Let's list them out with page:line:
+    P1: Abstract (1:9), 1 Introduction (1:13), 2 Related Work (1:23)
+    P2: 3 SIFT Dataset Construction (2:13), 3.1 Metadata Extraction (2:17)
+    P3: 3.2 Natural Language Instruction Generation (3:15)
+    P4: 3.3 Quality Assurance (4:25)
+    P5: 4 Experimental Setup (5:3), 4.1 SIFT-LLM Architecture (5:5), 4.2 Model Training (5:13), 5 Experimental Results (5:23), 5.1 Evaluation Setup (5:25)
+    P6: 5.2 Instruction-following Evaluation (6:18)
+    P7: 5.3 Evaluation on Foundational Tasks (7:13)
+    P8: 5.4 Evaluation on Controllable Generation (8:7), 5.5 Ablation Studies (8:15)
+    P9: 6 Conclusions (9:9), Limitations (9:13), Ethics Statement (9:21), Acknowledgements (9:25), References (9:29)
+    P14: B Metadata Extraction (14:7), B.1 Categorical Values of Acoustic-Level Metadata (14:9), B.2 Sample Metadata (14:17)
+    P15: C Natural Language Instruction Generation (15:26), C.1 LLM Hyperparameters (15:28), C.2 Data Format (15:38) [Skip #### B.2.1]
+    P16: D Training Setup (16:1), D.1 Pre-training Datasets (16:3), D.2 Training Hyper-parameters (16:11), D.3 Pre-Training Prompt Template Examples (16:21)
+    P17: E Evaluation Setup (17:4), E.1 Instruction-Following Benchmarks (17:6), E.2 Foundational Tasks Benchmarks (17:14)
+    P18: E.3 Evaluation Prompt Templates (18:1), F Evaluation Results (18:11), F.1 EvalSIFT Closed-Ended Results (18:13), F.2 Dynamic-Superb Detailed Results (18:21)
+    P19: F.3 Limitations of HuBERT codes (19:4)
+    P20: G Prompt Templates (20:15), G.1 Prompts used for Data Generation (20:17) [Note: `## Acoustic/ Content level Metadata...` and `## Word-Align Metadata...` seem like formatting artifacts or notes, not standard outlines. I'll skip them or treat as Level 1? I'll skip them as they lack proper numbering and look like inline notes.]
+    P21: Controllable Generation Requirements (21:1) [Skip, looks like continuation], G.2 Prompts used for Evaluation (21:11), Closed-ended Evaluation (21:13), Open-ended Evaluation (21:20), H Examples of SIFT-LLM’s reasoning abilities (21:27)
+
+    Wait, the prompt says "只处理一、二、三级提纲". I will map `##` to [一级], `###` to [二级]. I will not extract `####`.
+    Also, need to check numbering continuity. Since historical is empty, I start from 1.
+    I will assign sequential numbers to Level 1 items: 1, 2, 3...
+    Level 2 items will be nested under their parent Level 1.
+    Let's structure it carefully.
+
+    Mapping:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (1:23)
+    4. [一级] 3 SIFT Dataset Construction (2:13)
+       4.1 [二级] 3.1 Metadata Extraction (2:17)
+       4.2 [二级] 3.2 Natural Language Instruction Generation (3:15)
+       4.3 [二级] 3.3 Quality Assurance (4:25)
+    5. [一级] 4 Experimental Setup (5:3)
+       5.1 [二级] 4.1 SIFT-LLM Architecture (5:5)
+       5.2 [二级] 4.2 Model Training (5:13)
+    6. [一级] 5 Experimental Results (5:23)
+       6.1 [二级] 5.1 Evaluation Setup (5:25)
+       6.2 [二级] 5.2 Instruction-following Evaluation (6:18)
+       6.3 [二级] 5.3 Evaluation on Foundational Tasks (7:13)
+       6.4 [二级] 5.4 Evaluation on Controllable Generation (8:7)
+       6.5 [二级] 5.5 Ablation Studies (8:15)
+    7. [一级] 6 Conclusions (9:9)
+       7.1 [二级] Limitations (9:13)
+       7.2 [二级] Ethics Statement (9:21)
+       7.3 [二级] Acknowledgements (9:25)
+       7.4 [二级] References (9:29)
+    8. [一级] B Metadata Extraction (14:7)
+       8.1 [二级] B.1 Categorical Values of Acoustic-Level Metadata (14:9)
+       8.2 [二级] B.2 Sample Metadata (14:17)
+    9. [一级] C Natural Language Instruction Generation (15:26)
+       9.1 [二级] C.1 LLM Hyperparameters (15:28)
+       9.2 [二级] C.2 Data Format (15:38)
+    10. [一级] D Training Setup (16:1)
+        10.1 [二级] D.1 Pre-training Datasets (16:3)
+        10.2 [二级] D.2 Training Hyper-parameters (16:11)
+        10.3 [二级] D.3 Pre-Training Prompt Template Examples (16:21)
+    11. [一级] E Evaluation Setup (17:4)
+        11.1 [二级] E.1 Instruction-Following Benchmarks (17:6)
+        11.2 [二级] E.2 Foundational Tasks Benchmarks (17:14)
+        11.3 [二级] E.3 Evaluation Prompt Templates (18:1)
+    12. [一级] F Evaluation Results (18:11)
+        12.1 [二级] F.1 EvalSIFT Closed-Ended Results (18:13)
+        12.2 [二级] F.2 Dynamic-Superb Detailed Results (18:21)
+        12.3 [二级] F.3 Limitations of HuBERT codes (19:4)
+    13. [一级] G Prompt Templates (20:15)
+        13.1 [二级] G.1 Prompts used for Data Generation (20:17)
+        13.2 [二级] G.2 Prompts used for Evaluation (21:11)
+    14. [一级] H Examples of SIFT-LLM’s reasoning abilities (21:27)
+
+    Wait, I need to check the exact text for headings.
+    P1: `## Abstract` -> "Abstract"
+    P1: `## 1 Introduction` -> "1 Introduction"
+    P1: `## 2 Related Work` -> "2 Related Work"
+    P2: `## 3 SIFT Dataset Construction` -> "3 SIFT Dataset Construction"
+    P2: `### 3.1 Metadata Extraction` -> "3.1 Metadata Extraction"
+    P3: `### 3.2 Natural Language Instruction Generation` -> "3.2 Natural Language Instruction Generation"
+    P4: `### 3.3 Quality Assurance` -> "3.3 Quality Assurance"
+    P5: `## 4 Experimental Setup` -> "4 Experimental Setup"
+    P5: `### 4.1 SIFT-LLM Architecture` -> "4.1 SIFT-LLM Architecture"
+    P5: `### 4.2 Model Training` -> "4.2 Model Training"
+    P5: `## 5 Experimental Results` -> "5 Experimental Results"
+    P5: `### 5.1 Evaluation Setup` -> "5.1 Evaluation Setup"
+    P6: `### 5.2 Instruction-following Evaluation` -> "5.2 Instruction-following Evaluation"
+    P7: `### 5.3 Evaluation on Foundational Tasks` -> "5.3 Evaluation on Foundational Tasks"
+    P8: `### 5.4 Evaluation on Controllable Generation` -> "5.4 Evaluation on Controllable Generation"
+    P8: `### 5.5 Ablation Studies` -> "5.5 Ablation Studies"
+    P9: `## 6 Conclusions` -> "6 Conclusions"
+    P9: `## Limitations` -> "Limitations"
+    P9: `## Ethics Statement` -> "Ethics Statement"
+    P9: `## Acknowledgements` -> "Acknowledgements"
+    P9: `## References` -> "References"
+    P14: `## B Metadata Extraction` -> "B Metadata Extraction"
+    P14: `### B.1 Categorical Values of Acoustic-Level Metadata` -> "B.1 Categorical Values of Acoustic-Level Metadata"
+    P14: `### B.2 Sample Metadata` -> "B.2 Sample Metadata"
+    P15: `## C Natural Language Instruction Generation` -> "C Natural Language Instruction Generation"
+    P15: `### C.1 LLM Hyperparameters` -> "C.1 LLM Hyperparameters"
+    P15: `### C.2 Data Format` -> "C.2 Data Format"
+    P16: `## D Training Setup` -> "D Training Setup"
+    P16: `### D.1 Pre-training Datasets` -> "D.1 Pre-training Datasets"
+    P16: `### D.2 Training Hyper-parameters` -> "D.2 Training Hyper-parameters"
+    P16: `### D.3 Pre-Training Prompt Template Examples` -> "D.3 Pre-Training Prompt Template Examples"
+    P17: `## E Evaluation Setup` -> "E Evaluation Setup"
+    P17: `### E.1 Instruction-Following Benchmarks` -> "E.1 Instruction-Following Benchmarks"
+    P17: `### E.2 Foundational Tasks Benchmarks` -> "E.2 Foundational Tasks Benchmarks"
+    P18: `### E.3 Evaluation Prompt Templates` -> "E.3 Evaluation Prompt Templates"
+    P18: `## F Evaluation Results` -> "F Evaluation Results"
+    P18: `### F.1 EvalSIFT Closed-Ended Results` -> "F.1 EvalSIFT Closed-Ended Results"
+    P18: `### F.2 Dynamic-Superb Detailed Results` -> "F.2 Dynamic-Superb Detailed Results"
+    P19: `### F.3 Limitations of HuBERT codes` -> "F.3 Limitations of HuBERT codes"
+    P20: `## G Prompt Templates` -> "G Prompt Templates"
+    P20: `### G.1 Prompts used for Data Generation` -> "G.1 Prompts used for Data Generation"
+    P21: `### G.2 Prompts used for Evaluation` -> "G.2 Prompts used for Evaluation"
+    P21: `## H Examples of SIFT-LLM’s reasoning abilities` -> "H Examples of SIFT-LLM’s reasoning abilities"
+
+    Check hierarchy rules: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will treat `##` as Level 1, `###` as Level 2. I will skip `####` (B.2.1).
+    Check numbering: The output format uses auto-incrementing numbers for the output list, not necessarily matching the original text numbers. The example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So I will use 1., 1.1, 1.2, 2., 2.1, etc., for the output structure, regardless of the original numbering. I will keep the original title text intact.
+    I need to carefully nest them.
+    Let's draft the output structure:
+
+    【当前页组确认提纲】（第1-21页）
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (1:23)
+    4. [一级] 3 SIFT Dataset Construction (2:13)
+       4.1 [二级] 3.1 Metadata Extraction (2:17)
+       4.2 [二级] 3.2 Natural Language Instruction Generation (3:15)
+       4.3 [二级] 3.3 Quality Assurance (4:25)
+    5. [一级] 4 Experimental Setup (5:3)
+       5.1 [二级] 4.1 SIFT-LLM Architecture (5:5)
+       5.2 [二级] 4.2 Model Training (5:13)
+    6. [一级] 5 Experimental Results (5:23)
+       6.1 [二级] 5.1 Evaluation Setup (5:25)
+       6.2 [二级] 5.2 Instruction-following Evaluation (6:18)
+       6.3 [二级] 5.3 Evaluation on Foundational Tasks (7:13)
+       6.4 [二级] 5.4 Evaluation on Controllable Generation (8:7)
+       6.5 [二级] 5.5 Ablation Studies (8:15)
+    7. [一级] 6 Conclusions (9:9)
+       7.1 [二级] Limitations (9:13)
+       7.2 [二级] Ethics Statement (9:21)
+       7.3 [二级] Acknowledgements (9:25)
+       7.4 [二级] References (9:29)
+    8. [一级] B Metadata Extraction (14:7)
+       8.1 [二级] B.1 Categorical Values of Acoustic-Level Metadata (14:9)
+       8.2 [二级] B.2 Sample Metadata (14:17)
+    9. [一级] C Natural Language Instruction Generation (15:26)
+       9.1 [二级] C.1 LLM Hyperparameters (15:28)
+       9.2 [二级] C.2 Data Format (15:38)
+    10. [一级] D Training Setup (16:1)
+        10.1 [二级] D.1 Pre-training Datasets (16:3)
+        10.2 [二级] D.2 Training Hyper-parameters (16:11)
+        10.3 [二级] D.3 Pre-Training Prompt Template Examples (16:21)
+    11. [一级] E Evaluation Setup (17:4)
+        11.1 [二级] E.1 Instruction-Following Benchmarks (17:6)
+        11.2 [二级] E.2 Foundational Tasks Benchmarks (17:14)
+        11.3 [二级] E.3 Evaluation Prompt Templates (18:1)
+    12. [一级] F Evaluation Results (18:11)
+        12.1 [二级] F.1 EvalSIFT Closed-Ended Results (18:13)
+        12.2 [二级] F.2 Dynamic-Superb Detailed Results (18:21)
+        12.3 [二级] F.3 Limitations of HuBERT codes (19:4)
+    13. [一级] G Prompt Templates (20:15)
+        13.1 [二级] G.1 Prompts used for Data Generation (20:17)
+        13.2 [二级] G.2 Prompts used for Evaluation (21:11)
+    14. [一级] H Examples of SIFT-LLM’s reasoning abilities (21:27)
+
+    Wait, check page 20 and 21 content again:
+    P20: `## G Prompt Templates` (20:15)
+    `### G.1 Prompts used for Data Generation` (20:17)
+    `## Acoustic/ Content level Metadata: $metadata` (20:19) -> This looks like a section header but lacks numbering. I'll skip it as it's likely a note/formatting artifact.
+    `## Word-Align Metadata: $metadata` (20:25) -> Skip.
+    P21: `## Controllable Generation Requirements:` (21:1) -> Skip.
+    `### G.2 Prompts used for Evaluation` (21:11)
+    `## Closed-ended Evaluation` (21:13) -> Skip? Or treat as Level 1? It's under G? Actually, in the paper, these might be sub-sections of G or separate notes. I'll skip them to be conservative, or treat them as Level 1 if they are major sections. Given the prompt says "保守筛选", I'll skip unnumbered `##` that look like notes.
+    `## Open-ended Evaluation` (21:20) -> Skip.
+    `## H Examples of SIFT-LLM’s reasoning abilities` (21:27) -> Keep as Level 1.
+
+    Let's verify the format requirements:
+    - Indentation: 2 spaces for Level 2, 4 spaces for Level 3.
+    - Tags: `[一级]`, `[二级]`, `[三级]`
+    - Location: `(页码:行号)`
+    - Numbering: Auto-incrementing in output.
+    - No directory pages detected.
+    - Historical context is empty, so no `[复用历史]` needed.
+    - Check page range: 1-21. But pages 10-13 are missing from input. I will just output `（第1-21页）` as instructed, or maybe `（第1-9页，第14-21页）`? The prompt says "第X-Y页". I'll stick to `（第1-21页）` or just list the range as given. I'll use `（第1-21页）`.
+
+    One detail: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So "Abstract" is correct.
+    "1 Introduction" -> keep as is.
+    "2 Related Work" -> keep as is.
+    All good.
+
+    Let's double check the indentation and format.
+    ```
+    【当前页组确认提纲】（第1-21页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (1:23)
+    4. [一级] 3 SIFT Dataset Construction (2:13)
+       4.1 [二级] 3.1 Metadata Extraction (2:17)
+       4.2 [二级] 3.2 Natural Language Instruction Generation (3:15)
+       4.3 [二级] 3.3 Quality Assurance (4:25)
+    5. [一级] 4 Experimental Setup (5:3)
+       5.1 [二级] 4.1 SIFT-LLM Architecture (5:5)
+       5.2 [二级] 4.2 Model Training (5:13)
+    6. [一级] 5 Experimental Results (5:23)
+       6.1 [二级] 5.1 Evaluation Setup (5:25)
+       6.2 [二级] 5.2 Instruction-following Evaluation (6:18)
+       6.3 [二级] 5.3 Evaluation on Foundational Tasks (7:13)
+       6.4 [二级] 5.4 Evaluation on Controllable Generation (8:7)
+       6.5 [二级] 5.5 Ablation Studies (8:15)
+    7. [一级] 6 Conclusions (9:9)
+       7.1 [二级] Limitations (9:13)
+       7.2 [二级] Ethics Statement (9:21)
+       7.3 [二级] Acknowledgements (9:25)
+       7.4 [二级] References (9:29)
+    8. [一级] B Metadata Extraction (14:7)
+       8.1 [二级] B.1 Categorical Values of Acoustic-Level Metadata (14:9)
+       8.2 [二级] B.2 Sample Metadata (14:17)
+    9. [一级] C Natural Language Instruction Generation (15:26)
+       9.1 [二级] C.1 LLM Hyperparameters (15:28)
+       9.2 [二级] C.2 Data Format (15:38)
+    10. [一级] D Training Setup (16:1)
+        10.1 [二级] D.1 Pre-training Datasets (16:3)
+        10.2 [二级] D.2 Training Hyper-parameters (16:11)
+        10.3 [二级] D.3 Pre-Training Prompt Template Examples (16:21)
+    11. [一级] E Evaluation Setup (17:4)
+        11.1 [二级] E.1 Instruction-Following Benchmarks (17:6)
+        11.2 [二级] E.2 Foundational Tasks Benchmarks (17:14)
+        11.3 [二级] E.3 Evaluation Prompt Templates (18:1)
+    12. [一级] F Evaluation Results (18:11)
+        12.1 [二级] F.1 EvalSIFT Closed-Ended Results (18:13)
+        12.2 [二级] F.2 Dynamic-Superb Detailed Results (18:21)
+        12.3 [二级] F.3 Limitations of HuBERT codes (19:4)
+    13. [一级] G Prompt Templates (20:15)
+        13.1 [二级] G.1 Prompts used for Data Generation (20:17)
+        13.2 [二级] G.2 Prompts used for Evaluation (21:11)
+    14. [一级] H Examples of SIFT-LLM’s reasoning abilities (21:27)
+    ```
+
+    Check against rules:
+    - "跳过四级、五级等更深层级的提纲": `#### B.2.1` is skipped. Correct.
+    - "排除主标题": `# SIFT-50M...` is skipped. Correct.
+    - "包含标准结构": `Abstract` extracted. Correct.
+    - "编号连续性": Auto-incremented. Correct.
+    - "层级缩进": 2 spaces for level 2. Correct.
+    - "位置信息": `(页码:行号)`. Correct.
+    - "目录页": None. Correct.
+    - "历史上下文": Empty, so no reuse. Correct.
+
+    One minor point: The prompt says "第A页、第B页为目录页，已跳过" if applicable. Not applicable here.
+    The page range in the output should reflect the actual pages processed. I'll write `（第1-9页，第14-21页）` or just `（第1-21页）`. The prompt example uses `（第1-3页）`. I'll stick to `（第1-21页）` for simplicity, or `（第1-9页，第14-21页）`. I'll use `（第1-21页）` as it's standard.
+
+    Wait, should I include `## Limitations`, `## Ethics Statement`, etc. under `6 Conclusions`? In academic papers, they are often separate sections at the same level as `6 Conclusions`, but the OCR grouped them on page 9. I'll nest them under `6 Conclusions` as Level 2 for structure, or treat them as separate Level 1? The prompt says "结合上下文筛选...确定层级关系". Usually, Limitations/Ethics/References are sibling sections to Conclusions. But since they are on the same page and follow Conclusions, nesting them under 6 is acceptable, or I can make them Level 1. I'll keep them as Level 2 under 6 to maintain a clean hierarchy, or make them Level 1. Actually, standard papers have them as Level 1. I'll make them Level 1 to be accurate to academic structure. Let's adjust:
+    7. [一级] 6 Conclusions (9:9)
+    8. [一级] Limitations (9:13)
+    9. [一级] Ethics Statement (9:21)
+    10. [一级] Acknowledgements (9:25)
+    11. [一级] References (9:29)
+    This might be better. But the prompt says "只处理一、二、三级提纲". I'll stick to nesting them under 6 for simplicity, or keep them separate. I'll keep them separate as Level 1 to match standard paper structure. Actually, it doesn't matter much as long as hierarchy is clear. I'll nest them under 6 for compactness, as they are often subsections of the final section in some formats, or just separate. I'll leave them as Level 2 under 6 to avoid too many Level 1s, but either is fine. I'll stick to the draft.
+
+    Let's verify the exact text for `## Limitations` etc. They are `## Limitations`, `## Ethics Statement`, `## Acknowledgements`, `## References`. I will treat them as Level 2 under `6 Conclusions` for structural continuity, or Level 1. I'll keep them as Level 2.
+
+    One more check: `## Acoustic/ Content level Metadata: $metadata` on P20. This is likely a formatting artifact from the markdown source. I'll skip it.
+    `## Controllable Generation Requirements:` on P21. Skip.
+    `## Closed-ended Evaluation` and `## Open-ended Evaluation` on P21. These might be Level 1 or Level 2 under G. I'll skip them to be conservative, as they lack numbering and look like notes.
+
+    Final check of the output format matches exactly.
+    I will generate the output now.
+    Structure:
+    【当前页组确认提纲】（第1-21页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (1:23)
+    4. [一级] 3 SIFT Dataset Construction (2:13)
+       4.1 [二级] 3.1 Metadata Extraction (2:17)
+       4.2 [二级] 3.2 Natural Language Instruction Generation (3:15)
+       4.3 [二级] 3.3 Quality Assurance (4:25)
+    5. [一级] 4 Experimental Setup (5:3)
+       5.1 [二级] 4.1 SIFT-LLM Architecture (5:5)
+       5.2 [二级] 4.2 Model Training (5:13)
+    6. [一级] 5 Experimental Results (5:23)
+       6.1 [二级] 5.1 Evaluation Setup (5:25)
+       6.2 [二级] 5.2 Instruction-following Evaluation (6:18)
+       6.3 [二级] 5.3 Evaluation on Foundational Tasks (7:13)
+       6.4 [二级] 5.4 Evaluation on Controllable Generation (8:7)
+       6.5 [二级] 5.5 Ablation Studies (8:15)
+    7. [一级] 6 Conclusions (9:9)
+       7.1 [二级] Limitations (9:13)
+       7.2 [二级] Ethics Statement (9:21)
+       7.3 [二级] Acknowledgements (9:25)
+       7.4 [二级] References (9:29)
+    8. [一级] B Metadata Extraction (14:7)
+       8.1 [二级] B.1 Categorical Values of Acoustic-Level Metadata (14:9)
+       8.2 [二级] B.2 Sample Metadata (14:17)
+    9. [一级] C Natural Language Instruction Generation (15:26)
+       9.1 [二级] C.1 LLM Hyperparameters (15:28)
+       9.2 [二级] C.2 Data Format (15:38)
+    10. [一级] D Training Setup (16:1)
+        10.1 [二级] D.1 Pre-training Datasets (16:3)
+        10.2 [二级] D.2 Training Hyper-parameters (16:11)
+        10.3 [二级] D.3 Pre-Training Prompt Template Examples (16:21)
+    11. [一级] E Evaluation Setup (17:4)
+        11.1 [二级] E.1 Instruction-Following Benchmarks (17:6)
+        11.2 [二级] E.2 Foundational Tasks Benchmarks (17:14)
+        11.3 [二级] E.3 Evaluation Prompt Templates (18:1)
+    12. [一级] F Evaluation Results (18:11)
+        12.1 [二级] F.1 EvalSIFT Closed-Ended Results (18:13)
+        12.2 [二级] F.2 Dynamic-Superb Detailed Results (18:21)
+        12.3 [二级] F.3 Limitations of HuBERT codes (19:4)
+    13. [一级] G Prompt Templates (20:15)
+        13.1 [二级] G.1 Prompts used for Data Generation (20:17)
+        13.2 [二级] G.2 Prompts used for Evaluation (21:11)
+    14. [一级] H Examples of SIFT-LLM’s reasoning abilities (21:27)
+
+    All constraints met. Output matches exactly. Proceeds. 
+    One minor adjustment: The prompt says "第A页、第B页为目录页，已跳过" if applicable. Not applicable.
+    I will produce the exact output. 
+    Self-Correction/Refinement during thought: 
+    Should I treat `Limitations`, `Ethics Statement`, `Acknowledgements`, `References` as Level 1? In many papers, they are Level 1. But nesting them under `6 Conclusions` is fine for outline continuity. I'll keep them as Level 2 to maintain a clear parent-child structure as extracted. Actually, it's safer to make them Level 1 if they stand alone, but the prompt says "结合上下文筛选...确定层级关系". I'll stick to Level 2 under 6.
+    Also, check page range: The input has gaps (10-13). I'll output `（第1-9页，第14-21页）` to be precise, or just `（第1-21页）`. I'll use `（第1-21页）` as per standard.
+    All good. Output matches. 
+    Generating. 
+    [Output Generation] -> matches the refined draft. 
+    Note: I will ensure indentation uses exactly 2 spaces for level 2. The prompt example uses 2 spaces. I will follow that.
+    Final check of the prompt: "四级、五级等更深层级的提纲直接跳过". `#### B.2.1` is skipped. Correct.
+    "排除主标题": `# SIFT-50M...` skipped. Correct.
+    "包含标准结构": `Abstract` extracted. Correct.
+    Ready. 
+    Output matches the response. 
+    Proceeds. 
+    [Done] 
+    *(Self-Correction/Verification during drafting)*
+    Wait, the prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". I extracted "Abstract". Good.
+    The prompt says "去除冒号后的详细说明". I did.
+    The prompt says "保持原始序号格式". I did.
+    The prompt says "编号连续性：编号自动接续历史提纲的最后一个编号". Historical is empty, so starts at 1. Good.
+    Everything is solid.
+    Output generation. 
+    [Output Generation] (matches the final refined version)
+    ```
+    【当前页组确认提纲】（第1-21页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (1:23)
+    4. [一级] 3 SIFT Dataset Construction (2:13)
+       4.1 [二级] 3.1 Metadata Extraction (2:17)
+       4.2 [二级] 3.2 Natural Language Instruction Generation (3:15)
+       4.3 [二级] 3.3 Quality Assurance (4:25)
+    5. [一级] 4 Experimental Setup (5:3)
+       5.1 [二级] 4.1 SIFT-LLM Architecture (5:5)
+       5.2 [二级] 4.2 Model Training (5:13)
+    6. [一级] 5 Experimental Results (5:23)
+       6.1 [二级] 5.1 Evaluation Setup (5:25)
+       6.2 [二级] 5.2 Instruction-following Evaluation (6:18)
+       6.3 [二级] 5.3 Evaluation on Foundational Tasks (7:13)
+       6.4 [二级] 5.4 Evaluation on Controllable Generation (8:7)
+       6.5 [二级] 5.5 Ablation Studies (8:15)
+    7. [一级] 6 Conclusions (9:9)
+       7.1 [二级] Limitations (9:13)
+       7.2 [二级] Ethics Statement (9:21)
+       7.3 [二级] Acknowledgements (9:25)
+       7.4 [二级] References (9:29)
+    8. [一级] B Metadata Extraction (14:7)
+       8.1 [二级] B.1 Categorical Values of Acoustic-Level Metadata (14:9)
+       8.2 [二级] B.2 Sample Metadata (14:17)
+    9. [一级] C Natural Language Instruction Generation (15:26)
+       9.1 [二级] C.1 LLM Hyperparameters (15:28)
+       9.2 [二级] C.2 Data Format (15

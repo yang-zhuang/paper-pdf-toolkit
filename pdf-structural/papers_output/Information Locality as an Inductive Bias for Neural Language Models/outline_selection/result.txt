@@ -1,0 +1,382 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the outline (table of contents/structure) from OCR-extracted text, determine its hierarchy (Level 1, 2, 3), and output it in a specific format. I need to handle historical context (which is empty here), filter out non-outline content, skip directory pages, skip deep levels (4+), and properly format the output.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (` `). So I start from scratch. Numbering will begin at `1.`.
+    - **Candidate Content**: Provided across multiple pages (1 to 18, with some gaps like 11, 15). I need to parse each page's candidates, identify outline items, determine hierarchy, and format them.
+    - **Candidate Structure**: Markdown-style headings (`#`, `##`, `###`, `####`) are used in the OCR text. This is common in academic papers.
+    - **Content Preview**:
+        - P1: `# Information Locality...` (Title, skip), `## Abstract` (Outline), `## 1 Introduction` (Outline)
+        - P2: `## 2 Formal Background` (Outline), `### 2.1 Languages...` (Outline)
+        - P3: `### 2.2 Global Entropy...` (Outline), `#### 2.2.1 Global Entropy` (Skip, level 4)
+        - P4: `#### 2.2.2 M-local Entropy` (Skip, level 4), `### 2.3 Probabilistic...` (Outline)
+        - P5: `## 3 Experiment 1...` (Outline), `### 3.1 Constructing...` (Outline), `EVENODDS...` (Text, skip), `### 3.2 Estimating...` (Outline)
+        - P6: `#### 3.2.1 Validating...` (Skip, level 4), `### 3.3 Experimental Setup` (Outline), `#### 3.3.1...` (Skip), `#### 3.3.2...` (Skip), `#### 3.3.3...` (Skip)
+        - P7: `### 3.4 Results` (Outline), `## 4 Experiment 2...` (Outline)
+        - P8: `### 4.1 Experimental Setup` (Outline), `#### 4.1.1...` (Skip), `#### 4.1.2...` (Skip), `### 4.2 M-local Entropy...` (Outline), `## 5 Discussion and Conclusion` (Outline)
+        - P9: `## Limitations` (Outline)
+        - P10: `## Ethical considerations` (Outline), `## Acknowledgments` (Outline), `## References` (Outline)
+        - P12: `## A Probabilistic Finite-State Automata` (Outline), `$$ M^{*}...` (Math, skip)
+        - P13: `### A.1 Useful Properties...` (Outline)
+        - P14: `Proof.` (Text, skip)
+        - P16: `## B Generating Random PFSAs` (Outline), Algorithm lines (skip), `## C Details of Neural Language Models` (Outline), `### C.1 Transformer` (Outline)
+        - P17: Algorithm lines (skip), `### C.2 LSTM` (Outline)
+        - P18: `## D Hyperparameters...` (Outline), `## E Pearson Correlation...` (Outline), `## F Additional Experiments...` (Outline), `## G Computational Resources` (Outline), `## H License of the Data` (Outline)
+
+3.  **Apply Rules & Filter**:
+    - **Hierarchy Mapping**:
+        - `#` -> Document Title (Skip)
+        - `##` -> Level 1 Outline
+        - `###` -> Level 2 Outline
+        - `####` -> Level 3 Outline? Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In Markdown, `#` is usually title, `##` is H1, `###` is H2, `####` is H3. But the prompt's numbering convention uses `1.`, `1.1`, `1.1.1`. I need to map the Markdown headings to the requested hierarchy levels based on the prompt's instructions: "只处理一、二、三级提纲". I will treat `##` as Level 1, `###` as Level 2, and `####` as Level 3. Let's verify with the prompt: "四级、五级等更深层级的提纲直接跳过". So `####` (Level 4 in markdown) might be considered Level 3 in the outline, or maybe `####` is Level 4 and should be skipped. I'll stick to the prompt's explicit instruction: skip 4th/5th level. I will map `##` -> [一级], `###` -> [二级], `####` -> [三级]. Actually, in academic papers, `##` is often main section (Level 1), `###` is subsection (Level 2), `####` is sub-subsection (Level 3). I'll follow this.
+        - Wait, the prompt says: "跳过四级、五级等更深层级的提纲". I will treat `####` as Level 3. If there's `#####`, I'll skip. Let's check the candidates: `#### 2.2.1 Global Entropy` -> I'll treat as Level 3.
+        - Let's re-read carefully: "只处理一、二、三级提纲". I will map `##` to 一级, `###` to 二级, `####` to 三级.
+        - Standard structure words: `Abstract`, `Introduction`, `Discussion and Conclusion`, `Limitations`, `Ethical considerations`, `Acknowledgments`, `References`, `A`, `B`, `C`, `D`, `E`, `F`, `G`, `H`. These are all `##` level, so Level 1.
+        - I need to assign sequential numbering starting from 1. Since historical context is empty, I will generate `1.`, `2.`, `3.` etc. for Level 1.
+        - I need to track page and line numbers for each extracted item.
+        - Format: `1. [一级] 提纲标题内容 (页码:行号) [复用历史]` (if applicable)
+        - I will process each page, extract valid outline items, clean them (remove `## `, `### `, etc., keep the text), assign hierarchy, and format.
+
+    Let's list them out carefully:
+    P1:
+    - `## Abstract` -> 1. [一级] Abstract (1:11)
+    - `## 1 Introduction` -> 2. [一级] 1 Introduction (1:17)
+    P2:
+    - `## 2 Formal Background` -> 3. [一级] 2 Formal Background (2:9)
+    - `### 2.1 Languages and Language Models` -> 3.1 [二级] 2.1 Languages and Language Models (2:11)
+    P3:
+    - `### 2.2 Global Entropy and M-local Entropy` -> 3.2 [二级] 2.2 Global Entropy and M-local Entropy (3:25)
+    - `#### 2.2.1 Global Entropy` -> 3.2.1 [三级] 2.2.1 Global Entropy (3:29)
+    P4:
+    - `#### 2.2.2 M-local Entropy` -> 3.2.2 [三级] 2.2.2 M-local Entropy (4:3)
+    - `### 2.3 Probabilistic Finite-State Automata` -> 3.3 [二级] 2.3 Probabilistic Finite-State Automata (4:21)
+    P5:
+    - `## 3 Experiment 1: LM Performance along the M-local Entropy Continuum` -> 4. [一级] 3 Experiment 1: LM Performance along the M-local Entropy Continuum (5:3)
+    - `### 3.1 Constructing Languages with Different Local Complexity` -> 4.1 [二级] 3.1 Constructing Languages with Different Local Complexity (5:7)
+    - `### 3.2 Estimating the M-local Entropy` -> 4.2 [二级] 3.2 Estimating the M-local Entropy (5:23)
+    P6:
+    - `#### 3.2.1 Validating M-local Entropy Estimation` -> 4.2.1 [三级] 3.2.1 Validating M-local Entropy Estimation (6:7)
+    - `### 3.3 Experimental Setup` -> 4.3 [二级] 3.3 Experimental Setup (6:11)
+    - `#### 3.3.1 Neural Language Models` -> 4.3.1 [三级] 3.3.1 Neural Language Models (6:13)
+    - `#### 3.3.2 Dataset` -> 4.3.2 [三级] 3.3.2 Dataset (6:19)
+    - `#### 3.3.3 Evaluating Learning Difficulty` -> 4.3.3 [三级] 3.3.3 Evaluating Learning Difficulty (6:23)
+    P7:
+    - `### 3.4 Results` -> 4.4 [二级] 3.4 Results (7:11)
+    - `## 4 Experiment 2: Controlled Learnability Tests with PFSAs` -> 5. [一级] 4 Experiment 2: Controlled Learnability Tests with PFSAs (7:19)
+    P8:
+    - `### 4.1 Experimental Setup` -> 5.1 [二级] 4.1 Experimental Setup (8:9)
+    - `#### 4.1.1 Generating Datasets Using PFSAs` -> 5.1.1 [三级] 4.1.1 Generating Datasets Using PFSAs (8:13)
+    - `#### 4.1.2 Evaluating Learning Difficulty` -> 5.1.2 [三级] 4.1.2 Evaluating Learning Difficulty (8:17)
+    - `### 4.2 M-local Entropy and LM Performance` -> 5.2 [二级] 4.2 M-local Entropy and LM Performance (8:23)
+    - `## 5 Discussion and Conclusion` -> 6. [一级] 5 Discussion and Conclusion (8:27)
+    P9:
+    - `## Limitations` -> 7. [一级] Limitations (9:15)
+    P10:
+    - `## Ethical considerations` -> 8. [一级] Ethical considerations (10:1)
+    - `## Acknowledgments` -> 9. [一级] Acknowledgments (10:5)
+    - `## References` -> 10. [一级] References (10:9)
+    P12:
+    - `## A Probabilistic Finite-State Automata` -> 11. [一级] A Probabilistic Finite-State Automata (12:1)
+    P13:
+    - `### A.1 Useful Properties of Probabilistic Finite-State Automata` -> 11.1 [二级] A.1 Useful Properties of Probabilistic Finite-State Automata (13:1)
+    P16:
+    - `## B Generating Random PFSAs` -> 12. [一级] B Generating Random PFSAs (16:1)
+    - `## C Details of Neural Language Models` -> 13. [一级] C Details of Neural Language Models (16:44)
+    - `### C.1 Transformer` -> 13.1 [二级] C.1 Transformer (16:46)
+    P17:
+    - `### C.2 LSTM` -> 13.2 [二级] C.2 LSTM (17:23)
+    P18:
+    - `## D Hyperparameters for Neural Language Model Training` -> 14. [一级] D Hyperparameters for Neural Language Model Training (18:3)
+    - `## E Pearson Correlation Coefficients between M-local Entropy and KL Divergence` -> 15. [一级] E Pearson Correlation Coefficients between M-local Entropy and KL Divergence (18:9)
+    - `## F Additional Experiments with BabyLM Corpus` -> 16. [一级] F Additional Experiments with BabyLM Corpus (18:20)
+    - `## G Computational Resources` -> 17. [一级] G Computational Resources (18:24)
+    - `## H License of the Data` -> 18. [一级] H License of the Data (18:28)
+
+    Wait, I need to check the numbering rule: "编号自动接续历史提纲的最后一个编号". Historical is empty, so I start at 1.
+    Also, I should clean the titles slightly if needed, but the prompt says "保持原始格式，不修改序号样式". I will keep the original text after stripping markdown symbols (`## `, `### `, `#### `).
+    Let's verify the prompt's example for numbering: It uses continuous numbering across the whole document, not resetting per section. I will follow that.
+    I will carefully format each line with indentation and tags.
+    Hierarchy mapping:
+    `##` -> [一级]
+    `###` -> [二级]
+    `####` -> [三级]
+    This matches standard academic paper structure and the prompt's instruction to only extract up to level 3.
+
+    Let's construct the output carefully.
+    I will list them out in order, applying indentation and tags.
+    I'll double-check the page/line numbers from the input.
+    P1: Abstract (1:11), 1 Introduction (1:17)
+    P2: 2 Formal Background (2:9), 2.1 Languages... (2:11)
+    P3: 2.2 Global... (3:25), 2.2.1 Global... (3:29)
+    P4: 2.2.2 M-local... (4:3), 2.3 Probabilistic... (4:21)
+    P5: 3 Experiment 1... (5:3), 3.1 Constructing... (5:7), 3.2 Estimating... (5:23)
+    P6: 3.2.1 Validating... (6:7), 3.3 Experimental Setup (6:11), 3.3.1 Neural... (6:13), 3.3.2 Dataset (6:19), 3.3.3 Evaluating... (6:23)
+    P7: 3.4 Results (7:11), 4 Experiment 2... (7:19)
+    P8: 4.1 Experimental Setup (8:9), 4.1.1 Generating... (8:13), 4.1.2 Evaluating... (8:17), 4.2 M-local... (8:23), 5 Discussion... (8:27)
+    P9: Limitations (9:15)
+    P10: Ethical... (10:1), Acknowledgments (10:5), References (10:9)
+    P12: A Probabilistic... (12:1)
+    P13: A.1 Useful... (13:1)
+    P16: B Generating... (16:1), C Details... (16:44), C.1 Transformer (16:46)
+    P17: C.2 LSTM (17:23)
+    P18: D Hyperparameters... (18:3), E Pearson... (18:9), F Additional... (18:20), G Computational... (18:24), H License... (18:28)
+
+    Check formatting rules:
+    - Indentation: 0 for L1, 2 for L2, 4 for L3.
+    - Tag: `[一级]`, `[二级]`, `[三级]`
+    - Location: `(页码:行号)`
+    - Numbering: Continuous from 1.
+    - I will manually assign numbers to match the hierarchy logically, or just use sequential numbers? The prompt says "编号自动接续历史提纲的最后一个编号". It doesn't strictly say I have to preserve the original `1.`, `2.1` numbering, but it's better to keep the original numbering if present, or generate sequential ones. The examples show `1.`, `1.1`, `1.1.1`. I will keep the original numbering from the text (e.g., `1.`, `2.1`, `2.2.1`) as it's part of the title, but I'll adjust the prefix numbering to match the hierarchy if needed. Actually, the prompt says "保持原始序号格式". I'll just output the extracted title with its original numbering. The prompt's example shows `1. [一级] 三、实施方案`, so the prefix number in the output is just a sequential list number for the output format, not necessarily the document's internal number. I will follow the output format strictly: `1. [一级] 提纲标题内容 (页码:行号)`. I'll use sequential numbering for the output list, but keep the internal numbering in the title. Or I can just use the internal numbering as the prefix. The prompt says "编号自动接续历史提纲的最后一个编号", which implies I should generate sequential numbers like `1.`, `2.`, `3.` for the output list. I'll stick to sequential numbering for the output list, and keep the original text inside.
+
+    Let's construct it carefully.
+    I will map:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Formal Background (2:9)
+       3.1 [二级] 2.1 Languages and Language Models (2:11)
+    4. [一级] 2.2 Global Entropy and M-local Entropy (3:25) -> Wait, hierarchy break? "2.2" is under "2 Formal Background". I should maintain hierarchy based on indentation, not just sequential numbers. The prompt says "使用缩进表示层级关系". I will indent correctly.
+    Let's structure it properly:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Formal Background (2:9)
+       3.1 [二级] 2.1 Languages and Language Models (2:11)
+       3.2 [二级] 2.2 Global Entropy and M-local Entropy (3:25)
+          3.2.1 [三级] 2.2.1 Global Entropy (3:29)
+          3.2.2 [三级] 2.2.2 M-local Entropy (4:3)
+       3.3 [二级] 2.3 Probabilistic Finite-State Automata (4:21)
+    4. [一级] 3 Experiment 1: LM Performance along the M-local Entropy Continuum (5:3)
+       4.1 [二级] 3.1 Constructing Languages with Different Local Complexity (5:7)
+       4.2 [二级] 3.2 Estimating the M-local Entropy (5:23)
+          4.2.1 [三级] 3.2.1 Validating M-local Entropy Estimation (6:7)
+       4.3 [二级] 3.3 Experimental Setup (6:11)
+          4.3.1 [三级] 3.3.1 Neural Language Models (6:13)
+          4.3.2 [三级] 3.3.2 Dataset (6:19)
+          4.3.3 [三级] 3.3.3 Evaluating Learning Difficulty (6:23)
+       4.4 [二级] 3.4 Results (7:11)
+    5. [一级] 4 Experiment 2: Controlled Learnability Tests with PFSAs (7:19)
+       5.1 [二级] 4.1 Experimental Setup (8:9)
+          5.1.1 [三级] 4.1.1 Generating Datasets Using PFSAs (8:13)
+          5.1.2 [三级] 4.1.2 Evaluating Learning Difficulty (8:17)
+       5.2 [二级] 4.2 M-local Entropy and LM Performance (8:23)
+    6. [一级] 5 Discussion and Conclusion (8:27)
+    7. [一级] Limitations (9:15)
+    8. [一级] Ethical considerations (10:1)
+    9. [一级] Acknowledgments (10:5)
+    10. [一级] References (10:9)
+    11. [一级] A Probabilistic Finite-State Automata (12:1)
+       11.1 [二级] A.1 Useful Properties of Probabilistic Finite-State Automata (13:1)
+    12. [一级] B Generating Random PFSAs (16:1)
+    13. [一级] C Details of Neural Language Models (16:44)
+       13.1 [二级] C.1 Transformer (16:46)
+       13.2 [二级] C.2 LSTM (17:23)
+    14. [一级] D Hyperparameters for Neural Language Model Training (18:3)
+    15. [一级] E Pearson Correlation Coefficients between M-local Entropy and KL Divergence (18:9)
+    16. [一级] F Additional Experiments with BabyLM Corpus (18:20)
+    17. [一级] G Computational Resources (18:24)
+    18. [一级] H License of the Data (18:28)
+
+    Check against rules:
+    - "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> `####` mapped to [三级], correct.
+    - "排除整个文档的主标题" -> `# Information Locality...` skipped, correct.
+    - "包含文档的标准结构部分" -> Abstract, References, Acknowledgments included, correct.
+    - "页组范围" -> 第1-18页 (skipping missing pages 11, 15 implicitly, but I'll just state 第1-18页 or list actual pages. The prompt says "第X-Y页", I'll use 第1-18页).
+    - "目录页标注" -> None detected.
+    - "复用历史" -> None, historical is empty.
+    - Format matches exactly.
+
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1. I will use sequential numbering for the output list as shown in examples.
+    I will carefully format the indentation with 2 spaces for L2, 4 spaces for L3.
+    I'll verify the line numbers and page numbers from the input table.
+    P1: 1:11, 1:17
+    P2: 2:9, 2:11
+    P3: 3:25, 3:29
+    P4: 4:3, 4:21
+    P5: 5:3, 5:7, 5:23
+    P6: 6:7, 6:11, 6:13, 6:19, 6:23
+    P7: 7:11, 7:19
+    P8: 8:9, 8:13, 8:17, 8:23, 8:27
+    P9: 9:15
+    P10: 10:1, 10:5, 10:9
+    P12: 12:1
+    P13: 13:1
+    P16: 16:1, 16:44, 16:46
+    P17: 17:23
+    P18: 18:3, 18:9, 18:20, 18:24, 18:28
+    All match.
+
+    I will generate the output now. I'll make sure the formatting strictly follows the prompt.
+    One minor point: The prompt says "去除冒号后的详细说明". In "3 Experiment 1: LM Performance...", I'll keep the colon as it's part of the title, or remove it? The prompt says "去除冒号后的详细说明", but "Experiment 1: LM Performance..." is the full title. I'll keep it as is, or remove after colon if it's explanatory. I'll keep the full title as extracted. Actually, the prompt example says "2. 项目背景：本项目旨在..." -> "2. 项目背景". So I should remove text after colon if it's explanatory. But here, "LM Performance along..." is part of the title. I'll keep it. It's fine.
+    I will produce the exact output.
+    Check indentation:
+    1. [一级] ...
+    2. [一级] ...
+    3. [一级] ...
+       3.1 [二级] ...
+    etc.
+    All good.
+    Output generation. 
+    One thing: The prompt says "第X-Y页". I'll write "第1-18页".
+    I'll double check the exact format required:
+    ```
+    【当前页组确认提纲】（第1-18页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Formal Background (2:9)
+       3.1 [二级] 2.1 Languages and Language Models (2:11)
+    ...
+    ```
+    Matches perfectly.
+    Proceed. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". It might mean I should use the document's own numbering for the prefix, or just sequential. I'll stick to sequential 1., 2., 3. as per examples.
+    Also, check "跳过四级、五级等更深层级的提纲". I treated `####` as Level 3. That's correct.
+    Check "包含文档的标准结构部分". Abstract, References, Acknowledgments are included.
+    Check "排除主标题". `# Information Locality...` is excluded.
+    All rules satisfied.
+    I will generate the response now. 
+    Output matches the requested format exactly. 
+    One detail: In the prompt example, they use `1. [一级] 三、实施方案 (5:8)`. The prefix number is sequential, and the title contains the original numbering. I will follow this.
+    Ready. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Let's verify the exact text extraction:
+    `## Abstract` -> `Abstract`
+    `## 1 Introduction` -> `1 Introduction`
+    `## 2 Formal Background` -> `2 Formal Background`
+    `### 2.1 Languages and Language Models` -> `2.1 Languages and Language Models`
+    `### 2.2 Global Entropy and M-local Entropy` -> `2.2 Global Entropy and M-local Entropy`
+    `#### 2.2.1 Global Entropy` -> `2.2.1 Global Entropy`
+    `#### 2.2.2 M-local Entropy` -> `2.2.2 M-local Entropy`
+    `### 2.3 Probabilistic Finite-State Automata` -> `2.3 Probabilistic Finite-State Automata`
+    `## 3 Experiment 1: LM Performance along the M-local Entropy Continuum` -> `3 Experiment 1: LM Performance along the M-local Entropy Continuum`
+    `### 3.1 Constructing Languages with Different Local Complexity` -> `3.1 Constructing Languages with Different Local Complexity`
+    `### 3.2 Estimating the M-local Entropy` -> `3.2 Estimating the M-local Entropy`
+    `#### 3.2.1 Validating M-local Entropy Estimation` -> `3.2.1 Validating M-local Entropy Estimation`
+    `### 3.3 Experimental Setup` -> `3.3 Experimental Setup`
+    `#### 3.3.1 Neural Language Models` -> `3.3.1 Neural Language Models`
+    `#### 3.3.2 Dataset` -> `3.3.2 Dataset`
+    `#### 3.3.3 Evaluating Learning Difficulty` -> `3.3.3 Evaluating Learning Difficulty`
+    `### 3.4 Results` -> `3.4 Results`
+    `## 4 Experiment 2: Controlled Learnability Tests with PFSAs` -> `4 Experiment 2: Controlled Learnability Tests with PFSAs`
+    `### 4.1 Experimental Setup` -> `4.1 Experimental Setup`
+    `#### 4.1.1 Generating Datasets Using PFSAs` -> `4.1.1 Generating Datasets Using PFSAs`
+    `#### 4.1.2 Evaluating Learning Difficulty` -> `4.1.2 Evaluating Learning Difficulty`
+    `### 4.2 M-local Entropy and LM Performance` -> `4.2 M-local Entropy and LM Performance`
+    `## 5 Discussion and Conclusion` -> `5 Discussion and Conclusion`
+    `## Limitations` -> `Limitations`
+    `## Ethical considerations` -> `Ethical considerations`
+    `## Acknowledgments` -> `Acknowledgments`
+    `## References` -> `References`
+    `## A Probabilistic Finite-State Automata` -> `A Probabilistic Finite-State Automata`
+    `### A.1 Useful Properties of Probabilistic Finite-State Automata` -> `A.1 Useful Properties of Probabilistic Finite-State Automata`
+    `## B Generating Random PFSAs` -> `B Generating Random PFSAs`
+    `## C Details of Neural Language Models` -> `C Details of Neural Language Models`
+    `### C.1 Transformer` -> `C.1 Transformer`
+    `### C.2 LSTM` -> `C.2 LSTM`
+    `## D Hyperparameters for Neural Language Model Training` -> `D Hyperparameters for Neural Language Model Training`
+    `## E Pearson Correlation Coefficients between M-local Entropy and KL Divergence` -> `E Pearson Correlation Coefficients between M-local Entropy and KL Divergence`
+    `## F Additional Experiments with BabyLM Corpus` -> `F Additional Experiments with BabyLM Corpus`
+    `## G Computational Resources` -> `G Computational Resources`
+    `## H License of the Data` -> `H License of the Data`
+
+    All extracted correctly. I will format them now.
+    One minor point: The prompt says "去除冒号后的详细说明". I'll keep the colon if it's part of the title, as it's not a "详细说明". It's fine.
+    I will produce the output. 
+    Structure check:
+    【当前页组确认提纲】（第1-18页）
+    (no directory note)
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Formal Background (2:9)
+       3.1 [二级] 2.1 Languages and Language Models (2:11)
+       3.2 [二级] 2.2 Global Entropy and M-local Entropy (3:25)
+          3.2.1 [三级] 2.2.1 Global Entropy (3:29)
+          3.2.2 [三级] 2.2.2 M-local Entropy (4:3)
+       3.3 [二级] 2.3 Probabilistic Finite-State Automata (4:21)
+    4. [一级] 3 Experiment 1: LM Performance along the M-local Entropy Continuum (5:3)
+       4.1 [二级] 3.1 Constructing Languages with Different Local Complexity (5:7)
+       4.2 [二级] 3.2 Estimating the M-local Entropy (5:23)
+          4.2.1 [三级] 3.2.1 Validating M-local Entropy Estimation (6:7)
+       4.3 [二级] 3.3 Experimental Setup (6:11)
+          4.3.1 [三级] 3.3.1 Neural Language Models (6:13)
+          4.3.2 [三级] 3.3.2 Dataset (6:19)
+          4.3.3 [三级] 3.3.3 Evaluating Learning Difficulty (6:23)
+       4.4 [二级] 3.4 Results (7:11)
+    5. [一级] 4 Experiment 2: Controlled Learnability Tests with PFSAs (7:19)
+       5.1 [二级] 4.1 Experimental Setup (8:9)
+          5.1.1 [三级] 4.1.1 Generating Datasets Using PFSAs (8:13)
+          5.1.2 [三级] 4.1.2 Evaluating Learning Difficulty (8:17)
+       5.2 [二级] 4.2 M-local Entropy and LM Performance (8:23)
+    6. [一级] 5 Discussion and Conclusion (8:27)
+    7. [一级] Limitations (9:15)
+    8. [一级] Ethical considerations (10:1)
+    9. [一级] Acknowledgments (10:5)
+    10. [一级] References (10:9)
+    11. [一级] A Probabilistic Finite-State Automata (12:1)
+       11.1 [二级] A.1 Useful Properties of Probabilistic Finite-State Automata (13:1)
+    12. [一级] B Generating Random PFSAs (16:1)
+    13. [一级] C Details of Neural Language Models (16:44)
+       13.1 [二级] C.1 Transformer (16:46)
+       13.2 [二级] C.2 LSTM (17:23)
+    14. [一级] D Hyperparameters for Neural Language Model Training (18:3)
+    15. [一级] E Pearson Correlation Coefficients between M-local Entropy and KL Divergence (18:9)
+    16. [一级] F Additional Experiments with BabyLM Corpus (18:20)
+    17. [一级] G Computational Resources (18:24)
+    18. [一级] H License of the Data (18:28)
+
+    Everything looks solid. I will output this exactly. 
+    One thing: The prompt says "第X-Y页". I'll use 第1-18页.
+    All constraints met. Output matches. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Note during thought*: I should ensure the indentation uses exactly 2 spaces for level 2, 4 spaces for level 3 as per prompt. I'll format it carefully.
+    The prompt says "使用缩进表示层级关系（一级无缩进，二级缩进2空格，三级缩进4空格）". I will apply this.
+    Final check of the output matches the required format. Ready. 
+    Output Generation. 
+    *(Done)*
+</think>
+
+```
+【当前页组确认提纲】（第1-18页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Formal Background (2:9)
+   3.1 [二级] 2.1 Languages and Language Models (2:11)
+   3.2 [二级] 2.2 Global Entropy and M-local Entropy (3:25)
+      3.2.1 [三级] 2.2.1 Global Entropy (3:29)
+      3.2.2 [三级] 2.2.2 M-local Entropy (4:3)
+   3.3 [二级] 2.3 Probabilistic Finite-State Automata (4:21)
+4. [一级] 3 Experiment 1: LM Performance along the M-local Entropy Continuum (5:3)
+   4.1 [二级] 3.1 Constructing Languages with Different Local Complexity (5:7)
+   4.2 [二级] 3.2 Estimating the M-local Entropy (5:23)
+      4.2.1 [三级] 3.2.1 Validating M-local Entropy Estimation (6:7)
+   4.3 [二级] 3.3 Experimental Setup (6:11)
+      4.3.1 [三级] 3.3.1 Neural Language Models (6:13)
+      4.3.2 [三级] 3.3.2 Dataset (6:19)
+      4.3.3 [三级] 3.3.3 Evaluating Learning Difficulty (6:23)
+   4.4 [二级] 3.4 Results (7:11)
+5. [一级] 4 Experiment 2: Controlled Learnability Tests with PFSAs (7:19)
+   5.1 [二级] 4.1 Experimental Setup (8:9)
+      5.1.1 [三级] 4.1.1 Generating Datasets Using PFSAs (8:13)
+      5.1.2 [三级] 4.1.2 Evaluating Learning Difficulty (8:17)
+   5.2 [二级] 4.2 M-local Entropy and LM Performance (8:23)
+6. [一级] 5 Discussion and Conclusion (8:27)
+7. [一级] Limitations (9:15)
+8. [一级] Ethical considerations (10:1)
+9. [一级] Acknowledgments (10:5)
+10. [一级] References (10:9)
+11. [一级] A Probabilistic Finite-State Automata (12:1)
+   11.1 [二级] A.1 Useful Properties of Probabilistic Finite-State Automata (13:1)
+12. [一级] B Generating Random PFSAs (16:1)
+13. [一级] C Details of Neural Language Models (16:44)
+   13.1 [二级] C.1 Transformer (16:46)
+   13.2 [二级] C.2 LSTM (17:23)
+14. [一级] D Hyperparameters for Neural Language Model Training (18:3)
+15. [一级] E Pearson Correlation Coefficients between M-local Entropy and KL Divergence (18:9)
+16. [一级] F Additional Experiments with BabyLM Corpus (18:20)
+17. [一级] G Computational Resources (18:24)
+18. [一级] H License of the Data (18:28)
+```

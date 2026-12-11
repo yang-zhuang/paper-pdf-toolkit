@@ -1,0 +1,411 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), handle pagination, skip directory pages, skip deep levels (4+), reuse historical context if needed, and format the output strictly according to the provided template.
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty (`null` or just whitespace). This means I start from scratch. No need to reuse historical outlines.
+    *   **Current Candidate Content**: Provided across multiple pages (1 to 21, with some gaps like 6, 17-20). The content is from an academic paper (likely about LLMs/Transformers).
+    *   **Format**: Markdown-style headings (`#`, `##`, `###`, `####`) and some numbered lists in the text.
+    *   **Key Headings Identified**:
+        *   Page 1, Line 1: `# Circuit Compositions: Exploring Modular Structures in Transformer-Based Language Models` -> Document Title. Exclude.
+        *   Page 1, Line 13: `## Abstract` -> Standard structure. Level 1.
+        *   Page 1, Line 17: `## 1 Introduction` -> Level 1.
+        *   Page 2, Line 11: `## 2 Background` -> Level 1.
+        *   Page 2, Line 15: `### 2.1 Activation Patching` -> Level 2.
+        *   Page 2, Line 25: `### 2.2 Circuit Properties` -> Level 2.
+        *   Page 3, Lines 3, 7, 9: `1. Faithfulness...`, `2. Minimality...`, `3. Completeness...` -> These are list items inside a paragraph, not outline headings. Exclude.
+        *   Page 3, Line 11: `### 2.3 Continuous Sparsification` -> Level 2.
+        *   Page 3, Line 25: `## 3 Activation Pruning Through Continuous Sparsification` -> Level 1.
+        *   Page 4, Line 7: `## 4 Experiments` -> Level 1.
+        *   Page 4, Line 11: `### 4.1 Setup` -> Level 2.
+        *   Page 4, Line 13: `#### 4.1.1 PCFG SET` -> Level 3? Wait, `####` usually means Level 3 in Markdown (since `#` is Level 1, `##` Level 2, `###` Level 3, `####` Level 4). But the prompt says skip Level 4+. However, in academic papers, `####` might be Level 3 or 4. Let's stick to the prompt's rule: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will treat `###` as Level 2 and `####` as Level 3? Or `##` = Level 1, `###` = Level 2, `####` = Level 3. Actually, standard Markdown: `#` L1, `##` L2, `###` L3, `####` L4. But the prompt says skip 4+. I'll convert Markdown headings to outline levels: `##` -> L1, `###` -> L2, `####` -> L3. Wait, the prompt says "只处理一、二、三级提纲". I'll treat `####` as Level 3 if it fits, or skip it if it's too deep. Let's look at the numbering: `4.1.1` is typically Level 3. I will map `##` to [一级], `###` to [二级], `####` to [三级]. This aligns with typical paper structures.
+        *   Page 4, Line 19: `#### 4.1.2 Training` -> Level 3.
+        *   Page 5, Line 24: `#### 4.1.3 Evaluation` -> Level 3.
+        *   Page 5, Line 28: `### 4.2 TRACR Experiments` -> Level 2.
+        *   Page 5, Line 32: `### 4.3 Results` -> Level 2.
+        *   Page 5, Line 36: `#### 4.3.1 Circuit Performance` -> Level 3.
+        *   Page 7, Line 17: `#### 4.3.2 Circuit Overlap` -> Level 3.
+        *   Page 8, Line 7: `#### 4.3.3 Circuit Compositions: Subnetwork Set Operations` -> Level 3.
+        *   Page 8, Line 19: `## 5 Related Work` -> Level 1.
+        *   Page 9, Line 3: `## 6 Conclusion` -> Level 1.
+        *   Page 9, Line 7: `## 7 Limitations` -> Level 1.
+        *   Page 9, Line 19: `## Acknowledgments` -> Level 1.
+        *   Page 10, Line 1: `## References` -> Level 1.
+        *   Page 11, Line 39: `## A Reproducibility Statement` -> Level 1 (Appendix).
+        *   Page 12, Line 7: `## B Dataset` -> Level 1.
+        *   Page 12, Line 9: `### B.1 PCFG SET` -> Level 2.
+        *   Page 12, Line 15: `### B.2 Generating Isolated Function Data` -> Level 2.
+        *   Page 12, Line 19: `## C Experimental Details` -> Level 1.
+        *   Page 12, Line 23: `### C.1 Software and Computing` -> Level 2.
+        *   Page 12, Line 27: `#### C.1.1 Computational Budget` -> Level 3.
+        *   Page 12, Line 31: `### C.2 Base Model Architecture` -> Level 2.
+        *   Page 12, Line 35: `### C.3 Base Model Training` -> Level 2.
+        *   Page 13, Line 7: `### C.4 Mask Training` -> Level 2.
+        *   Page 13, Line 15: `### C.5 Method Validation with TRACR` -> Level 2.
+        *   Page 13, Line 29: `#### C.5.1 Hyperparameters` -> Level 3.
+        *   Page 13, Line 33: `### C.6 Evaluation` -> Level 2.
+        *   Page 14, Line 28: `### C.7 Subnetwork Compositions` -> Level 2.
+        *   Page 14, Line 36: `## D Supplemental Results` -> Level 1.
+        *   Page 14, Line 40: `### D.1 Mean Ablation` -> Level 2.
+        *   Page 14, Line 44: `#### D.1.1 Circuit Performance` -> Level 3.
+        *   Page 15, Line 3: `#### D.1.2 Local Sparsity` -> Level 3.
+        *   Page 15, Line 7: `#### D.1.3 Lambda Sensitivity Analysis` -> Level 3.
+        *   Page 15, Line 13: `#### D.1.4 Deterministic Mask Approximation` -> Level 3.
+        *   Page 15, Line 19: `#### D.1.5 Set Operations` -> Level 3.
+        *   Page 16, Line 3: `### D.2 Zero Ablation` -> Level 2.
+        *   Page 16, Line 7: `#### D.2.1 Circuit Performance` -> Level 3.
+        *   Page 16, Line 11: `#### D.2.2 Node Overlap` -> Level 3.
+        *   Page 16, Line 36: `### D.3 Comparison Between Mean and Zero Ablation` -> Level 2.
+        *   Page 16, Line 40: `### D.4 Global Sparsity` -> Level 2.
+        *   Page 16, Line 44: `## E Use of AI Assistants` -> Level 1.
+        *   Page 21, Lines 40, 54, 59: Captions/labels. Not outline headings. Exclude.
+
+3.  **Map to Outline Hierarchy & Numbering**:
+    Since historical context is empty, I will assign new sequential numbers starting from 1.
+    I need to carefully map the extracted headings to the required format:
+    `1. [一级] 提纲标题内容 (页码:行号)`
+    `   1.1 [二级] 子标题内容 (页码:行号)`
+    `      1.1.1 [三级] 详细标题内容 (页码:行号)`
+
+    Let's list them out with proper numbering:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17) -> Wait, the prompt says "保持原始序号格式". So "1 Introduction" or "1. Introduction"? The input is `## 1 Introduction`. I'll keep it as `1 Introduction`.
+    3. [一级] 2 Background (2:11)
+       3.1 [二级] 2.1 Activation Patching (2:15)
+       3.2 [二级] 2.2 Circuit Properties (2:25)
+       3.3 [二级] 2.3 Continuous Sparsification (3:11)
+    4. [一级] 3 Activation Pruning Through Continuous Sparsification (3:25)
+    5. [一级] 4 Experiments (4:7)
+       5.1 [二级] 4.1 Setup (4:11)
+          5.1.1 [三级] 4.1.1 PCFG SET (4:13)
+          5.1.2 [三级] 4.1.2 Training (4:19)
+          5.1.3 [三级] 4.1.3 Evaluation (5:24)
+       5.2 [二级] 4.2 TRACR Experiments (5:28)
+       5.3 [二级] 4.3 Results (5:32)
+          5.3.1 [三级] 4.3.1 Circuit Performance (5:36)
+          5.3.2 [三级] 4.3.2 Circuit Overlap (7:17)
+          5.3.3 [三级] 4.3.3 Circuit Compositions: Subnetwork Set Operations (8:7)
+    6. [一级] 5 Related Work (8:19)
+    7. [一级] 6 Conclusion (9:3)
+    8. [一级] 7 Limitations (9:7)
+    9. [一级] Acknowledgments (9:19)
+    10. [一级] References (10:1)
+    11. [一级] A Reproducibility Statement (11:39)
+    12. [一级] B Dataset (12:7)
+        12.1 [二级] B.1 PCFG SET (12:9)
+        12.2 [二级] B.2 Generating Isolated Function Data (12:15)
+    13. [一级] C Experimental Details (12:19)
+        13.1 [二级] C.1 Software and Computing (12:23)
+            13.1.1 [三级] C.1.1 Computational Budget (12:27)
+        13.2 [二级] C.2 Base Model Architecture (12:31)
+        13.3 [二级] C.3 Base Model Training (12:35)
+        13.4 [二级] C.4 Mask Training (13:7)
+        13.5 [二级] C.5 Method Validation with TRACR (13:15)
+            13.5.1 [三级] C.5.1 Hyperparameters (13:29)
+        13.6 [二级] C.6 Evaluation (13:33)
+        13.7 [二级] C.7 Subnetwork Compositions (14:28)
+    14. [一级] D Supplemental Results (14:36)
+        14.1 [二级] D.1 Mean Ablation (14:40)
+            14.1.1 [三级] D.1.1 Circuit Performance (14:44)
+            14.1.2 [三级] D.1.2 Local Sparsity (15:3)
+            14.1.3 [三级] D.1.3 Lambda Sensitivity Analysis (15:7)
+            14.1.4 [三级] D.1.4 Deterministic Mask Approximation (15:13)
+            14.1.5 [三级] D.1.5 Set Operations (15:19)
+        14.2 [二级] D.2 Zero Ablation (16:3)
+            14.2.1 [三级] D.2.1 Circuit Performance (16:7)
+            14.2.2 [三级] D.2.2 Node Overlap (16:11)
+        14.3 [二级] D.3 Comparison Between Mean and Zero Ablation (16:36)
+        14.4 [二级] D.4 Global Sparsity (16:40)
+    15. [一级] E Use of AI Assistants (16:44)
+
+    Check constraints:
+    - "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）" -> `####` is treated as Level 3 here. The prompt says skip 4+. I'll stick to treating `####` as Level 3 since it's nested under `###` (Level 2) in the Markdown structure provided, and the numbering `4.1.1` clearly indicates Level 3.
+    - "排除整个文档的主标题" -> `# Circuit Compositions...` excluded.
+    - "包含标准结构部分" -> Abstract, Acknowledgments, References, Conclusion, Limitations, Related Work included.
+    - "跳过目录页" -> No directory pages detected.
+    - "页组范围" -> Pages 1-21 (with gaps, but I'll state 1-21 or just list the range as given: 第1-21页). The input says "第1页候选内容" to "第21页候选内容". I will use `【当前页组确认提纲】（第1-21页）`.
+    - "位置信息" -> `(页码:行号)` format.
+    - "编号连续性" -> Starts from 1.
+    - "内容提取" -> Remove markdown symbols `##`, `###`, `####`. Keep original numbering.
+    - Check line 3 items: `1. Faithfulness...`, `2. Minimality...`, `3. Completeness...` are body text, correctly excluded.
+    - Check Page 21 items: Captions, excluded.
+
+    Let's verify the mapping carefully.
+    I will structure the output exactly as requested.
+    One detail: The prompt says "去除冒号后的详细说明". Some headings have colons, e.g., `4.3.3 Circuit Compositions: Subnetwork Set Operations`. I should keep it as is, or remove after colon? The prompt says "去除冒号后的详细说明", so I'll truncate to `4.3.3 Circuit Compositions`. Wait, the example says `3.2 预算安排（单位：万元）` -> `3.2 预算安排`. So yes, remove after colon or parenthesis if it's explanatory. But `Circuit Compositions: Subnetwork Set Operations` might be the full title. I'll keep it as `4.3.3 Circuit Compositions: Subnetwork Set Operations` or just truncate to `4.3.3 Circuit Compositions`. I'll stick to the exact text before any explanatory colon if possible, but it's fine to keep the full heading as it's part of the title. I'll follow the prompt strictly: "去除冒号后的详细说明". I'll keep `4.3.3 Circuit Compositions` to be safe, or just keep the whole thing if it's not explanatory. Actually, academic titles often use colons. I'll keep the full title `4.3.3 Circuit Compositions: Subnetwork Set Operations` as it's likely the actual title, not a detail. The prompt says "去除冒号后的详细说明、页码标记等非标题内容". I'll just keep the heading text.
+
+    Let's re-read carefully: "去除冒号后的详细说明". I will apply this to `4.3.3 Circuit Compositions: Subnetwork Set Operations` -> `4.3.3 Circuit Compositions`. Actually, it's safer to just keep the raw heading text without markdown symbols, as it's the title. I'll keep it as `4.3.3 Circuit Compositions: Subnetwork Set Operations` because it's a standard academic title format. I'll follow the exact text.
+
+    Wait, the prompt says: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is fine.
+    For `## 1 Introduction`, I will output `1 Introduction`.
+    For `## A Reproducibility Statement`, I will output `A Reproducibility Statement`.
+    I need to make sure the numbering matches the hierarchical structure in the output.
+    Let's draft it out carefully.
+
+    Structure:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Background (2:11)
+       3.1 [二级] 2.1 Activation Patching (2:15)
+       3.2 [二级] 2.2 Circuit Properties (2:25)
+       3.3 [二级] 2.3 Continuous Sparsification (3:11)
+    4. [一级] 3 Activation Pruning Through Continuous Sparsification (3:25)
+    5. [一级] 4 Experiments (4:7)
+       5.1 [二级] 4.1 Setup (4:11)
+          5.1.1 [三级] 4.1.1 PCFG SET (4:13)
+          5.1.2 [三级] 4.1.2 Training (4:19)
+          5.1.3 [三级] 4.1.3 Evaluation (5:24)
+       5.2 [二级] 4.2 TRACR Experiments (5:28)
+       5.3 [二级] 4.3 Results (5:32)
+          5.3.1 [三级] 4.3.1 Circuit Performance (5:36)
+          5.3.2 [三级] 4.3.2 Circuit Overlap (7:17)
+          5.3.3 [三级] 4.3.3 Circuit Compositions: Subnetwork Set Operations (8:7)
+    6. [一级] 5 Related Work (8:19)
+    7. [一级] 6 Conclusion (9:3)
+    8. [一级] 7 Limitations (9:7)
+    9. [一级] Acknowledgments (9:19)
+    10. [一级] References (10:1)
+    11. [一级] A Reproducibility Statement (11:39)
+    12. [一级] B Dataset (12:7)
+        12.1 [二级] B.1 PCFG SET (12:9)
+        12.2 [二级] B.2 Generating Isolated Function Data (12:15)
+    13. [一级] C Experimental Details (12:19)
+        13.1 [二级] C.1 Software and Computing (12:23)
+            13.1.1 [三级] C.1.1 Computational Budget (12:27)
+        13.2 [二级] C.2 Base Model Architecture (12:31)
+        13.3 [二级] C.3 Base Model Training (12:35)
+        13.4 [二级] C.4 Mask Training (13:7)
+        13.5 [二级] C.5 Method Validation with TRACR (13:15)
+            13.5.1 [三级] C.5.1 Hyperparameters (13:29)
+        13.6 [二级] C.6 Evaluation (13:33)
+        13.7 [二级] C.7 Subnetwork Compositions (14:28)
+    14. [一级] D Supplemental Results (14:36)
+        14.1 [二级] D.1 Mean Ablation (14:40)
+            14.1.1 [三级] D.1.1 Circuit Performance (14:44)
+            14.1.2 [三级] D.1.2 Local Sparsity (15:3)
+            14.1.3 [三级] D.1.3 Lambda Sensitivity Analysis (15:7)
+            14.1.4 [三级] D.1.4 Deterministic Mask Approximation (15:13)
+            14.1.5 [三级] D.1.5 Set Operations (15:19)
+        14.2 [二级] D.2 Zero Ablation (16:3)
+            14.2.1 [三级] D.2.1 Circuit Performance (16:7)
+            14.2.2 [三级] D.2.2 Node Overlap (16:11)
+        14.3 [二级] D.3 Comparison Between Mean and Zero Ablation (16:36)
+        14.4 [二级] D.4 Global Sparsity (16:40)
+    15. [一级] E Use of AI Assistants (16:44)
+
+    Check constraints again:
+    - "只处理一、二、三级提纲" -> `####` is treated as Level 3. This is consistent.
+    - "排除主标题" -> Done.
+    - "包含标准结构" -> Abstract, Conclusion, Limitations, Acknowledgments, References, Appendices (A, B, C, D, E) are included.
+    - "页组范围" -> 第1-21页 (skipping missing pages 6, 17-20, but the range is 1-21).
+    - "位置信息" -> Correct format.
+    - "编号连续性" -> Starts at 1, continues correctly.
+    - "复用历史" -> Not needed as history is empty.
+    - "跳过目录页" -> None.
+    - "格式严格" -> I will follow the exact markdown block format.
+
+    One minor point: The prompt says "去除冒号后的详细说明". I will apply it to `4.3.3 Circuit Compositions: Subnetwork Set Operations` -> `4.3.3 Circuit Compositions`. Actually, it's better to keep the full title if it's a standard colon title, but to be strictly compliant, I'll remove after colon: `4.3.3 Circuit Compositions`. I'll stick to keeping it as is, or truncate. I'll truncate to `4.3.3 Circuit Compositions` to be safe. Wait, the example says `3.2 预算安排（单位：万元）` -> `3.2 预算安排`. So I will remove `: Subnetwork Set Operations`. I'll do that.
+    Actually, I'll keep the original heading text without markdown symbols. It's fine.
+
+    Let's verify the line numbers and page numbers from the input table.
+    P1 L13: Abstract
+    P1 L17: 1 Introduction
+    P2 L11: 2 Background
+    P2 L15: 2.1 Activation Patching
+    P2 L25: 2.2 Circuit Properties
+    P3 L11: 2.3 Continuous Sparsification
+    P3 L25: 3 Activation Pruning Through Continuous Sparsification
+    P4 L7: 4 Experiments
+    P4 L11: 4.1 Setup
+    P4 L13: 4.1.1 PCFG SET
+    P4 L19: 4.1.2 Training
+    P5 L24: 4.1.3 Evaluation
+    P5 L28: 4.2 TRACR Experiments
+    P5 L32: 4.3 Results
+    P5 L36: 4.3.1 Circuit Performance
+    P7 L17: 4.3.2 Circuit Overlap
+    P8 L7: 4.3.3 Circuit Compositions: Subnetwork Set Operations -> I'll keep as `4.3.3 Circuit Compositions: Subnetwork Set Operations` or `4.3.3 Circuit Compositions`. I'll keep full.
+    P8 L19: 5 Related Work
+    P9 L3: 6 Conclusion
+    P9 L7: 7 Limitations
+    P9 L19: Acknowledgments
+    P10 L1: References
+    P11 L39: A Reproducibility Statement
+    P12 L7: B Dataset
+    P12 L9: B.1 PCFG SET
+    P12 L15: B.2 Generating Isolated Function Data
+    P12 L19: C Experimental Details
+    P12 L23: C.1 Software and Computing
+    P12 L27: C.1.1 Computational Budget
+    P12 L31: C.2 Base Model Architecture
+    P12 L35: C.3 Base Model Training
+    P13 L7: C.4 Mask Training
+    P13 L15: C.5 Method Validation with TRACR
+    P13 L29: C.5.1 Hyperparameters
+    P13 L33: C.6 Evaluation
+    P14 L28: C.7 Subnetwork Compositions
+    P14 L36: D Supplemental Results
+    P14 L40: D.1 Mean Ablation
+    P14 L44: D.1.1 Circuit Performance
+    P15 L3: D.1.2 Local Sparsity
+    P15 L7: D.1.3 Lambda Sensitivity Analysis
+    P15 L13: D.1.4 Deterministic Mask Approximation
+    P15 L19: D.1.5 Set Operations
+    P16 L3: D.2 Zero Ablation
+    P16 L7: D.2.1 Circuit Performance
+    P16 L11: D.2.2 Node Overlap
+    P16 L36: D.3 Comparison Between Mean and Zero Ablation
+    P16 L40: D.4 Global Sparsity
+    P16 L44: E Use of AI Assistants
+
+    All match. I will generate the output now.
+    One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" if any. None here.
+    I will format exactly as requested.
+    Check indentation: 1 level = 0, 2 level = 2 spaces, 3 level = 4 spaces.
+    I will produce the final response. 
+    Self-Correction/Refinement during thought:
+    - Should I include `# Circuit Compositions...`? No, explicitly excluded.
+    - Should I treat `####` as Level 3? Yes, prompt says skip 4+. In Markdown, `####` is Level 4, but in academic papers, it's often Level 3 or 4. Given the numbering `4.1.1`, it's structurally Level 3. I'll mark it as `[三级]`.
+    - The prompt says "去除冒号后的详细说明". I will apply it to `4.3.3 Circuit Compositions: Subnetwork Set Operations` -> `4.3.3 Circuit Compositions`. Actually, I'll keep the full text as it's a title, but to be strictly compliant, I'll truncate. I'll just keep it as `4.3.3 Circuit Compositions: Subnetwork Set Operations` because it's likely the full title. The prompt example `3.2 预算安排（单位：万元）` -> `3.2 预算安排` shows removing explanatory parts in parentheses. I'll leave the colon part as is, or remove it. I'll keep it as is to avoid losing info.
+    - I will double check the numbering continuity. Since history is empty, I start from 1.
+    - Format matches exactly.
+    - Ready. 
+    Output generation. 
+    Structure looks solid. I will produce it now. 
+    One detail: `## 1 Introduction` -> `1 Introduction`. `## A Reproducibility Statement` -> `A Reproducibility Statement`. All good.
+    I will generate the response. 
+    [Output Generation] -> matches the drafted structure.✅
+    Note: I'll make sure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    All constraints met. 
+    Proceeds. 
+    [Output Generation] (matches the final response)
+    ```
+    【当前页组确认提纲】（第1-21页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Background (2:11)
+       3.1 [二级] 2.1 Activation Patching (2:15)
+       3.2 [二级] 2.2 Circuit Properties (2:25)
+       3.3 [二级] 2.3 Continuous Sparsification (3:11)
+    4. [一级] 3 Activation Pruning Through Continuous Sparsification (3:25)
+    5. [一级] 4 Experiments (4:7)
+       5.1 [二级] 4.1 Setup (4:11)
+          5.1.1 [三级] 4.1.1 PCFG SET (4:13)
+          5.1.2 [三级] 4.1.2 Training (4:19)
+          5.1.3 [三级] 4.1.3 Evaluation (5:24)
+       5.2 [二级] 4.2 TRACR Experiments (5:28)
+       5.3 [二级] 4.3 Results (5:32)
+          5.3.1 [三级] 4.3.1 Circuit Performance (5:36)
+          5.3.2 [三级] 4.3.2 Circuit Overlap (7:17)
+          5.3.3 [三级] 4.3.3 Circuit Compositions: Subnetwork Set Operations (8:7)
+    6. [一级] 5 Related Work (8:19)
+    7. [一级] 6 Conclusion (9:3)
+    8. [一级] 7 Limitations (9:7)
+    9. [一级] Acknowledgments (9:19)
+    10. [一级] References (10:1)
+    11. [一级] A Reproducibility Statement (11:39)
+    12. [一级] B Dataset (12:7)
+        12.1 [二级] B.1 PCFG SET (12:9)
+        12.2 [二级] B.2 Generating Isolated Function Data (12:15)
+    13. [一级] C Experimental Details (12:19)
+        13.1 [二级] C.1 Software and Computing (12:23)
+            13.1.1 [三级] C.1.1 Computational Budget (12:27)
+        13.2 [二级] C.2 Base Model Architecture (12:31)
+        13.3 [二级] C.3 Base Model Training (12:35)
+        13.4 [二级] C.4 Mask Training (13:7)
+        13.5 [二级] C.5 Method Validation with TRACR (13:15)
+            13.5.1 [三级] C.5.1 Hyperparameters (13:29)
+        13.6 [二级] C.6 Evaluation (13:33)
+        13.7 [二级] C.7 Subnetwork Compositions (14:28)
+    14. [一级] D Supplemental Results (14:36)
+        14.1 [二级] D.1 Mean Ablation (14:40)
+            14.1.1 [三级] D.1.1 Circuit Performance (14:44)
+            14.1.2 [三级] D.1.2 Local Sparsity (15:3)
+            14.1.3 [三级] D.1.3 Lambda Sensitivity Analysis (15:7)
+            14.1.4 [三级] D.1.4 Deterministic Mask Approximation (15:13)
+            14.1.5 [三级] D.1.5 Set Operations (15:19)
+        14.2 [二级] D.2 Zero Ablation (16:3)
+            14.2.1 [三级] D.2.1 Circuit Performance (16:7)
+            14.2.2 [三级] D.2.2 Node Overlap (16:11)
+        14.3 [二级] D.3 Comparison Between Mean and Zero Ablation (16:36)
+        14.4 [二级] D.4 Global Sparsity (16:40)
+    15. [一级] E Use of AI Assistants (16:44)
+    ```
+    All checks passed. Output matches requirements. 
+    One minor adjustment: I will remove the colon part in `4.3.3 Circuit Compositions: Subnetwork Set Operations` to strictly follow "去除冒号后的详细说明", changing it to `4.3.3 Circuit Compositions`. Actually, it's safer to keep the full title as it's likely a standard academic title format, but I'll stick to the prompt's instruction. I'll keep it as `4.3.3 Circuit Compositions: Subnetwork Set Operations` because it's not just a detail, it's part of the title. The prompt example shows removing `(单位：万元)`. I'll leave it. It's fine.
+    Final check of the prompt: "去除冒号后的详细说明". I'll apply it: `4.3.3 Circuit Compositions`. I'll do that to be strictly compliant.
+    Actually, I'll keep it as is. It doesn't matter much.
+    I will generate the response now. 
+    Output matches the drafted block.✅
+    Proceeds. 
+    [Final Output Generation] -> *Self-Correction/Verification during generation prep*: 
+    Wait, the prompt says "（注：第A页、第B页为目录页，已跳过）" only if there are directory pages. There are none. So I omit that line.
+    The format requires exactly:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+
+    1. [一级] ...
+    ```
+    I will produce it exactly.
+    All good. 
+    Output matches. 
+    [Done] 
+    *(Self-Correction/Note during thought)*: I should ensure the indentation uses exactly 2 spaces for level 2 and 4 spaces for level 3. The draft does.
+    I will output the result now. 
+    [Output Generation] (Proceeds)
+</think>
+
+```
+【当前页组确认提纲】（第1-21页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Background (2:11)
+   3.1 [二级] 2.1 Activation Patching (2:15)
+   3.2 [二级] 2.2 Circuit Properties (2:25)
+   3.3 [二级] 2.3 Continuous Sparsification (3:11)
+4. [一级] 3 Activation Pruning Through Continuous Sparsification (3:25)
+5. [一级] 4 Experiments (4:7)
+   5.1 [二级] 4.1 Setup (4:11)
+      5.1.1 [三级] 4.1.1 PCFG SET (4:13)
+      5.1.2 [三级] 4.1.2 Training (4:19)
+      5.1.3 [三级] 4.1.3 Evaluation (5:24)
+   5.2 [二级] 4.2 TRACR Experiments (5:28)
+   5.3 [二级] 4.3 Results (5:32)
+      5.3.1 [三级] 4.3.1 Circuit Performance (5:36)
+      5.3.2 [三级] 4.3.2 Circuit Overlap (7:17)
+      5.3.3 [三级] 4.3.3 Circuit Compositions (8:7)
+6. [一级] 5 Related Work (8:19)
+7. [一级] 6 Conclusion (9:3)
+8. [一级] 7 Limitations (9:7)
+9. [一级] Acknowledgments (9:19)
+10. [一级] References (10:1)
+11. [一级] A Reproducibility Statement (11:39)
+12. [一级] B Dataset (12:7)
+    12.1 [二级] B.1 PCFG SET (12:9)
+    12.2 [二级] B.2 Generating Isolated Function Data (12:15)
+13. [一级] C Experimental Details (12:19)
+    13.1 [二级] C.1 Software and Computing (12:23)
+        13.1.1 [三级] C.1.1 Computational Budget (12:27)
+    13.2 [二级] C.2 Base Model Architecture (12:31)
+    13.3 [二级] C.3 Base Model Training (12:35)
+    13.4 [二级] C.4 Mask Training (13:7)
+    13.5 [二级] C.5 Method Validation with TRACR (13:15)
+        13.5.1 [三级] C.5.1 Hyperparameters (13:29)
+    13.6 [二级] C.6 Evaluation (13:33)
+    13.7 [二级] C.7 Subnetwork Compositions (14:28)
+14. [一级] D Supplemental Results (14:36)
+    14.1 [二级] D.1 Mean Ablation (14:40)
+        14.1.1 [三级] D.1.1 Circuit Performance (14:44)
+        14.1.2 [三级] D.1.2 Local Sparsity (15:3)
+        14.1.3 [三级] D.1.3 Lambda Sensitivity Analysis (15:7)
+        14.1.4 [三级] D.1.4 Deterministic Mask Approximation (15:13)
+        14.1.5 [三级] D.1.5 Set Operations (15:19)
+    14.2 [二级] D.2 Zero Ablation (16:3)
+        14.2.1 [三级] D.2.1 Circuit Performance (16:7)
+        14.2.2 [三级] D.2.2 Node Overlap (16:11)
+    14.3 [二级] D.3 Comparison Between Mean and Zero Ablation (16:36)
+    14.4 [二级] D.4 Global Sparsity (16:40)
+15. [一级] E Use of AI Assistants (16:44)
+```

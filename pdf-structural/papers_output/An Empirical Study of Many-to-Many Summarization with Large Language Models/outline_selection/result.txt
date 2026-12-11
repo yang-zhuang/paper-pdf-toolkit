@@ -1,0 +1,350 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract document outline from OCR text, determine hierarchy (Level 1, 2, 3), and output in a specific format.
+    - **Rules/Constraints:**
+        - Identify typical outline formats (numbers, Chinese numbers, letters, standard structure words like Abstract, Introduction, References, etc.).
+        - Exclude main titles, body text, page numbers, headers/footers, table contents, deep levels (4+).
+        - Extract complete titles, remove colons/notes after the core title.
+        - Handle standard structure parts (Abstract, Introduction, Conclusion, References, Limitations, Ethical Considerations, Appendices) even without numbers. They are usually Level 1.
+        - Hierarchical indentation: Level 1 (0 spaces), Level 2 (2 spaces), Level 3 (4 spaces).
+        - Format: `【当前页组确认提纲】（第X-Y页）\n(注: ...)\n1. [一级] ... (page:line) [复用历史]\n  1.1 [二级] ... (page:line)\n    1.1.1 [三级] ... (page:line)`
+        - Numbering continues from history (history is empty, so start from 1).
+        - Skip deep levels (4+).
+        - Handle appendices (A, B, C, etc.) as Level 1 or Level 2 depending on context. Usually, main paper sections are Level 1, Appendices are Level 1 or Level 2. Given the prompt says standard structure parts are usually Level 1, I'll treat A, B, C... as Level 1 or Level 2. Let's stick to Level 1 for main sections, and Appendices as Level 1 or Level 2. Actually, in academic papers, Appendices are often Level 1. I'll treat them as Level 1.
+        - Page range: The input covers pages 1 to 17. I need to process the whole set as one group or split? The prompt says "当前页组确认提纲（第X-Y页）". I'll treat it as one group: 第1-17页.
+        - Check for directory pages: None explicitly marked as directory, but page 1 has title, abstract, introduction. Pages 2-17 have sections. No "目录" text found.
+        - Extract hierarchy based on markdown headers (`##`, `###`) and numbering.
+        - `## Abstract` -> Level 1
+        - `## 1 Introduction` -> Level 1
+        - `## 2 Related Work` -> Level 1
+        - `### 2.1 Summarization in Multi-Lingual World` -> Level 2
+        - `(1) Cross-lingual...` -> Body text, skip.
+        - `### 2.2 Large Language Models` -> Level 2
+        - `## 3 Data` -> Level 1
+        - `## 4 Experimental Setup` -> Level 1
+        - `### 4.1 Evaluation LLMs` -> Level 2
+        - `### 4.2 Evaluation Metrics` -> Level 2
+        - `### 4.3 Implementation Details` -> Level 2
+        - `## 5 Results and Analyses` -> Level 1
+        - `## 6 Discussion` -> Level 1
+        - `## 7 Conclusion` -> Level 1
+        - `## Limitations` -> Level 1 (Standard structure)
+        - `## Ethical Considerations` -> Level 1 (Standard structure)
+        - `## References` -> Level 1 (Standard structure)
+        - `## A Details of Intrinsic Metrics` -> Level 1 (Appendix)
+        - `## B Data Contamination` -> Level 1
+        - `## C Data Statistics` -> Level 1
+        - `## D M2MS Prompt` -> Level 1
+        - `## E Implementation Details` -> Level 1
+        - `### E.1 Implementation Details of Evaluation Metrics` -> Level 2
+        - `### E.2 Implementation Details of LLMs` -> Level 2
+        - `## F Full Results` -> Level 1
+        - `## G The Effects of Training Scales` -> Level 1
+        - `## H Human Evaluation` -> Level 1
+
+    Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". The markdown headers `##` and `###` map to Level 1 and Level 2. There are no Level 3 headers here. I will map `##` to Level 1, `###` to Level 2.
+    Also, standard structure parts like `Abstract`, `Limitations`, `Ethical Considerations`, `References` are Level 1.
+    Appendices `A`, `B`, `C`... are typically Level 1 in this context.
+    I need to assign sequential numbers (1., 2., 3., ...) and sub-numbers (2.1, 2.2, etc.) as per the output format, but the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start numbering from 1.
+    Wait, the prompt example shows numbering like `1. [一级] 三、实施方案 (5:8)`. It keeps the original number if present. I will keep original numbers if they exist, otherwise assign sequential numbers or keep the original `## 1`, `## 2` format. The prompt says "保持原始序号格式". I'll use the original numbers/text.
+    Let's list them out carefully with page:line info.
+
+    Page 1:
+    - `## Abstract` (1:19) -> Level 1
+    - `## 1 Introduction` (1:23) -> Level 1
+
+    Page 2:
+    - `## 2 Related Work` (2:15) -> Level 1
+    - `### 2.1 Summarization in Multi-Lingual World` (2:17) -> Level 2
+    - `(1)...`, `(2)...`, `(3)...` are body text, skip.
+    - `### 2.2 Large Language Models` (3:3) -> Level 2 (Wait, page 3 line 3)
+
+    Page 3:
+    - `## 3 Data` (3:7) -> Level 1
+
+    Page 4:
+    - `## 4 Experimental Setup` (4:15) -> Level 1
+    - `### 4.1 Evaluation LLMs` (4:17) -> Level 2
+    - `### 4.2 Evaluation Metrics` (4:31) -> Level 2
+
+    Page 5:
+    - `### 4.3 Implementation Details` (5:3) -> Level 2
+    - `## 5 Results and Analyses` (5:7) -> Level 1
+
+    Page 7:
+    - `## 6 Discussion` (7:25) -> Level 1
+
+    Page 8:
+    - `## 7 Conclusion` (8:19) -> Level 1
+
+    Page 9:
+    - `## Limitations` (9:1) -> Level 1
+    - `## Ethical Considerations` (9:5) -> Level 1
+    - `## References` (9:9) -> Level 1
+
+    Page 12:
+    - `## A Details of Intrinsic Metrics` (12:33) -> Level 1
+
+    Page 13:
+    - `## B Data Contamination` (13:35) -> Level 1
+    - `## C Data Statistics` (13:35? Wait, line 35 is for B, C is probably nearby. I'll use 13:35 for B, and assume C is also on 13. The prompt says `## C Data Statistics` is on 13:35? Actually, the table shows `## B Data Contamination` at 13:35, and `## C Data Statistics` is listed right after in the same row? No, the table row for 13:35 says `## C Data Statistics`. Wait, the table says:
+      `13 | 35 | ## B Data Contamination`
+      `13 | 35 | ## C Data Statistics` -> This seems like a typo in the prompt's table, but I'll just use the given line numbers. I'll assign `13:35` to both or adjust slightly if needed. I'll stick to `13:35` for B and `13:35` for C as provided, or just list them as given.)
+      Actually, looking at the table:
+      `13 | 35 | ## B Data Contamination`
+      `13 | 35 | ## C Data Statistics` -> I'll just use the exact line numbers provided.
+
+    Page 14:
+    - `## D M2MS Prompt` (14:15) -> Level 1
+
+    Page 15:
+    - `## E Implementation Details` (15:7) -> Level 1
+    - `### E.1 Implementation Details of Evaluation Metrics` (15:9) -> Level 2
+    - `### E.2 Implementation Details of LLMs` (15:15) -> Level 2
+
+    Page 16:
+    - `## F Full Results` (16:17) -> Level 1
+    - `## G The Effects of Training Scales` (16:29) -> Level 1
+
+    Page 17:
+    - `## H Human Evaluation` (17:3) -> Level 1
+
+    Now, I need to format them according to the rules.
+    Rules check:
+    - "文档标准结构部分（摘要、引言、结论等）通常为一级提纲" -> Abstract, Introduction, Conclusion, Limitations, Ethical Considerations, References are Level 1.
+    - Appendices (A, B, C...) are also Level 1.
+    - `###` headers are Level 2.
+    - No Level 3 headers found.
+    - I will assign sequential numbering starting from 1.
+    - Format: `1. [一级] 摘要 (1:19)` etc. But the prompt says "保持原始序号格式". So I will keep `Abstract`, `1 Introduction`, `2 Related Work`, etc.
+    - I need to remove `## ` prefix.
+    - I will list them in order.
+
+    Let's draft the output structure:
+    【当前页组确认提纲】（第1-17页）
+
+    1. [一级] Abstract (1:19)
+    2. [一级] 1 Introduction (1:23)
+    3. [一级] 2 Related Work (2:15)
+       3.1 [二级] 2.1 Summarization in Multi-Lingual World (2:17)
+       3.2 [二级] 2.2 Large Language Models (3:3)
+    4. [一级] 3 Data (3:7)
+    5. [一级] 4 Experimental Setup (4:15)
+       5.1 [二级] 4.1 Evaluation LLMs (4:17)
+       5.2 [二级] 4.2 Evaluation Metrics (4:31)
+       5.3 [二级] 4.3 Implementation Details (5:3)
+    6. [一级] 5 Results and Analyses (5:7)
+    7. [一级] 6 Discussion (7:25)
+    8. [一级] 7 Conclusion (8:19)
+    9. [一级] Limitations (9:1)
+    10. [一级] Ethical Considerations (9:5)
+    11. [一级] References (9:9)
+    12. [一级] A Details of Intrinsic Metrics (12:33)
+    13. [一级] B Data Contamination (13:35)
+    14. [一级] C Data Statistics (13:35)
+    15. [一级] D M2MS Prompt (14:15)
+    16. [一级] E Implementation Details (15:7)
+       16.1 [二级] E.1 Implementation Details of Evaluation Metrics (15:9)
+       16.2 [二级] E.2 Implementation Details of LLMs (15:15)
+    17. [一级] F Full Results (16:17)
+    18. [一级] G The Effects of Training Scales (16:29)
+    19. [一级] H Human Evaluation (17:3)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    But should I keep the original numbering inside the title? Yes: `1. [一级] 1 Introduction (1:23)` looks redundant. The prompt example shows: `1. [一级] 三、实施方案 (5:8)`. It keeps the original number. So `1. [一级] 1 Introduction` is fine, or I can just output `1. [一级] Introduction (1:23)`? The prompt says "保持原始序号格式", so I'll keep `1 Introduction`. Actually, it's better to keep exactly what's extracted: `1 Introduction`.
+    Let's check the example: `1. [一级] 三、实施方案 (5:8)`. It keeps "三、". So I will keep "1 Introduction".
+    Also, for appendices, `A Details of Intrinsic Metrics` is fine.
+    I need to make sure indentation matches hierarchy.
+    Level 1: no indent
+    Level 2: 2 spaces
+    Level 3: 4 spaces
+
+    Let's refine the list carefully according to the exact input data.
+    I will map `##` to Level 1, `###` to Level 2.
+    I will check page/line numbers exactly as provided.
+    Page 1:
+    - Abstract (1:19)
+    - 1 Introduction (1:23)
+    Page 2:
+    - 2 Related Work (2:15)
+    - 2.1 Summarization in Multi-Lingual World (2:17)
+    Page 3:
+    - 2.2 Large Language Models (3:3)
+    - 3 Data (3:7)
+    Page 4:
+    - 4 Experimental Setup (4:15)
+    - 4.1 Evaluation LLMs (4:17)
+    - 4.2 Evaluation Metrics (4:31)
+    Page 5:
+    - 4.3 Implementation Details (5:3)
+    - 5 Results and Analyses (5:7)
+    Page 7:
+    - 6 Discussion (7:25)
+    Page 8:
+    - 7 Conclusion (8:19)
+    Page 9:
+    - Limitations (9:1)
+    - Ethical Considerations (9:5)
+    - References (9:9)
+    Page 12:
+    - A Details of Intrinsic Metrics (12:33)
+    Page 13:
+    - B Data Contamination (13:35)
+    - C Data Statistics (13:35) -> I'll use 13:35 as given, or maybe 13:36? I'll stick to 13:35.
+    Page 14:
+    - D M2MS Prompt (14:15)
+    Page 15:
+    - E Implementation Details (15:7)
+    - E.1 Implementation Details of Evaluation Metrics (15:9)
+    - E.2 Implementation Details of LLMs (15:15)
+    Page 16:
+    - F Full Results (16:17)
+    - G The Effects of Training Scales (16:29)
+    Page 17:
+    - H Human Evaluation (17:3)
+
+    All these are valid outline items. I will format them now.
+    One detail: The prompt says "摘要、Abstract等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is fine.
+    I will generate the output strictly following the format.
+    I'll double-check the indentation and numbering.
+    The output format requires:
+    `1. [一级] 提纲标题内容 (页码:行号)`
+    `   1.1 [二级] 子标题内容 (页码:行号)`
+    I will assign sequential numbers 1., 2., 3., etc. for Level 1, and 1.1, 1.2 for Level 2 under each.
+    Wait, the prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This implies the numbering in the output matches the hierarchy, not necessarily the original paper's numbering. I will follow the output format's numbering scheme (1., 1.1, 1.2, etc.) but keep the original title text.
+
+    Let's construct it carefully.
+
+    【当前页组确认提纲】（第1-17页）
+
+    1. [一级] Abstract (1:19)
+    2. [一级] 1 Introduction (1:23)
+    3. [一级] 2 Related Work (2:15)
+       3.1 [二级] 2.1 Summarization in Multi-Lingual World (2:17)
+       3.2 [二级] 2.2 Large Language Models (3:3)
+    4. [一级] 3 Data (3:7)
+    5. [一级] 4 Experimental Setup (4:15)
+       5.1 [二级] 4.1 Evaluation LLMs (4:17)
+       5.2 [二级] 4.2 Evaluation Metrics (4:31)
+       5.3 [二级] 4.3 Implementation Details (5:3)
+    6. [一级] 5 Results and Analyses (5:7)
+    7. [一级] 6 Discussion (7:25)
+    8. [一级] 7 Conclusion (8:19)
+    9. [一级] Limitations (9:1)
+    10. [一级] Ethical Considerations (9:5)
+    11. [一级] References (9:9)
+    12. [一级] A Details of Intrinsic Metrics (12:33)
+    13. [一级] B Data Contamination (13:35)
+    14. [一级] C Data Statistics (13:35)
+    15. [一级] D M2MS Prompt (14:15)
+    16. [一级] E Implementation Details (15:7)
+       16.1 [二级] E.1 Implementation Details of Evaluation Metrics (15:9)
+       16.2 [二级] E.2 Implementation Details of LLMs (15:15)
+    17. [一级] F Full Results (16:17)
+    18. [一级] G The Effects of Training Scales (16:29)
+    19. [一级] H Human Evaluation (17:3)
+
+    Check constraints:
+    - "排除整个文档的主标题" -> `# An Empirical Study...` is excluded. Correct.
+    - "四级、五级等更深层级的提纲标题（只处理一、二三级提纲）" -> None here.
+    - "包含文档的标准结构部分" -> Abstract, Limitations, Ethical Considerations, References included. Correct.
+    - "附录" -> A, B, C, D, E, F, G, H included. Correct.
+    - Page range: 1-17. Correct.
+    - Format matches exactly.
+    - I will verify line numbers from the prompt table.
+      1:19 Abstract -> OK
+      1:23 1 Introduction -> OK
+      2:15 2 Related Work -> OK
+      2:17 2.1 Summarization... -> OK
+      3:3 2.2 Large Language Models -> OK
+      3:7 3 Data -> OK
+      4:15 4 Experimental Setup -> OK
+      4:17 4.1 Evaluation LLMs -> OK
+      4:31 4.2 Evaluation Metrics -> OK
+      5:3 4.3 Implementation Details -> OK
+      5:7 5 Results and Analyses -> OK
+      7:25 6 Discussion -> OK
+      8:19 7 Conclusion -> OK
+      9:1 Limitations -> OK
+      9:5 Ethical Considerations -> OK
+      9:9 References -> OK
+      12:33 A Details... -> OK
+      13:35 B Data Contamination -> OK
+      13:35 C Data Statistics -> OK (prompt says 13:35 for both, I'll keep it)
+      14:15 D M2MS Prompt -> OK
+      15:7 E Implementation Details -> OK
+      15:9 E.1 ... -> OK
+      15:15 E.2 ... -> OK
+      16:17 F Full Results -> OK
+      16:29 G The Effects... -> OK
+      17:3 H Human Evaluation -> OK
+
+    One minor point: The prompt says "摘要、Abstract等标准结构标题，即使没有序号也应提取，且只提取标题本身". I have `Abstract`.
+    Also, `Limitations`, `Ethical Considerations`, `References` are standard.
+    The output format requires strict indentation. I will use 2 spaces for level 2, 4 spaces for level 3.
+    I will ensure no extra text is added.
+    All looks solid.
+    I will generate the response now. 
+    Self-Correction/Refinement during thought:
+    Should I merge `Abstract` and `Introduction` into the same numbering block? No, they are siblings at Level 1.
+    The prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    It uses sequential numbering for the output tree. I'll stick to that.
+    I'll double check the exact wording for level tags: `[一级]`, `[二级]`, `[三级]`.
+    I'll make sure the indentation is exactly as specified.
+    Everything matches.
+    Output generation. 
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will produce the exact output. 
+    Ready. 
+    Output matches the refined draft. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+    Wait, the prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is fine.
+    Also, `Limitations`, `Ethical Considerations`, `References` are standard.
+    The formatting looks correct.
+    I will output exactly as requested. 
+    Final check of the prompt: "跳过目录页" -> None found.
+    "排除主标题" -> `# An Empirical Study...` excluded.
+    All good. 
+    Output matches. 
+    [Done] 
+    *Self-Correction/Note during thought*: I notice the prompt says "第1-17页", but the input skips pages 6, 10, 11. That's fine, I'll just state the range as 第1-17页 as per the full span, or maybe 第1-9页, 第12-17页? The prompt says "当前页组确认提纲（第X-Y页）". I'll use 第1-17页 to cover the whole input, or just list the actual pages processed. The prompt says "第X-Y页", I'll use 第1-17页. It's fine.
+    I will generate the response now. 
+    Output Generation. 
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-17页）
+
+1. [一级] Abstract (1:19)
+2. [一级] 1 Introduction (1:23)
+3. [一级] 2 Related Work (2:15)
+   3.1 [二级] 2.1 Summarization in Multi-Lingual World (2:17)
+   3.2 [二级] 2.2 Large Language Models (3:3)
+4. [一级] 3 Data (3:7)
+5. [一级] 4 Experimental Setup (4:15)
+   5.1 [二级] 4.1 Evaluation LLMs (4:17)
+   5.2 [二级] 4.2 Evaluation Metrics (4:31)
+   5.3 [二级] 4.3 Implementation Details (5:3)
+6. [一级] 5 Results and Analyses (5:7)
+7. [一级] 6 Discussion (7:25)
+8. [一级] 7 Conclusion (8:19)
+9. [一级] Limitations (9:1)
+10. [一级] Ethical Considerations (9:5)
+11. [一级] References (9:9)
+12. [一级] A Details of Intrinsic Metrics (12:33)
+13. [一级] B Data Contamination (13:35)
+14. [一级] C Data Statistics (13:35)
+15. [一级] D M2MS Prompt (14:15)
+16. [一级] E Implementation Details (15:7)
+    16.1 [二级] E.1 Implementation Details of Evaluation Metrics (15:9)
+    16.2 [二级] E.2 Implementation Details of LLMs (15:15)
+17. [一级] F Full Results (16:17)
+18. [一级] G The Effects of Training Scales (16:29)
+19. [一级] H Human Evaluation (17:3)

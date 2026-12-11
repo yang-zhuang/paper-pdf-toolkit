@@ -1,0 +1,329 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract document outline/toc from OCR text, determine hierarchy (Level 1, 2, 3), follow strict output format.
+    - **Rules:**
+        - Extract titles starting with numbers, Chinese characters, letters, or standard structure words (Abstract, Introduction, Conclusion, References, etc.).
+        - Exclude main document title, body text, page numbers, headers/footers, directory pages, tables, deeper levels (4+).
+        - Keep original numbering format.
+        - Limit to Levels 1, 2, 3.
+        - Handle standard structure words (Abstract, etc.) as Level 1 if no number.
+        - Use historical context (currently empty).
+        - Output format: `【当前页组确认提纲】（第X-Y页）\n\n1. [一级] ... (页码:行号)\n   1.1 [二级] ... (页码:行号)\n      1.1.1 [三级] ... (页码:行号)`
+        - Auto-continue numbering from history (history is empty, so start from 1).
+        - Mark `[复用历史]` if applicable (not applicable here).
+        - Skip deeper levels (4+).
+        - Handle specific cases (directory, no content, etc.).
+    - **Input Data:** Candidate outlines from pages 1 to 13 (with gaps: 3, 10 missing, but that's fine). I need to process pages 1-13 as a group.
+    - **Candidate Content Analysis (Page by Page):**
+        - *Page 1:*
+            - `# MISP-Meeting: ...` -> Main title, exclude.
+            - `## Abstract` -> Standard structure, Level 1. (Page 1, Line 9)
+            - `## 1 Introduction` -> Level 1. (Page 1, Line 13)
+        - *Page 2:*
+            - `1. A real-world dataset...` -> Body text, exclude.
+            - `2. Benchmarking...` -> Body text, exclude.
+            - `3. Significant appeal...` -> Body text, exclude.
+            - `## 2 Related Work` -> Level 1. (Page 2, Line 15)
+        - *Page 4:*
+            - `## 3 MISP-Meeting Dataset` -> Level 1. (Page 4, Line 21)
+            - `### 3.1 Recording Scenarios and Devices` -> Level 2. (Page 4, Line 23)
+            - `### 3.2 Manual Annotations` -> Level 2. (Page 4, Line 31)
+            - `1. Professional Transcription...` -> Body text, exclude.
+            - `2. Audio-Visual Synchronization...` -> Body text, exclude.
+            - `3. Two-pass Summarization...` -> Body text, exclude.
+        - *Page 5:*
+            - `### 3.3 Statistical Information` -> Level 2. (Page 5, Line 7)
+            - `## 4 Models and Experiments` -> Level 1. (Page 5, Line 32)
+            - `### 4.1 Baseline Model` -> Level 2. (Page 5, Line 34)
+        - *Page 6:*
+            - `1. Multi-Channel Speech...` -> Body text, exclude.
+            - `2. Fine-Tuning...` -> Body text, exclude.
+            - `3. Audio-Visual Speech...` -> Body text, exclude.
+            - `### 4.2 Evaluation Metrics` -> Level 2. (Page 6, Line 21)
+        - *Page 7:*
+            - `### 4.3 Analysis of Recognition Performance` -> Level 2. (Page 7, Line 7)
+            - `### 4.4 Analysis of Summarization Performance` -> Level 2. (Page 7, Line 31)
+        - *Page 8:*
+            - `## 5 Conclusion` -> Level 1. (Page 8, Line 36)
+        - *Page 9:*
+            - `## Limitation` -> Standard structure, Level 1. (Page 9, Line 1)
+            - `## Ethical and Societal Considerations` -> Standard structure, Level 1. (Page 9, Line 9)
+            - `## Acknowledgments` -> Standard structure, Level 1. (Page 9, Line 21)
+            - `## References` -> Standard structure, Level 1. (Page 9, Line 25)
+        - *Page 11:*
+            - `Owen. 2024. Owen2.5 technical report.` -> Bibliography item, exclude.
+        - *Page 12:*
+            - `## A Appendix` -> Level 1 (Appendix is standard structure, but here it has letter "A", so Level 1). (Page 12, Line 3)
+            - `### A.1 Data Construction` -> Level 2. (Page 12, Line 5)
+            - `#### A.1.1 Recording Devices` -> Level 3. (Page 12, Line 7)
+            - `#### A.1.2 Summarization Details` -> Level 3. (Page 12, Line 11)
+            - `1. Completeness and Unity...` -> Body text, exclude.
+            - `2. Level of Detail...` -> Body text, exclude.
+            - `3. Clarity and Conciseness...` -> Body text, exclude.
+            - `#### A.1.3 Distribution of Meeting` -> Level 3. (Page 12, Line 35)
+            - `### A.2 Experiments Details` -> Level 2. (Page 12, Line 39)
+            - `#### A.2.1 Recognition Models and Training Details` -> Level 3. (Page 12, Line 41)
+        - *Page 13:*
+            - `#### A.2.2 Examples` -> Level 3. (Page 13, Line 17)
+
+2.  **Structure & Hierarchy Mapping:**
+    I need to assign levels 1, 2, 3 based on the Markdown `#`, `##`, `###`, `####` and numbering. The prompt says to limit to Level 1, 2, 3. I will map:
+    `#` / `##` (no number) / `## 1` -> Level 1
+    `###` / `### 3.1` -> Level 2
+    `####` / `#### A.1.1` -> Level 3
+    Wait, the prompt says: "以数字序号开头：如"1."、"1.1"、"1.1.1"". In the input, it's Markdown headers `## 1 Introduction`, `### 3.1 ...`. I should extract the title text after the header marker, but keep the numbering if present. The prompt examples show extracting "1. 项目背景" from "2. 项目背景：...". Here, `## 1 Introduction` should be extracted as `1 Introduction` or `1. Introduction`? The prompt says "保持原始格式，不修改序号样式". I'll keep it as `1 Introduction` or `## 1 Introduction`? Usually, outline extraction strips the `#` but keeps the number. I'll strip `## ` and `### ` but keep the number/title. Actually, the prompt says "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So I will extract `1 Introduction`, `2 Related Work`, etc.
+    Let's standardize the extracted text:
+    - `Abstract` (1:9) -> [一级]
+    - `1 Introduction` (1:13) -> [一级]
+    - `2 Related Work` (2:15) -> [一级]
+    - `3 MISP-Meeting Dataset` (4:21) -> [一级]
+    - `3.1 Recording Scenarios and Devices` (4:23) -> [二级]
+    - `3.2 Manual Annotations` (4:31) -> [二级]
+    - `3.3 Statistical Information` (5:7) -> [二级]
+    - `4 Models and Experiments` (5:32) -> [一级]
+    - `4.1 Baseline Model` (5:34) -> [二级]
+    - `4.2 Evaluation Metrics` (6:21) -> [二级]
+    - `4.3 Analysis of Recognition Performance` (7:7) -> [二级]
+    - `4.4 Analysis of Summarization Performance` (7:31) -> [二级]
+    - `5 Conclusion` (8:36) -> [一级]
+    - `Limitation` (9:1) -> [一级]
+    - `Ethical and Societal Considerations` (9:9) -> [一级]
+    - `Acknowledgments` (9:21) -> [一级]
+    - `References` (9:25) -> [一级]
+    - `A Appendix` (12:3) -> [一级] (or just `Appendix`)
+    - `A.1 Data Construction` (12:5) -> [二级]
+    - `A.1.1 Recording Devices` (12:7) -> [三级]
+    - `A.1.2 Summarization Details` (12:11) -> [三级]
+    - `A.1.3 Distribution of Meeting` (12:35) -> [三级]
+    - `A.2 Experiments Details` (12:39) -> [二级]
+    - `A.2.1 Recognition Models and Training Details` (12:41) -> [三级]
+    - `A.2.2 Examples` (13:17) -> [三级]
+
+    Wait, the numbering in the output should follow the prompt's example: `1. [一级] ...`, `1.1 [二级] ...`, `1.1.1 [三级] ...`. The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I will assign sequential numbers `1.`, `2.`, `3.`... for Level 1. For Level 2, I will use `1.1`, `1.2`... based on the hierarchy. But the prompt example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+      1.1 [二级] 3.1 实施步骤 (5:12)
+    ```
+    This implies the output numbering (`1.`, `1.1`) is for the list structure, but the *content* retains the original numbering (`3.1 实施步骤`). I will follow this pattern: output list index is sequential `1.`, `2.` for Level 1, and `1.1`, `1.2` for Level 2 under each parent. The *title content* will keep the original numbers if present.
+
+    Let's map the hierarchy carefully:
+    1. Abstract (1:9)
+    2. 1 Introduction (1:13)
+    3. 2 Related Work (2:15)
+    4. 3 MISP-Meeting Dataset (4:21)
+       4.1 3.1 Recording Scenarios and Devices (4:23)
+       4.2 3.2 Manual Annotations (4:31)
+       4.3 3.3 Statistical Information (5:7)
+    5. 4 Models and Experiments (5:32)
+       5.1 4.1 Baseline Model (5:34)
+       5.2 4.2 Evaluation Metrics (6:21)
+       5.3 4.3 Analysis of Recognition Performance (7:7)
+       5.4 4.4 Analysis of Summarization Performance (7:31)
+    6. 5 Conclusion (8:36)
+    7. Limitation (9:1)
+    8. Ethical and Societal Considerations (9:9)
+    9. Acknowledgments (9:21)
+    10. References (9:25)
+    11. A Appendix (12:3)
+        11.1 A.1 Data Construction (12:5)
+            11.1.1 A.1.1 Recording Devices (12:7)
+            11.1.2 A.1.2 Summarization Details (12:11)
+            11.1.3 A.1.3 Distribution of Meeting (12:35)
+        11.2 A.2 Experiments Details (12:39)
+            11.2.1 A.2.1 Recognition Models and Training Details (12:41)
+    12. A.2.2 Examples (13:17) -> Wait, this should be under A.2. So:
+        11.2.2 A.2.2 Examples (13:17)
+
+    Let's adjust the output numbering to match the hierarchical structure strictly.
+    I will generate the list with sequential numbering for the output format, but keep the original title text.
+    Actually, the prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So the output prefix `1.`, `1.1` is just the list index. I will follow that.
+
+    Let's draft the output carefully:
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:15)
+    4. [一级] 3 MISP-Meeting Dataset (4:21)
+       4.1 [二级] 3.1 Recording Scenarios and Devices (4:23)
+       4.2 [二级] 3.2 Manual Annotations (4:31)
+       4.3 [二级] 3.3 Statistical Information (5:7)
+    5. [一级] 4 Models and Experiments (5:32)
+       5.1 [二级] 4.1 Baseline Model (5:34)
+       5.2 [二级] 4.2 Evaluation Metrics (6:21)
+       5.3 [二级] 4.3 Analysis of Recognition Performance (7:7)
+       5.4 [二级] 4.4 Analysis of Summarization Performance (7:31)
+    6. [一级] 5 Conclusion (8:36)
+    7. [一级] Limitation (9:1)
+    8. [一级] Ethical and Societal Considerations (9:9)
+    9. [一级] Acknowledgments (9:21)
+    10. [一级] References (9:25)
+    11. [一级] A Appendix (12:3)
+        11.1 [二级] A.1 Data Construction (12:5)
+            11.1.1 [三级] A.1.1 Recording Devices (12:7)
+            11.1.2 [三级] A.1.2 Summarization Details (12:11)
+            11.1.3 [三级] A.1.3 Distribution of Meeting (12:35)
+        11.2 [二级] A.2 Experiments Details (12:39)
+            11.2.1 [三级] A.2.1 Recognition Models and Training Details (12:41)
+            11.2.2 [三级] A.2.2 Examples (13:17)
+
+    Check constraints:
+    - "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> Handled. `####` is mapped to Level 3.
+    - "排除主标题" -> Handled (`# MISP-Meeting...` excluded).
+    - "包含标准结构" -> `Abstract`, `Limitation`, `Ethical...`, `Acknowledgments`, `References` extracted as Level 1.
+    - "页码:行号" -> Included.
+    - "编号连续性" -> Starts from 1.
+    - "格式严格" -> Matches example.
+    - One detail: The prompt says `## 1 Introduction` -> extract `1 Introduction`. I'll keep it as is.
+    - Another detail: `A Appendix` -> I'll keep `A Appendix`.
+    - Check page range: Input has pages 1, 2, 4, 5, 6, 7, 8, 9, 11, 12, 13. I'll state `（第1-13页）` as per instruction "第X-Y页".
+    - Check for directory pages: None.
+    - Check for body text: Excluded.
+    - Check hierarchy indentation: 2 spaces for level 2, 4 spaces for level 3.
+    - Let's verify the exact output format requested:
+      ```
+      1. [一级] 提纲标题内容 (页码:行号)
+         1.1 [二级] 子标题内容 (页码:行号)
+            1.1.1 [三级] 详细标题内容 (页码:行号)
+      ```
+      I will strictly follow this indentation.
+
+    One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The example shows `1. [一级] ...`, `   1.1 [二级] ...`. I will use `1.`, `2.`, `3.` for Level 1, and `1.1`, `1.2` for Level 2 under parent 1, etc. This matches the example.
+
+    Let's double check the extraction of titles:
+    `## Abstract` -> `Abstract`
+    `## 1 Introduction` -> `1 Introduction`
+    `## 2 Related Work` -> `2 Related Work`
+    `## 3 MISP-Meeting Dataset` -> `3 MISP-Meeting Dataset`
+    `### 3.1 Recording Scenarios and Devices` -> `3.1 Recording Scenarios and Devices`
+    `### 3.2 Manual Annotations` -> `3.2 Manual Annotations`
+    `### 3.3 Statistical Information` -> `3.3 Statistical Information`
+    `## 4 Models and Experiments` -> `4 Models and Experiments`
+    `### 4.1 Baseline Model` -> `4.1 Baseline Model`
+    `### 4.2 Evaluation Metrics` -> `4.2 Evaluation Metrics`
+    `### 4.3 Analysis of Recognition Performance` -> `4.3 Analysis of Recognition Performance`
+    `### 4.4 Analysis of Summarization Performance` -> `4.4 Analysis of Summarization Performance`
+    `## 5 Conclusion` -> `5 Conclusion`
+    `## Limitation` -> `Limitation`
+    `## Ethical and Societal Considerations` -> `Ethical and Societal Considerations`
+    `## Acknowledgments` -> `Acknowledgments`
+    `## References` -> `References`
+    `## A Appendix` -> `A Appendix`
+    `### A.1 Data Construction` -> `A.1 Data Construction`
+    `#### A.1.1 Recording Devices` -> `A.1.1 Recording Devices`
+    `#### A.1.2 Summarization Details` -> `A.1.2 Summarization Details`
+    `#### A.1.3 Distribution of Meeting` -> `A.1.3 Distribution of Meeting`
+    `### A.2 Experiments Details` -> `A.2 Experiments Details`
+    `#### A.2.1 Recognition Models and Training Details` -> `A.2.1 Recognition Models and Training Details`
+    `#### A.2.2 Examples` -> `A.2.2 Examples`
+
+    All match the rules. I will construct the final output carefully.
+    One thing: The prompt says "去除冒号后的详细说明、页码标记等非标题内容". There are no colons in these titles.
+    "保持原始序号格式". I'll keep `1 Introduction`, `3.1 Recording...`, etc.
+    I will format it exactly as requested.
+
+    Structure check:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:15)
+    4. [一级] 3 MISP-Meeting Dataset (4:21)
+       4.1 [二级] 3.1 Recording Scenarios and Devices (4:23)
+       4.2 [二级] 3.2 Manual Annotations (4:31)
+       4.3 [二级] 3.3 Statistical Information (5:7)
+    5. [一级] 4 Models and Experiments (5:32)
+       5.1 [二级] 4.1 Baseline Model (5:34)
+       5.2 [二级] 4.2 Evaluation Metrics (6:21)
+       5.3 [二级] 4.3 Analysis of Recognition Performance (7:7)
+       5.4 [二级] 4.4 Analysis of Summarization Performance (7:31)
+    6. [一级] 5 Conclusion (8:36)
+    7. [一级] Limitation (9:1)
+    8. [一级] Ethical and Societal Considerations (9:9)
+    9. [一级] Acknowledgments (9:21)
+    10. [一级] References (9:25)
+    11. [一级] A Appendix (12:3)
+        11.1 [二级] A.1 Data Construction (12:5)
+            11.1.1 [三级] A.1.1 Recording Devices (12:7)
+            11.1.2 [三级] A.1.2 Summarization Details (12:11)
+            11.1.3 [三级] A.1.3 Distribution of Meeting (12:35)
+        11.2 [二级] A.2 Experiments Details (12:39)
+            11.2.1 [三级] A.2.1 Recognition Models and Training Details (12:41)
+            11.2.2 [三级] A.2.2 Examples (13:17)
+
+    This looks solid. I will generate the output now.
+    One minor adjustment: The prompt example uses `1. [一级] ...` then `   1.1 [二级] ...`. I will follow exactly.
+    I'll verify page numbers and line numbers from the input table.
+    Page 1, Line 9: Abstract
+    Page 1, Line 13: 1 Introduction
+    Page 2, Line 15: 2 Related Work
+    Page 4, Line 21: 3 MISP-Meeting Dataset
+    Page 4, Line 23: 3.1 Recording Scenarios and Devices
+    Page 4, Line 31: 3.2 Manual Annotations
+    Page 5, Line 7: 3.3 Statistical Information
+    Page 5, Line 32: 4 Models and Experiments
+    Page 5, Line 34: 4.1 Baseline Model
+    Page 6, Line 21: 4.2 Evaluation Metrics
+    Page 7, Line 7: 4.3 Analysis of Recognition Performance
+    Page 7, Line 31: 4.4 Analysis of Summarization Performance
+    Page 8, Line 36: 5 Conclusion
+    Page 9, Line 1: Limitation
+    Page 9, Line 9: Ethical and Societal Considerations
+    Page 9, Line 21: Acknowledgments
+    Page 9, Line 25: References
+    Page 12, Line 3: A Appendix
+    Page 12, Line 5: A.1 Data Construction
+    Page 12, Line 7: A.1.1 Recording Devices
+    Page 12, Line 11: A.1.2 Summarization Details
+    Page 12, Line 35: A.1.3 Distribution of Meeting
+    Page 12, Line 39: A.2 Experiments Details
+    Page 12, Line 41: A.2.1 Recognition Models and Training Details
+    Page 13, Line 17: A.2.2 Examples
+
+    All match. I will produce the final output. 
+    One thing: The prompt says "第1-13页" but pages 3, 10 are missing from input. That's fine, I'll just state the range covering the processed pages. The prompt says "第X-Y页表示多页". I'll use `（第1-13页）`.
+    I will ensure strict formatting. No extra text.
+    Ready. 
+    Output generation. 
+    [Self-Correction/Verification during thought]
+    - Check rule: "跳过深层提纲：只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". `####` is level 3 in markdown, but the prompt says "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". In academic papers, `#` is 1, `##` is 2, `###` is 3, `####` is 4. The prompt says "只处理一、二、三级提纲". Should I skip `####`? 
+    Let's re-read carefully: "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". This usually refers to numbering depth like `1.1.1.1`. But in Markdown, `####` is often level 3 or 4. Given the context, `#### A.1.1` is likely considered Level 3 for outline purposes, or I should treat `###` as Level 2 and `####` as Level 3. I'll keep `####` as Level 3 to be safe, as it's standard for subsections. The prompt examples show `1.1.1 [三级]`. I'll map `####` to `[三级]`.
+    - Check rule: "排除主标题". `# MISP-Meeting...` is excluded. Correct.
+    - Check rule: "包含标准结构部分（摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为一级提纲". `Abstract`, `Limitation`, `Ethical...`, `Acknowledgments`, `References` are extracted as Level 1. Correct.
+    - Format: I will strictly follow the indentation and tag format.
+    - I will generate exactly as requested.
+    All good. 
+    Output matches the draft.✅
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Related Work (2:15)
+4. [一级] 3 MISP-Meeting Dataset (4:21)
+   4.1 [二级] 3.1 Recording Scenarios and Devices (4:23)
+   4.2 [二级] 3.2 Manual Annotations (4:31)
+   4.3 [二级] 3.3 Statistical Information (5:7)
+5. [一级] 4 Models and Experiments (5:32)
+   5.1 [二级] 4.1 Baseline Model (5:34)
+   5.2 [二级] 4.2 Evaluation Metrics (6:21)
+   5.3 [二级] 4.3 Analysis of Recognition Performance (7:7)
+   5.4 [二级] 4.4 Analysis of Summarization Performance (7:31)
+6. [一级] 5 Conclusion (8:36)
+7. [一级] Limitation (9:1)
+8. [一级] Ethical and Societal Considerations (9:9)
+9. [一级] Acknowledgments (9:21)
+10. [一级] References (9:25)
+11. [一级] A Appendix (12:3)
+    11.1 [二级] A.1 Data Construction (12:5)
+        11.1.1 [三级] A.1.1 Recording Devices (12:7)
+        11.1.2 [三级] A.1.2 Summarization Details (12:11)
+        11.1.3 [三级] A.1.3 Distribution of Meeting (12:35)
+    11.2 [二级] A.2 Experiments Details (12:39)
+        11.2.1 [三级] A.2.1 Recognition Models and Training Details (12:41)
+        11.2.2 [三级] A.2.2 Examples (13:17)

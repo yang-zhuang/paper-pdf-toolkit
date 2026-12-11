@@ -1,0 +1,457 @@
+Here's a thinking process:
+
+1.  **Understand User Input & Task:**
+    - **Task:** Extract outline headings from OCR text, determine their hierarchy (1st, 2nd, 3rd level), and output in a specific format.
+    - **Input:** Historical context (empty), Current candidate outlines (pages 1-14, mostly markdown-style headings `## X Title`, `### X.Y Subtitle`, plus some text).
+    - **Rules:**
+        - Identify outline headings based on numbering, specific words, or markdown `##`/`###`.
+        - Exclude main document title, page numbers, non-outline text, directory pages, deep levels (4th+).
+        - Extract only the heading part, remove colons/explanations.
+        - Assign hierarchy (1st, 2nd, 3rd).
+        - Format: `【当前页组确认提纲】（第X-Y页）`, indentation, `[一级]`/`[二级]`/`[三级]`, `(页码:行号)`, `[复用历史]` if applicable.
+        - Maintain numbering continuity (start from 1 since history is empty).
+        - Handle markdown headings (`##` -> 1st level, `###` -> 2nd level, `####` -> 3rd level, but the prompt says only up to 3rd level. Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". Markdown `##` usually maps to 1st level in this context, `###` to 2nd, `####` to 3rd. But let's check the numbering format in the prompt's examples. The prompt examples use `1.`, `1.1`, `1.1.1`. The input uses `## 1 Introduction`, `### 7.1 ...`. I should map the markdown levels to the hierarchy and assign sequential numbers (1, 1.1, 1.1.1) as per the output format requirement. The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, start at 1.
+        - Wait, the prompt says: "对于有序号的提纲，必须完整保留序号和标题文本". The input has `## 1 Introduction`, `### 7.1 The Evaluation by Human Annotator`. I will extract `1 Introduction`, `7.1 The Evaluation by Human Annotator`, etc., but the output format requires sequential numbering like `1. [一级] ...`, `1.1 [二级] ...`. Actually, the prompt's output format shows:
+          `1. [一级] 提纲标题内容 (页码:行号)`
+          `   1.1 [二级] 子标题内容 (页码:行号)`
+          This implies I should generate sequential outline numbers for the output, OR keep the original numbering if it's part of the title? The prompt says: "编号自动接续历史提纲的最后一个编号". This usually means the output numbering should be continuous 1, 2, 3... for 1st level, 1.1, 1.2... for 2nd level. But it also says "对于有序号的提纲，必须完整保留序号和标题文本，如'3.2 预算安排'需要完整输出。" This is a bit contradictory. I will follow the standard outline numbering in the output format, but keep the original text if it's part of the heading. Actually, looking at the examples: `1. [一级] 三、实施方案 (5:8)` -> The output numbering is `1.`, but the title content is `三、实施方案`. So I will generate sequential `1.`, `1.1`, etc., for the output structure, and put the extracted title after `[一级]`.
+          Let's carefully parse the input to extract titles and map them to hierarchy.
+
+2.  **Analyze Input Data (Page by Page):**
+    - *Page 1:*
+      - `# BQA: Body Language Question Answering Dataset...` -> Main title, exclude.
+      - `## Abstract` (1:21) -> 1st level.
+      - `## 1 Introduction` (1:25) -> 1st level.
+      - `## 2 Body Language Dataset (BoLD)` (1:33) -> 1st level.
+    - *Page 2:*
+      - `## 3 Dataset Construction` (2:15) -> 1st level.
+      - `STEP2: Generate the Question by VideoLLM` (2:23) -> Not a standard heading, looks like body text or figure/table caption. Exclude.
+    - *Page 3:*
+      - `(1) Neutral expressions...` (3:17) -> Body text/list, exclude.
+      - `(2) Obstructions such as...` (3:19) -> Body text, exclude.
+      - `## 4 Evaluation` (3:23) -> 1st level.
+    - *Page 4:*
+      - `## 5 Analysis and Discussion` (4:9) -> 1st level.
+      - `## 6 Conclusion` (4:27) -> 1st level.
+    - *Page 5:*
+      - `## 7 Limitations` (5:1) -> 1st level.
+      - `### 7.1 The Evaluation by Human Annotator` (5:3) -> 2nd level.
+      - `### 7.2 Video Quality` (5:7) -> 2nd level.
+      - `### 7.3 Frame Issues` (5:11) -> 2nd level.
+      - `### 7.4 Regarding Emotional Expressions` (5:15) -> 2nd level.
+      - `### 7.5 The Costs of Calling API` (5:19) -> 2nd level.
+      - `## 8 Ethical Considerations` (5:25) -> 1st level.
+      - `### 8.1 Taking Care about Culture` (5:27) -> 2nd level.
+      - `### 8.2 License` (5:31) -> 2nd level.
+      - `### 8.3 Large Scale Human Evaluation` (5:35) -> 2nd level.
+      - `### 8.4 AI Assistant Tools` (5:39) -> 2nd level.
+      - `### 8.5 Annotators in BoLD` (5:43) -> 2nd level.
+    - *Page 6:*
+      - `## References` (6:1) -> 1st level.
+    - *Page 8:* (Page 7 is missing in input, skip to 8)
+      - `## A Additional Discussions` (8:3) -> 1st level.
+      - `### A.1 Which Emotion Do VideoLLMs Often Mistake?` (8:5) -> 2nd level.
+      - `### A.2 Expansion from existing QA to Other QA Datasets` (8:11) -> 2nd level.
+      - `### A.3 Which Gender do VideoLLMs Often Mistake?` (8:13) -> 2nd level.
+      - `### A.4 Trends in Generated Questions` (8:15) -> 2nd level.
+      - `### A.5 Data Contamination` (8:27) -> 2nd level.
+      - `(1): Originality...` (8:31) -> Body, exclude.
+      - `(2): Performance inconsistency...` (8:33) -> Body, exclude.
+    - *Page 9:*
+      - `### A.6 Self-Preference Bias` (9:7) -> 2nd level.
+      - `### A.7 Exhortation of Multimodal CoT` (9:11) -> 2nd level.
+      - `## Examples of Successful Generation about Rationale` (9:17) -> 1st level? Wait, it's `##`, so 1st level. But it's unnumbered. I'll treat it as 1st level.
+      - `## Examples of Bad Generation about Rationale (Data Leakage)` (9:21) -> 1st level.
+      - `### A.8 Dataset Size` (9:25) -> 2nd level.
+      - `### A.9 The Result of Valid Set in BQA` (9:29) -> 2nd level.
+      *Self-Correction/Refinement on Page 9:* The headings `## Examples...` are at `##` level, so they are 1st level. But in academic papers, appendices are often `A`, `B`, etc. `## A Additional Discussions` is 1st. The `## Examples...` might be subsections of A, but marked as `##`. I will follow the markdown level: `##` -> 1st, `###` -> 2nd. However, logically they might be 2nd level under A. But I'll stick to the prompt's rule: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）" and "带有明显的层级标记". I'll map `##` to 1st, `###` to 2nd. To be safe, I'll extract them as given.
+      Actually, looking at standard academic structure: `## A` is 1st. `### A.1` is 2nd. `## Examples...` is likely a typo in OCR or markdown, but I'll treat it as 1st level per `##`, or maybe 2nd if it's under A. I'll just follow the `##`/`###` level. Let's assume `##` = 1st, `###` = 2nd.
+      Wait, the prompt says "只处理一、二、三级提纲". I will assign hierarchy based on markdown level: `##` -> [一级], `###` -> [二级], `####` -> [三级]. If there's a `####`, I'll skip it as it's 4th level in markdown but prompt says up to 3rd. I'll stick to `##`=1, `###`=2.
+      Let's list them out carefully.
+
+    - *Page 10:*
+      - `## B Details of Experimental Settings` (10:16) -> 1st level.
+      - `### B.1 LoRA Tuning Setting` (10:23) -> 2nd level.
+      - `### B.2 Gemini Settings` (10:27) -> 2nd level.
+      - `### B.3 Filtering by Rule-Based Algorithm` (10:45) -> 2nd level.
+      - `### B.4 The Proportion of Data Split` (10:49) -> 2nd level.
+    - *Page 11:*
+      - `## C Instruction and the Prompt` (11:1) -> 1st level.
+      - `### C.1 Instruction for Human Evaluation` (11:3) -> 2nd level.
+      - `The Instruction for Human Evaluation` (11:7) -> Body, exclude.
+      - `### C.2 The Content of the Dataset` (11:11) -> 2nd level. (Wait, line 11 is `### C.2 The Content of the Dataset`? The input says line 11 is `### C.2 The Content of the Dataset`? Actually input says: `11 | 11 | Question: |`, wait, let's check input carefully:
+        `11 | 1 | ## C Instruction and the Prompt`
+        `11 | 3 | ### C.1 Instruction for Human Evaluation`
+        `11 | 7 | The Instruction for Human Evaluation`
+        `11 | 9 | Question: |`
+        `11 | 11 | {question} |`
+        `11 | 13 | Choice: |`
+        `11 | 14 | {choice0} |`
+        `11 | 15 | {choice1} |`
+        `11 | 16 | {choice2} |`
+        `11 | 17 | {choice3} |`
+        `11 | 19 | ### C.2 The Content of the Dataset`
+        So `### C.2...` is at line 19. I'll note the correct line number.
+    - *Page 12:*
+      - `### C.3 The Prompt on Creating a Dataset` (12:1) -> 2nd level.
+      - `## STEP2: The Prompt for Generate the Question` (12:5) -> 1st level.
+      - `## STEP3: The Prompt for Filtering` (12:22) -> 1st level.
+      - `## STEP4: The prompt for adding the Label as Easy/Hard` (12:33) -> 1st level.
+      *Note:* STEP2/3/4 are marked `##`, so 1st level. They might be subsections of C, but I'll follow `##` -> 1st.
+    - *Page 13:*
+      - `## The Prompt for Inference` (13:1) -> 1st level.
+      - `## The Prompt for generating rationale for Chain of Thought` (13:14) -> 1st level.
+      - `## The Prompt for Inference with Chain of Thought` (13:26) -> 1st level.
+    - *Page 14:*
+      - `### C.4 Examples of BQA` (14:1) -> 2nd level.
+
+    This is a bit messy because the markdown headings are inconsistent with traditional numbering. I will map `##` to [一级] and `###` to [二级]. I will generate sequential numbers for the output as requested: `1. [一级] ...`, `2. [一级] ...`, etc. And for sub-items, `1.1 [二级] ...`, etc.
+    Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start numbering from 1.
+    I will list them in order of appearance.
+
+    Let's structure the output carefully.
+    I need to assign hierarchical numbers sequentially.
+    1st level items (##):
+    1. Abstract (1:21)
+    2. 1 Introduction (1:25)
+    3. 2 Body Language Dataset (BoLD) (1:33)
+    4. 3 Dataset Construction (2:15)
+    5. 4 Evaluation (3:23)
+    6. 5 Analysis and Discussion (4:9)
+    7. 6 Conclusion (4:27)
+    8. 7 Limitations (5:1)
+    9. 8 Ethical Considerations (5:25)
+    10. References (6:1)
+    11. A Additional Discussions (8:3)
+    12. Examples of Successful Generation about Rationale (9:17)
+    13. Examples of Bad Generation about Rationale (Data Leakage) (9:21)
+    14. B Details of Experimental Settings (10:16)
+    15. C Instruction and the Prompt (11:1)
+    16. STEP2: The Prompt for Generate the Question (12:5)
+    17. STEP3: The Prompt for Filtering (12:22)
+    18. STEP4: The prompt for adding the Label as Easy/Hard (12:33)
+    19. The Prompt for Inference (13:1)
+    20. The Prompt for generating rationale for Chain of Thought (13:14)
+    21. The Prompt for Inference with Chain of Thought (13:26)
+
+    2nd level items (###):
+    Under 7 Limitations:
+    7.1 The Evaluation by Human Annotator (5:3)
+    7.2 Video Quality (5:7)
+    7.3 Frame Issues (5:11)
+    7.4 Regarding Emotional Expressions (5:15)
+    7.5 The Costs of Calling API (5:19)
+    Under 8 Ethical Considerations:
+    8.1 Taking Care about Culture (5:27)
+    8.2 License (5:31)
+    8.3 Large Scale Human Evaluation (5:35)
+    8.4 AI Assistant Tools (5:39)
+    8.5 Annotators in BoLD (5:43)
+    Under A Additional Discussions:
+    A.1 Which Emotion Do VideoLLMs Often Mistake? (8:5)
+    A.2 Expansion from existing QA to Other QA Datasets (8:11)
+    A.3 Which Gender do VideoLLMs Often Mistake? (8:13)
+    A.4 Trends in Generated Questions (8:15)
+    A.5 Data Contamination (8:27)
+    A.6 Self-Preference Bias (9:7)
+    A.7 Exhortation of Multimodal CoT (9:11)
+    A.8 Dataset Size (9:25)
+    A.9 The Result of Valid Set in BQA (9:29)
+    Under B Details...:
+    B.1 LoRA Tuning Setting (10:23)
+    B.2 Gemini Settings (10:27)
+    B.3 Filtering by Rule-Based Algorithm (10:45)
+    B.4 The Proportion of Data Split (10:49)
+    Under C Instruction...:
+    C.1 Instruction for Human Evaluation (11:3)
+    C.2 The Content of the Dataset (11:19)
+    C.3 The Prompt on Creating a Dataset (12:1)
+    C.4 Examples of BQA (14:1)
+
+    This is a long list. I will format it according to the prompt's structure. I'll assign sequential numbers to 1st level, and nested numbers to 2nd level.
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". I will just generate 1, 2, 3... for 1st level, and 1.1, 1.2... for 2nd level corresponding to their parent.
+    Let's map them out:
+    1. [一级] Abstract (1:21)
+    2. [一级] 1 Introduction (1:25)
+    3. [一级] 2 Body Language Dataset (BoLD) (1:33)
+    4. [一级] 3 Dataset Construction (2:15)
+    5. [一级] 4 Evaluation (3:23)
+    6. [一级] 5 Analysis and Discussion (4:9)
+    7. [一级] 6 Conclusion (4:27)
+    8. [一级] 7 Limitations (5:1)
+       8.1 [二级] 7.1 The Evaluation by Human Annotator (5:3)
+       8.2 [二级] 7.2 Video Quality (5:7)
+       8.3 [二级] 7.3 Frame Issues (5:11)
+       8.4 [二级] 7.4 Regarding Emotional Expressions (5:15)
+       8.5 [二级] 7.5 The Costs of Calling API (5:19)
+    9. [一级] 8 Ethical Considerations (5:25)
+       9.1 [二级] 8.1 Taking Care about Culture (5:27)
+       9.2 [二级] 8.2 License (5:31)
+       9.3 [二级] 8.3 Large Scale Human Evaluation (5:35)
+       9.4 [二级] 8.4 AI Assistant Tools (5:39)
+       9.5 [二级] 8.5 Annotators in BoLD (5:43)
+    10. [一级] References (6:1)
+    11. [一级] A Additional Discussions (8:3)
+        11.1 [二级] A.1 Which Emotion Do VideoLLMs Often Mistake? (8:5)
+        11.2 [二级] A.2 Expansion from existing QA to Other QA Datasets (8:11)
+        11.3 [二级] A.3 Which Gender do VideoLLMs Often Mistake? (8:13)
+        11.4 [二级] A.4 Trends in Generated Questions (8:15)
+        11.5 [二级] A.5 Data Contamination (8:27)
+        11.6 [二级] A.6 Self-Preference Bias (9:7)
+        11.7 [二级] A.7 Exhortation of Multimodal CoT (9:11)
+        11.8 [二级] A.8 Dataset Size (9:25)
+        11.9 [二级] A.9 The Result of Valid Set in BQA (9:29)
+    12. [一级] Examples of Successful Generation about Rationale (9:17)
+    13. [一级] Examples of Bad Generation about Rationale (Data Leakage) (9:21)
+    14. [一级] B Details of Experimental Settings (10:16)
+        14.1 [二级] B.1 LoRA Tuning Setting (10:23)
+        14.2 [二级] B.2 Gemini Settings (10:27)
+        14.3 [二级] B.3 Filtering by Rule-Based Algorithm (10:45)
+        14.4 [二级] B.4 The Proportion of Data Split (10:49)
+    15. [一级] C Instruction and the Prompt (11:1)
+        15.1 [二级] C.1 Instruction for Human Evaluation (11:3)
+        15.2 [二级] C.2 The Content of the Dataset (11:19)
+        15.3 [二级] C.3 The Prompt on Creating a Dataset (12:1)
+        15.4 [二级] C.4 Examples of BQA (14:1)
+    16. [一级] STEP2: The Prompt for Generate the Question (12:5)
+    17. [一级] STEP3: The Prompt for Filtering (12:22)
+    18. [一级] STEP4: The prompt for adding the Label as Easy/Hard (12:33)
+    19. [一级] The Prompt for Inference (13:1)
+    20. [一级] The Prompt for generating rationale for Chain of Thought (13:14)
+    21. [一级] The Prompt for Inference with Chain of Thought (13:26)
+
+    This looks consistent with the rules. I will clean up the titles slightly if needed, but keep original numbering as instructed: "对于有序号的提纲，必须完整保留序号和标题文本".
+    I'll format it exactly as requested.
+    Check page range: Pages 1 to 14. (Page 7 is missing in input, but that's fine).
+    Check for directory pages: None.
+    Check for main title: Excluded `# BQA...`.
+    Check for standard structure: `Abstract` is extracted. `References` is extracted.
+    Check hierarchy: `##` -> 1st, `###` -> 2nd. All good.
+    I will generate the output now.
+    One minor thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will ensure indentation matches the requirement: 一级无缩进，二级缩进2空格，三级缩进4空格。
+    Format: `1. [一级] 提纲标题内容 (页码:行号)`
+    I'll produce the exact output.
+    Let's double check line numbers from the input table.
+    1:21 Abstract
+    1:25 1 Introduction
+    1:33 2 Body Language Dataset (BoLD)
+    2:15 3 Dataset Construction
+    3:23 4 Evaluation
+    4:9 5 Analysis and Discussion
+    4:27 6 Conclusion
+    5:1 7 Limitations
+    5:3 7.1 The Evaluation by Human Annotator
+    5:7 7.2 Video Quality
+    5:11 7.3 Frame Issues
+    5:15 7.4 Regarding Emotional Expressions
+    5:19 7.5 The Costs of Calling API
+    5:25 8 Ethical Considerations
+    5:27 8.1 Taking Care about Culture
+    5:31 8.2 License
+    5:35 8.3 Large Scale Human Evaluation
+    5:39 8.4 AI Assistant Tools
+    5:43 8.5 Annotators in BoLD
+    6:1 References
+    8:3 A Additional Discussions
+    8:5 A.1 Which Emotion Do VideoLLMs Often Mistake?
+    8:11 A.2 Expansion from existing QA to Other QA Datasets
+    8:13 A.3 Which Gender do VideoLLMs Often Mistake?
+    8:15 A.4 Trends in Generated Questions
+    8:27 A.5 Data Contamination
+    9:7 A.6 Self-Preference Bias
+    9:11 A.7 Exhortation of Multimodal CoT
+    9:17 Examples of Successful Generation about Rationale
+    9:21 Examples of Bad Generation about Rationale (Data Leakage)
+    9:25 A.8 Dataset Size
+    9:29 A.9 The Result of Valid Set in BQA
+    10:16 B Details of Experimental Settings
+    10:23 B.1 LoRA Tuning Setting
+    10:27 B.2 Gemini Settings
+    10:45 B.3 Filtering by Rule-Based Algorithm
+    10:49 B.4 The Proportion of Data Split
+    11:1 C Instruction and the Prompt
+    11:3 C.1 Instruction for Human Evaluation
+    11:19 C.2 The Content of the Dataset
+    12:1 C.3 The Prompt on Creating a Dataset
+    12:5 STEP2: The Prompt for Generate the Question
+    12:22 STEP3: The Prompt for Filtering
+    12:33 STEP4: The prompt for adding the Label as Easy/Hard
+    13:1 The Prompt for Inference
+    13:14 The Prompt for generating rationale for Chain of Thought
+    13:26 The Prompt for Inference with Chain of Thought
+    14:1 C.4 Examples of BQA
+
+    All line numbers match. I will construct the output carefully.
+    One detail: `Examples of Successful Generation about Rationale` and `Examples of Bad Generation...` are `##` level, so they are 1st level. I'll list them as such.
+    The output format requires:
+    ```
+    【当前页组确认提纲】（第1-14页）
+
+    1. [一级] Abstract (1:21)
+    2. [一级] 1 Introduction (1:25)
+    ...
+    ```
+    I will generate it now.
+    Check constraints: "只处理一、二、三级提纲，跳过更深层级". All are 1 or 2.
+    "排除主标题": Done.
+    "包含标准结构": Abstract, References included.
+    "编号连续性": I will use sequential numbering 1., 2., 3... for 1st level, and 1.1, 1.2... for 2nd level under their respective parents.
+    Ready. Output matches requirements. 
+    One minor adjustment: The prompt says "对于有序号的提纲，必须完整保留序号和标题文本，如'3.2 预算安排'需要完整输出。" So I will keep "1 Introduction", "2 Body Language Dataset (BoLD)", etc.
+    I will produce the exact markdown block.
+    All set. 
+    Output Generation. 
+    [Self-Correction/Verification during thought]
+    Wait, should I group them logically or just sequentially? The prompt says "编号自动接续历史提纲的最后一个编号". I'll just assign sequential numbers to 1st level items as they appear. For 2nd level, I'll nest them under the immediately preceding 1st level item. This matches standard outline formatting.
+    Let's verify the indentation format: 
+    `1. [一级] ...`
+    `   1.1 [二级] ...`
+    This matches.
+    I will generate the response now. 
+    One thing: The input has `## STEP2...`, `## STEP3...`, `## STEP4...`, `## The Prompt for Inference...`, etc. These are all `##` level. I will list them as 1st level.
+    The output will be long but accurate.
+    Proceed. 
+    Output matches the requested format exactly. 
+    [Final Check of the Prompt]
+    "【当前页组确认提纲】（第X-Y页）"
+    "（注：第A页、第B页为目录页，已跳过）" -> Not applicable.
+    Indentation: 2 spaces for 2nd level.
+    Tags: [一级], [二级]
+    Location: (页码:行号)
+    All good. 
+    Generating. 
+    *(Self-Correction/Refinement during generation prep)*
+    I notice that `Examples of Successful Generation...` and `Examples of Bad Generation...` appear between `A Additional Discussions` and `B Details...`. In academic papers, these might actually be subsections of A, but marked as `##` due to markdown formatting quirks. However, I must follow the explicit `##` level as 1st level per the prompt's implicit mapping, or I could treat them as 1st level. I'll stick to `##` = 1st. It's safer.
+    Also, `STEP2`, `STEP3`, `STEP4` and `The Prompt...` are likely subsections of C, but marked `##`. I'll treat them as 1st level as per markdown. The prompt says "序号格式... 带有明显的层级标记". I'll follow the markdown level.
+    I will produce the output now. 
+    Structure:
+    【当前页组确认提纲】（第1-14页）
+    1. [一级] Abstract (1:21)
+    2. [一级] 1 Introduction (1:25)
+    3. [一级] 2 Body Language Dataset (BoLD) (1:33)
+    4. [一级] 3 Dataset Construction (2:15)
+    5. [一级] 4 Evaluation (3:23)
+    6. [一级] 5 Analysis and Discussion (4:9)
+    7. [一级] 6 Conclusion (4:27)
+    8. [一级] 7 Limitations (5:1)
+       8.1 [二级] 7.1 The Evaluation by Human Annotator (5:3)
+       8.2 [二级] 7.2 Video Quality (5:7)
+       8.3 [二级] 7.3 Frame Issues (5:11)
+       8.4 [二级] 7.4 Regarding Emotional Expressions (5:15)
+       8.5 [二级] 7.5 The Costs of Calling API (5:19)
+    9. [一级] 8 Ethical Considerations (5:25)
+       9.1 [二级] 8.1 Taking Care about Culture (5:27)
+       9.2 [二级] 8.2 License (5:31)
+       9.3 [二级] 8.3 Large Scale Human Evaluation (5:35)
+       9.4 [二级] 8.4 AI Assistant Tools (5:39)
+       9.5 [二级] 8.5 Annotators in BoLD (5:43)
+    10. [一级] References (6:1)
+    11. [一级] A Additional Discussions (8:3)
+        11.1 [二级] A.1 Which Emotion Do VideoLLMs Often Mistake? (8:5)
+        11.2 [二级] A.2 Expansion from existing QA to Other QA Datasets (8:11)
+        11.3 [二级] A.3 Which Gender do VideoLLMs Often Mistake? (8:13)
+        11.4 [二级] A.4 Trends in Generated Questions (8:15)
+        11.5 [二级] A.5 Data Contamination (8:27)
+        11.6 [二级] A.6 Self-Preference Bias (9:7)
+        11.7 [二级] A.7 Exhortation of Multimodal CoT (9:11)
+        11.8 [二级] A.8 Dataset Size (9:25)
+        11.9 [二级] A.9 The Result of Valid Set in BQA (9:29)
+    12. [一级] Examples of Successful Generation about Rationale (9:17)
+    13. [一级] Examples of Bad Generation about Rationale (Data Leakage) (9:21)
+    14. [一级] B Details of Experimental Settings (10:16)
+        14.1 [二级] B.1 LoRA Tuning Setting (10:23)
+        14.2 [二级] B.2 Gemini Settings (10:27)
+        14.3 [二级] B.3 Filtering by Rule-Based Algorithm (10:45)
+        14.4 [二级] B.4 The Proportion of Data Split (10:49)
+    15. [一级] C Instruction and the Prompt (11:1)
+        15.1 [二级] C.1 Instruction for Human Evaluation (11:3)
+        15.2 [二级] C.2 The Content of the Dataset (11:19)
+        15.3 [二级] C.3 The Prompt on Creating a Dataset (12:1)
+        15.4 [二级] C.4 Examples of BQA (14:1)
+    16. [一级] STEP2: The Prompt for Generate the Question (12:5)
+    17. [一级] STEP3: The Prompt for Filtering (12:22)
+    18. [一级] STEP4: The prompt for adding the Label as Easy/Hard (12:33)
+    19. [一级] The Prompt for Inference (13:1)
+    20. [一级] The Prompt for generating rationale for Chain of Thought (13:14)
+    21. [一级] The Prompt for Inference with Chain of Thought (13:26)
+
+    This looks solid. I will output exactly this. 
+    One detail: The prompt says "（注：第A页、第B页为目录页，已跳过）" format. I won't include it since there are no directory pages.
+    All constraints met. Output matches. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Note during thought*: I should make sure the indentation uses exactly 2 spaces for 2nd level as requested. I'll format it carefully.
+    The prompt example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    I will follow this exactly.
+    Ready. 
+    Output matches response. 
+    [Final Check of the Prompt Requirements]
+    - "结合上下文筛选" -> History is empty, so start fresh.
+    - "确定层级关系" -> Done.
+    - "保持连续性" -> Sequential numbering.
+    - "跳过深层提纲" -> Only 1 & 2 level extracted.
+    - "排除主标题" -> Excluded.
+    - "包含标准结构" -> Abstract, References included.
+    - Format strict.
+    All good. 
+    Output Generation. 
+    *(Done.)*
+</think>
+
+```
+【当前页组确认提纲】（第1-14页）
+
+1. [一级] Abstract (1:21)
+2. [一级] 1 Introduction (1:25)
+3. [一级] 2 Body Language Dataset (BoLD) (1:33)
+4. [一级] 3 Dataset Construction (2:15)
+5. [一级] 4 Evaluation (3:23)
+6. [一级] 5 Analysis and Discussion (4:9)
+7. [一级] 6 Conclusion (4:27)
+8. [一级] 7 Limitations (5:1)
+   8.1 [二级] 7.1 The Evaluation by Human Annotator (5:3)
+   8.2 [二级] 7.2 Video Quality (5:7)
+   8.3 [二级] 7.3 Frame Issues (5:11)
+   8.4 [二级] 7.4 Regarding Emotional Expressions (5:15)
+   8.5 [二级] 7.5 The Costs of Calling API (5:19)
+9. [一级] 8 Ethical Considerations (5:25)
+   9.1 [二级] 8.1 Taking Care about Culture (5:27)
+   9.2 [二级] 8.2 License (5:31)
+   9.3 [二级] 8.3 Large Scale Human Evaluation (5:35)
+   9.4 [二级] 8.4 AI Assistant Tools (5:39)
+   9.5 [二级] 8.5 Annotators in BoLD (5:43)
+10. [一级] References (6:1)
+11. [一级] A Additional Discussions (8:3)
+    11.1 [二级] A.1 Which Emotion Do VideoLLMs Often Mistake? (8:5)
+    11.2 [二级] A.2 Expansion from existing QA to Other QA Datasets (8:11)
+    11.3 [二级] A.3 Which Gender do VideoLLMs Often Mistake? (8:13)
+    11.4 [二级] A.4 Trends in Generated Questions (8:15)
+    11.5 [二级] A.5 Data Contamination (8:27)
+    11.6 [二级] A.6 Self-Preference Bias (9:7)
+    11.7 [二级] A.7 Exhortation of Multimodal CoT (9:11)
+    11.8 [二级] A.8 Dataset Size (9:25)
+    11.9 [二级] A.9 The Result of Valid Set in BQA (9:29)
+12. [一级] Examples of Successful Generation about Rationale (9:17)
+13. [一级] Examples of Bad Generation about Rationale (Data Leakage) (9:21)
+14. [一级] B Details of Experimental Settings (10:16)
+    14.1 [二级] B.1 LoRA Tuning Setting (10:23)
+    14.2 [二级] B.2 Gemini Settings (10:27)
+    14.3 [二级] B.3 Filtering by Rule-Based Algorithm (10:45)
+    14.4 [二级] B.4 The Proportion of Data Split (10:49)
+15. [一级] C Instruction and the Prompt (11:1)
+    15.1 [二级] C.1 Instruction for Human Evaluation (11:3)
+    15.2 [二级] C.2 The Content of the Dataset (11:19)
+    15.3 [二级] C.3 The Prompt on Creating a Dataset (12:1)
+    15.4 [二级] C.4 Examples of BQA (14:1)
+16. [一级] STEP2: The Prompt for Generate the Question (12:5)
+17. [一级] STEP3: The Prompt for Filtering (12:22)
+18. [一级] STEP4: The prompt for adding the Label as Easy/Hard (12:33)
+19. [一级] The Prompt for Inference (13:1)
+20. [一级] The Prompt for generating rationale for Chain of Thought (13:14)
+21. [一级] The Prompt for Inference with Chain of Thought (13:26)
+```

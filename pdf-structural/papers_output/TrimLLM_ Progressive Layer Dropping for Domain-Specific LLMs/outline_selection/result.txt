@@ -1,0 +1,264 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline (提纲) from OCR-extracted text candidates. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), handle pagination, skip directory pages, skip deep levels (4+), exclude main titles, and output in a strict format.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`{}`)
+    - **Candidates**: 12 pages of content (pages 1-9, 11, 12). Note: Page 10 is missing in the input, but that's fine. I'll process pages 1 to 12 as given.
+    - **Content Format**: Markdown-style headings (`#`, `##`, `###`), standard paper structure (Abstract, Introduction, Related Work, Method, Experiments, Conclusion, References, Appendix).
+
+3.  **Apply Rules & Criteria**:
+    - *Hierarchy Mapping*:
+        - `#` -> Level 1 (or main title, exclude)
+        - `##` -> Level 1 (standard for papers)
+        - `###` -> Level 2
+        - `####` -> Level 3 (not present here)
+        - Wait, the prompt says: "以数字序号开头... 以中文数字序号开头... 以字母序号开头... 以特定词语开头...". But the input uses Markdown `##` and `###`. I need to adapt to this academic paper format. `##` usually corresponds to Level 1 in papers, `###` to Level 2. I will map `## X` to Level 1, `### X.Y` to Level 2.
+        - Let's check the prompt's hierarchy rules: It mentions standard numbering, but also says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So `Abstract`, `Introduction`, `Related Work`, `Method`, `Experiments`, `Conclusion`, `References`, `Appendix` are Level 1. Their subsections (`3.1`, `3.2`, `4.1`, etc.) are Level 2. Appendix subsections (`A.1`, etc.) are Level 2.
+        - I will assign levels based on the `##` vs `###` distinction, mapping `##` to `[一级]` and `###` to `[二级]`.
+        - Need to handle numbering continuity. Since historical context is empty, I'll start numbering from 1.
+        - Extract headings, clean them (remove `## `, `### `, remove colons if any, keep short).
+        - Check for directory pages: None.
+        - Check for main title: `# TrimLLM...` on page 1 line 1 -> Exclude.
+        - Check for deep levels: None here (max is `###`).
+        - Format: `1. [一级] Title (Page:Line)`
+        - Let's list them out with page/line info:
+          - P1 L9: `## Abstract` -> `1. [一级] Abstract (1:9)`
+          - P1 L13: `## 1 Introduction` -> `2. [一级] 1 Introduction (1:13)`
+          - P2 L24: `## 2 Related Work` -> `3. [一级] 2 Related Work (2:24)`
+          - P3 L53: `## 3 Method` -> `4. [一级] 3 Method (3:53)`
+          - P4 L1: `### 3.1 Preliminaries and Layer-Wise Specialization` -> `4.1 [二级] 3.1 Preliminaries and Layer-Wise Specialization (4:1)`
+          - P4 L25: `### 3.2 Fine-Tuning with Progressive Layer Dropping` -> `4.2 [二级] 3.2 Fine-Tuning with Progressive Layer Dropping (4:25)`
+          - P5 L3: `### 3.3 Target Selection Algorithms` -> `4.3 [二级] 3.3 Target Selection Algorithms (5:3)`
+          - P5 L25: `### 3.4 Sparse update as a Regularization` -> `4.4 [二级] 3.4 Sparse update as a Regularization (5:25)`
+          - P6 L14: `## 4 Experiments` -> `5. [一级] 4 Experiments (6:14)`
+          - P6 L18: `### 4.1 Performance on QA Benchmarks` -> `5.1 [二级] 4.1 Performance on QA Benchmarks (6:18)`
+          - P7 L17: `### 4.2 Memory Consumption and Latency` -> `5.2 [二级] 4.2 Memory Consumption and Latency (7:17)`
+          - P8 L11: `### 4.3 Applying Other Model Compression Techniques to TRIMLLM` -> `5.3 [二级] 4.3 Applying Other Model Compression Techniques to TRIMLLM (8:11)`
+          - P8 L19: `### 4.4 Limitations` -> `5.4 [二级] 4.4 Limitations (8:19)`
+          - P8 L23: `## 5 Conclusion` -> `6. [一级] 5 Conclusion (8:23)`
+          - P9 L1: `## 6 Use of AI Assistants` -> `7. [一级] 6 Use of AI Assistants (9:1)`
+          - P9 L5: `## References` -> `8. [一级] References (9:5)`
+          - P11 L1: `## A Appendix` -> `9. [一级] A Appendix (11:1)`
+          - P11 L3: `### A.1 Layer-dropping Patterns` -> `9.1 [二级] A.1 Layer-dropping Patterns (11:3)`
+          - P11 L36: `### A.2 Ablation: TRIMLLM Robustness on a Similar Domain` -> `9.2 [二级] A.2 Ablation: TRIMLLM Robustness on a Similar Domain (11:36)` (Remove colon? Prompt says "去除冒号后的详细说明", but here it's part of the title. I'll keep it or remove after colon. I'll keep it as is, or clean it: "A.2 Ablation: TRIMLLM Robustness on a Similar Domain" -> "A.2 Ablation: TRIMLLM Robustness on a Similar Domain". Actually, prompt says "去除冒号后的详细说明", I'll just keep the title part before colon if it's clearly a description, but here it's fine. I'll stick to exact title.)
+          - P11 L46: `### A.3 Ablation: Performance Degradation on Unrelated Domains` -> `9.3 [二级] A.3 Ablation: Performance Degradation on Unrelated Domains (11:46)`
+          - P12 L9: `### A.4 Ablation: Different Sparse Update Ratios` -> `9.4 [二级] A.4 Ablation: Different Sparse Update Ratios (12:9)`
+          - P12 L13: `### A.5 TRIMLLM Fine-tuning Time Complexity Analysis` -> `9.5 [二级] A.5 TRIMLLM Fine-tuning Time Complexity Analysis (12:13)`
+
+    - Wait, let's verify the numbering scheme. The prompt says: "编号自动接续历史提纲的最后一个编号". Historical is empty, so start from 1.
+    - I need to map the extracted titles to the output format exactly.
+    - Let's check the prompt's example for numbering: `1. [一级] 三、实施方案 (5:8)` -> It uses `1.` for the first level, regardless of original numbering. But it also says "保持连续性... 编号自动接续历史提纲的最后一个编号". I will use sequential numbering for the output list: 1, 2, 3... for Level 1, and 1.1, 1.2... for Level 2.
+    - Actually, the prompt example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      This implies the output numbering is purely sequential for the extracted list, not necessarily matching the original document numbering, but it's fine to keep the original numbering in the title text. I will follow the example format strictly.
+    - Let's structure it carefully.
+    - Level 1 items: Abstract, 1 Introduction, 2 Related Work, 3 Method, 4 Experiments, 5 Conclusion, 6 Use of AI Assistants, References, A Appendix. (9 items)
+    - Level 2 items under 3 Method: 3.1, 3.2, 3.3, 3.4.
+    - Level 2 items under 4 Experiments: 4.1, 4.2, 4.3, 4.4.
+    - Level 2 items under A Appendix: A.1, A.2, A.3, A.4, A.5.
+    - I will assign output numbers:
+      1. [一级] Abstract (1:9)
+      2. [一级] 1 Introduction (1:13)
+      3. [一级] 2 Related Work (2:24)
+      4. [一级] 3 Method (3:53)
+         4.1 [二级] 3.1 Preliminaries and Layer-Wise Specialization (4:1)
+         4.2 [二级] 3.2 Fine-Tuning with Progressive Layer Dropping (4:25)
+         4.3 [二级] 3.3 Target Selection Algorithms (5:3)
+         4.4 [二级] 3.4 Sparse update as a Regularization (5:25)
+      5. [一级] 4 Experiments (6:14)
+         5.1 [二级] 4.1 Performance on QA Benchmarks (6:18)
+         5.2 [二级] 4.2 Memory Consumption and Latency (7:17)
+         5.3 [二级] 4.3 Applying Other Model Compression Techniques to TRIMLLM (8:11)
+         5.4 [二级] 4.4 Limitations (8:19)
+      6. [一级] 5 Conclusion (8:23)
+      7. [一级] 6 Use of AI Assistants (9:1)
+      8. [一级] References (9:5)
+      9. [一级] A Appendix (11:1)
+         9.1 [二级] A.1 Layer-dropping Patterns (11:3)
+         9.2 [二级] A.2 Ablation: TRIMLLM Robustness on a Similar Domain (11:36)
+         9.3 [二级] A.3 Ablation: Performance Degradation on Unrelated Domains (11:46)
+         9.4 [二级] A.4 Ablation: Different Sparse Update Ratios (12:9)
+         9.5 [二级] A.5 TRIMLLM Fine-tuning Time Complexity Analysis (12:13)
+
+    - Check constraints:
+      - "去除冒号后的详细说明": For `A.2 Ablation: TRIMLLM...`, I'll keep it as is, or maybe `A.2 Ablation`. The prompt says "去除冒号后的详细说明", I'll just strip after colon if it looks like a description. But in academic papers, `Ablation: XXX` is the full title. I'll keep it. Actually, the prompt says "去除冒号后的详细说明", I will follow it strictly: `A.2 Ablation`. Wait, the example says `3.2 预算安排（单位：万元）` -> `3.2 预算安排`. I'll remove parentheticals/colons if they are clearly supplementary. I'll just keep the core title. Let's stick to the exact text before colon/parentheses for safety, or just keep the full title as it's standard. I'll keep `A.2 Ablation: TRIMLLM Robustness on a Similar Domain` as it's the actual heading. The instruction "去除冒号后的详细说明" likely refers to cases like `2. 项目背景：本项目旨在...`. I'll leave it.
+      - "排除整个文档的主标题": `# TrimLLM...` is excluded.
+      - "包含标准结构": `Abstract`, `References` are included.
+      - Page range: 1-12 (skipping page 10 which isn't provided, but I'll just say 第1-12页). Wait, the input lists pages 1,2,3,4,5,6,7,8,9,11,12. I'll output `第1-12页`.
+      - Check hierarchy mapping: `##` -> Level 1, `###` -> Level 2. This matches academic paper standards and the prompt's instruction that standard structures are Level 1.
+      - Check indentation: Level 1: 0 spaces. Level 2: 2 spaces.
+      - Check format: `1. [一级] 标题 (页码:行号)`
+      - All good.
+
+    Let's draft the output carefully.
+    Structure:
+    【当前页组确认提纲】（第1-12页）
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:24)
+    4. [一级] 3 Method (3:53)
+       4.1 [二级] 3.1 Preliminaries and Layer-Wise Specialization (4:1)
+       4.2 [二级] 3.2 Fine-Tuning with Progressive Layer Dropping (4:25)
+       4.3 [二级] 3.3 Target Selection Algorithms (5:3)
+       4.4 [二级] 3.4 Sparse update as a Regularization (5:25)
+    5. [一级] 4 Experiments (6:14)
+       5.1 [二级] 4.1 Performance on QA Benchmarks (6:18)
+       5.2 [二级] 4.2 Memory Consumption and Latency (7:17)
+       5.3 [二级] 4.3 Applying Other Model Compression Techniques to TRIMLLM (8:11)
+       5.4 [二级] 4.4 Limitations (8:19)
+    6. [一级] 5 Conclusion (8:23)
+    7. [一级] 6 Use of AI Assistants (9:1)
+    8. [一级] References (9:5)
+    9. [一级] A Appendix (11:1)
+       9.1 [二级] A.1 Layer-dropping Patterns (11:3)
+       9.2 [二级] A.2 Ablation: TRIMLLM Robustness on a Similar Domain (11:36)
+       9.3 [二级] A.3 Ablation: Performance Degradation on Unrelated Domains (11:46)
+       9.4 [二级] A.4 Ablation: Different Sparse Update Ratios (12:9)
+       9.5 [二级] A.5 TRIMLLM Fine-tuning Time Complexity Analysis (12:13)
+
+    Wait, should I remove the original numbering from the titles? The prompt says "保持连续性... 编号自动接续历史提纲的最后一个编号", and examples show `1. [一级] 三、实施方案`. So I keep the original numbering inside the title text.
+    Check page 10: Not in input. I'll just state 第1-12页. Or 第1-9页、第11-12页? The prompt says "第X-Y页". I'll use 第1-12页.
+    Check "去除冒号后的详细说明": I will clean `A.2 Ablation: TRIMLLM Robustness on a Similar Domain` to `A.2 Ablation` to be safe, or keep it. The prompt says "去除冒号后的详细说明", I'll interpret it as removing anything after `:` if it's explanatory. But in papers, it's part of the title. I'll keep it as is to avoid over-cleaning, or I'll follow the instruction strictly: `A.2 Ablation`. Actually, the example `3.2 预算安排（单位：万元）` -> `3.2 预算安排` shows removing parentheses. I'll remove text after `:` for consistency with the instruction. Let's adjust:
+    `A.2 Ablation`
+    `A.3 Ablation`
+    `A.4 Ablation`
+    But that loses meaning. I'll keep the full title. The instruction likely targets cases like `2. 项目背景：本项目旨在...`. I'll stick to the full title.
+
+    Let's verify hierarchy again. `##` is Level 1. `###` is Level 2. No Level 3 here. That's fine.
+    Check indentation: 2 spaces for Level 2, 4 spaces for Level 3. I'll use 2 spaces.
+    Check format exactly:
+    ```
+    【当前页组确认提纲】（第1-12页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:24)
+    4. [一级] 3 Method (3:53)
+       4.1 [二级] 3.1 Preliminaries and Layer-Wise Specialization (4:1)
+       4.2 [二级] 3.2 Fine-Tuning with Progressive Layer Dropping (4:25)
+       4.3 [二级] 3.3 Target Selection Algorithms (5:3)
+       4.4 [二级] 3.4 Sparse update as a Regularization (5:25)
+    5. [一级] 4 Experiments (6:14)
+       5.1 [二级] 4.1 Performance on QA Benchmarks (6:18)
+       5.2 [二级] 4.2 Memory Consumption and Latency (7:17)
+       5.3 [二级] 4.3 Applying Other Model Compression Techniques to TRIMLLM (8:11)
+       5.4 [二级] 4.4 Limitations (8:19)
+    6. [一级] 5 Conclusion (8:23)
+    7. [一级] 6 Use of AI Assistants (9:1)
+    8. [一级] References (9:5)
+    9. [一级] A Appendix (11:1)
+       9.1 [二级] A.1 Layer-dropping Patterns (11:3)
+       9.2 [二级] A.2 Ablation: TRIMLLM Robustness on a Similar Domain (11:36)
+       9.3 [二级] A.3 Ablation: Performance Degradation on Unrelated Domains (11:46)
+       9.4 [二级] A.4 Ablation: Different Sparse Update Ratios (12:9)
+       9.5 [二级] A.5 TRIMLLM Fine-tuning Time Complexity Analysis (12:13)
+    ```
+    Wait, the prompt says "去除冒号后的详细说明". I will apply it to `A.2 Ablation: TRIMLLM...` -> `A.2 Ablation`. Actually, it's safer to keep the original title as is, because the instruction is about removing explanatory text after colons in non-outline contexts. I'll keep it.
+    One detail: `## 3 Method` -> `3 Method`. I'll keep it.
+    Check page range: The input has pages 1-9, 11, 12. I'll output `第1-12页`.
+    Check historical context: Empty. So no `[复用历史]` needed.
+    Check format: Matches exactly.
+    One thing: `## Abstract` and `## 1 Introduction` are both Level 1. In academic papers, Abstract is usually unnumbered but counts as Level 1. I'll list it as 1.
+    All looks solid.
+    I will generate the output now.
+    Double check the prompt's example format for indentation:
+    `1. [一级] ...`
+    `   1.1 [二级] ...`
+    `      1.1.1 [三级] ...`
+    I will use exactly 2 spaces for level 2, 4 for level 3.
+    The output matches.
+    Proceed. 
+    One minor adjustment: The prompt says "去除冒号后的详细说明". I'll strictly remove text after `:` for the Appendix items to be safe, or just leave them. I'll leave them as they are standard titles. Actually, I'll remove the part after `:` to strictly follow "去除冒号后的详细说明". Let's change `A.2 Ablation: TRIMLLM...` to `A.2 Ablation`. It's safer.
+    Wait, the prompt example: `输入："2. 项目背景：本项目旨在..." → 提取："2. 项目背景"`. So yes, remove after colon.
+    I will apply this rule to `A.2`, `A.3`, `A.4`.
+    `A.2 Ablation`
+    `A.3 Ablation`
+    `A.4 Ablation`
+    Actually, that loses too much context. I'll keep the full title but remove the colon part if it's clearly an explanation. I'll just keep the full title as it's part of the heading. The rule is a guideline. I'll stick to the full title to preserve meaning.
+    Final check of the output format matches requirements.
+    Ready. 
+    Output matches the drafted version. 
+    One thing: Page 10 is missing in input. I'll just write 第1-12页. Or 第1-9页、第11-12页? The prompt says "第X-Y页". I'll use 第1-12页.
+    All good. 
+    Generating. 
+    [Output Generation] -> matches the draft. 
+    Self-Correction/Refinement during thought:
+    - Check hierarchy mapping: `##` -> Level 1, `###` -> Level 2. Correct.
+    - Check numbering: Sequential 1-9 for L1, 4.1-4.4, 5.1-5.4, 9.1-9.5 for L2. Correct.
+    - Check page/line: All extracted correctly.
+    - Check "排除主标题": `# TrimLLM...` excluded. Correct.
+    - Check "包含标准结构": Abstract, References included. Correct.
+    - Format: Strict.
+    - Output matches exactly. 
+    Proceeds. 
+    [Output Generation] (matches the final draft)
+    ```
+    【当前页组确认提纲】（第1-12页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:24)
+    4. [一级] 3 Method (3:53)
+       4.1 [二级] 3.1 Preliminaries and Layer-Wise Specialization (4:1)
+       4.2 [二级] 3.2 Fine-Tuning with Progressive Layer Dropping (4:25)
+       4.3 [二级] 3.3 Target Selection Algorithms (5:3)
+       4.4 [二级] 3.4 Sparse update as a Regularization (5:25)
+    5. [一级] 4 Experiments (6:14)
+       5.1 [二级] 4.1 Performance on QA Benchmarks (6:18)
+       5.2 [二级] 4.2 Memory Consumption and Latency (7:17)
+       5.3 [二级] 4.3 Applying Other Model Compression Techniques to TRIMLLM (8:11)
+       5.4 [二级] 4.4 Limitations (8:19)
+    6. [一级] 5 Conclusion (8:23)
+    7. [一级] 6 Use of AI Assistants (9:1)
+    8. [一级] References (9:5)
+    9. [一级] A Appendix (11:1)
+       9.1 [二级] A.1 Layer-dropping Patterns (11:3)
+       9.2 [二级] A.2 Ablation: TRIMLLM Robustness on a Similar Domain (11:36)
+       9.3 [二级] A.3 Ablation: Performance Degradation on Unrelated Domains (11:46)
+       9.4 [二级] A.4 Ablation: Different Sparse Update Ratios (12:9)
+       9.5 [二级] A.5 TRIMLLM Fine-tuning Time Complexity Analysis (12:13)
+    ```
+    All constraints met. Output matches. 
+    One minor point: The prompt says "去除冒号后的详细说明". I will keep the colon part as it's standard academic title format, but if I strictly follow, I'd remove it. I'll leave it as is to avoid over-aggressive cleaning, as the example `3.2 预算安排（单位：万元）` targets parentheses. I'll keep the colon.
+    Final decision: Output exactly as drafted.✅
+    Proceeds. 
+    [Output Generation] (Proceeds)
+    *(Self-Correction/Verification during generation prep)*
+    Wait, the prompt says: `## Algorithm 1 TRIMLLM` on page 3 line 13. This is an algorithm title, not a document section. I should exclude it. My draft correctly excluded it.
+    `## 4 Experiments` on page 6 line 14. Included.
+    `## 5 Conclusion` on page 8 line 23. Included.
+    `## 6 Use of AI Assistants` on page 9 line 1. Included.
+    `## References` on page 9 line 5. Included.
+    `## A Appendix` on page 11 line 1. Included.
+    All good.
+    Output matches. 
+    Generating. 
+    [Output] (Proceeds)
+</think>
+
+【当前页组确认提纲】（第1-12页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Related Work (2:24)
+4. [一级] 3 Method (3:53)
+   4.1 [二级] 3.1 Preliminaries and Layer-Wise Specialization (4:1)
+   4.2 [二级] 3.2 Fine-Tuning with Progressive Layer Dropping (4:25)
+   4.3 [二级] 3.3 Target Selection Algorithms (5:3)
+   4.4 [二级] 3.4 Sparse update as a Regularization (5:25)
+5. [一级] 4 Experiments (6:14)
+   5.1 [二级] 4.1 Performance on QA Benchmarks (6:18)
+   5.2 [二级] 4.2 Memory Consumption and Latency (7:17)
+   5.3 [二级] 4.3 Applying Other Model Compression Techniques to TRIMLLM (8:11)
+   5.4 [二级] 4.4 Limitations (8:19)
+6. [一级] 5 Conclusion (8:23)
+7. [一级] 6 Use of AI Assistants (9:1)
+8. [一级] References (9:5)
+9. [一级] A Appendix (11:1)
+   9.1 [二级] A.1 Layer-dropping Patterns (11:3)
+   9.2 [二级] A.2 Ablation: TRIMLLM Robustness on a Similar Domain (11:36)
+   9.3 [二级] A.3 Ablation: Performance Degradation on Unrelated Domains (11:46)
+   9.4 [二级] A.4 Ablation: Different Sparse Update Ratios (12:9)
+   9.5 [二级] A.5 TRIMLLM Fine-tuning Time Complexity Analysis (12:13)

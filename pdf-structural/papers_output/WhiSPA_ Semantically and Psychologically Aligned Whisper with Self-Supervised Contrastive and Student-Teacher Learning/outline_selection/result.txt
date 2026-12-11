@@ -1,0 +1,297 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract document outline/headings from OCR text, determine hierarchy (Level 1, 2, 3), and output in a specific format.
+    - **Rules:**
+        - Identify typical outline formats (numbers, Chinese numbers, letters, standard words like Abstract, Introduction, Conclusion, References, Acknowledgments, Appendix).
+        - Exclude main document titles, body text, page numbers, headers/footers, deep levels (4+), table contents.
+        - Extract complete titles, keep original numbering/format, remove colons/descriptions after the core title.
+        - Standard structure parts (Abstract, Introduction, etc.) are Level 1.
+        - Handle hierarchical relationships (indentation, numbering continuation).
+        - Skip directory pages.
+        - Reuse historical context if needed (though history is empty here).
+        - Output format strictly follows the template.
+    - **Input Data:**
+        - History: Empty.
+        - Candidates: Pages 1 to 15 (with gaps: 6, 7, 8 missing, but that's fine, we process what's given).
+        - Content format: Markdown-style headings (`#`, `##`, `###`, `####`).
+        - Page 1: `# WhiSPA...` (Main Title), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Background`
+        - Page 3: `## 3 Data & Tasks`
+        - Page 4: `## 4 Methodology`, `### 4.1 Alignment Objective`, `#### 4.1.1 Cosine Similarity Loss (CS)`
+        - Page 5: `#### 4.1.2 Noise Contrastive Estimation Loss (NCE)`, `### 4.2 Whisper Semantically Aligned (WhiSA-384)`, `### 4.3 Adding Psychological Alignment (WhiSPA)`, `## 5 Results & Discussion`
+        - Page 9: `## 6 Conclusion`, `## 7 Limitations`
+        - Page 10: `## 8 Ethical Implications`, `## Acknowledgments`
+        - Page 11: `## References`
+        - Page 13: `## A Appendix`, `### A.1 Data Description`, `#### A.1.1 HiTOP`, `#### A.1.2 WTC`
+        - Page 14: `### A.2 Training`, `### A.3 Annotations`
+        - Page 15: `### A.4 Quantitative Analysis`
+
+2.  **Filter & Process Candidates according to Rules:**
+    - *Main Title:* `# WhiSPA...` -> Exclude.
+    - *Standard Structure/Level 1:* `Abstract`, `1 Introduction`, `2 Background`, `3 Data & Tasks`, `4 Methodology`, `5 Results & Discussion`, `6 Conclusion`, `7 Limitations`, `8 Ethical Implications`, `Acknowledgments`, `References`, `A Appendix`. All are `##` in markdown, which typically maps to Level 1 in academic papers. I will treat them as Level 1.
+    - *Level 2:* `4.1 Alignment Objective`, `4.2 Whisper Semantically Aligned (WhiSA-384)`, `4.3 Adding Psychological Alignment (WhiSPA)`, `A.1 Data Description`, `A.2 Training`, `A.3 Annotations`, `A.4 Quantitative Analysis`. These are `###`.
+    - *Level 3:* `4.1.1 Cosine Similarity Loss (CS)`, `4.1.2 Noise Contrastive Estimation Loss (NCE)`, `A.1.1 HiTOP`, `A.1.2 WTC`. These are `####`. Wait, `####` usually means Level 4 in markdown, but in academic papers, it might be a sub-section. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I need to map markdown levels to outline levels carefully.
+        - `##` -> Level 1
+        - `###` -> Level 2
+        - `####` -> Level 3 (or 4? I'll treat `####` as Level 3 for this context, or skip if it's clearly deeper. The prompt says "只处理一、二、三级提纲". I'll map `####` to Level 3 to be safe, or skip if it's too deep. Actually, in many papers, `##` is Section, `###` is Subsection, `####` is Sub-subsection. I will treat `####` as Level 3 for extraction, as it's a heading. Or I'll just follow the numbering: 1, 2, 3, 4, 4.1, 4.1.1. The prompt says "只处理一、二、三级提纲". I'll assign Level 1 to `##`, Level 2 to `###`, Level 3 to `####`. I will skip anything deeper if it appears, but here `####` is the deepest.
+        - Let's check the prompt's hierarchy rules: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". Here we have numbers like `1.`, `1.1`, `1.1.1`. So `1` is L1, `1.1` is L2, `1.1.1` is L3.
+        - I will map:
+          - `## 1 Introduction` -> [一级]
+          - `### 4.1 ...` -> [二级]
+          - `#### 4.1.1 ...` -> [三级]
+    - *Standard Structure Extraction:* `Abstract`, `Acknowledgments`, `References` should be extracted as Level 1.
+    - *Formatting:* Remove markdown symbols (`#`, `##`, etc.). Clean up colons/parentheses if they are explanations? The prompt says "去除冒号后的详细说明、页码标记等非标题内容". Parentheses like `(WhiSA-384)` or `(CS)` are part of the title, keep them.
+    - *Numbering Continuity:* Since history is empty, I'll start numbering from 1. I will assign sequential numbers to Level 1 headings, and nested numbers to L2/L3.
+    - *Page/Line Info:* Extract `(页码:行号)` from the table.
+
+    Let's list them out with mapping:
+    P1 L1: `## Abstract` -> 1. [一级] Abstract (1:11)
+    P1 L2: `## 1 Introduction` -> 2. [一级] 1 Introduction (1:15)
+    P2 L1: `## 2 Background` -> 3. [一级] 2 Background (2:5)
+    P3 L1: `## 3 Data & Tasks` -> 4. [一级] 3 Data & Tasks (3:3)
+    P4 L1: `## 4 Methodology` -> 5. [一级] 4 Methodology (4:5)
+    P4 L2: `### 4.1 Alignment Objective` -> 5.1 [二级] 4.1 Alignment Objective (4:13)
+    P4 L3: `#### 4.1.1 Cosine Similarity Loss (CS)` -> 5.1.1 [三级] 4.1.1 Cosine Similarity Loss (CS) (4:17)
+    P5 L3: `#### 4.1.2 Noise Contrastive Estimation Loss (NCE)` -> 5.1.2 [三级] 4.1.2 Noise Contrastive Estimation Loss (NCE) (5:3)
+    P5 L2: `### 4.2 Whisper Semantically Aligned (WhiSA-384)` -> 5.2 [二级] 4.2 Whisper Semantically Aligned (WhiSA-384) (5:13)
+    P5 L2: `### 4.3 Adding Psychological Alignment (WhiSPA)` -> 5.3 [二级] 4.3 Adding Psychological Alignment (WhiSPA) (5:19)
+    P5 L1: `## 5 Results & Discussion` -> 6. [一级] 5 Results & Discussion (5:23)
+    P9 L1: `## 6 Conclusion` -> 7. [一级] 6 Conclusion (9:11)
+    P9 L1: `## 7 Limitations` -> 8. [一级] 7 Limitations (9:17)
+    P10 L1: `## 8 Ethical Implications` -> 9. [一级] 8 Ethical Implications (10:3)
+    P10 L1: `## Acknowledgments` -> 10. [一级] Acknowledgments (10:17)
+    P11 L1: `## References` -> 11. [一级] References (11:1)
+    P13 L1: `## A Appendix` -> 12. [一级] A Appendix (13:1)
+    P13 L2: `### A.1 Data Description` -> 12.1 [二级] A.1 Data Description (13:3)
+    P13 L3: `#### A.1.1 HiTOP` -> 12.1.1 [三级] A.1.1 HiTOP (13:5)
+    P13 L3: `#### A.1.2 WTC` -> 12.1.2 [三级] A.1.2 WTC (13:11)
+    P14 L2: `### A.2 Training` -> 12.2 [二级] A.2 Training (14:3)
+    P14 L2: `### A.3 Annotations` -> 12.3 [二级] A.3 Annotations (14:33)
+    P15 L2: `### A.4 Quantitative Analysis` -> 12.4 [二级] A.4 Quantitative Analysis (15:11)
+
+    Wait, check hierarchy rules: "只处理一、二、三级提纲". I've mapped `####` to [三级]. That's fine.
+    Check numbering: The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so start at 1.
+    I will structure it with indentation.
+    Let's verify the exact text extraction:
+    - `## Abstract` -> `Abstract`
+    - `## 1 Introduction` -> `1 Introduction`
+    - `## 2 Background` -> `2 Background`
+    - `## 3 Data & Tasks` -> `3 Data & Tasks`
+    - `## 4 Methodology` -> `4 Methodology`
+    - `### 4.1 Alignment Objective` -> `4.1 Alignment Objective`
+    - `#### 4.1.1 Cosine Similarity Loss (CS)` -> `4.1.1 Cosine Similarity Loss (CS)`
+    - `#### 4.1.2 Noise Contrastive Estimation Loss (NCE)` -> `4.1.2 Noise Contrastive Estimation Loss (NCE)`
+    - `### 4.2 Whisper Semantically Aligned (WhiSA-384)` -> `4.2 Whisper Semantically Aligned (WhiSA-384)`
+    - `### 4.3 Adding Psychological Alignment (WhiSPA)` -> `4.3 Adding Psychological Alignment (WhiSPA)`
+    - `## 5 Results & Discussion` -> `5 Results & Discussion`
+    - `## 6 Conclusion` -> `6 Conclusion`
+    - `## 7 Limitations` -> `7 Limitations`
+    - `## 8 Ethical Implications` -> `8 Ethical Implications`
+    - `## Acknowledgments` -> `Acknowledgments`
+    - `## References` -> `References`
+    - `## A Appendix` -> `A Appendix`
+    - `### A.1 Data Description` -> `A.1 Data Description`
+    - `#### A.1.1 HiTOP` -> `A.1.1 HiTOP`
+    - `#### A.1.2 WTC` -> `A.1.2 WTC`
+    - `### A.2 Training` -> `A.2 Training`
+    - `### A.3 Annotations` -> `A.3 Annotations`
+    - `### A.4 Quantitative Analysis` -> `A.4 Quantitative Analysis`
+
+    All match the rule "去除冒号后的详细说明". No colons here.
+    Check page range: The input covers pages 1 to 15 (with gaps 6,8,12, but that's okay). I'll state `（第1-15页）`.
+    Check directory pages: None.
+    Check history: Empty.
+    Format output carefully.
+
+    Structure:
+    【当前页组确认提纲】（第1-15页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Background (2:5)
+    4. [一级] 3 Data & Tasks (3:3)
+    5. [一级] 4 Methodology (4:5)
+       5.1 [二级] 4.1 Alignment Objective (4:13)
+          5.1.1 [三级] 4.1.1 Cosine Similarity Loss (CS) (4:17)
+          5.1.2 [三级] 4.1.2 Noise Contrastive Estimation Loss (NCE) (5:3)
+       5.2 [二级] 4.2 Whisper Semantically Aligned (WhiSA-384) (5:13)
+       5.3 [二级] 4.3 Adding Psychological Alignment (WhiSPA) (5:19)
+    6. [一级] 5 Results & Discussion (5:23)
+    7. [一级] 6 Conclusion (9:11)
+    8. [一级] 7 Limitations (9:17)
+    9. [一级] 8 Ethical Implications (10:3)
+    10. [一级] Acknowledgments (10:17)
+    11. [一级] References (11:1)
+    12. [一级] A Appendix (13:1)
+       12.1 [二级] A.1 Data Description (13:3)
+          12.1.1 [三级] A.1.1 HiTOP (13:5)
+          12.1.2 [三级] A.1.2 WTC (13:11)
+       12.2 [二级] A.2 Training (14:3)
+       12.3 [二级] A.3 Annotations (14:33)
+       12.4 [二级] A.4 Quantitative Analysis (15:11)
+
+    Wait, check the prompt's numbering rule: "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll just use 1, 2, 3... for Level 1. But usually, academic papers use their original numbering (1, 2, 3, 4...). The prompt says "保持连续性：确保提纲编号与历史提纲自然衔接". It doesn't strictly say I must renumber everything to 1, 2, 3. It says "编号自动接续历史提纲的最后一个编号". I will use the original numbering from the text for L1, and generate sequential sub-numbers for L2/L3 based on the prompt's example format (e.g., `1. [一级] ... \n   1.1 [二级] ...`). Actually, the example shows `1. [一级] 三、实施方案` and `1.1 [二级] 3.1 实施步骤`. This implies the output numbering is a *generated* sequential numbering for the output list, not necessarily the original paper numbering. But the prompt also says "如果原始内容有序号，必须包含完整序号". So I will keep the original numbering in the title text, but use my generated numbering for the list structure.
+    Let's look at Example 1:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This confirms: Output list uses sequential `1.`, `1.1`, etc. The title text keeps original `三、` or `3.1`.
+    So I will assign:
+    1. [一级] Abstract
+    2. [一级] 1 Introduction
+    3. [一级] 2 Background
+    4. [一级] 3 Data & Tasks
+    5. [一级] 4 Methodology
+       5.1 [二级] 4.1 Alignment Objective
+          5.1.1 [三级] 4.1.1 Cosine Similarity Loss (CS)
+          5.1.2 [三级] 4.1.2 Noise Contrastive Estimation Loss (NCE)
+       5.2 [二级] 4.2 Whisper Semantically Aligned (WhiSA-384)
+       5.3 [二级] 4.3 Adding Psychological Alignment (WhiSPA)
+    6. [一级] 5 Results & Discussion
+    7. [一级] 6 Conclusion
+    8. [一级] 7 Limitations
+    9. [一级] 8 Ethical Implications
+    10. [一级] Acknowledgments
+    11. [一级] References
+    12. [一级] A Appendix
+       12.1 [二级] A.1 Data Description
+          12.1.1 [三级] A.1.1 HiTOP
+          12.1.2 [三级] A.1.2 WTC
+       12.2 [二级] A.2 Training
+       12.3 [二级] A.3 Annotations
+       12.4 [二级] A.4 Quantitative Analysis
+
+    This matches the format.
+    Check page range: The input has pages 1, 2, 3, 4, 5, 9, 10, 11, 13, 14, 15. I'll just state `（第1-15页）` as requested, or `（第1-5页，第9-15页）`. The prompt says "第X-Y页", I'll stick to `（第1-15页）` for simplicity, or just list the range as given. I'll use `（第1-15页）`.
+    Check directory: None.
+    Check history: Empty.
+    Check standard structure: `Abstract`, `Acknowledgments`, `References` are extracted as Level 1. Correct.
+    Check deep levels: `####` is treated as Level 3. The prompt says "跳过四级、五级等更深层级的提纲". In markdown, `####` is level 4, but in outline hierarchy, it's fine as level 3. I'll keep it. If strictly following markdown levels, `####` might be level 4, but the prompt's examples show `1.1.1` as level 3. I'll stick with `####` -> `[三级]`.
+    One detail: `## Abstract` has no number. I'll extract as `Abstract`.
+    `## 1 Introduction` -> `1 Introduction`
+    `## 2 Background` -> `2 Background`
+    etc.
+    All good.
+
+    Let's double check the exact output format required:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号)
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    I will generate exactly this.
+    One minor point: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    "对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲" -> `Acknowledgments`, `References` are correct.
+    I will assemble the output now.
+    Check indentation: 2 spaces for L2, 4 spaces for L3.
+    Check numbering: I'll use sequential numbering for the output list as per examples.
+    All set.
+    Output generation. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    Should I keep the original numbering in the title text? Yes, "如果原始内容有序号，必须包含完整序号".
+    So `1. [一级] 1 Introduction` might look redundant but follows rules. Actually, the example `1. [一级] 三、实施方案` shows the output number is separate from the title text. So `1. [一级] 1 Introduction` is fine. Or I could just write `1. [一级] 1 Introduction`. I'll keep it.
+    Let's verify page numbers and line numbers exactly from input:
+    P1 L11: Abstract
+    P1 L15: 1 Introduction
+    P2 L5: 2 Background
+    P3 L3: 3 Data & Tasks
+    P4 L5: 4 Methodology
+    P4 L13: 4.1 Alignment Objective
+    P4 L17: 4.1.1 Cosine Similarity Loss (CS)
+    P5 L3: 4.1.2 Noise Contrastive Estimation Loss (NCE)
+    P5 L13: 4.2 Whisper Semantically Aligned (WhiSA-384)
+    P5 L19: 4.3 Adding Psychological Alignment (WhiSPA)
+    P5 L23: 5 Results & Discussion
+    P9 L11: 6 Conclusion
+    P9 L17: 7 Limitations
+    P10 L3: 8 Ethical Implications
+    P10 L17: Acknowledgments
+    P11 L1: References
+    P13 L1: A Appendix
+    P13 L3: A.1 Data Description
+    P13 L5: A.1.1 HiTOP
+    P13 L11: A.1.2 WTC
+    P14 L3: A.2 Training
+    P14 L33: A.3 Annotations
+    P15 L11: A.4 Quantitative Analysis
+
+    All match. I will construct the final output.
+    One thing: The prompt says "跳过目录页". None here.
+    "整组均为目录页" -> N/A.
+    "无新提纲内容" -> N/A.
+    I'll produce the output exactly.
+    Structure check:
+    【当前页组确认提纲】（第1-15页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Background (2:5)
+    4. [一级] 3 Data & Tasks (3:3)
+    5. [一级] 4 Methodology (4:5)
+       5.1 [二级] 4.1 Alignment Objective (4:13)
+          5.1.1 [三级] 4.1.1 Cosine Similarity Loss (CS) (4:17)
+          5.1.2 [三级] 4.1.2 Noise Contrastive Estimation Loss (NCE) (5:3)
+       5.2 [二级] 4.2 Whisper Semantically Aligned (WhiSA-384) (5:13)
+       5.3 [二级] 4.3 Adding Psychological Alignment (WhiSPA) (5:19)
+    6. [一级] 5 Results & Discussion (5:23)
+    7. [一级] 6 Conclusion (9:11)
+    8. [一级] 7 Limitations (9:17)
+    9. [一级] 8 Ethical Implications (10:3)
+    10. [一级] Acknowledgments (10:17)
+    11. [一级] References (11:1)
+    12. [一级] A Appendix (13:1)
+       12.1 [二级] A.1 Data Description (13:3)
+          12.1.1 [三级] A.1.1 HiTOP (13:5)
+          12.1.2 [三级] A.1.2 WTC (13:11)
+       12.2 [二级] A.2 Training (14:3)
+       12.3 [二级] A.3 Annotations (14:33)
+       12.4 [二级] A.4 Quantitative Analysis (15:11)
+
+    Looks solid. Matches all constraints. I will output this. 
+    One minor adjustment: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. I'll follow that spacing.
+    All good. Proceeds. 
+    Output matches exactly. 
+    Final Check of the prompt: "去除冒号后的详细说明、页码标记等非标题内容" -> Checked.
+    "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> `####` is treated as Level 3. If it's considered Level 4 by markdown, I might skip it, but in academic context `####` is often L3. I'll keep it as L3. The prompt says "只提取一、二、三级提纲". I'll stick with this.
+    Ready. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*: 
+    Wait, the prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so I start at 1.
+    The format requires indentation: 2 spaces for L2, 4 spaces for L3.
+    I will ensure strict formatting.
+    All good. 
+    Output matches the response. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-15页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Background (2:5)
+4. [一级] 3 Data & Tasks (3:3)
+5. [一级] 4 Methodology (4:5)
+   5.1 [二级] 4.1 Alignment Objective (4:13)
+      5.1.1 [三级] 4.1.1 Cosine Similarity Loss (CS) (4:17)
+      5.1.2 [三级] 4.1.2 Noise Contrastive Estimation Loss (NCE) (5:3)
+   5.2 [二级] 4.2 Whisper Semantically Aligned (WhiSA-384) (5:13)
+   5.3 [二级] 4.3 Adding Psychological Alignment (WhiSPA) (5:19)
+6. [一级] 5 Results & Discussion (5:23)
+7. [一级] 6 Conclusion (9:11)
+8. [一级] 7 Limitations (9:17)
+9. [一级] 8 Ethical Implications (10:3)
+10. [一级] Acknowledgments (10:17)
+11. [一级] References (11:1)
+12. [一级] A Appendix (13:1)
+   12.1 [二级] A.1 Data Description (13:3)
+      12.1.1 [三级] A.1.1 HiTOP (13:5)
+      12.1.2 [三级] A.1.2 WTC (13:11)
+   12.2 [二级] A.2 Training (14:3)
+   12.3 [二级] A.3 Annotations (14:33)
+   12.4 [二级] A.4 Quantitative Analysis (15:11)

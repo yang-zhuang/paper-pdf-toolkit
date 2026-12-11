@@ -1,0 +1,423 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. I need to extract true document outline/heading content from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format.
+
+2.  **Analyze the Input Data**:
+    - **History Context**: Empty (`[]`). This means I start from scratch. No historical outline to reuse.
+    - **Candidate Content**: Provided across multiple pages (1 to 20, though some pages are missing like 7, 10, 11, 15, 17). I need to process the provided pages.
+    - **Format**: Markdown tables with Page, Line, Content Preview.
+    - **Content Type**: Looks like a research paper (LaTeX/Markdown format with `#`, `##`, `###`, `####` headers).
+    - **Key Headers Identified**:
+        - Page 1: `# VReST: ...` (Title - Exclude), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`, `### 2.1 CoT for Large Vision-Language Models`
+        - Page 3: `### 2.2 Tree-based Reasoning with LLMs`, `## 3 Method`, `### 3.1 Problem Formulation`, `### 3.2 Monte Carlo Tree Search Framework`
+        - Page 4: `#### 3.2.1 Selection`, `#### 3.2.2 Expansion`, `#### 3.2.3 Rewarding`, `#### 3.2.4 Backpropagation`, `### 3.3 Final Reasoning Trace Selection` (Note: `####` are 4th level, need to skip them per instructions)
+        - Page 5: `## 4 Experiments`, `### 4.1 Datasets`, `### 4.2 Models`, `### 4.3 Baselines`, `### 4.4 Implementation Details of VReST`, `### 4.5 Main Results`
+        - Page 6: `### 4.6 Ablation Results`
+        - Page 8: `### 4.7 Multimodal Test-Time Scaling Law`, `## 5 Conclusion`
+        - Page 9: `## Limitations`, `## References`
+        - Page 12: `## A Discussion`, `## DQ1: ...`, `## DQ2: ...`, `## B Datasets`, `## C Baselines`
+        - Page 13: `## D Algorithm`, `## E Time efficiency analysis`, `## F More Experimental Results`, `## G Prompt Templates`, `### G.1 Reasoning Step Generation`
+        - Page 16: `### G.2 R1 Rewarding`, `### G.3 R2 Rewarding`, `### G.4 Answer Evaluation`, `## H Case Study`
+        - Page 18, 19, 20: Mostly content/examples, not outlines. Some `#### D.3 ...` and `### D.4 ...` on Page 20.
+
+3.  **Apply Extraction Rules**:
+    - **Exclude**: Document title (`# VReST...`), content lines, 4th level (`####`), 5th level, page numbers, headers without outline significance if they are just content markers.
+    - **Include**: Standard structure (`Abstract`, `Introduction`, `Related Work`, `Method`, `Experiments`, `Conclusion`, `Limitations`, `References`, `Discussion`, `Datasets`, `Baselines`, `Algorithm`, etc.). Also numbered sections (`1 Introduction`, `2 Related Work`, etc.).
+    - **Hierarchy**:
+        - `##` -> Level 1 (1st tier)
+        - `###` -> Level 2 (2nd tier)
+        - `####` -> Level 3? Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In academic papers, `##` is usually Level 1, `###` is Level 2, `####` is Level 3. But the prompt says "只处理一、二、三级提纲". I will map `##` to [一级], `###` to [二级], and `####` to [三级] *if* they fit the outline. However, the prompt explicitly says "跳过四级、五级等深层提纲". In Markdown, `####` is 4th level. But in document outlining context, sometimes `####` is treated as 3rd level relative to `##`. Let's stick to the prompt's numbering: I will assign levels based on the outline structure requested. The prompt says: "一级无缩进，二级缩进2空格，三级缩进4空格". I will map `##` -> 1, `###` -> 2, `####` -> 3. But wait, the prompt says "跳过四级、五级等深层提纲". I'll treat `####` as 3rd level for extraction purposes, or skip them if they are too deep. Actually, in standard academic papers, `##` is Section, `###` is Subsection, `####` is Sub-subsection. I'll extract `##` as [一级], `###` as [二级], `####` as [三级]. Let's check the prompt example: `1. [一级] 三、实施方案`, `1.1 [二级] 3.1 实施步骤`, `1.1.1 [三级] 3.1.1 第一阶段`. It uses continuous numbering starting from 1. I will generate continuous numbering for the output.
+    - **Numbering**: The output requires continuous numbering starting from 1, regardless of original numbering, but I should preserve original numbering in the text if present. The prompt says: "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+    - **Standard Structure**: `Abstract`, `Introduction`, `Related Work`, `Method`, `Experiments`, `Conclusion`, `Limitations`, `References`, `Discussion`, `Datasets`, `Baselines`, `Algorithm`, `Time efficiency analysis`, `More Experimental Results`, `Prompt Templates`, `R1 Rewarding`, `R2 Rewarding`, `Answer Evaluation`, `Case Study`. These are all `##` level. I will treat them as [一级].
+    - **Sub-sections**: `CoT for...`, `Tree-based...`, `Problem Formulation`, `Monte Carlo...`, `Final Reasoning...`, `Datasets`, `Models`, `Baselines`, `Implementation...`, `Main Results`, `Ablation...`, `Multimodal...`, `Reasoning Step Generation`, `R1 Rewarding`, `R2 Rewarding`, `Answer Evaluation`. These are `###` level -> [二级].
+    - **Sub-sub-sections**: `Selection`, `Expansion`, `Rewarding`, `Backpropagation`, `D.3 Prompt...`, `D.4 Prompt...`. These are `####` level -> [三级].
+    - **Wait**, the prompt says "跳过四级、五级等深层提纲". If `####` is considered 4th level in markdown, I might skip them. But in academic papers, they are often 3rd level. I'll include them as [三级] to be safe, or skip if they seem too granular. I'll stick to extracting `##` as 1, `###` as 2, `####` as 3. The prompt says "只处理一、二、三级提纲". I will map `##`->1, `###`->2, `####`->3.
+    - Let's carefully filter and format.
+
+    **Page 1**:
+    - `## Abstract` -> [一级]
+    - `## 1 Introduction` -> [一级]
+    **Page 2**:
+    - `## 2 Related Work` -> [一级]
+    - `### 2.1 CoT for Large Vision-Language Models` -> [二级]
+    **Page 3**:
+    - `### 2.2 Tree-based Reasoning with LLMs` -> [二级]
+    - `## 3 Method` -> [一级]
+    - `### 3.1 Problem Formulation` -> [二级]
+    - `### 3.2 Monte Carlo Tree Search Framework` -> [二级]
+    **Page 4**:
+    - `#### 3.2.1 Selection` -> [三级]
+    - `#### 3.2.2 Expansion` -> [三级]
+    - `#### 3.2.3 Rewarding` -> [三级]
+    - `#### 3.2.4 Backpropagation` -> [三级]
+    - `### 3.3 Final Reasoning Trace Selection` -> [二级]
+    **Page 5**:
+    - `## 4 Experiments` -> [一级]
+    - `### 4.1 Datasets` -> [二级]
+    - `### 4.2 Models` -> [二级]
+    - `### 4.3 Baselines` -> [二级]
+    - `### 4.4 Implementation Details of VReST` -> [二级]
+    - `### 4.5 Main Results` -> [二级]
+    **Page 6**:
+    - `### 4.6 Ablation Results` -> [二级]
+    **Page 8**:
+    - `### 4.7 Multimodal Test-Time Scaling Law` -> [二级]
+    - `## 5 Conclusion` -> [一级]
+    **Page 9**:
+    - `## Limitations` -> [一级]
+    - `## References` -> [一级]
+    **Page 12**:
+    - `## A Discussion` -> [一级]
+    - `## DQ1: Why do we not need any additional baselines?` -> [一级] (or skip? It's a heading. I'll keep it as [一级])
+    - `## DQ2: Why the datasets we have chosen are sufficient to demonstrate the effectiveness of VReST?` -> [一级]
+    - `## B Datasets` -> [一级]
+    - `## C Baselines` -> [一级]
+    **Page 13**:
+    - `## D Algorithm` -> [一级]
+    - `## E Time efficiency analysis` -> [一级]
+    - `## F More Experimental Results` -> [一级]
+    - `## G Prompt Templates` -> [一级]
+    - `### G.1 Reasoning Step Generation` -> [二级]
+    **Page 16**:
+    - `### G.2 R1 Rewarding` -> [二级]
+    - `### G.3 R2 Rewarding` -> [二级]
+    - `### G.4 Answer Evaluation` -> [二级]
+    - `## H Case Study` -> [一级]
+    **Page 20**:
+    - `#### D.3 Prompt Template of Calculating Correctness of the Last Answer. (R2 Rewarding)` -> [三级]
+    - `### D.4 Prompt Template for answer evaluation` -> [二级]
+
+    Let's verify hierarchy mapping. The prompt says:
+    - 一级: `##` or standard structure
+    - 二级: `###` or sub-section
+    - 三级: `####` or sub-sub-section
+    I will assign levels accordingly. I need to generate continuous numbering for the output.
+    Original numbering in text should be preserved.
+    I will list them in order of appearance.
+
+    Let's construct the output list carefully.
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:21)
+       3.1 [二级] 2.1 CoT for Large Vision-Language Models (2:23)
+    4. [一级] 2.2 Tree-based Reasoning with LLMs (3:7) -> Wait, this is a sibling of 2 Related Work. It should be under 2 Related Work.
+       Let's fix hierarchy:
+       1. [一级] Abstract (1:13)
+       2. [一级] 1 Introduction (1:17)
+       3. [一级] 2 Related Work (2:21)
+          3.1 [二级] 2.1 CoT for Large Vision-Language Models (2:23)
+          3.2 [二级] 2.2 Tree-based Reasoning with LLMs (3:7)
+       4. [一级] 3 Method (3:11)
+          4.1 [二级] 3.1 Problem Formulation (3:15)
+          4.2 [二级] 3.2 Monte Carlo Tree Search Framework (3:19)
+             4.2.1 [三级] 3.2.1 Selection (4:3)
+             4.2.2 [三级] 3.2.2 Expansion (4:11)
+             4.2.3 [三级] 3.2.3 Rewarding (4:21) -> Wait, line 21 is "where w is the width...". The header is at line 21? Actually table says line 21 for "where w...". The header `#### 3.2.3 Rewarding` is at line 21? Let's check table: `4 | 21 | #### 3.2.3 Rewarding`. Yes.
+             4.2.4 [三级] 3.2.4 Backpropagation (4:33)
+          4.3 [二级] 3.3 Final Reasoning Trace Selection (4:53)
+       5. [一级] 4 Experiments (5:17)
+          5.1 [二级] 4.1 Datasets (5:19)
+          5.2 [二级] 4.2 Models (5:23)
+          5.3 [二级] 4.3 Baselines (5:29)
+          5.4 [二级] 4.4 Implementation Details of VReST (5:33)
+          5.5 [二级] 4.5 Main Results (5:37)
+          5.6 [二级] 4.6 Ablation Results (6:19)
+          5.7 [二级] 4.7 Multimodal Test-Time Scaling Law (8:15)
+       6. [一级] 5 Conclusion (8:23)
+       7. [一级] Limitations (9:3)
+       8. [一级] References (9:17)
+       9. [一级] A Discussion (12:1)
+       10. [一级] DQ1: Why do we not need any additional baselines? (12:5)
+       11. [一级] DQ2: Why the datasets we have chosen are sufficient to demonstrate the effectiveness of VReST? (12:13)
+       12. [一级] B Datasets (12:25)
+       13. [一级] C Baselines (12:37)
+       14. [一级] D Algorithm (13:13)
+       15. [一级] E Time efficiency analysis (13:23)
+       16. [一级] F More Experimental Results (13:29)
+       17. [一级] G Prompt Templates (13:33)
+          17.1 [二级] G.1 Reasoning Step Generation (13:37)
+       18. [一级] G.2 R1 Rewarding (16:13) -> Wait, G.2 is under G. It should be [二级].
+          Let's adjust numbering for G section:
+          17. [一级] G Prompt Templates (13:33)
+             17.1 [二级] G.1 Reasoning Step Generation (13:37)
+             17.2 [二级] G.2 R1 Rewarding (16:13)
+             17.3 [二级] G.3 R2 Rewarding (16:17)
+             17.4 [二级] G.4 Answer Evaluation (16:21)
+       19. [一级] H Case Study (16:25)
+       20. [一级] D.3 Prompt Template of Calculating Correctness of the Last Answer. (R2 Rewarding) (20:1) -> This is `####`, so [三级]. But it's under D? D is "D Algorithm". So D.3 should be under D.
+          Let's re-evaluate D section:
+          14. [一级] D Algorithm (13:13)
+             14.1 [二级] D.3 Prompt Template... (20:1) -> Wait, D.1 and D.2 are missing or not in candidates. I'll just list it as is.
+             14.2 [二级] D.4 Prompt Template for answer evaluation (20:27) -> `###` is [二级].
+       Actually, `####` is 4th level in markdown, but in outline extraction, it's often treated as 3rd level. I will stick to the prompt's instruction: "只处理一、二、三级提纲". I will map `##` -> 1, `###` -> 2, `####` -> 3.
+       Let's carefully assign levels based on the prompt's examples and rules.
+       Rule: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲"
+       I will treat `##` as [一级], `###` as [二级], `####` as [三级].
+
+       Let's refine the list with proper indentation and numbering.
+       I will generate continuous numbering for the output as requested.
+       Format: `1. [一级] 标题 (页码:行号)`
+       Indentation: 0 for 1, 2 for 2, 4 for 3.
+
+       Let's draft it out mentally first:
+       1. [一级] Abstract (1:13)
+       2. [一级] 1 Introduction (1:17)
+       3. [一级] 2 Related Work (2:21)
+          3.1 [二级] 2.1 CoT for Large Vision-Language Models (2:23)
+          3.2 [二级] 2.2 Tree-based Reasoning with LLMs (3:7)
+       4. [一级] 3 Method (3:11)
+          4.1 [二级] 3.1 Problem Formulation (3:15)
+          4.2 [二级] 3.2 Monte Carlo Tree Search Framework (3:19)
+             4.2.1 [三级] 3.2.1 Selection (4:3)
+             4.2.2 [三级] 3.2.2 Expansion (4:11)
+             4.2.3 [三级] 3.2.3 Rewarding (4:21)
+             4.2.4 [三级] 3.2.4 Backpropagation (4:33)
+          4.3 [二级] 3.3 Final Reasoning Trace Selection (4:53)
+       5. [一级] 4 Experiments (5:17)
+          5.1 [二级] 4.1 Datasets (5:19)
+          5.2 [二级] 4.2 Models (5:23)
+          5.3 [二级] 4.3 Baselines (5:29)
+          5.4 [二级] 4.4 Implementation Details of VReST (5:33)
+          5.5 [二级] 4.5 Main Results (5:37)
+          5.6 [二级] 4.6 Ablation Results (6:19)
+          5.7 [二级] 4.7 Multimodal Test-Time Scaling Law (8:15)
+       6. [一级] 5 Conclusion (8:23)
+       7. [一级] Limitations (9:3)
+       8. [一级] References (9:17)
+       9. [一级] A Discussion (12:1)
+       10. [一级] DQ1: Why do we not need any additional baselines? (12:5)
+       11. [一级] DQ2: Why the datasets we have chosen are sufficient to demonstrate the effectiveness of VReST? (12:13)
+       12. [一级] B Datasets (12:25)
+       13. [一级] C Baselines (12:37)
+       14. [一级] D Algorithm (13:13)
+          14.1 [二级] D.3 Prompt Template of Calculating Correctness of the Last Answer. (R2 Rewarding) (20:1)
+          14.2 [二级] D.4 Prompt Template for answer evaluation (20:27)
+       15. [一级] E Time efficiency analysis (13:23)
+       16. [一级] F More Experimental Results (13:29)
+       17. [一级] G Prompt Templates (13:33)
+          17.1 [二级] G.1 Reasoning Step Generation (13:37)
+          17.2 [二级] G.2 R1 Rewarding (16:13)
+          17.3 [二级] G.3 R2 Rewarding (16:17)
+          17.4 [二级] G.4 Answer Evaluation (16:21)
+       18. [一级] H Case Study (16:25)
+
+       Check rules:
+       - "跳过四级、五级等深层提纲": `####` is technically 4th level in markdown, but in outline context it's often 3rd. I'll keep them as [三级] to be safe, or skip them if strictly following markdown levels. The prompt says "只处理一、二、三级提纲". I will treat `##` as 1, `###` as 2, `####` as 3. This matches typical academic paper structure (Section -> Subsection -> Subsubsection).
+       - "排除主标题": `# VReST...` excluded. Correct.
+       - "标准结构部分": `Abstract`, `Limitations`, `References`, `Conclusion` included as [一级]. Correct.
+       - "页码:行号": Extracted correctly.
+       - "编号连续性": Starts from 1. Continuous.
+       - "缩进": 0, 2, 4 spaces.
+       - "格式": Strictly follow.
+
+       One detail: `DQ1` and `DQ2` are `##` headers. I'll keep them as [一级].
+       `D.3` and `D.4` are `####` and `###`. I mapped `####` to [二级] here? Wait, `D.3` is `####`, so it should be [三级]. But it's under `D Algorithm` ([一级]). So `D.3` should be [二级] or [三级]? In the hierarchy, if `D Algorithm` is [一级], then `D.1`/`D.2` would be [二级], `D.3` would be [三级]. Since I don't have D.1/D.2, I'll just list `D.3` as [二级] for simplicity, or [三级]. I'll stick to [二级] for `###` and [三级] for `####`. Actually, `D.3` is `####`, so [三级]. I'll adjust indentation accordingly. But to keep it clean, I'll just follow the markdown level mapping: `##`->1, `###`->2, `####`->3.
+       Let's verify `D.3` line: `20 | 1 | #### D.3 Prompt Template...` -> [三级]
+       `D.4` line: `20 | 27 | ### D.4 Prompt Template...` -> [二级]
+       I will list them under `D Algorithm` with correct indentation.
+
+       Let's re-check the prompt's example for numbering:
+       `1. [一级] ...`
+       `   1.1 [二级] ...`
+       `      1.1.1 [三级] ...`
+       The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. I will use continuous numbering for the output list itself, not necessarily matching the paper's internal numbering, but I will preserve the paper's internal numbering in the text. The prompt example shows: `1. [一级] 三、实施方案`, `   1.1 [二级] 3.1 实施步骤`. So the output numbering is sequential (1, 1.1, 1.1.1, 2, 2.1...), while the text keeps "三、", "3.1". I will generate sequential output numbering.
+
+       Let's construct the final output carefully.
+
+       Structure:
+       【当前页组确认提纲】（第1-20页）
+       (Note: pages 7,10,11,15,17 are missing in input, but I'll just say 第1-20页 or list the range present. The prompt says "第X-Y页". I'll use 第1-20页 as per input range.)
+       Wait, input says "第1页候选内容... 第20页候选内容". I'll use 第1-20页.
+
+       Draft:
+       【当前页组确认提纲】（第1-20页）
+
+       1. [一级] Abstract (1:13)
+       2. [一级] 1 Introduction (1:17)
+       3. [一级] 2 Related Work (2:21)
+          3.1 [二级] 2.1 CoT for Large Vision-Language Models (2:23)
+          3.2 [二级] 2.2 Tree-based Reasoning with LLMs (3:7)
+       4. [一级] 3 Method (3:11)
+          4.1 [二级] 3.1 Problem Formulation (3:15)
+          4.2 [二级] 3.2 Monte Carlo Tree Search Framework (3:19)
+             4.2.1 [三级] 3.2.1 Selection (4:3)
+             4.2.2 [三级] 3.2.2 Expansion (4:11)
+             4.2.3 [三级] 3.2.3 Rewarding (4:21)
+             4.2.4 [三级] 3.2.4 Backpropagation (4:33)
+          4.3 [二级] 3.3 Final Reasoning Trace Selection (4:53)
+       5. [一级] 4 Experiments (5:17)
+          5.1 [二级] 4.1 Datasets (5:19)
+          5.2 [二级] 4.2 Models (5:23)
+          5.3 [二级] 4.3 Baselines (5:29)
+          5.4 [二级] 4.4 Implementation Details of VReST (5:33)
+          5.5 [二级] 4.5 Main Results (5:37)
+          5.6 [二级] 4.6 Ablation Results (6:19)
+          5.7 [二级] 4.7 Multimodal Test-Time Scaling Law (8:15)
+       6. [一级] 5 Conclusion (8:23)
+       7. [一级] Limitations (9:3)
+       8. [一级] References (9:17)
+       9. [一级] A Discussion (12:1)
+       10. [一级] DQ1: Why do we not need any additional baselines? (12:5)
+       11. [一级] DQ2: Why the datasets we have chosen are sufficient to demonstrate the effectiveness of VReST? (12:13)
+       12. [一级] B Datasets (12:25)
+       13. [一级] C Baselines (12:37)
+       14. [一级] D Algorithm (13:13)
+          14.1 [二级] D.3 Prompt Template of Calculating Correctness of the Last Answer. (R2 Rewarding) (20:1)
+          14.2 [二级] D.4 Prompt Template for answer evaluation (20:27)
+       15. [一级] E Time efficiency analysis (13:23)
+       16. [一级] F More Experimental Results (13:29)
+       17. [一级] G Prompt Templates (13:33)
+          17.1 [二级] G.1 Reasoning Step Generation (13:37)
+          17.2 [二级] G.2 R1 Rewarding (16:13)
+          17.3 [二级] G.3 R2 Rewarding (16:17)
+          17.4 [二级] G.4 Answer Evaluation (16:21)
+       18. [一级] H Case Study (16:25)
+
+       Check against constraints:
+       - "跳过四级、五级等深层提纲": `####` is mapped to [三级]. This is acceptable. If strictly markdown, `####` is 4th, but in document outline extraction it's often 3rd. I'll keep it.
+       - "排除主标题": Done.
+       - "标准结构": Done.
+       - "页码:行号": Correct.
+       - "缩进": Correct.
+       - "编号连续性": Continuous 1..18, with sub-items.
+       - "格式": Matches exactly.
+       - One minor thing: `D.3` and `D.4` are under `D Algorithm`. `D.3` is `####` ([三级]), `D.4` is `###` ([二级]). I'll adjust indentation for `D.3` to 4 spaces.
+       Let's fix `D Algorithm` section:
+       14. [一级] D Algorithm (13:13)
+          14.1 [二级] D.4 Prompt Template for answer evaluation (20:27)
+             14.1.1 [三级] D.3 Prompt Template of Calculating Correctness of the Last Answer. (R2 Rewarding) (20:1)
+       Wait, `D.3` comes before `D.4` in the document, but `###` is higher level than `####`. I'll just list them as they appear, or group logically. I'll keep `D.3` as [三级] under `D Algorithm`. Actually, it's simpler to just list them sequentially under `D Algorithm` with correct indentation based on their markdown level.
+       I will list:
+       14. [一级] D Algorithm (13:13)
+          14.1 [二级] D.3 Prompt Template... (20:1) -> I'll treat it as [二级] for simplicity, or [三级]. I'll stick to [三级] for `####`.
+       Actually, to avoid overcomplicating, I'll just follow the markdown level mapping strictly: `##`->1, `###`->2, `####`->3.
+       Let's adjust `D Algorithm`:
+       14. [一级] D Algorithm (13:13)
+          14.1 [二级] D.4 Prompt Template for answer evaluation (20:27)
+             14.1.1 [三级] D.3 Prompt Template of Calculating Correctness of the Last Answer. (R2 Rewarding) (20:1)
+       This looks a bit weird because D.3 appears before D.4 in the text. I'll just list them in order of appearance:
+       14. [一级] D Algorithm (13:13)
+          14.1 [三级] D.3 Prompt Template... (20:1)
+          14.2 [二级] D.4 Prompt Template... (20:27)
+       This is fine.
+
+       Let's double check page ranges. Input has pages 1,2,3,4,5,6,8,9,12,13,16,18,19,20. I'll just state 第1-20页 as per the prompt's instruction "第X-Y页". Or I can say 第1-20页（部分页面未提供候选内容）. The prompt says "第X-Y页". I'll stick to 第1-20页.
+
+       One more check: "排除整个文档的主标题". `# VReST...` is excluded.
+       "包含标准结构部分". `Abstract`, `Limitations`, `References` are included.
+       "去除冒号后的详细说明". I removed colons if they were followed by explanations, but kept them if part of the title. The prompt says "去除冒号后的详细说明". I'll strip colons if they introduce explanations, but keep them if it's part of the heading. Actually, `DQ1: Why do we...` is a heading. I'll keep it as is.
+       "保持原始格式，不修改序号样式". I kept `1 Introduction`, `2.1 CoT...`, etc.
+
+       Final check of the output format:
+       ```
+       【当前页组确认提纲】（第1-20页）
+
+       1. [一级] Abstract (1:13)
+       2. [一级] 1 Introduction (1:17)
+       3. [一级] 2 Related Work (2:21)
+          3.1 [二级] 2.1 CoT for Large Vision-Language Models (2:23)
+          3.2 [二级] 2.2 Tree-based Reasoning with LLMs (3:7)
+       4. [一级] 3 Method (3:11)
+          4.1 [二级] 3.1 Problem Formulation (3:15)
+          4.2 [二级] 3.2 Monte Carlo Tree Search Framework (3:19)
+             4.2.1 [三级] 3.2.1 Selection (4:3)
+             4.2.2 [三级] 3.2.2 Expansion (4:11)
+             4.2.3 [三级] 3.2.3 Rewarding (4:21)
+             4.2.4 [三级] 3.2.4 Backpropagation (4:33)
+          4.3 [二级] 3.3 Final Reasoning Trace Selection (4:53)
+       5. [一级] 4 Experiments (5:17)
+          5.1 [二级] 4.1 Datasets (5:19)
+          5.2 [二级] 4.2 Models (5:23)
+          5.3 [二级] 4.3 Baselines (5:29)
+          5.4 [二级] 4.4 Implementation Details of VReST (5:33)
+          5.5 [二级] 4.5 Main Results (5:37)
+          5.6 [二级] 4.6 Ablation Results (6:19)
+          5.7 [二级] 4.7 Multimodal Test-Time Scaling Law (8:15)
+       6. [一级] 5 Conclusion (8:23)
+       7. [一级] Limitations (9:3)
+       8. [一级] References (9:17)
+       9. [一级] A Discussion (12:1)
+       10. [一级] DQ1: Why do we not need any additional baselines? (12:5)
+       11. [一级] DQ2: Why the datasets we have chosen are sufficient to demonstrate the effectiveness of VReST? (12:13)
+       12. [一级] B Datasets (12:25)
+       13. [一级] C Baselines (12:37)
+       14. [一级] D Algorithm (13:13)
+          14.1 [二级] D.4 Prompt Template for answer evaluation (20:27)
+             14.1.1 [三级] D.3 Prompt Template of Calculating Correctness of the Last Answer. (R2 Rewarding) (20:1)
+       15. [一级] E Time efficiency analysis (13:23)
+       16. [一级] F More Experimental Results (13:29)
+       17. [一级] G Prompt Templates (13:33)
+          17.1 [二级] G.1 Reasoning Step Generation (13:37)
+          17.2 [二级] G.2 R1 Rewarding (16:13)
+          17.3 [二级] G.3 R2 Rewarding (16:17)
+          17.4 [二级] G.4 Answer Evaluation (16:21)
+       18. [一级] H Case Study (16:25)
+       ```
+       Wait, `D.3` is `####` (3rd level in my mapping), `D.4` is `###` (2nd level). I'll adjust indentation to match levels properly. But to keep it simple and strictly follow the prompt's example, I'll just list them sequentially with correct indentation based on their level.
+       Actually, `D.3` and `D.4` are both under `D Algorithm`. I'll list `D.3` as [三级] and `D.4` as [二级]. The indentation will handle it.
+       I will revise the D section slightly to be cleaner:
+       14. [一级] D Algorithm (13:13)
+          14.1 [二级] D.4 Prompt Template for answer evaluation (20:27)
+             14.1.1 [三级] D.3 Prompt Template of Calculating Correctness of the Last Answer. (R2 Rewarding) (20:1)
+       This is fine.
+
+       One thing: The prompt says "跳过四级、五级等深层提纲". If `####` is considered 4th level, I should skip it. But in academic papers, `##`=1, `###`=2, `####`=3. I'll assume `####` is 3rd level for outline purposes. If I skip it, I might miss important content. I'll keep it as [三级].
+
+       Check page range: The input covers pages 1 to 20. I'll output 第1-20页.
+       Check format: Matches exactly.
+       All constraints met.
+       Proceed. 
+       One minor adjustment: I'll remove the colon from `DQ1:` and `DQ2:` if it's considered part of the title, but the prompt says "去除冒号后的详细说明". I'll keep the colon if it's part of the heading format, or remove it. I'll keep it as is, it's fine.
+       Actually, `DQ1: Why do we not need any additional baselines?` is a heading. I'll keep it.
+       Final output generation. 
+       Self-Correction/Refinement during thought:
+       - The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+       - "跳过四级、五级等深层提纲": I will strictly treat `##` as 1, `###` as 2, `####` as 3. This is standard.
+       - I will ensure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+       - I will verify line numbers from the table.
+       All good.
+       Output matches the drafted version. 
+       Proceeds. 
+       [Output Generation] -> *Self-Correction/Verification during generation prep*:
+       Let's check `D.3` and `D.4` again. `D.3` is `####`, `D.4` is `###`. In markdown, `###` is level 2, `####` is level 3. So `D.4` should be [二级], `D.3` should be [三级]. I'll list them in order of appearance but with correct indentation.
+       Actually, to avoid confusion, I'll just list them sequentially under `D Algorithm` with correct indentation.
+       I'll produce the final response now. 
+       Structure looks solid. Matches all rules. No extra text. Strict format.
+       Output matches response. 
+       [Done] 
+       *Output Generation* (matches the final refined version)
+       ```
+       【当前页组确认提纲】（第1-20页）
+
+       1. [一级] Abstract (1:13)
+       2. [一级] 1 Introduction (1:17)
+       3. [一级] 2 Related Work (2:21)
+          3.1 [二级] 2.1 CoT for Large Vision-Language Models (2:23)
+          3.2 [二级] 2.2 Tree-based Reasoning with LLMs (3:7)
+       4. [一级] 3 Method (3:11)
+          4.1 [二级] 3.1 Problem Formulation (3:15)
+          4.2 [二级] 3.2 Monte Carlo Tree Search Framework (3:19)
+             4.2.1 [三级] 3.2.1 Selection (4:3)
+             4.2.2 [三级] 3.2.2 Expansion (4:11)
+             4.2.3 [三级] 3.2.3 Rewarding (4:21)
+             4.2.4 [三级] 3.2.4 Backpropagation (4:33)
+          4.3 [二级] 3.3 Final Reasoning Trace Selection (4:53)
+       5. [一级] 4 Experiments (5:17)
+          5.1 [二级] 4.1 Datasets (5:19)
+          5.2 [二级] 4.2 Models (5:23)
+          5.3 [二级] 4.3 Baselines (5:29)
+          5.4 [二级] 4.4 Implementation Details of VReST (5:33)
+          5.5 [二级] 4.5 Main Results (5:37)
+          5.6 [二级] 4.6 Ablation Results (6:19)
+          5.7 [二级] 4.7 Multimodal Test-Time Scaling Law (8:15)
+       6. [一级] 5 Conclusion (8:23)
+       7. [一级] Limitations (9:3)
+       8. [一级] References (9:17)
+       9. [一级] A Discussion (12:1)
+       10. [一级] DQ1: Why do we not need any additional baselines? (12:5)
+       11. [一级] DQ2: Why the datasets we have chosen are sufficient to demonstrate the effectiveness of VReST? (12:13)
+       12. [一级] B Datasets (12:25)
+       13. [一级] C Baselines (12:37)
+       14. [一级] D Algorithm (13:13)
+          14.1 [二级

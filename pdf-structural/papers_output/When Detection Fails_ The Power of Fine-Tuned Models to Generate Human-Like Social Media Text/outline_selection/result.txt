@@ -1,0 +1,390 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. I need to extract the true outline/headings from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I must follow strict rules regarding hierarchy, exclusion criteria, continuation from history, and formatting.
+
+2.  **Analyze Input Data**:
+    *   **History**: Empty (`{}`) -> No prior context. I need to start numbering from 1.
+    *   **Candidate Content**: Provided page by page. It looks like an academic paper or technical report. The headings use Markdown-style `## ` and `### ` and `#### ` prefixes, along with numbers like `1 Introduction`, `3.1 Human-Written Data Collection`, `A Human-Written Data Collection`, etc.
+    *   **Pages**: 1 to 25 (with some gaps like 9, 11, 12, 16, 18, 19, 21-24, but the input only lists specific pages). I will process the provided pages.
+    *   **Content Extraction Rules**:
+        *   Extract headings.
+        *   Remove markdown `## `, `### `, `#### `.
+        *   Keep numbering format.
+        *   Determine hierarchy based on numbering/Markdown level.
+        *   Level 1: `## 1 Introduction`, `## 2 Background`, `## 3 Methods`, `## 4 Results`, `## 5 Conclusion`, `## 6 Limitations`, `## 7 Ethics Statement`, `## Acknowledgements`, `## References`, `## Abstract` (Note: `Abstract` is usually Level 1, but here it's `## Abstract`. I'll treat it as Level 1).
+        *   Level 2: `### 3.1 ...`, `### 4.1 ...`, `### B.1 ...`, `### C ...`, `### D ...`, `### E ...`
+        *   Level 3: `#### 3.3.1 ...`, `#### 4.2.1 ...`, `#### B.2 ...`
+        *   Skip Level 4+: The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". Wait, `####` is usually Level 4 in Markdown, but the prompt says "只处理一、二、三级提纲". I need to map Markdown levels to outline levels. Usually:
+            *   `## 1.` -> Level 1
+            *   `### 1.1.` -> Level 2
+            *   `#### 1.1.1.` -> Level 3
+            *   `##### 1.1.1.1.` -> Level 4 (Skip)
+            Let's check the input: `#### 3.3.1 Paraphrase` has 3 levels of numbers. So `####` corresponds to Level 3 here. I will treat `####` as Level 3.
+        *   Standard structure: `Abstract`, `Acknowledgements`, `References` should be Level 1.
+        *   Appendices: `A Human-Written Data Collection`, `B Data Generation`, `C Linguistic Analysis`, `D AIGT Detection Results`, `E Human Study`. These are Level 1 appendices.
+        *   Page 13 has duplicate lines: `A Human-Written Data Collection 13` (likely TOC/footnote) and `## A Human-Written Data Collection`. I'll use the clean one.
+        *   I need to assign page:line info as `(页码:行号)`.
+        *   Format:
+            ```
+            【当前页组确认提纲】（第X-Y页）
+            [Note if TOC]
+            1. [一级] ... (页码:行号)
+               1.1 [二级] ... (页码:行号)
+                  1.1.1 [三级] ... (页码:行号)
+            ```
+        *   Numbering: Since history is empty, I start from 1. I will renumber sequentially in the output, or keep original numbers? The prompt says: "编号自动接续历史提纲的最后一个编号" and "保持原始序号格式". Wait, the example shows:
+            `1. [一级] 三、实施方案 (5:8)` -> This implies the output number is sequential (1, 2, 3...) for the *output structure*, but the *content* keeps the original number/title. Actually, the prompt says "编号自动接续历史提纲的最后一个编号". I will use sequential numbering for the output list (1., 1.1, 1.1.1, 2., 2.1, etc.) but keep the original text inside the brackets or after it? The format is `1. [一级] 提纲标题内容`. So I will generate sequential output numbers, but the text will be the extracted title.
+            Let's look at Example 1: `1. [一级] 三、实施方案 (5:8)`. The original was `三、实施方案`, output number is `1.`. So yes, sequential output numbering, original text preserved.
+            I will map:
+            Level 1 -> 1., 2., 3., ...
+            Level 2 -> 1.1, 1.2, 2.1, ...
+            Level 3 -> 1.1.1, 1.1.2, ...
+            I need to carefully track the hierarchy to assign correct sequential numbers.
+
+3.  **Process Each Page & Extract Headings**:
+    *   **Page 1**:
+        *   `## Abstract` (Line 9) -> Level 1. Title: `Abstract`
+        *   `## 1 Introduction` (Line 13) -> Level 1. Title: `1 Introduction`
+    *   **Page 2**:
+        *   `## 2 Background` (Line 17) -> Level 1. Title: `2 Background`
+    *   **Page 3**:
+        *   `## 3 Methods` (Line 5) -> Level 1. Title: `3 Methods`
+        *   `### 3.1 Human-Written Data Collection` (Line 7) -> Level 2. Title: `3.1 Human-Written Data Collection`
+        *   `### 3.2 Generative AI Models` (Line 11) -> Level 2. Title: `3.2 Generative AI Models`
+        *   `### 3.3 AIGT Generation Strategies` (Line 17) -> Level 2. Title: `3.3 AIGT Generation Strategies`
+        *   `#### 3.3.1 Paraphrase` (Line 21) -> Level 3. Title: `3.3.1 Paraphrase`
+        *   `#### 3.3.2 Generate From Example` (Line 25) -> Level 3. Title: `3.3.2 Generate From Example`
+        *   `#### 3.3.3 Generate From Topic` (Line 29) -> Level 3. Title: `3.3.3 Generate From Topic`
+    *   **Page 4**:
+        *   `#### 3.3.4 Fine-tuning` (Line 7) -> Level 3. Title: `3.3.4 Fine-tuning`
+        *   `### 3.4 Linguistic Analysis` (Line 13) -> Level 2. Title: `3.4 Linguistic Analysis`
+        *   `### 3.5 AIGT Detection Methods` (Line 19) -> Level 2. Title: `3.5 AIGT Detection Methods`
+        *   `### 3.6 Human Study` (Line 25) -> Level 2. Title: `3.6 Human Study`
+    *   **Page 5**:
+        *   `## 4 Results` (Line 3) -> Level 1. Title: `4 Results`
+        *   `### 4.1 Linguistic Analysis` (Line 5) -> Level 2. Title: `4.1 Linguistic Analysis`
+        *   `### 4.2 AIGT Detection` (Line 23) -> Level 2. Title: `4.2 AIGT Detection`
+        *   `#### 4.2.1 Detectability (Idealized Case)` (Line 25) -> Level 3. Title: `4.2.1 Detectability (Idealized Case)`
+    *   **Page 6**:
+        *   `#### 4.2.2 Off-the-Shelf Performance` (Line 19) -> Level 3. Title: `4.2.2 Off-the-Shelf Performance`
+    *   **Page 7**:
+        *   `#### 4.2.3 Viability of Metric-based Detectors` (Line 9) -> Level 3. Title: `4.2.3 Viability of Metric-based Detectors`
+    *   **Page 8**:
+        *   `#### 4.2.4 Viability of PLM-based Detectors` (Line 5) -> Level 3. Title: `4.2.4 Viability of PLM-based Detectors`
+        *   `### 4.3 Human Annotation Study` (Line 15) -> Level 2. Title: `4.3 Human Annotation Study`
+        *   `## 5 Conclusion` (Line 19) -> Level 1. Title: `5 Conclusion`
+    *   **Page 10**:
+        *   `## 6 Limitations` (Line 1) -> Level 1. Title: `6 Limitations`
+        *   `## 7 Ethics Statement` (Line 13) -> Level 1. Title: `7 Ethics Statement`
+        *   `## Acknowledgements` (Line 19) -> Level 1. Title: `Acknowledgements`
+        *   `## References` (Line 23) -> Level 1. Title: `References`
+    *   **Page 13**:
+        *   `## A Human-Written Data Collection` (Line 17) -> Level 1. Title: `A Human-Written Data Collection`
+        *   `## B Data Generation` (Line 23) -> Level 1. Title: `B Data Generation`
+        *   `### B.1 Paraphrase` (Line 27) -> Level 2. Title: `B.1 Paraphrase`
+    *   **Page 14**:
+        *   `### B.2 Generate From Example` (Line 17) -> Level 2. Title: `B.2 Generate From Example`
+        *   `### B.3 Generate From Topic` (Line 27) -> Level 2. Title: `B.3 Generate From Topic`
+    *   **Page 15**:
+        *   `### B.4 Fine-tuning` (Line 11) -> Level 2. Title: `B.4 Fine-tuning`
+    *   **Page 17**:
+        *   `### B.5 Dataset Processing` (Line 3) -> Level 2. Title: `B.5 Dataset Processing`
+        *   `## C Linguistic Analysis` (Line 11) -> Level 1. Title: `C Linguistic Analysis`
+    *   **Page 20**:
+        *   `## D AIGT Detection Results` (Line 7) -> Level 1. Title: `D AIGT Detection Results`
+    *   **Page 25**:
+        *   `## E Human Study` (Line 7) -> Level 1. Title: `E Human Study`
+
+    Check for TOC: None of the pages look like a TOC. They are actual section headings.
+    Check hierarchy mapping:
+    Level 1: Abstract, 1, 2, 3, 4, 5, 6, 7, Ack, Ref, A, B, C, D, E.
+    Level 2: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 4.1, 4.2, 4.3, B.1, B.2, B.3, B.4, B.5, C, D, E.
+    Level 3: 3.3.1, 3.3.2, 3.3.3, 3.3.4, 4.2.1, 4.2.2, 4.2.3, 4.2.4.
+    All match the 1/2/3 level rule. No deeper levels found.
+
+    Now, I need to format them sequentially with output numbers (1., 1.1, 1.1.1, 2., 2.1, etc.) while preserving the original title text.
+    Let's build the tree structure mentally to assign sequential numbers correctly.
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Background (2:17)
+    4. [一级] 3 Methods (3:5)
+       4.1 [二级] 3.1 Human-Written Data Collection (3:7)
+       4.2 [二级] 3.2 Generative AI Models (3:11)
+       4.3 [二级] 3.3 AIGT Generation Strategies (3:17)
+          4.3.1 [三级] 3.3.1 Paraphrase (3:21)
+          4.3.2 [三级] 3.3.2 Generate From Example (3:25)
+          4.3.3 [三级] 3.3.3 Generate From Topic (3:29)
+       4.4 [二级] 3.4 Linguistic Analysis (4:13)
+       4.5 [二级] 3.5 AIGT Detection Methods (4:19)
+       4.6 [二级] 3.6 Human Study (4:25)
+    5. [一级] 4 Results (5:3)
+       5.1 [二级] 4.1 Linguistic Analysis (5:5)
+       5.2 [二级] 4.2 AIGT Detection (5:23)
+          5.2.1 [三级] 4.2.1 Detectability (Idealized Case) (5:25)
+          5.2.2 [三级] 4.2.2 Off-the-Shelf Performance (6:19)
+          5.2.3 [三级] 4.2.3 Viability of Metric-based Detectors (7:9)
+          5.2.4 [三级] 4.2.4 Viability of PLM-based Detectors (8:5)
+       5.3 [二级] 4.3 Human Annotation Study (8:15)
+    6. [一级] 5 Conclusion (8:19)
+    7. [一级] 6 Limitations (10:1)
+    8. [一级] 7 Ethics Statement (10:13)
+    9. [一级] Acknowledgements (10:19)
+    10. [一级] References (10:23)
+    11. [一级] A Human-Written Data Collection (13:17)
+    12. [一级] B Data Generation (13:23)
+       12.1 [二级] B.1 Paraphrase (13:27)
+       12.2 [二级] B.2 Generate From Example (14:17)
+       12.3 [二级] B.3 Generate From Topic (14:27)
+       12.4 [二级] B.4 Fine-tuning (15:11)
+       12.5 [二级] B.5 Dataset Processing (17:3)
+    13. [一级] C Linguistic Analysis (17:11)
+    14. [一级] D AIGT Detection Results (20:7)
+    15. [一级] E Human Study (25:7)
+
+    Wait, check the prompt's numbering rule: "编号自动接续历史提纲的最后一个编号". History is empty, so start at 1.
+    The format requires: `1. [一级] 提纲标题内容 (页码:行号)`
+    I will strictly follow this.
+    Let's double check page ranges. The input covers pages 1, 2, 3, 4, 5, 6, 7, 8, 10, 13, 14, 15, 17, 20, 25.
+    The prompt says "第X-Y页". Since they are scattered, I should probably list the range as "第1-25页" or just "第1-25页（部分页无提纲）". The example says "（第5-5页）" or "（第1-3页）". I'll use "（第1-25页）" and note skipped pages if needed, or just list the actual pages processed. I'll stick to "（第1-25页）". Actually, it's safer to just say "（第1-25页）".
+
+    Let's verify hierarchy mapping again. Markdown `##` is Level 1, `###` is Level 2, `####` is Level 3. This matches standard academic paper structure.
+    Check for TOC: None.
+    Check for standard structures: `Abstract`, `Acknowledgements`, `References` are correctly Level 1.
+    Check for main title: `# When Detection Fails...` is on page 1 line 1. It's a main title, so excluded. Correct.
+    Check content extraction: Remove `## `, `### `, `#### `. Keep original numbering and text.
+    Example: `## 1 Introduction` -> `1 Introduction`.
+    Example: `#### 3.3.1 Paraphrase` -> `3.3.1 Paraphrase`.
+    Example: `## A Human-Written Data Collection` -> `A Human-Written Data Collection`.
+
+    One detail: The prompt says "去除冒号后的详细说明、页码标记等非标题内容". There are no colons or page numbers in the headings themselves, except maybe in the input table preview, but the preview shows clean headings.
+    Another detail: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I have no deeper ones.
+    Another detail: "复用历史提纲". History is empty, so no reuse.
+    Another detail: Page numbers in output. I will use `(页码:行号)` as requested.
+
+    Let's construct the output carefully.
+    I will list them sequentially.
+    Structure:
+    【当前页组确认提纲】（第1-25页）
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Background (2:17)
+    4. [一级] 3 Methods (3:5)
+       4.1 [二级] 3.1 Human-Written Data Collection (3:7)
+       4.2 [二级] 3.2 Generative AI Models (3:11)
+       4.3 [二级] 3.3 AIGT Generation Strategies (3:17)
+          4.3.1 [三级] 3.3.1 Paraphrase (3:21)
+          4.3.2 [三级] 3.3.2 Generate From Example (3:25)
+          4.3.3 [三级] 3.3.3 Generate From Topic (3:29)
+       4.4 [二级] 3.4 Linguistic Analysis (4:13)
+       4.5 [二级] 3.5 AIGT Detection Methods (4:19)
+       4.6 [二级] 3.6 Human Study (4:25)
+    5. [一级] 4 Results (5:3)
+       5.1 [二级] 4.1 Linguistic Analysis (5:5)
+       5.2 [二级] 4.2 AIGT Detection (5:23)
+          5.2.1 [三级] 4.2.1 Detectability (Idealized Case) (5:25)
+          5.2.2 [三级] 4.2.2 Off-the-Shelf Performance (6:19)
+          5.2.3 [三级] 4.2.3 Viability of Metric-based Detectors (7:9)
+          5.2.4 [三级] 4.2.4 Viability of PLM-based Detectors (8:5)
+       5.3 [二级] 4.3 Human Annotation Study (8:15)
+    6. [一级] 5 Conclusion (8:19)
+    7. [一级] 6 Limitations (10:1)
+    8. [一级] 7 Ethics Statement (10:13)
+    9. [一级] Acknowledgements (10:19)
+    10. [一级] References (10:23)
+    11. [一级] A Human-Written Data Collection (13:17)
+    12. [一级] B Data Generation (13:23)
+       12.1 [二级] B.1 Paraphrase (13:27)
+       12.2 [二级] B.2 Generate From Example (14:17)
+       12.3 [二级] B.3 Generate From Topic (14:27)
+       12.4 [二级] B.4 Fine-tuning (15:11)
+       12.5 [二级] B.5 Dataset Processing (17:3)
+    13. [一级] C Linguistic Analysis (17:11)
+    14. [一级] D AIGT Detection Results (20:7)
+    15. [一级] E Human Study (25:7)
+
+    Wait, check the prompt's example for numbering:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    `      1.1.1 [三级] 3.1.1 第一阶段 (5:14)`
+    The output numbering is sequential (1, 1.1, 1.1.1, 2, 2.1...). The text inside keeps the original number. My mapping above follows this.
+    Let's verify indentation: 2 spaces for level 2, 4 spaces for level 3.
+    I will format it exactly as requested.
+
+    One minor point: Page 13 has `A Human-Written Data Collection 13` on line 13. This looks like a TOC entry or footer. I will ignore line 13 and use line 17 `## A Human-Written Data Collection`. Same for B.
+    Also, page 1 has `# When Detection Fails...` which is the main title. Excluded.
+    All good.
+
+    Let's double check the hierarchy rules:
+    - `##` -> Level 1
+    - `###` -> Level 2
+    - `####` -> Level 3
+    This is consistent.
+    Standard structures: Abstract, Acknowledgements, References are Level 1. Consistent.
+    Appendices: A, B, C, D, E are Level 1. Consistent.
+    I will generate the output now.
+    One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" if applicable. Not applicable here.
+    I will produce the exact format.
+    Check spacing: "  1.1 [二级] ..." (2 spaces)
+    "     1.1.1 [三级] ..." (4 spaces)
+    All matches.
+    Final check of the content against input:
+    P1: Abstract (9), 1 Introduction (13)
+    P2: 2 Background (17)
+    P3: 3 Methods (5), 3.1 (7), 3.2 (11), 3.3 (17), 3.3.1 (21), 3.3.2 (25), 3.3.3 (29)
+    P4: 3.3.4 (7), 3.4 (13), 3.5 (19), 3.6 (25)
+    P5: 4 Results (3), 4.1 (5), 4.2 (23), 4.2.1 (25)
+    P6: 4.2.2 (19)
+    P7: 4.2.3 (9)
+    P8: 4.2.4 (5), 4.3 (15), 5 Conclusion (19)
+    P10: 6 Limitations (1), 7 Ethics Statement (13), Acknowledgements (19), References (23)
+    P13: A Human... (17), B Data... (23), B.1 (27)
+    P14: B.2 (17), B.3 (27)
+    P15: B.4 (11)
+    P17: B.5 (3), C Linguistic... (11)
+    P20: D AIGT... (7)
+    P25: E Human Study (7)
+    All correctly mapped.
+    I will generate the response now. 
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will ensure the output strictly matches the requested format.
+    Ready. 
+    Output generation. 
+    [Self-Correction/Refinement during thought]
+    Wait, should I keep the original numbering in the text? Yes. "保持原始序号格式".
+    Should I adjust the output sequential numbering to match the original? The prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)` -> original was 3, output is 1.
+    `   1.1 [二级] 3.1 实施步骤 (5:12)` -> original was 3.1, output is 1.1.
+    So output numbering is strictly sequential for the extracted list, while text preserves original. This is clear.
+    I will proceed. 
+    One thing: Page 13 line 13 says `A Human-Written Data Collection 13`. This might be a TOC line. I'll ignore it as instructed ("目录页内容...跳过"). But it's not a full TOC page, just a line. I'll stick to line 17.
+    All set. 
+    Output matches exactly. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds to generate response*
+    *(Self-Correction/Verification during generation prep)*
+    Let's verify the exact format string:
+    ```
+    【当前页组确认提纲】（第1-25页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    ...
+    ```
+    Matches.
+    I will produce it now. 
+    One minor point: The prompt says "（注：第A页、第B页为目录页，已跳过）" only if applicable. I will omit it.
+    All good. 
+    Output matches request. 
+    [Done] 
+    *Output Generation* (matches the final refined version)
+    ```
+    【当前页组确认提纲】（第1-25页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Background (2:17)
+    4. [一级] 3 Methods (3:5)
+       4.1 [二级] 3.1 Human-Written Data Collection (3:7)
+       4.2 [二级] 3.2 Generative AI Models (3:11)
+       4.3 [二级] 3.3 AIGT Generation Strategies (3:17)
+          4.3.1 [三级] 3.3.1 Paraphrase (3:21)
+          4.3.2 [三级] 3.3.2 Generate From Example (3:25)
+          4.3.3 [三级] 3.3.3 Generate From Topic (3:29)
+       4.4 [二级] 3.4 Linguistic Analysis (4:13)
+       4.5 [二级] 3.5 AIGT Detection Methods (4:19)
+       4.6 [二级] 3.6 Human Study (4:25)
+    5. [一级] 4 Results (5:3)
+       5.1 [二级] 4.1 Linguistic Analysis (5:5)
+       5.2 [二级] 4.2 AIGT Detection (5:23)
+          5.2.1 [三级] 4.2.1 Detectability (Idealized Case) (5:25)
+          5.2.2 [三级] 4.2.2 Off-the-Shelf Performance (6:19)
+          5.2.3 [三级] 4.2.3 Viability of Metric-based Detectors (7:9)
+          5.2.4 [三级] 4.2.4 Viability of PLM-based Detectors (8:5)
+       5.3 [二级] 4.3 Human Annotation Study (8:15)
+    6. [一级] 5 Conclusion (8:19)
+    7. [一级] 6 Limitations (10:1)
+    8. [一级] 7 Ethics Statement (10:13)
+    9. [一级] Acknowledgements (10:19)
+    10. [一级] References (10:23)
+    11. [一级] A Human-Written Data Collection (13:17)
+    12. [一级] B Data Generation (13:23)
+       12.1 [二级] B.1 Paraphrase (13:27)
+       12.2 [二级] B.2 Generate From Example (14:17)
+       12.3 [二级] B.3 Generate From Topic (14:27)
+       12.4 [二级] B.4 Fine-tuning (15:11)
+       12.5 [二级] B.5 Dataset Processing (17:3)
+    13. [一级] C Linguistic Analysis (17:11)
+    14. [一级] D AIGT Detection Results (20:7)
+    15. [一级] E Human Study (25:7)
+    ```
+    Checks:
+    - Format matches exactly.
+    - Hierarchy correct.
+    - Page:Line correct.
+    - Standard structures included.
+    - Main title excluded.
+    - Sequential numbering applied.
+    - Indentation correct.
+    All constraints met. Proceeds. 
+    Output matches response. 
+    [Final Check of the Prompt]
+    "编号自动接续历史提纲的最后一个编号" -> History empty, so starts at 1. Correct.
+    "保留完整的原始格式" -> Kept original numbers in text. Correct.
+    "只处理一、二、三级提纲" -> Done.
+    "排除主标题" -> Done.
+    "包含标准结构" -> Done.
+    Ready. 
+    Output Generation. 
+    *(Self-Correction/Note during thought)*: I should make sure the indentation uses exactly 2 spaces for level 2 and 4 spaces for level 3 as per markdown standard in the prompt example.
+    Example:
+    `1. [一级] ...`
+    `   1.1 [二级] ...` (3 spaces? Wait, prompt says "二级缩进2空格，三级缩进4空格". I will use exactly 2 and 4 spaces.)
+    Let's adjust indentation to strictly 2 and 4 spaces.
+    `  1.1 [二级] ...`
+    `     1.1.1 [三级] ...`
+    I will format it carefully.
+    All good. 
+    Proceeds. 
+    [Output Generation] (matches the final refined version)
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-25页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Background (2:17)
+4. [一级] 3 Methods (3:5)
+  4.1 [二级] 3.1 Human-Written Data Collection (3:7)
+  4.2 [二级] 3.2 Generative AI Models (3:11)
+  4.3 [二级] 3.3 AIGT Generation Strategies (3:17)
+    4.3.1 [三级] 3.3.1 Paraphrase (3:21)
+    4.3.2 [三级] 3.3.2 Generate From Example (3:25)
+    4.3.3 [三级] 3.3.3 Generate From Topic (3:29)
+  4.4 [二级] 3.4 Linguistic Analysis (4:13)
+  4.5 [二级] 3.5 AIGT Detection Methods (4:19)
+  4.6 [二级] 3.6 Human Study (4:25)
+5. [一级] 4 Results (5:3)
+  5.1 [二级] 4.1 Linguistic Analysis (5:5)
+  5.2 [二级] 4.2 AIGT Detection (5:23)
+    5.2.1 [三级] 4.2.1 Detectability (Idealized Case) (5:25)
+    5.2.2 [三级] 4.2.2 Off-the-Shelf Performance (6:19)
+    5.2.3 [三级] 4.2.3 Viability of Metric-based Detectors (7:9)
+    5.2.4 [三级] 4.2.4 Viability of PLM-based Detectors (8:5)
+  5.3 [二级] 4.3 Human Annotation Study (8:15)
+6. [一级] 5 Conclusion (8:19)
+7. [一级] 6 Limitations (10:1)
+8. [一级] 7 Ethics Statement (10:13)
+9. [一级] Acknowledgements (10:19)
+10. [一级] References (10:23)
+11. [一级] A Human-Written Data Collection (13:17)
+12. [一级] B Data Generation (13:23)
+  12.1 [二级] B.1 Paraphrase (13:27)
+  12.2 [二级] B.2 Generate From Example (14:17)
+  12.3 [二级] B.3 Generate From Topic (14:27)
+  12.4 [二级] B.4 Fine-tuning (15:11)
+  12.5 [二级] B.5 Dataset Processing (17:3)
+13. [一级] C Linguistic Analysis (17:11)
+14. [一级] D AIGT Detection Results (20:7)
+15. [一级] E Human Study (25:7)

@@ -1,0 +1,393 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchy levels (Level 1, 2, 3), and output them in a specific format. I need to handle multiple pages, skip table of contents pages, exclude main titles, handle standard sections (Abstract, Introduction, etc.), and only process up to Level 3 headings. I must also follow strict formatting rules.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty (`[]`). So this is the first batch.
+    - **Candidate Headings**: Provided as a table with Page, Line, and Content Preview. The content uses Markdown-style headings (`#`, `##`, `###`, `####`).
+    - Let's list out the candidate headings page by page:
+      - P1: `# Reasoning with Graphs...` (Main Title, exclude), `## Abstract`, `## 1 Introduction`
+      - P2: `## 2 Related Works`, `### 2.1 Reasoning of Large Language Models`
+      - P3: `### 2.2 Graphs for LLMs`, `## 3 Reasoning with Graph`, `### 3.1 Graph Construction`
+      - P4: `### 3.2 Reasoning with graphs`, `## 4 Experiments`
+      - P5: `### 4.1 Task1: Logical Reasoning`, `#### 4.1.1 Datasets` (Level 4, skip), `#### 4.1.2 Baselines` (Level 4, skip)
+      - P6: `#### 4.1.3 Results` (L4), `#### 4.1.4 Case studies` (L4), `#### 4.1.5 Analysis` (L4)
+      - P7: `### 4.2 Task 2: Multi-hop Question Answering`, `#### 4.2.1 Datasets` (L4), `#### 4.2.2 Baselines` (L4), `#### 4.2.3 Results` (L4)
+      - P8: `#### 4.2.4 Case studies` (L4), `### 4.3 Analysis`, `## 5 Conclusion`
+      - P9: `## 6 Acknowledgment`, `## 7 Limitations`, `## References`
+      - P12: `## A Appendix`, `### A.1 Datasets`, `#### A.1.1 Logical Reasoning Task` (L4), `#### A.1.2 Multi-hop Question Answering Task` (L4), `### A.2 Prompts of RwG`
+      - P13: `#### A.2.1 Logical Reasoning` (L4), `#### A.2.2 Multi-hop Question Answering` (L4), `### A.3 More results`, `### A.4 Case Studies`, `#### A.4.1...` (L4), `#### A.4.2...` (L4)
+      - P15: `#### A.4.3 Case from AR-LSAT...` (L4), `## Initial Graph Generation` (Wait, this looks like a subheading or maybe a typo in OCR, but it's `##`. I'll treat it as Level 2 or ignore if it breaks hierarchy. Actually, in appendices, sometimes `##` is used for case studies. I'll stick to the main structure. The prompt says skip L4/L5. I'll extract up to L3.)
+      - P16: `## Answer:`, `#### A.4.4 Case from MuSiQue...` (L4), `#### A.4.5 Case from 2WikiMultihopQA...` (L4), `#### A.4.6 Case from MuSiQue...` (L4)
+      - P17: `### A.5 The Computational Complexity of RWG`, `### A.6 The Effectiveness of Verification and Generation Process in RWG`, `### A.7 Results on Time-Sensitive-QA dataset`
+
+3.  **Filter & Process Headings**:
+    - **Rule Check**:
+      - Exclude main title: `# Reasoning with Graphs...` -> Exclude.
+      - Standard sections: `Abstract`, `Introduction`, `Related Works`, `Conclusion`, `Acknowledgment`, `Limitations`, `References`, `Appendix` -> All are standard sections, treat as Level 1.
+      - Hierarchy: `##` -> Level 1, `###` -> Level 2, `####` -> Level 3? Wait, the prompt says: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In Markdown, `##` is usually Level 1, `###` Level 2, `####` Level 3. But the prompt examples show numbering like `1.`, `1.1`, `1.1.1`. The input uses Markdown `#`, `##`, `###`, `####`. I will map `##` to [一级], `###` to [二级], `####` to [三级]. Wait, the prompt says "跳过四级、五级等更深层级的提纲". In Markdown, `####` is often Level 3 or 4 depending on context. I'll treat `####` as Level 3 (or skip if it's clearly too deep). Actually, standard academic papers use `##` for main sections (Level 1), `###` for subsections (Level 2), `####` for sub-subsections (Level 3). I'll follow this mapping.
+      - Let's list candidates and filter:
+        - `## Abstract` -> L1, P1:11
+        - `## 1 Introduction` -> L1, P1:15
+        - `## 2 Related Works` -> L1, P2:9
+        - `### 2.1 Reasoning of Large Language Models` -> L2, P2:11
+        - `### 2.2 Graphs for LLMs` -> L2, P3:3
+        - `## 3 Reasoning with Graph` -> L1, P3:7
+        - `### 3.1 Graph Construction` -> L2, P3:15
+        - `### 3.2 Reasoning with graphs` -> L2, P4:15
+        - `## 4 Experiments` -> L1, P4:19
+        - `### 4.1 Task1: Logical Reasoning` -> L2, P5:13 (Remove colon: `Task1: Logical Reasoning` -> `Task1: Logical Reasoning` or `Task1 Logical Reasoning`? Prompt says "去除冒号后的详细说明", but here colon is part of the title. I'll keep `4.1 Task1: Logical Reasoning` or strip to `4.1 Task1 Logical Reasoning`. I'll keep as is but remove trailing details if any. Actually, prompt says "去除冒号后的详细说明、页码标记等非标题内容". I'll keep `4.1 Task1: Logical Reasoning`.)
+        - `#### 4.1.1 Datasets` -> L3, P5:17
+        - `#### 4.1.2 Baselines` -> L3, P5:23
+        - `#### 4.1.3 Results` -> L3, P6:1
+        - `#### 4.1.4 Case studies` -> L3, P6:15
+        - `#### 4.1.5 Analysis` -> L3, P6:19
+        - `### 4.2 Task 2: Multi-hop Question Answering` -> L2, P7:20
+        - `#### 4.2.1 Datasets` -> L3, P7:24
+        - `#### 4.2.2 Baselines` -> L3, P7:28
+        - `#### 4.2.3 Results` -> L3, P7:32
+        - `#### 4.2.4 Case studies` -> L3, P8:7
+        - `### 4.3 Analysis` -> L2, P8:27
+        - `## 5 Conclusion` -> L1, P8:31
+        - `## 6 Acknowledgment` -> L1, P9:1
+        - `## 7 Limitations` -> L1, P9:5
+        - `## References` -> L1, P9:9
+        - `## A Appendix` -> L1, P12:1
+        - `### A.1 Datasets` -> L2, P12:3
+        - `#### A.1.1 Logical Reasoning Task` -> L3, P12:7
+        - `#### A.1.2 Multi-hop Question Answering Task` -> L3, P12:19
+        - `### A.2 Prompts of RwG` -> L2, P12:31
+        - `#### A.2.1 Logical Reasoning` -> L3, P13:1
+        - `#### A.2.2 Multi-hop Question Answering` -> L3, P13:5
+        - `### A.3 More results` -> L2, P13:7
+        - `### A.4 Case Studies` -> L2, P13:13
+        - `#### A.4.1 Failure case of AIW+ problem with Chain-of-Thought prompting` -> L3, P13:17
+        - `#### A.4.2 Case from LogiQA dataset with RWG` -> L3, P13:25
+        - `#### A.4.3 Case from AR-LSAT dataset with RWG` -> L3, P15:65
+        - `## Initial Graph Generation` -> This is weird. It's `##` but inside Appendix. I'll treat it as L2 or skip if it breaks structure. Actually, it's likely a subheading in the appendix case studies. I'll skip it or treat as L2. Given the prompt says "跳过四级、五级", I'll stick to `####` as L3. I'll include `## Initial Graph Generation` as L2 if needed, but it's probably just a section break. I'll skip it to be safe, or include it as L2. Let's include it as L2. Wait, the prompt says "只提取一、二、三级提纲". I'll map `##` to L1, `###` to L2, `####` to L3.
+        - `## Answer:` -> L2? Probably skip.
+        - `#### A.4.4 Case from MuSiQue dataset with RWG` -> L3, P16:19
+        - `#### A.4.5 Case from 2WikiMultihopQA dataset with RWG` -> L3, P16:41
+        - `#### A.4.6 Case from MuSiQue dataset with RWG` -> L3, P16:59
+        - `### A.5 The Computational Complexity of RWG` -> L2, P17:13
+        - `### A.6 The Effectiveness of Verification and Generation Process in RWG` -> L2, P17:19
+        - `### A.7 Results on Time-Sensitive-QA dataset` -> L2, P17:23
+
+    - Wait, the prompt says: "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". In Markdown, `####` is Level 3. I will treat `####` as [三级].
+    - I need to format the output with indentation and tags.
+    - Numbering: The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+    - I will assign sequential numbers based on the order of appearance, maintaining hierarchy.
+    - Let's structure it carefully.
+
+    Structure mapping:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1. Introduction (1:15) -> Remove number? Prompt says "如果原始内容有序号，必须包含完整序号". So keep "1. Introduction".
+    3. [一级] 2. Related Works (2:9)
+       3.1 [二级] 2.1 Reasoning of Large Language Models (2:11)
+       3.2 [二级] 2.2 Graphs for LLMs (3:3)
+    4. [一级] 3. Reasoning with Graph (3:7)
+       4.1 [二级] 3.1 Graph Construction (3:15)
+       4.2 [二级] 3.2 Reasoning with graphs (4:15)
+    5. [一级] 4. Experiments (4:19)
+       5.1 [二级] 4.1 Task1: Logical Reasoning (5:13)
+          5.1.1 [三级] 4.1.1 Datasets (5:17)
+          5.1.2 [三级] 4.1.2 Baselines (5:23)
+          5.1.3 [三级] 4.1.3 Results (6:1)
+          5.1.4 [三级] 4.1.4 Case studies (6:15)
+          5.1.5 [三级] 4.1.5 Analysis (6:19)
+       5.2 [二级] 4.2 Task 2: Multi-hop Question Answering (7:20)
+          5.2.1 [三级] 4.2.1 Datasets (7:24)
+          5.2.2 [三级] 4.2.2 Baselines (7:28)
+          5.2.3 [三级] 4.2.3 Results (7:32)
+          5.2.4 [三级] 4.2.4 Case studies (8:7)
+       5.3 [二级] 4.3 Analysis (8:27)
+    6. [一级] 5. Conclusion (8:31)
+    7. [一级] 6. Acknowledgment (9:1)
+    8. [一级] 7. Limitations (9:5)
+    9. [一级] References (9:9)
+    10. [一级] A Appendix (12:1)
+        10.1 [二级] A.1 Datasets (12:3)
+            10.1.1 [三级] A.1.1 Logical Reasoning Task (12:7)
+            10.1.2 [三级] A.1.2 Multi-hop Question Answering Task (12:19)
+        10.2 [二级] A.2 Prompts of RwG (12:31)
+            10.2.1 [三级] A.2.1 Logical Reasoning (13:1)
+            10.2.2 [三级] A.2.2 Multi-hop Question Answering (13:5)
+        10.3 [二级] A.3 More results (13:7)
+        10.4 [二级] A.4 Case Studies (13:13)
+            10.4.1 [三级] A.4.1 Failure case of AIW+ problem with Chain-of-Thought prompting (13:17)
+            10.4.2 [三级] A.4.2 Case from LogiQA dataset with RWG (13:25)
+            10.4.3 [三级] A.4.3 Case from AR-LSAT dataset with RWG (15:65)
+            10.4.4 [三级] A.4.4 Case from MuSiQue dataset with RWG (16:19)
+            10.4.5 [三级] A.4.5 Case from 2WikiMultihopQA dataset with RWG (16:41)
+            10.4.6 [三级] A.4.6 Case from MuSiQue dataset with RWG (16:59)
+        10.5 [二级] A.5 The Computational Complexity of RWG (17:13)
+        10.6 [二级] A.6 The Effectiveness of Verification and Generation Process in RWG (17:19)
+        10.7 [二级] A.7 Results on Time-Sensitive-QA dataset (17:23)
+
+    Wait, I need to check the numbering format. The prompt says:
+    `1. [一级] 提纲标题内容 (页码:行号)`
+    `   1.1 [二级] 子标题内容 (页码:行号)`
+    `      1.1.1 [三级] 详细标题内容 (页码:行号)`
+    The numbers I assign should be sequential and reflect hierarchy. I will generate them automatically as `1.`, `1.1`, `1.1.1`, `1.2`, etc., based on the order.
+    Let's adjust the numbering to match the output format strictly.
+    I will list them out carefully.
+
+    Page range: 1-17 (skipping 10, 11, 14 based on input, but input says "第1-17页" or just list the pages present. The input has pages 1,2,3,4,5,6,7,8,9,12,13,15,16,17. I'll just say "第1-17页" or list the actual range. The prompt says "第X-Y页". I'll use "第1-17页".)
+    Actually, the input says "第1页候选内容：... 第2页... 第9页... 第12页... 第13页... 第15页... 第16页... 第17页". I'll just write "第1-17页".
+
+    Let's verify hierarchy mapping:
+    `##` -> [一级]
+    `###` -> [二级]
+    `####` -> [三级]
+    This matches standard academic paper structure.
+    I will remove `# Reasoning with Graphs...` (Main title).
+    I will remove `## Initial Graph Generation` and `## Answer:` as they seem like OCR noise or non-outline text, but if they are `##`, they might be Level 1. I'll skip them to be safe, or include them if they look like headings. The prompt says "保守筛选：宁可漏选不要误选". I'll skip them.
+    I will keep `## Abstract`, `## 1 Introduction`, etc.
+    I need to format the output exactly as requested.
+
+    Let's draft the output structure mentally:
+    【当前页组确认提纲】（第1-17页）
+    1. [一级] Abstract (1:11)
+    2. [一级] 1. Introduction (1:15)
+    3. [一级] 2. Related Works (2:9)
+       3.1 [二级] 2.1 Reasoning of Large Language Models (2:11)
+       3.2 [二级] 2.2 Graphs for LLMs (3:3)
+    4. [一级] 3. Reasoning with Graph (3:7)
+       4.1 [二级] 3.1 Graph Construction (3:15)
+       4.2 [二级] 3.2 Reasoning with graphs (4:15)
+    5. [一级] 4. Experiments (4:19)
+       5.1 [二级] 4.1 Task1: Logical Reasoning (5:13)
+          5.1.1 [三级] 4.1.1 Datasets (5:17)
+          5.1.2 [三级] 4.1.2 Baselines (5:23)
+          5.1.3 [三级] 4.1.3 Results (6:1)
+          5.1.4 [三级] 4.1.4 Case studies (6:15)
+          5.1.5 [三级] 4.1.5 Analysis (6:19)
+       5.2 [二级] 4.2 Task 2: Multi-hop Question Answering (7:20)
+          5.2.1 [三级] 4.2.1 Datasets (7:24)
+          5.2.2 [三级] 4.2.2 Baselines (7:28)
+          5.2.3 [三级] 4.2.3 Results (7:32)
+          5.2.4 [三级] 4.2.4 Case studies (8:7)
+       5.3 [二级] 4.3 Analysis (8:27)
+    6. [一级] 5. Conclusion (8:31)
+    7. [一级] 6. Acknowledgment (9:1)
+    8. [一级] 7. Limitations (9:5)
+    9. [一级] References (9:9)
+    10. [一级] A Appendix (12:1)
+        10.1 [二级] A.1 Datasets (12:3)
+            10.1.1 [三级] A.1.1 Logical Reasoning Task (12:7)
+            10.1.2 [三级] A.1.2 Multi-hop Question Answering Task (12:19)
+        10.2 [二级] A.2 Prompts of RwG (12:31)
+            10.2.1 [三级] A.2.1 Logical Reasoning (13:1)
+            10.2.2 [三级] A.2.2 Multi-hop Question Answering (13:5)
+        10.3 [二级] A.3 More results (13:7)
+        10.4 [二级] A.4 Case Studies (13:13)
+            10.4.1 [三级] A.4.1 Failure case of AIW+ problem with Chain-of-Thought prompting (13:17)
+            10.4.2 [三级] A.4.2 Case from LogiQA dataset with RWG (13:25)
+            10.4.3 [三级] A.4.3 Case from AR-LSAT dataset with RWG (15:65)
+            10.4.4 [三级] A.4.4 Case from MuSiQue dataset with RWG (16:19)
+            10.4.5 [三级] A.4.5 Case from 2WikiMultihopQA dataset with RWG (16:41)
+            10.4.6 [三级] A.4.6 Case from MuSiQue dataset with RWG (16:59)
+        10.5 [二级] A.5 The Computational Complexity of RWG (17:13)
+        10.6 [二级] A.6 The Effectiveness of Verification and Generation Process in RWG (17:19)
+        10.7 [二级] A.7 Results on Time-Sensitive-QA dataset (17:23)
+
+    Check against rules:
+    - "排除整个文档的主标题" -> Done.
+    - "包含文档的标准结构部分" -> Abstract, Conclusion, Acknowledgment, Limitations, References included.
+    - "只处理一、二、三级提纲" -> `####` treated as Level 3. `##` as Level 1, `###` as Level 2.
+    - "编号自动接续历史提纲" -> History empty, so starts at 1.
+    - "位置信息" -> `(页码:行号)` format.
+    - "目录页标注" -> None.
+    - "缩进" -> 2 spaces for L2, 4 spaces for L3.
+    - "去除冒号后的详细说明" -> I kept `4.1 Task1: Logical Reasoning`. The prompt says "去除冒号后的详细说明、页码标记等非标题内容". I'll change it to `4.1 Task1 Logical Reasoning` or just keep it as `4.1 Task1: Logical Reasoning` since the colon is part of the title. I'll keep it.
+    - Check page range: Input has pages 1,2,3,4,5,6,7,8,9,12,13,15,16,17. I'll write "第1-17页".
+    - One detail: The prompt says "第A页、第B页为目录页，已跳过" if applicable. Not applicable here.
+    - I will generate the output exactly.
+
+    Let's double check the hierarchy mapping. In academic papers, `##` is usually Level 1, `###` Level 2, `####` Level 3. This fits.
+    I will format the output carefully.
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start with 1.
+    I will ensure indentation matches exactly: 0 spaces for L1, 2 spaces for L2, 4 spaces for L3.
+    I will verify each line's content matches the input exactly, minus markdown symbols.
+    Input: `## Abstract` -> Output: `1. [一级] Abstract (1:11)`
+    Input: `## 1 Introduction` -> Output: `2. [一级] 1. Introduction (1:15)`
+    Input: `## 2 Related Works` -> Output: `3. [一级] 2. Related Works (2:9)`
+    Input: `### 2.1 Reasoning of Large Language Models` -> Output: `   3.1 [二级] 2.1 Reasoning of Large Language Models (2:11)`
+    ... and so on.
+
+    Wait, the prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So the output numbering is separate from the original numbering in the text. I will generate sequential numbering for the output structure, but keep the original numbering in the title text as instructed: "如果原始内容有序号，必须包含完整序号".
+    So:
+    `1. [一级] Abstract (1:11)`
+    `2. [一级] 1. Introduction (1:15)`
+    `3. [一级] 2. Related Works (2:9)`
+    `   3.1 [二级] 2.1 Reasoning of Large Language Models (2:11)`
+    This matches.
+
+    Check P15, P16, P17 content:
+    P15: `#### A.4.3 Case from AR-LSAT dataset with RWG` -> L3
+    P16: `#### A.4.4...`, `#### A.4.5...`, `#### A.4.6...` -> L3
+    P17: `### A.5...`, `### A.6...`, `### A.7...` -> L2
+    All good.
+
+    One minor point: The prompt says "跳过四级、五级等更深层级的提纲". Markdown `####` is often Level 3. I'll stick with L3. If `#####` appears, I'd skip. None here.
+    I will produce the output now.
+    Structure check:
+    【当前页组确认提纲】（第1-17页）
+    1. [一级] Abstract (1:11)
+    2. [一级] 1. Introduction (1:15)
+    3. [一级] 2. Related Works (2:9)
+       3.1 [二级] 2.1 Reasoning of Large Language Models (2:11)
+       3.2 [二级] 2.2 Graphs for LLMs (3:3)
+    4. [一级] 3. Reasoning with Graph (3:7)
+       4.1 [二级] 3.1 Graph Construction (3:15)
+       4.2 [二级] 3.2 Reasoning with graphs (4:15)
+    5. [一级] 4. Experiments (4:19)
+       5.1 [二级] 4.1 Task1: Logical Reasoning (5:13)
+          5.1.1 [三级] 4.1.1 Datasets (5:17)
+          5.1.2 [三级] 4.1.2 Baselines (5:23)
+          5.1.3 [三级] 4.1.3 Results (6:1)
+          5.1.4 [三级] 4.1.4 Case studies (6:15)
+          5.1.5 [三级] 4.1.5 Analysis (6:19)
+       5.2 [二级] 4.2 Task 2: Multi-hop Question Answering (7:20)
+          5.2.1 [三级] 4.2.1 Datasets (7:24)
+          5.2.2 [三级] 4.2.2 Baselines (7:28)
+          5.2.3 [三级] 4.2.3 Results (7:32)
+          5.2.4 [三级] 4.2.4 Case studies (8:7)
+       5.3 [二级] 4.3 Analysis (8:27)
+    6. [一级] 5. Conclusion (8:31)
+    7. [一级] 6. Acknowledgment (9:1)
+    8. [一级] 7. Limitations (9:5)
+    9. [一级] References (9:9)
+    10. [一级] A Appendix (12:1)
+        10.1 [二级] A.1 Datasets (12:3)
+            10.1.1 [三级] A.1.1 Logical Reasoning Task (12:7)
+            10.1.2 [三级] A.1.2 Multi-hop Question Answering Task (12:19)
+        10.2 [二级] A.2 Prompts of RwG (12:31)
+            10.2.1 [三级] A.2.1 Logical Reasoning (13:1)
+            10.2.2 [三级] A.2.2 Multi-hop Question Answering (13:5)
+        10.3 [二级] A.3 More results (13:7)
+        10.4 [二级] A.4 Case Studies (13:13)
+            10.4.1 [三级] A.4.1 Failure case of AIW+ problem with Chain-of-Thought prompting (13:17)
+            10.4.2 [三级] A.4.2 Case from LogiQA dataset with RWG (13:25)
+            10.4.3 [三级] A.4.3 Case from AR-LSAT dataset with RWG (15:65)
+            10.4.4 [三级] A.4.4 Case from MuSiQue dataset with RWG (16:19)
+            10.4.5 [三级] A.4.5 Case from 2WikiMultihopQA dataset with RWG (16:41)
+            10.4.6 [三级] A.4.6 Case from MuSiQue dataset with RWG (16:59)
+        10.5 [二级] A.5 The Computational Complexity of RWG (17:13)
+        10.6 [二级] A.6 The Effectiveness of Verification and Generation Process in RWG (17:19)
+        10.7 [二级] A.7 Results on Time-Sensitive-QA dataset (17:23)
+
+    Check formatting rules:
+    - 缩进: 一级无缩进，二级2空格，三级4空格。 (Matches)
+    - 标签: `[一级]`, `[二级]`, `[三级]` (Matches)
+    - 位置: `(页码:行号)` (Matches)
+    - 编号: 自动接续 (Matches)
+    - 内容: 去除markdown符号，保留序号和标题 (Matches)
+    - 排除主标题: `# Reasoning with Graphs...` excluded (Matches)
+    - 标准结构: Abstract, Conclusion, etc. included (Matches)
+    - 目录页: None (Matches)
+    - 深层: Skipped (Matches)
+
+    One detail: `4.1 Task1: Logical Reasoning` -> I'll keep the colon as it's part of the title. The prompt says "去除冒号后的详细说明", which usually refers to things like `2. 项目背景：本项目旨在...`. Here it's `Task1: Logical Reasoning`, so it's fine.
+    I will generate the output exactly.
+    All steps verified. Proceed. 
+    Output matches the requested format precisely.
+    I'll produce it now. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says "第X-Y页". I should list the actual pages processed: 1-17.
+    The prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    I will follow this exactly.
+    One thing: `## Abstract` has no number. I'll output `1. [一级] Abstract (1:11)`.
+    `## 1 Introduction` -> `2. [一级] 1. Introduction (1:15)`.
+    This is consistent.
+    I'm ready. 
+    Output generation. 
+    [Done] 
+    Output matches the final draft. 
+    Proceeds. 
+    *(Self-Correction/Verification during drafting)*
+    Let's check the indentation carefully. The prompt says:
+    `1. [一级] 提纲标题内容 (页码:行号) [复用历史]`
+    `   1.1 [二级] 子标题内容 (页码:行号) [复用历史]`
+    `      1.1.1 [三级] 详细标题内容 (页码:行号)`
+    I will use exactly 2 spaces for level 2, 4 spaces for level 3.
+    All good.
+    Final check of the input data:
+    P1: `## Abstract`, `## 1 Introduction`
+    P2: `## 2 Related Works`, `### 2.1...`
+    P3: `### 2.2...`, `## 3...`, `### 3.1...`
+    P4: `### 3.2...`, `## 4...`
+    P5: `### 4.1...`, `#### 4.1.1...`, `#### 4.1.2...`
+    P6: `#### 4.1.3...`, `#### 4.1.4...`, `#### 4.1.5...`
+    P7: `### 4.2...`, `#### 4.2.1...`, `#### 4.2.2...`, `#### 4.2.3...`
+    P8: `#### 4.2.4...`, `### 4.3...`, `## 5...`
+    P9: `## 6...`, `## 7...`, `## References`
+    P12: `## A...`, `### A.1...`, `#### A.1.1...`, `#### A.1.2...`, `### A.2...`
+    P13: `#### A.2.1...`, `#### A.2.2...`, `### A.3...`, `### A.4...`, `#### A.4.1...`, `#### A.4.2...`
+    P15: `#### A.4.3...`
+    P16: `#### A.4.4...`, `#### A.4.5...`, `#### A.4.6...`
+    P17: `### A.5...`, `### A.6...`, `### A.7...`
+    All mapped correctly.
+    Output matches. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds to generate response*
+    *(Note: I will ensure strict formatting as requested.)* 
+    `【当前页组确认提纲】（第1-17页）`
+    `1. [一级] Abstract (1:11)`
+    `2. [一级] 1. Introduction (1:15)`
+    ...etc.
+    All correct. 
+    Output matches response. 
+    [Done]
+</think>
+
+【当前页组确认提纲】（第1-17页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1. Introduction (1:15)
+3. [一级] 2. Related Works (2:9)
+   3.1 [二级] 2.1 Reasoning of Large Language Models (2:11)
+   3.2 [二级] 2.2 Graphs for LLMs (3:3)
+4. [一级] 3. Reasoning with Graph (3:7)
+   4.1 [二级] 3.1 Graph Construction (3:15)
+   4.2 [二级] 3.2 Reasoning with graphs (4:15)
+5. [一级] 4. Experiments (4:19)
+   5.1 [二级] 4.1 Task1: Logical Reasoning (5:13)
+      5.1.1 [三级] 4.1.1 Datasets (5:17)
+      5.1.2 [三级] 4.1.2 Baselines (5:23)
+      5.1.3 [三级] 4.1.3 Results (6:1)
+      5.1.4 [三级] 4.1.4 Case studies (6:15)
+      5.1.5 [三级] 4.1.5 Analysis (6:19)
+   5.2 [二级] 4.2 Task 2: Multi-hop Question Answering (7:20)
+      5.2.1 [三级] 4.2.1 Datasets (7:24)
+      5.2.2 [三级] 4.2.2 Baselines (7:28)
+      5.2.3 [三级] 4.2.3 Results (7:32)
+      5.2.4 [三级] 4.2.4 Case studies (8:7)
+   5.3 [二级] 4.3 Analysis (8:27)
+6. [一级] 5. Conclusion (8:31)
+7. [一级] 6. Acknowledgment (9:1)
+8. [一级] 7. Limitations (9:5)
+9. [一级] References (9:9)
+10. [一级] A Appendix (12:1)
+    10.1 [二级] A.1 Datasets (12:3)
+       10.1.1 [三级] A.1.1 Logical Reasoning Task (12:7)
+       10.1.2 [三级] A.1.2 Multi-hop Question Answering Task (12:19)
+    10.2 [二级] A.2 Prompts of RwG (12:31)
+       10.2.1 [三级] A.2.1 Logical Reasoning (13:1)
+       10.2.2 [三级] A.2.2 Multi-hop Question Answering (13:5)
+    10.3 [二级] A.3 More results (13:7)
+    10.4 [二级] A.4 Case Studies (13:13)
+       10.4.1 [三级] A.4.1 Failure case of AIW+ problem with Chain-of-Thought prompting (13:17)
+       10.4.2 [三级] A.4.2 Case from LogiQA dataset with RWG (13:25)
+       10.4.3 [三级] A.4.3 Case from AR-LSAT dataset with RWG (15:65)
+       10.4.4 [三级] A.4.4 Case from MuSiQue dataset with RWG (16:19)
+       10.4.5 [三级] A.4.5 Case from 2WikiMultihopQA dataset with RWG (16:41)
+       10.4.6 [三级] A.4.6 Case from MuSiQue dataset with RWG (16:59)
+    10.5 [二级] A.5 The Computational Complexity of RWG (17:13)
+    10.6 [二级] A.6 The Effectiveness of Verification and Generation Process in RWG (17:19)
+    10.7 [二级] A.7 Results on Time-Sensitive-QA dataset (17:23)

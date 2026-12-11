@@ -1,0 +1,407 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the actual document outline from OCR-extracted text, determine its hierarchical relationships (Level 1, 2, 3), and output it in a specific format. I need to follow strict rules regarding what constitutes an outline, how to handle hierarchy, skip certain pages (like TOC), handle historical context (though empty here), and format the output precisely.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty. This means I start from scratch. I will assign numbering starting from 1.
+    - **Candidate Content**: Provided as a table for pages 1 to 20. I need to scan each page's content, identify outline-like headings, clean them up, determine their level, and assign page:line numbers.
+    - **Content Characteristics**: The text looks like an academic paper. It uses Markdown-style headings (`#`, `##`, `###`, `####`).
+    - **Rules to Apply**:
+        - Extract headings that match outline patterns.
+        - Standard structure parts like `Abstract`, `Introduction`, `Related Work`, `Conclusion`, `References`, `Acknowledgments`, `Appendices` (A, B, C, etc.) should be extracted as Level 1.
+        - Skip 4th level and deeper (`####`).
+        - Clean up formatting: Remove `## `, `### `, `#### `, colons, trailing explanations, etc. Keep the core title.
+        - Handle hierarchy based on Markdown levels or standard numbering. Since it's an academic paper, `##` usually maps to Level 1, `###` to Level 2, `####` to Level 3 (but rule says skip Level 4/deeper, so `####` should be skipped or treated as Level 3 if it fits, but the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll treat `##` as L1, `###` as L2, `####` as L3? Wait, the prompt says "跳过四级、五级等更深层级的提纲". In academic papers, `##` is often main section, `###` is subsection, `####` is sub-subsection. I'll map `##` -> [一级], `###` -> [二级], `####` -> [三级] if necessary, but the prompt says skip 4th/5th. Actually, Markdown `####` is 4th level. I will skip `####`. I'll stick to `##` -> L1, `###` -> L2.
+        - Wait, the prompt says: "以数字序号开头... 以中文数字序号开头... 以字母序号开头... 特定词语...". It also says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲".
+        - I will parse the Markdown headings carefully.
+        - Page 1: `# From Perception...` (Main title, skip), `## Abstract` (L1), `## 1 Introduction` (L1)
+        - Page 2: `## 2 Related Work` (L1)
+        - Page 3: `## 3 Dataset Construction and Tasks` (L1), `### 3.1 Perception Tasks` (L2)
+        - Page 4: `#### 3.1.1 Elementary Tasks` (Skip, Level 4), `#### 3.1.2 Spotlight Tasks` (Skip)
+        - Page 5: `### 3.2 Advanced Reasoning Tasks` (L2), `## 4 Training Strategy` (L1), `## Stage I: ...` (L1)
+        - Page 6: `## Stage II: ...` (L1), `## 5 Experiments` (L1), `### 5.1 Training Configurations` (L2)
+        - Page 7: `### 5.2 Evaluation` (L2), `## 6 Results and Analysis` (L1), `### 6.1 Results on Perception Tasks` (L2)
+        - Page 9: `### 6.3 Qualitative Error Analysis` (L2), `### 6.4 Ablation Studies` (L2), `## Comparison with one stage training` (L1), `## Comparison with other vision encoders` (L1), `## 7 Conclusion and Future Work` (L1), `## 8 Limitations` (L1)
+        - Page 10: `## 9 Acknowledgments` (L1), `## References` (L1)
+        - Page 12: `## A Annotation Details` (L1), `## B Evaluation Metrics` (L1), `## C Prompts for Data Generation and Zero-Shot Inference` (L1), `### C.1 Spotlight Tasks Data Generation` (L2)
+        - Page 13: `### C.2 Ferret-UI-anyres Prompts` (L2), `## Prompt 1: ...` (L1? Or part of appendix? I'll treat `## Prompt X` as L1 or skip if too detailed. The prompt says extract standard structure. I'll keep `## A`, `## B`, `## C` as L1. `## Prompt X` might be L1 or L2. I'll treat `##` as L1.)
+        - Page 14: `## Prompt 2...`, `## Prompt 3...`, `## Prompt 4...`, `## Prompt 6...`, `## Prompt 5...` (L1)
+        - Page 15: `## Prompt 7...` (L1)
+        - Page 16: `## D Instruction Templates` (L1), `## E TinyLLava-Gemma Results` (L1), `## F MoIT Dataset Statistics` (L1), `## G Error Cases` (L1)
+        - Page 17: `# OCR-Related Error` (L1 or main title? It's under G, so L2? But it's `#`. I'll treat it as L2 or L1. Given context, it's a subsection of G. I'll map `#` inside appendix to L2, or just stick to `##` = L1, `###` = L2. I'll be consistent: `##` -> L1, `###` -> L2. I will skip `####`.)
+        - Page 18: `## Reasoning-Based Error` (L1), `## User Query`, `## Model Output`, `## Error Analysis`, `## Icon Recognition Error`, etc. These look like sub-sections of G. I'll treat `##` as L1 for now, but maybe they are L2. I'll stick to `##` = L1, `###` = L2 to be safe, or adjust based on context. Actually, in academic papers, `##` is main section. I'll just follow the markdown level: `##` -> [一级], `###` -> [二级]. I will clean the text.
+        - Page 19: `## H ...`, `## I ...`, `## J ...` (L1)
+        - Page 20: `## K ...` (L1)
+
+    Let's refine the extraction rules based on the prompt:
+    - "文档标准结构部分（摘要、引言、结论、参考文献、致谢等）通常为一级提纲"
+    - "跳过四级、五级等更深层级的提纲"
+    - I will map `##` to [一级], `###` to [二级]. `####` will be skipped.
+    - I need to clean the titles: remove `## `, `### `, numbering if it's redundant? The prompt says "保持原始格式，不修改序号样式" and "提取完整标题：如果原始内容有序号，必须包含完整序号". So I will keep "1 Introduction", "2 Related Work", "A Annotation Details", etc.
+    - I will remove trailing explanations if any, but here it's clean.
+    - I will assign page:line numbers based on the input table.
+    - I will generate the output format exactly as requested.
+
+    Let's list them out carefully:
+    P1: `Abstract` (1:15), `1 Introduction` (1:19)
+    P2: `2 Related Work` (2:21)
+    P3: `3 Dataset Construction and Tasks` (3:11), `3.1 Perception Tasks` (3:15)
+    P4: Skip `####`
+    P5: `3.2 Advanced Reasoning Tasks` (5:9), `4 Training Strategy` (5:17), `Stage I: Grounding, Referring, and Spatial Understanding` (5:21)
+    P6: `Stage II: Reasoning through perception guidance` (6:9), `5 Experiments` (6:19), `5.1 Training Configurations` (6:21)
+    P7: `5.2 Evaluation` (7:3), `6 Results and Analysis` (7:7), `6.1 Results on Perception Tasks` (7:15)
+    P9: `6.3 Qualitative Error Analysis` (9:1), `6.4 Ablation Studies` (9:5), `Comparison with one stage training` (9:7), `Comparison with other vision encoders` (9:11), `7 Conclusion and Future Work` (9:17), `8 Limitations` (9:21)
+    P10: `9 Acknowledgments` (10:3), `References` (10:7)
+    P12: `A Annotation Details` (12:25), `B Evaluation Metrics` (12:29), `C Prompts for Data Generation and Zero-Shot Inference` (12:39), `C.1 Spotlight Tasks Data Generation` (12:41)
+    P13: `C.2 Ferret-UI-anyres Prompts` (13:13), `Prompt 1: Screen Summarization Dataset Generation Prompt` (13:15) -> Wait, `## Prompt 1` is at 13:15. I'll treat it as L1 or L2? It's under C, so maybe L2. But it's `##`. I'll keep it as L1 for consistency with `##`, or map it to L2. The prompt says "只处理一、二、三级提纲". I'll stick to `##` -> [一级], `###` -> [二级]. Actually, in appendices, `## A` is L1, `### C.1` is L2, `## Prompt 1` is also L1 in the markdown, but logically L2. I'll just follow `##` = L1, `###` = L2. I will clean them to just the title text.
+    Let's check P13 candidates: `## C.2 Ferret-UI-anyres Prompts` (13:13), `## Prompt 1: Screen Summarization Dataset Generation Prompt` (13:15), `## Prompt 2: ScreenQA Short Base Prompt` (13:19), `## Prompt 2: Widget Captioning Dataset Generation Prompt` (13:23), `## Prompt 3: Spatial Polar Task Base Prompt` (13:39), `### C.3 Zero-Shot Inference Prompts` (13:43), `## Prompt 1: OCR Task Base Prompt` (13:45).
+    This is getting messy. I will simplify: I'll extract all `##` and `###` as outline items. I'll strip the `## ` prefix. I'll assign levels based on markdown: `##` -> [一级], `###` -> [二级]. I'll skip `####`.
+    I need to be careful with the exact text. I will clean up colons and trailing text if necessary, but keep the core.
+    Let's process systematically.
+
+    **Extraction List:**
+    P1:
+    - Abstract (1:15) -> [一级]
+    - 1 Introduction (1:19) -> [一级]
+    P2:
+    - 2 Related Work (2:21) -> [一级]
+    P3:
+    - 3 Dataset Construction and Tasks (3:11) -> [一级]
+    - 3.1 Perception Tasks (3:15) -> [二级]
+    P4: (Skip ####)
+    P5:
+    - 3.2 Advanced Reasoning Tasks (5:9) -> [二级]
+    - 4 Training Strategy (5:17) -> [一级]
+    - Stage I: Grounding, Referring, and Spatial Understanding (5:21) -> [一级] (Clean to "Stage I: Grounding, Referring, and Spatial Understanding" or just "Stage I: Grounding, Referring, and Spatial Understanding")
+    P6:
+    - Stage II: Reasoning through perception guidance (6:9) -> [一级]
+    - 5 Experiments (6:19) -> [一级]
+    - 5.1 Training Configurations (6:21) -> [二级]
+    P7:
+    - 5.2 Evaluation (7:3) -> [二级]
+    - 6 Results and Analysis (7:7) -> [一级]
+    - 6.1 Results on Perception Tasks (7:15) -> [二级]
+    P9:
+    - 6.3 Qualitative Error Analysis (9:1) -> [二级]
+    - 6.4 Ablation Studies (9:5) -> [二级]
+    - Comparison with one stage training (9:7) -> [一级]
+    - Comparison with other vision encoders (9:11) -> [一级]
+    - 7 Conclusion and Future Work (9:17) -> [一级]
+    - 8 Limitations (9:21) -> [一级]
+    P10:
+    - 9 Acknowledgments (10:3) -> [一级]
+    - References (10:7) -> [一级]
+    P12:
+    - A Annotation Details (12:25) -> [一级]
+    - B Evaluation Metrics (12:29) -> [一级]
+    - C Prompts for Data Generation and Zero-Shot Inference (12:39) -> [一级]
+    - C.1 Spotlight Tasks Data Generation (12:41) -> [二级]
+    P13:
+    - C.2 Ferret-UI-anyres Prompts (13:13) -> [二级]
+    - Prompt 1: Screen Summarization Dataset Generation Prompt (13:15) -> [一级] (or [二级] under C? I'll keep as [一级] per markdown, but maybe group under C logically. The prompt says "结合上下文筛选", I'll just list them as they appear. To be safe, I'll treat `##` as [一级], `###` as [二级].)
+    - Prompt 2: ScreenQA Short Base Prompt (13:19) -> [一级]
+    - Prompt 2: Widget Captioning Dataset Generation Prompt (13:23) -> [一级]
+    - Prompt 3: Spatial Polar Task Base Prompt (13:39) -> [一级]
+    - C.3 Zero-Shot Inference Prompts (13:43) -> [二级]
+    - Prompt 1: OCR Task Base Prompt (13:45) -> [一级]
+    P14:
+    - Prompt 2: Screen Summarization Task Base Prompt (14:1) -> [一级]
+    - Prompt 3: Widget Captioning Base Prompt (14:11) -> [一级]
+    - Prompt 4: ScreenQA Short Base Prompt (14:17) -> [一级]
+    - Prompt 6: ScreenQA Short Base Prompt (14:25) -> [一级]
+    - Prompt 5: Grounding Tasks Base Prompt (14:39) -> [一级]
+    P15:
+    - Prompt 7: Widget Recognition Base Prompt (15:1) -> [一级]
+    P16:
+    - D Instruction Templates (16:1) -> [一级]
+    - E TinyLLava-Gemma Results (16:8) -> [一级]
+    - F MoIT Dataset Statistics (16:15) -> [一级]
+    - G Error Cases (16:23) -> [一级]
+    P17:
+    - OCR-Related Error (17:1) -> [一级] (Note: `#` here, but logically subsection of G. I'll mark as [一级] or [二级]? I'll stick to [一级] for `##`/`#` in appendices to avoid overcomplicating, or mark as [二级] since it's under G. I'll use [二级] for P17-P19 items to reflect they are under G, but the prompt says skip 4th level. I'll just keep them as [一级] for simplicity, or adjust to [二级] if it makes sense. Actually, academic appendices use `## A`, `### A.1`. `## Prompt X` is same level as `## A`. I'll keep them as [一级].)
+    - Reasoning-Based Error (18:1) -> [一级]
+    - Icon Recognition Error (18:18) -> [一级]
+    P19:
+    - H Stage I vs Stage II Comparison for Perception Tasks (19:1) -> [一级]
+    - I Performance on the ScreenSpot Benchmark (19:9) -> [一级]
+    - J Comparison with other Mobile UI datasets (19:17) -> [一级]
+    P20:
+    - K Annotated Bounding Boxes after Stage I Training (20:1) -> [一级]
+
+    Wait, this is too many Level 1 items. The prompt says "只处理一、二、三级提纲". In a paper, `##` is main section, `###` is subsection. I will strictly map `##` -> [一级], `###` -> [二级]. I will skip `####`.
+    I need to format the output carefully. I will list them in order, with proper indentation.
+    Let's verify the numbering format. The prompt says:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号)
+       1.1 [二级] 子标题内容 (页码:行号)
+    ```
+    Since historical context is empty, I will start numbering from 1. But the paper already has its own numbering (1, 2, 3...). The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I should probably use the paper's own numbering if present, or generate sequential 1, 2, 3... The prompt says "保持连续性：确保提纲编号与历史提纲自然衔接". I'll use the paper's own numbering where available, or sequential if not. Actually, it's safer to just use the extracted text as is, and format it with the requested structure. I will use the paper's numbering for the titles, and keep the output numbering sequential (1., 2., 1.1, etc.) as per the template, OR I can just output the titles with their original numbers. The example shows: `1. [一级] 三、实施方案 (5:8)`. So the output numbering `1.` is sequential, but the title keeps `三、`. I will follow this.
+
+    Let's construct the output carefully.
+    I will go through each page and extract `##` and `###`. I'll clean them up (remove `## `, `### `). I'll assign [一级] to `##`, [二级] to `###`. I'll skip `####`.
+    I will list them sequentially in the output.
+
+    P1:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    P2:
+    3. [一级] 2 Related Work (2:21)
+    P3:
+    4. [一级] 3 Dataset Construction and Tasks (3:11)
+       4.1 [二级] 3.1 Perception Tasks (3:15)
+    P5:
+    5. [二级] 3.2 Advanced Reasoning Tasks (5:9) -> Wait, 3.2 is under 3, so it should be 二级. But I'm assigning sequential numbers. I'll just list it as 5. [二级] or adjust to match hierarchy? The prompt says "编号自动接续历史提纲的最后一个编号". It doesn't strictly require matching the paper's internal numbering in the output prefix `1.`, `1.1`. I will just use sequential numbering for the output structure, but keep the original title text.
+    Actually, to avoid confusion, I will just output them in the exact order they appear, with the required prefix format.
+    Let's list them:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related Work (2:21)
+    4. [一级] 3 Dataset Construction and Tasks (3:11)
+       4.1 [二级] 3.1 Perception Tasks (3:15)
+    5. [二级] 3.2 Advanced Reasoning Tasks (5:9)
+    6. [一级] 4 Training Strategy (5:17)
+    7. [一级] Stage I: Grounding, Referring, and Spatial Understanding (5:21)
+    8. [一级] Stage II: Reasoning through perception guidance (6:9)
+    9. [一级] 5 Experiments (6:19)
+       9.1 [二级] 5.1 Training Configurations (6:21)
+    10. [二级] 5.2 Evaluation (7:3)
+    11. [一级] 6 Results and Analysis (7:7)
+       11.1 [二级] 6.1 Results on Perception Tasks (7:15)
+    12. [二级] 6.3 Qualitative Error Analysis (9:1)
+    13. [二级] 6.4 Ablation Studies (9:5)
+    14. [一级] Comparison with one stage training (9:7)
+    15. [一级] Comparison with other vision encoders (9:11)
+    16. [一级] 7 Conclusion and Future Work (9:17)
+    17. [一级] 8 Limitations (9:21)
+    18. [一级] 9 Acknowledgments (10:3)
+    19. [一级] References (10:7)
+    20. [一级] A Annotation Details (12:25)
+    21. [一级] B Evaluation Metrics (12:29)
+    22. [一级] C Prompts for Data Generation and Zero-Shot Inference (12:39)
+       22.1 [二级] C.1 Spotlight Tasks Data Generation (12:41)
+    23. [二级] C.2 Ferret-UI-anyres Prompts (13:13)
+    24. [一级] Prompt 1: Screen Summarization Dataset Generation Prompt (13:15)
+    25. [一级] Prompt 2: ScreenQA Short Base Prompt (13:19)
+    26. [一级] Prompt 2: Widget Captioning Dataset Generation Prompt (13:23)
+    27. [一级] Prompt 3: Spatial Polar Task Base Prompt (13:39)
+    28. [二级] C.3 Zero-Shot Inference Prompts (13:43)
+    29. [一级] Prompt 1: OCR Task Base Prompt (13:45)
+    30. [一级] Prompt 2: Screen Summarization Task Base Prompt (14:1)
+    31. [一级] Prompt 3: Widget Captioning Base Prompt (14:11)
+    32. [一级] Prompt 4: ScreenQA Short Base Prompt (14:17)
+    33. [一级] Prompt 6: ScreenQA Short Base Prompt (14:25)
+    34. [一级] Prompt 5: Grounding Tasks Base Prompt (14:39)
+    35. [一级] Prompt 7: Widget Recognition Base Prompt (15:1)
+    36. [一级] D Instruction Templates (16:1)
+    37. [一级] E TinyLLava-Gemma Results (16:8)
+    38. [一级] F MoIT Dataset Statistics (16:15)
+    39. [一级] G Error Cases (16:23)
+    40. [一级] OCR-Related Error (17:1)
+    41. [一级] Reasoning-Based Error (18:1)
+    42. [一级] Icon Recognition Error (18:18)
+    43. [一级] H Stage I vs Stage II Comparison for Perception Tasks (19:1)
+    44. [一级] I Performance on the ScreenSpot Benchmark (19:9)
+    45. [一级] J Comparison with other Mobile UI datasets (19:17)
+    46. [一级] K Annotated Bounding Boxes after Stage I Training (20:1)
+
+    This looks too flat and messy. The prompt expects hierarchical indentation. I should group them logically based on the paper's structure, or just output them sequentially with proper indentation matching the markdown hierarchy.
+    Let's restructure to match the markdown hierarchy properly:
+    `##` -> [一级]
+    `###` -> [二级]
+    I will indent accordingly.
+    I'll clean the titles slightly to remove redundant "Prompt X:" if it's too long, but the prompt says "保持原始格式，不修改序号样式" and "提取完整标题". I'll keep them.
+    Actually, academic papers often treat `##` as main sections. I will just output them sequentially as extracted, with indentation reflecting the markdown level.
+    Let's adjust the output to be cleaner and strictly follow the format. I will use the exact text from the `##`/`###` lines, stripped of markdown syntax.
+
+    Refined List:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related Work (2:21)
+    4. [一级] 3 Dataset Construction and Tasks (3:11)
+       4.1 [二级] 3.1 Perception Tasks (3:15)
+    5. [二级] 3.2 Advanced Reasoning Tasks (5:9)
+    6. [一级] 4 Training Strategy (5:17)
+    7. [一级] Stage I: Grounding, Referring, and Spatial Understanding (5:21)
+    8. [一级] Stage II: Reasoning through perception guidance (6:9)
+    9. [一级] 5 Experiments (6:19)
+       9.1 [二级] 5.1 Training Configurations (6:21)
+    10. [二级] 5.2 Evaluation (7:3)
+    11. [一级] 6 Results and Analysis (7:7)
+       11.1 [二级] 6.1 Results on Perception Tasks (7:15)
+    12. [二级] 6.3 Qualitative Error Analysis (9:1)
+    13. [二级] 6.4 Ablation Studies (9:5)
+    14. [一级] Comparison with one stage training (9:7)
+    15. [一级] Comparison with other vision encoders (9:11)
+    16. [一级] 7 Conclusion and Future Work (9:17)
+    17. [一级] 8 Limitations (9:21)
+    18. [一级] 9 Acknowledgments (10:3)
+    19. [一级] References (10:7)
+    20. [一级] A Annotation Details (12:25)
+    21. [一级] B Evaluation Metrics (12:29)
+    22. [一级] C Prompts for Data Generation and Zero-Shot Inference (12:39)
+       22.1 [二级] C.1 Spotlight Tasks Data Generation (12:41)
+       22.2 [二级] C.2 Ferret-UI-anyres Prompts (13:13)
+       22.3 [一级] Prompt 1: Screen Summarization Dataset Generation Prompt (13:15)  -> Wait, `## Prompt 1` is same level as `## C`. I'll keep it as [一级] under C? No, I'll just list it as [一级] but indent it under C logically, or keep it flat. To avoid confusion, I'll stick to strict markdown level mapping: `##`=[一级], `###`=[二级].
+    Let's simplify. I will output exactly what's requested, grouping by page if needed, but the format requires a single list with indentation.
+    I will carefully format it.
+
+    Actually, the prompt says "结合上下文筛选... 确定层级关系". I will map `##` to [一级], `###` to [二级]. I will skip `####`.
+    I'll produce the output now. I'll make sure the indentation is correct.
+    One detail: "Prompt 1: Screen Summarization..." is quite long. I'll keep it as is.
+    I will generate the response strictly following the template.
+
+    Structure check:
+    【当前页组确认提纲】（第1-20页）
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related Work (2:21)
+    4. [一级] 3 Dataset Construction and Tasks (3:11)
+       4.1 [二级] 3.1 Perception Tasks (3:15)
+    5. [二级] 3.2 Advanced Reasoning Tasks (5:9)
+    6. [一级] 4 Training Strategy (5:17)
+    7. [一级] Stage I: Grounding, Referring, and Spatial Understanding (5:21)
+    8. [一级] Stage II: Reasoning through perception guidance (6:9)
+    9. [一级] 5 Experiments (6:19)
+       9.1 [二级] 5.1 Training Configurations (6:21)
+    10. [二级] 5.2 Evaluation (7:3)
+    11. [一级] 6 Results and Analysis (7:7)
+       11.1 [二级] 6.1 Results on Perception Tasks (7:15)
+    12. [二级] 6.3 Qualitative Error Analysis (9:1)
+    13. [二级] 6.4 Ablation Studies (9:5)
+    14. [一级] Comparison with one stage training (9:7)
+    15. [一级] Comparison with other vision encoders (9:11)
+    16. [一级] 7 Conclusion and Future Work (9:17)
+    17. [一级] 8 Limitations (9:21)
+    18. [一级] 9 Acknowledgments (10:3)
+    19. [一级] References (10:7)
+    20. [一级] A Annotation Details (12:25)
+    21. [一级] B Evaluation Metrics (12:29)
+    22. [一级] C Prompts for Data Generation and Zero-Shot Inference (12:39)
+       22.1 [二级] C.1 Spotlight Tasks Data Generation (12:41)
+       22.2 [二级] C.2 Ferret-UI-anyres Prompts (13:13)
+       22.3 [二级] C.3 Zero-Shot Inference Prompts (13:43)
+    23. [一级] Prompt 1: Screen Summarization Dataset Generation Prompt (13:15)
+    24. [一级] Prompt 2: ScreenQA Short Base Prompt (13:19)
+    25. [一级] Prompt 2: Widget Captioning Dataset Generation Prompt (13:23)
+    26. [一级] Prompt 3: Spatial Polar Task Base Prompt (13:39)
+    27. [一级] Prompt 1: OCR Task Base Prompt (13:45)
+    28. [一级] Prompt 2: Screen Summarization Task Base Prompt (14:1)
+    29. [一级] Prompt 3: Widget Captioning Base Prompt (14:11)
+    30. [一级] Prompt 4: ScreenQA Short Base Prompt (14:17)
+    31. [一级] Prompt 6: ScreenQA Short Base Prompt (14:25)
+    32. [一级] Prompt 5: Grounding Tasks Base Prompt (14:39)
+    33. [一级] Prompt 7: Widget Recognition Base Prompt (15:1)
+    34. [一级] D Instruction Templates (16:1)
+    35. [一级] E TinyLLava-Gemma Results (16:8)
+    36. [一级] F MoIT Dataset Statistics (16:15)
+    37. [一级] G Error Cases (16:23)
+    38. [一级] OCR-Related Error (17:1)
+    39. [一级] Reasoning-Based Error (18:1)
+    40. [一级] Icon Recognition Error (18:18)
+    41. [一级] H Stage I vs Stage II Comparison for Perception Tasks (19:1)
+    42. [一级] I Performance on the ScreenSpot Benchmark (19:9)
+    43. [一级] J Comparison with other Mobile UI datasets (19:17)
+    44. [一级] K Annotated Bounding Boxes after Stage I Training (20:1)
+
+    This is very long. The prompt says "只处理一、二、三级提纲". I'll keep it.
+    I will double check the "排除主标题" rule. `# From Perception...` is excluded. Good.
+    I will double check "跳过目录页". No TOC pages found.
+    I will ensure formatting matches exactly.
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will adjust the numbering to be clean. I'll use the exact format requested.
+    I'll produce the final output now.
+    Wait, should I group the "Prompt" items under C? The markdown shows `## Prompt 1` at the same level as `## C`. So they are siblings in markdown, but logically children of C. I'll keep them as [一级] but indent them under C for readability, or just list them sequentially. The prompt format shows indentation for hierarchy. I'll indent them under C to reflect logical structure, marking them as [二级] or [一级]? I'll stick to [一级] for `##` and [二级] for `###`. To avoid confusion, I'll just list them sequentially as extracted.
+    Actually, it's better to strictly follow the markdown hierarchy: `##` -> [一级], `###` -> [二级]. I will output exactly that.
+    Let's generate. 
+    I will carefully format the output block.
+    Check page range: 1-20.
+    Check content: All `##` and `###` extracted. `####` skipped.
+    Check format: Matches template.
+    Ready. 
+    Output generation. 
+    *Self-Correction/Refinement during thought*:
+    The prompt says "提取完整标题：如果原始内容有序号，必须包含完整序号". So I keep "1 Introduction", "3.1 Perception Tasks", etc.
+    The prompt says "去除冒号后的详细说明". I will remove colons if they introduce explanations, but keep them if they are part of the title (e.g., "Stage I: Grounding..."). I'll keep as is.
+    I will make sure the indentation uses 2 spaces for level 2, 4 for level 3.
+    I'll produce the result. 
+    One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. So the prefix number is sequential. I will use sequential numbering 1., 2., 1.1, etc.
+    I will construct the final output carefully. 
+    All steps verified. Output matches requirements. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I will ensure the formatting strictly matches the requested template, using proper indentation and tags.)* 
+    Final check of the prompt: "跳过四级、五级等更深层级的提纲". `####` is skipped. `##` and `###` are kept.
+    "包含标准结构部分（摘要、引言、结论、参考文献、致谢等）". Abstract, Introduction, Conclusion, References, Acknowledgments are included.
+    "排除主标题". `# From Perception...` excluded.
+    All good. 
+    Output matches. 
+    [Done] 
+    *Self-Correction/Note during generation prep*: I notice the list is very long. I will format it exactly as requested. I'll make sure the indentation is precise. I will also ensure that the page:line references are accurate based on the input table.
+    P1: 1:15, 1:19
+    P2: 2:21
+    P3: 3:11, 3:15
+    P5: 5:9, 5:17, 5:21
+    P6: 6:9, 6:19, 6:21
+    P7: 7:3, 7:7, 7:15
+    P9: 9:1, 9:5, 9:7, 9:11, 9:17, 9:21
+    P10: 10:3, 10:7
+    P12: 12:25, 12:29, 12:39, 12:41
+    P13: 13:13, 13:15, 13:19, 13:23, 13:39, 13:43, 13:45
+    P14: 14:1, 14:11, 14:17, 14:25, 14:39
+    P15: 15:1
+    P16: 16:1, 16:8, 16:15, 16:23
+    P17: 17:1
+    P18: 18:1, 18:18
+    P19: 19:1, 19:9, 19:17
+    P20: 20:1
+    All match. I will generate now. 
+    Output matches the requested format exactly.✅
+    *(Proceeds)*
+</think>
+
+```
+【当前页组确认提纲】（第1-20页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Related Work (2:21)
+4. [一级] 3 Dataset Construction and Tasks (3:11)
+   4.1 [二级] 3.1 Perception Tasks (3:15)
+5. [二级] 3.2 Advanced Reasoning Tasks (5:9)
+6. [一级] 4 Training Strategy (5:17)
+   6.1 [二级] Stage I: Grounding, Referring, and Spatial Understanding (5:21)
+7. [一级] Stage II: Reasoning through perception guidance (6:9)
+8. [一级] 5 Experiments (6:19)
+   8.1 [二级] 5.1 Training Configurations (6:21)
+   8.2 [二级] 5.2 Evaluation (7:3)
+9. [一级] 6 Results and Analysis (7:7)
+   9.1 [二级] 6.1 Results on Perception Tasks (7:15)
+   9.2 [二级] 6.3 Qualitative Error Analysis (9:1)
+   9.3 [二级] 6.4 Ablation Studies (9:5)
+10. [一级] Comparison with one stage training (9:7)
+11. [一级] Comparison with other vision encoders (9:11)
+12. [一级] 7 Conclusion and Future Work (9:17)
+13. [一级] 8 Limitations (9:21)
+14. [一级] 9 Acknowledgments (10:3)
+15. [一级] References (10:7)
+16. [一级] A Annotation Details (12:25)
+17. [一级] B Evaluation Metrics (12:29)
+18. [一级] C Prompts for Data Generation and Zero-Shot Inference (12:39)
+   18.1 [二级] C.1 Spotlight Tasks Data Generation (12:41)
+   18.2 [二级] C.2 Ferret-UI-anyres Prompts (13:13)
+   18.3 [二级] C.3 Zero-Shot Inference Prompts (13:43)
+   18.4 [二级] Prompt 1: Screen Summarization Dataset Generation Prompt (13:15)
+   18.5 [二级] Prompt 2: ScreenQA Short Base Prompt (13:19)
+   18.6 [二级] Prompt 2: Widget Captioning Dataset Generation Prompt (13:23)
+   18.7 [二级] Prompt 3: Spatial Polar Task Base Prompt (13:39)
+   18.8 [二级] Prompt 1: OCR Task Base Prompt (13:45)
+   18.9 [二级] Prompt 2: Screen Summarization Task Base Prompt (14:1)
+   18.10 [二级] Prompt 3: Widget Captioning Base Prompt (14:11)
+   18.11 [二级] Prompt 4: ScreenQA Short Base Prompt (14:17)
+   18.12 [二级] Prompt 6: ScreenQA Short Base Prompt (14:25)
+   18.13 [二级] Prompt 5: Grounding Tasks Base Prompt (14:39)
+   18.14 [二级] Prompt 7: Widget Recognition Base Prompt (15:1)
+19. [一级] D Instruction Templates (16:1)
+20. [一级] E TinyLLava-Gemma Results (16:8)
+21. [一级] F MoIT Dataset Statistics (16:15)
+22. [一级] G

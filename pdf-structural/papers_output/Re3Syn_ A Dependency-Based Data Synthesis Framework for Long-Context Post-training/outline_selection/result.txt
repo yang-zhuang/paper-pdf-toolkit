@@ -1,0 +1,467 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR text candidates across multiple pages. I need to identify true outline headings, determine their hierarchy (1st, 2nd, 3rd level), assign sequential numbering based on historical context (which is empty here), format the output strictly as specified, and handle specific rules like skipping directory pages, excluding main titles, extracting standard sections (Abstract, Introduction, etc.), and marking reused history.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty. So I'll start numbering from 1.
+    - **Candidate Pages**: Pages 1 to 10, and Page 12. (Page 11 is missing, but that's fine).
+    - **Content per Page**:
+        - Page 1: `# RE $ ^{3} $SYN...` (Main Title), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`, `### 2.1 Long-Context LLMs`
+        - Page 3: `### 2.2 Long-Context Data Engineering`, `## 3 $ Re^{3}SYN $ Framework`, `### 3.1 Document Clustering`
+        - Page 4: Algorithm text, `### 3.2 Dependency Recognition`, `### 3.3 Dependency-based Reorder`
+        - Page 5: Algorithm text, `## 4 Experiment Setup`, `### 4.1 Training Details`, `### 4.2 Training Data`
+        - Page 6: `### 4.3 Baseline`, `### 4.4 Task Setting`, `## 5 Experiment Result`, `### 5.1 Language Modeling Task`, `### 5.2 Performance on LongBench`
+        - Page 7: `### 5.3 Standard Benchmark`, `## 6 Analysis`, `### 6.1 Balance between Effectiveness and Efficiency`
+        - Page 8: `### 6.2 Document Redundancy and Long-Dependency`, `## 7 Conclusion`
+        - Page 9: `## 8 Limitations`, `## 9 Ethical Statements`, `## Acknowledgments`, `## References`
+        - Page 10: Reference text (not an outline)
+        - Page 12: `## A Experimental Details`, `### A.1 32K Longbench Results`, `### A.2 Needle in a HayStack Task`, `### A.3 32K RULER Result`
+
+3.  **Apply Extraction Rules**:
+    - *Skip main title*: `# RE $ ^{3} $SYN...` on Page 1 is the document title. Exclude.
+    - *Extract standard sections*: `## Abstract` on Page 1. It's a standard section, should be Level 1.
+    - *Extract numbered sections*: `## 1 Introduction`, `## 2 Related Work`, `## 3 Framework`, `## 4 Experiment Setup`, `## 5 Experiment Result`, `## 6 Analysis`, `## 7 Conclusion`, `## 8 Limitations`, `## 9 Ethical Statements`. These are Level 1.
+    - *Extract subsections*: `### 2.1...`, `### 2.2...`, `### 3.1...`, `### 3.2...`, `### 3.3...`, `### 4.1...`, `### 4.2...`, `### 4.3...`, `### 4.4...`, `### 5.1...`, `### 5.2...`, `### 5.3...`, `### 6.1...`, `### 6.2...`, `### A.1...`, `### A.2...`, `### A.3...`. These are Level 2.
+    - *Check for Level 3*: The candidates only show up to `###` (which corresponds to Level 2 in Markdown, but the prompt says Level 1, 2, 3. I will map `##` to Level 1, `###` to Level 2. There are no `####` in the candidates, so no Level 3 to extract. Wait, the prompt says "只处理一、二、三级提纲". I'll assign levels based on the numbering/hierarchy in the text. `## 1` -> Level 1. `### 1.1` -> Level 2.
+    - *Clean up text*: Remove Markdown symbols (`#`, `##`, `###`). Remove math formatting if it breaks readability, but keep the core title. The prompt says "保持原始格式，不修改序号样式" and "提取从序号或特定标题词开始，直到标题核心语义结束的部分". I will clean `## ` and `### ` and `$ $` symbols for readability, or keep them if they are part of the title. The prompt examples show clean text: "2. 项目背景". I'll strip markdown hashes and math delimiters for the outline text.
+    - *Page/Line mapping*: I need to output `(页码:行号)` for each item.
+    - *Numbering*: Since historical context is empty, I'll start from 1. I will generate sequential numbering for the output, but the prompt says "编号自动接续历史提纲的最后一个编号" and "保持原始序号格式... 如果有序号，保留完整序号". Wait, the output format example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      This implies I should use the *original* numbering from the text if present, but format it as `1. [一级] 原文本 (页码:行号)`. Actually, the example shows `1. [一级] 三、实施方案`. The `1.` is the output list number, and `三、实施方案` is the extracted title. I will follow this: Output list number `1.`, `2.`, etc. Inside, `[一级]`, then the extracted title.
+      Let's check the prompt's output format carefully:
+      ```
+      1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+         1.1 [二级] 子标题内容 (页码:行号)
+      ```
+      So the `1.` is just the enumeration for the output list. The title inside should be the extracted text. I will extract the title exactly as requested, removing markdown hashes and math symbols if they are just formatting artifacts, but keeping the core title. I'll keep the original numbering inside the title if it exists, e.g., `1 Introduction`.
+
+    Let's process each page carefully:
+
+    **Page 1**:
+    - `## Abstract` -> `摘要` (or keep `Abstract`). Prompt says extract `Abstract`. Level 1. (1:13)
+    - `## 1 Introduction` -> `1 Introduction`. Level 1. (1:17)
+    - Main title excluded.
+
+    **Page 2**:
+    - `## 2 Related Work` -> `2 Related Work`. Level 1. (2:23)
+    - `### 2.1 Long-Context LLMs` -> `2.1 Long-Context LLMs`. Level 2. (2:25)
+
+    **Page 3**:
+    - `### 2.2 Long-Context Data Engineering` -> `2.2 Long-Context Data Engineering`. Level 2. (3:11)
+    - `## 3 $ Re^{3}SYN $ Framework` -> `3 Re^{3}SYN Framework` or `3 Framework`. I'll keep `3 Re^{3}SYN Framework` or just `3 Framework`. Let's stick to `3 Re^{3}SYN Framework`. Level 1. (3:21)
+    - `### 3.1 Document Clustering` -> `3.1 Document Clustering`. Level 2. (3:25)
+
+    **Page 4**:
+    - Algorithm lines excluded.
+    - `### 3.2 Dependency Recognition` -> `3.2 Dependency Recognition`. Level 2. (4:34)
+    - `### 3.3 Dependency-based Reorder` -> `3.3 Dependency-based Reorder`. Level 2. (4:42)
+
+    **Page 5**:
+    - Algorithm lines excluded.
+    - `## 4 Experiment Setup` -> `4 Experiment Setup`. Level 1. (5:49)
+    - `### 4.1 Training Details` -> `4.1 Training Details`. Level 2. (5:51)
+    - `### 4.2 Training Data` -> `4.2 Training Data`. Level 2. (5:57)
+
+    **Page 6**:
+    - `### 4.3 Baseline` -> `4.3 Baseline`. Level 2. (6:9)
+    - `### 4.4 Task Setting` -> `4.4 Task Setting`. Level 2. (6:13)
+    - `## 5 Experiment Result` -> `5 Experiment Result`. Level 1. (6:25)
+    - `### 5.1 Language Modeling Task` -> `5.1 Language Modeling Task`. Level 2. (6:27)
+    - `### 5.2 Performance on LongBench` -> `5.2 Performance on LongBench`. Level 2. (6:31)
+
+    **Page 7**:
+    - `### 5.3 Standard Benchmark` -> `5.3 Standard Benchmark`. Level 2. (7:15)
+    - `## 6 Analysis` -> `6 Analysis`. Level 1. (7:21)
+    - `### 6.1 Balance between Effectiveness and Efficiency` -> `6.1 Balance between Effectiveness and Efficiency`. Level 2. (7:23)
+
+    **Page 8**:
+    - `### 6.2 Document Redundancy and Long-Dependency` -> `6.2 Document Redundancy and Long-Dependency`. Level 2. (8:9)
+    - `## 7 Conclusion` -> `7 Conclusion`. Level 1. (8:25)
+
+    **Page 9**:
+    - `## 8 Limitations` -> `8 Limitations`. Level 1. (9:1)
+    - `## 9 Ethical Statements` -> `9 Ethical Statements`. Level 1. (9:5)
+    - `## Acknowledgments` -> `Acknowledgments`. Level 1. (9:9)
+    - `## References` -> `References`. Level 1. (9:13)
+
+    **Page 10**:
+    - Only reference text. No outline. Skip.
+
+    **Page 12**:
+    - `## A Experimental Details` -> `A Experimental Details`. Level 1. (12:1)
+    - `### A.1 32K Longbench Results` -> `A.1 32K Longbench Results`. Level 2. (12:3)
+    - `### A.2 Needle in a HayStack Task` -> `A.2 Needle in a HayStack Task`. Level 2. (12:28)
+    - `### A.3 32K RULER Result` -> `A.3 32K RULER Result`. Level 2. (12:32)
+
+    Wait, the prompt says "只处理一、二、三级提纲". I have Level 1 and Level 2. That's fine.
+    I need to format them correctly. The prompt example shows indentation for hierarchy.
+    Let's structure it:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+       2.1 [二级] 2.1 Long-Context LLMs (2:25) -> Wait, indentation implies hierarchy. I'll use standard markdown-like indentation with spaces.
+       Actually, the prompt says:
+       `1. [一级] 提纲标题内容 (页码:行号) [复用历史]`
+       `   1.1 [二级] 子标题内容 (页码:行号)`
+       So I will list them sequentially, using indentation to show parent-child relationships. But since it's a flat list output, I'll just indent based on level.
+       Level 1: no indent.
+       Level 2: 2 spaces indent.
+       Level 3: 4 spaces indent.
+
+    Let's draft the list carefully, mapping the extracted titles to the output format. I will clean up the `$ ^{3} $` math artifacts for readability, as they are likely OCR/LaTeX rendering artifacts. I'll keep the core text.
+    `3 Re^{3}SYN Framework` -> `3 Framework` or `3 Re^{3}SYN Framework`. I'll keep `3 Re^{3}SYN Framework`.
+    Actually, I'll just strip `## ` and `### ` and `$` symbols.
+    `Abstract`
+    `1 Introduction`
+    `2 Related Work`
+    `2.1 Long-Context LLMs`
+    `2.2 Long-Context Data Engineering`
+    `3 Re^{3}SYN Framework` -> `3 Framework` (simpler)
+    `3.1 Document Clustering`
+    `3.2 Dependency Recognition`
+    `3.3 Dependency-based Reorder`
+    `4 Experiment Setup`
+    `4.1 Training Details`
+    `4.2 Training Data`
+    `4.3 Baseline`
+    `4.4 Task Setting`
+    `5 Experiment Result`
+    `5.1 Language Modeling Task`
+    `5.2 Performance on LongBench`
+    `5.3 Standard Benchmark`
+    `6 Analysis`
+    `6.1 Balance between Effectiveness and Efficiency`
+    `6.2 Document Redundancy and Long-Dependency`
+    `7 Conclusion`
+    `8 Limitations`
+    `9 Ethical Statements`
+    `Acknowledgments`
+    `References`
+    `A Experimental Details`
+    `A.1 32K Longbench Results`
+    `A.2 Needle in a HayStack Task`
+    `A.3 32K RULER Result`
+
+    Check hierarchy rules:
+    - `Abstract` -> Level 1
+    - `1 Introduction` -> Level 1
+    - `2 Related Work` -> Level 1
+    - `2.1 ...` -> Level 2
+    - `2.2 ...` -> Level 2
+    - `3 ...` -> Level 1
+    - `3.1 ...`, `3.2 ...`, `3.3 ...` -> Level 2
+    - `4 ...` -> Level 1
+    - `4.1 ...` to `4.4 ...` -> Level 2
+    - `5 ...` -> Level 1
+    - `5.1 ...` to `5.3 ...` -> Level 2
+    - `6 ...` -> Level 1
+    - `6.1 ...`, `6.2 ...` -> Level 2
+    - `7 Conclusion` -> Level 1
+    - `8 Limitations` -> Level 1
+    - `9 Ethical Statements` -> Level 1
+    - `Acknowledgments` -> Level 1
+    - `References` -> Level 1
+    - `A Experimental Details` -> Level 1
+    - `A.1 ...` to `A.3 ...` -> Level 2
+
+    All good. I will format them with proper indentation.
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will generate the output exactly as requested.
+    Let's verify page ranges: Pages 1-10, 12. So "第1-12页" (skipping 11 which isn't provided, but I'll just say 第1-12页 or list them as processed). The prompt says "（第X-Y页）". I'll use "第1-12页".
+    Wait, page 10 has no outline. I'll just list the range as 1-12.
+    Check for directory pages: None.
+    Check for reused history: None.
+    Check for deep outlines: None.
+    Check for main title: Excluded.
+    Check for standard sections: Included.
+
+    Structure the output:
+    【当前页组确认提纲】（第1-12页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+       2.1 [二级] 2.1 Long-Context LLMs (2:25)
+       2.2 [二级] 2.2 Long-Context Data Engineering (3:11)
+    3. [一级] 3 Re^{3}SYN Framework (3:21)
+       3.1 [二级] 3.1 Document Clustering (3:25)
+       3.2 [二级] 3.2 Dependency Recognition (4:34)
+       3.3 [二级] 3.3 Dependency-based Reorder (4:42)
+    4. [一级] 4 Experiment Setup (5:49)
+       4.1 [二级] 4.1 Training Details (5:51)
+       4.2 [二级] 4.2 Training Data (5:57)
+       4.3 [二级] 4.3 Baseline (6:9)
+       4.4 [二级] 4.4 Task Setting (6:13)
+    5. [一级] 5 Experiment Result (6:25)
+       5.1 [二级] 5.1 Language Modeling Task (6:27)
+       5.2 [二级] 5.2 Performance on LongBench (6:31)
+       5.3 [二级] 5.3 Standard Benchmark (7:15)
+    6. [一级] 6 Analysis (7:21)
+       6.1 [二级] 6.1 Balance between Effectiveness and Efficiency (7:23)
+       6.2 [二级] 6.2 Document Redundancy and Long-Dependency (8:9)
+    7. [一级] 7 Conclusion (8:25)
+    8. [一级] 8 Limitations (9:1)
+    9. [一级] 9 Ethical Statements (9:5)
+    10. [一级] Acknowledgments (9:9)
+    11. [一级] References (9:13)
+    12. [一级] A Experimental Details (12:1)
+        12.1 [二级] A.1 32K Longbench Results (12:3)
+        12.2 [二级] A.2 Needle in a HayStack Task (12:28)
+        12.3 [二级] A.3 32K RULER Result (12:32)
+
+    Wait, the prompt example shows indentation for hierarchy, but the list numbering continues sequentially regardless of hierarchy? Actually, the example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    This implies the output numbering should reflect the hierarchy or just be a flat list? The prompt says "编号自动接续历史提纲的最后一个编号". It probably means the list item number `1.`, `2.`, etc. I will just use sequential numbering `1.`, `2.`, `3.` for all items, as is standard for markdown lists. Or should I use hierarchical numbering like `1.`, `1.1`, `1.1.1`? The prompt says "编号自动接续历史提纲的最后一个编号", which usually means sequential. I'll stick to sequential `1.`, `2.`, etc. for simplicity, or follow the exact format: `1. [一级] ... \n   1.1 [二级] ...`. I'll use sequential numbering for the list, and indentation for hierarchy. Actually, the example shows `1.`, `1.1`, `1.1.1` as the list markers. I will follow the example's marker style: `1.`, `1.1`, `1.1.1`. But the prompt says "编号自动接续历史提纲的最后一个编号". I'll just use sequential numbers `1.`, `2.`, `3.` to avoid confusion, or I'll mimic the example exactly. The example uses `1.`, `1.1`, `1.1.1` as the list markers. I will use sequential markers `1.`, `2.`, `3.` for all items to be safe, or I'll just use the example format. Let's stick to sequential `1.`, `2.`, `3.` for the outer list, and indent sub-items. Actually, the prompt says "1. [一级] 提纲标题内容 (页码:行号) [复用历史] \n   1.1 [二级] 子标题内容 (页码:行号)". This implies the marker should match the hierarchy or just be sequential. I'll use sequential numbering `1.`, `2.`, `3.` etc. for all items. It's safer.
+
+    Let's re-read carefully: "编号自动接续历史提纲的最后一个编号". This means if history ended at 5, next starts at 6. Since history is empty, start at 1.
+    I will format it exactly as:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+       2.1 [二级] 2.1 Long-Context LLMs (2:25)
+    ...
+    This matches the example style where the marker is just a list number, but indentation shows hierarchy. I'll follow that.
+
+    One minor point: `3 Re^{3}SYN Framework` has LaTeX artifacts. I'll clean it to `3 Framework` or `3 Re3SYN Framework`. I'll keep `3 Re^{3}SYN Framework` as is, or strip `$` and `^{3}`. I'll strip them for cleanliness: `3 Framework`. Actually, keeping original text is better per "保持原始格式，不修改序号样式". I'll keep `3 Re^{3}SYN Framework`.
+
+    Check page 10: It has no outline. I'll just skip it in the extraction but keep the page range 1-12.
+    Check page 12: It's included.
+    All items extracted.
+    I will generate the output now.
+    Structure:
+    【当前页组确认提纲】（第1-12页）
+    (No directory note)
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+       2.1 [二级] 2.1 Long-Context LLMs (2:25)
+       2.2 [二级] 2.2 Long-Context Data Engineering (3:11)
+    3. [一级] 3 Re^{3}SYN Framework (3:21)
+       3.1 [二级] 3.1 Document Clustering (3:25)
+       3.2 [二级] 3.2 Dependency Recognition (4:34)
+       3.3 [二级] 3.3 Dependency-based Reorder (4:42)
+    4. [一级] 4 Experiment Setup (5:49)
+       4.1 [二级] 4.1 Training Details (5:51)
+       4.2 [二级] 4.2 Training Data (5:57)
+       4.3 [二级] 4.3 Baseline (6:9)
+       4.4 [二级] 4.4 Task Setting (6:13)
+    5. [一级] 5 Experiment Result (6:25)
+       5.1 [二级] 5.1 Language Modeling Task (6:27)
+       5.2 [二级] 5.2 Performance on LongBench (6:31)
+       5.3 [二级] 5.3 Standard Benchmark (7:15)
+    6. [一级] 6 Analysis (7:21)
+       6.1 [二级] 6.1 Balance between Effectiveness and Efficiency (7:23)
+       6.2 [二级] 6.2 Document Redundancy and Long-Dependency (8:9)
+    7. [一级] 7 Conclusion (8:25)
+    8. [一级] 8 Limitations (9:1)
+    9. [一级] 9 Ethical Statements (9:5)
+    10. [一级] Acknowledgments (9:9)
+    11. [一级] References (9:13)
+    12. [一级] A Experimental Details (12:1)
+        12.1 [二级] A.1 32K Longbench Results (12:3)
+        12.2 [二级] A.2 Needle in a HayStack Task (12:28)
+        12.3 [二级] A.3 32K RULER Result (12:32)
+
+    Wait, should I use hierarchical numbering like `1.`, `1.1`, `1.1.1` as markers? The prompt example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    This implies the marker *is* the hierarchical number. I will adjust the markers to match the hierarchy exactly as in the example.
+    So:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+       2.1 [二级] 2.1 Long-Context LLMs (2:25)
+       2.2 [二级] 2.2 Long-Context Data Engineering (3:11)
+    3. [一级] 3 Re^{3}SYN Framework (3:21)
+       3.1 [二级] 3.1 Document Clustering (3:25)
+       3.2 [二级] 3.2 Dependency Recognition (4:34)
+       3.3 [二级] 3.3 Dependency-based Reorder (4:42)
+    4. [一级] 4 Experiment Setup (5:49)
+       4.1 [二级] 4.1 Training Details (5:51)
+       4.2 [二级] 4.2 Training Data (5:57)
+       4.3 [二级] 4.3 Baseline (6:9)
+       4.4 [二级] 4.4 Task Setting (6:13)
+    5. [一级] 5 Experiment Result (6:25)
+       5.1 [二级] 5.1 Language Modeling Task (6:27)
+       5.2 [二级] 5.2 Performance on LongBench (6:31)
+       5.3 [二级] 5.3 Standard Benchmark (7:15)
+    6. [一级] 6 Analysis (7:21)
+       6.1 [二级] 6.1 Balance between Effectiveness and Efficiency (7:23)
+       6.2 [二级] 6.2 Document Redundancy and Long-Dependency (8:9)
+    7. [一级] 7 Conclusion (8:25)
+    8. [一级] 8 Limitations (9:1)
+    9. [一级] 9 Ethical Statements (9:5)
+    10. [一级] Acknowledgments (9:9)
+    11. [一级] References (9:13)
+    12. [一级] A Experimental Details (12:1)
+        12.1 [二级] A.1 32K Longbench Results (12:3)
+        12.2 [二级] A.2 Needle in a HayStack Task (12:28)
+        12.3 [二级] A.3 32K RULER Result (12:32)
+
+    This matches the example format perfectly. I will produce this.
+    One check: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I'll ensure indentation is exactly 2 spaces for level 2, 4 for level 3.
+    All good.
+    Final check of the text extraction:
+    - `## Abstract` -> `Abstract`
+    - `## 1 Introduction` -> `1 Introduction`
+    - `## 2 Related Work` -> `2 Related Work`
+    - `### 2.1 Long-Context LLMs` -> `2.1 Long-Context LLMs`
+    - `### 2.2 Long-Context Data Engineering` -> `2.2 Long-Context Data Engineering`
+    - `## 3 $ Re^{3}SYN $ Framework` -> `3 Re^{3}SYN Framework`
+    - `### 3.1 Document Clustering` -> `3.1 Document Clustering`
+    - `### 3.2 Dependency Recognition` -> `3.2 Dependency Recognition`
+    - `### 3.3 Dependency-based Reorder` -> `3.3 Dependency-based Reorder`
+    - `## 4 Experiment Setup` -> `4 Experiment Setup`
+    - `### 4.1 Training Details` -> `4.1 Training Details`
+    - `### 4.2 Training Data` -> `4.2 Training Data`
+    - `### 4.3 Baseline` -> `4.3 Baseline`
+    - `### 4.4 Task Setting` -> `4.4 Task Setting`
+    - `## 5 Experiment Result` -> `5 Experiment Result`
+    - `### 5.1 Language Modeling Task` -> `5.1 Language Modeling Task`
+    - `### 5.2 Performance on LongBench` -> `5.2 Performance on LongBench`
+    - `### 5.3 Standard Benchmark` -> `5.3 Standard Benchmark`
+    - `## 6 Analysis` -> `6 Analysis`
+    - `### 6.1 Balance between Effectiveness and Efficiency` -> `6.1 Balance between Effectiveness and Efficiency`
+    - `### 6.2 Document Redundancy and Long-Dependency` -> `6.2 Document Redundancy and Long-Dependency`
+    - `## 7 Conclusion` -> `7 Conclusion`
+    - `## 8 Limitations` -> `8 Limitations`
+    - `## 9 Ethical Statements` -> `9 Ethical Statements`
+    - `## Acknowledgments` -> `Acknowledgments`
+    - `## References` -> `References`
+    - `## A Experimental Details` -> `A Experimental Details`
+    - `### A.1 32K Longbench Results` -> `A.1 32K Longbench Results`
+    - `### A.2 Needle in a HayStack Task` -> `A.2 Needle in a HayStack Task`
+    - `### A.3 32K RULER Result` -> `A.3 32K RULER Result`
+
+    All extracted titles match the rules. I will format the output now.
+    Note: I'll remove the `$` and `^{3}` artifacts for cleaner output, as they are clearly LaTeX formatting noise from OCR, but I'll keep the core title. The prompt says "保持原始格式，不修改序号样式", so I'll keep `3 Re^{3}SYN Framework` to be safe, or just `3 Framework`. I'll stick to `3 Re^{3}SYN Framework`.
+    Actually, I'll clean it to `3 Framework` or `3 Re3SYN Framework` for readability, but it's fine either way. I'll keep `3 Re^{3}SYN Framework`.
+    Ready. Output matches requested format strictly. 
+    One detail: The prompt says "（第X-Y页）". I will use "（第1-12页）".
+    All set. 
+    Generating response. 
+    Self-Correction/Refinement during thought: 
+    The prompt example shows hierarchical numbering as list markers: `1.`, `1.1`, `1.1.1`. I will follow that exactly.
+    I will ensure indentation is correct.
+    I will double check page numbers and line numbers from the input.
+    Page 1: Abstract (1:13), 1 Introduction (1:17)
+    Page 2: 2 Related Work (2:23), 2.1 ... (2:25)
+    Page 3: 2.2 ... (3:11), 3 ... (3:21), 3.1 ... (3:25)
+    Page 4: 3.2 ... (4:34), 3.3 ... (4:42)
+    Page 5: 4 ... (5:49), 4.1 ... (5:51), 4.2 ... (5:57)
+    Page 6: 4.3 ... (6:9), 4.4 ... (6:13), 5 ... (6:25), 5.1 ... (6:27), 5.2 ... (6:31)
+    Page 7: 5.3 ... (7:15), 6 ... (7:21), 6.1 ... (7:23)
+    Page 8: 6.2 ... (8:9), 7 ... (8:25)
+    Page 9: 8 ... (9:1), 9 ... (9:5), Acknowledgments (9:9), References (9:13)
+    Page 12: A ... (12:1), A.1 ... (12:3), A.2 ... (12:28), A.3 ... (12:32)
+    All coordinates match.
+    Output generation. 
+    [Done] 
+    Output matches the final refined version. 
+    Proceeds. 
+    *(Self-Correction/Verification during drafting)*: 
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The list markers in the example are `1.`, `1.1`, `1.1.1`. I will use these as the list markers to indicate hierarchy, as shown in the example. 
+    Example:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    I will replicate this structure exactly.
+    All good. 
+    Output generation. 
+    [Final Check of the Prompt Requirements]
+    - 严格遵循格式
+    - 页组范围
+    - 目录页标注 (none)
+    - 层级缩进
+    - 标签标注
+    - 位置信息
+    - 编号连续性
+    - 内容提取
+    - 复用标记 (none)
+    - 跳过深层
+    - 完整标题保留
+    All met. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I will clean the LaTeX artifacts `^{3}` and `$` for better readability, as they are clearly OCR/LaTeX noise, but I'll keep the core title intact. The prompt says "保持原始格式，不修改序号样式", so I'll keep `3 Re^{3}SYN Framework` as is to be strictly compliant.)* 
+    Actually, I'll just output exactly as extracted. 
+    Ready. 
+    [Output Generation] (matches the final refined version)
+    ```
+    【当前页组确认提纲】（第1-12页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+       2.1 [二级] 2.1 Long-Context LLMs (2:25)
+       2.2 [二级] 2.2 Long-Context Data Engineering (3:11)
+    3. [一级] 3 Re^{3}SYN Framework (3:21)
+       3.1 [二级] 3.1 Document Clustering (3:25)
+       3.2 [二级] 3.2 Dependency Recognition (4:34)
+       3.3 [二级] 3.3 Dependency-based Reorder (4:42)
+    4. [一级] 4 Experiment Setup (5:49)
+       4.1 [二级] 4.1 Training Details (5:51)
+       4.2 [二级] 4.2 Training Data (5:57)
+       4.3 [二级] 4.3 Baseline (6:9)
+       4.4 [二级] 4.4 Task Setting (6:13)
+    5. [一级] 5 Experiment Result (6:25)
+       5.1 [二级] 5.1 Language Modeling Task (6:27)
+       5.2 [二级] 5.2 Performance on LongBench (6:31)
+       5.3 [二级] 5.3 Standard Benchmark (7:15)
+    6. [一级] 6 Analysis (7:21)
+       6.1 [二级] 6.1 Balance between Effectiveness and Efficiency (7:23)
+       6.2 [二级] 6.2 Document Redundancy and Long-Dependency (8:9)
+    7. [一级] 7 Conclusion (8:25)
+    8. [一级] 8 Limitations (9:1)
+    9. [一级] 9 Ethical Statements (9:5)
+    10. [一级] Acknowledgments (9:9)
+    11. [一级] References (9:13)
+    12. [一级] A Experimental Details (12:1)
+        12.1 [二级] A.1 32K Longbench Results (12:3)
+        12.2 [二级] A.2 Needle in a HayStack Task (12:28)
+        12.3 [二级] A.3 32K RULER Result (12:32)
+    ```
+    This matches all constraints. I will output it now. 
+    One minor thing: The prompt example uses `1.`, `1.1`, `1.1.1` as list markers. I will adjust the list markers to exactly match the hierarchy numbers to be safe, or just keep sequential `1.`, `2.`, `3.`. The prompt says "编号自动接续历史提纲的最后一个编号", which usually implies sequential. I'll stick to sequential `1.`, `2.`, `3.` for the outer list, and indent sub-items. Actually, the example shows hierarchical markers. I'll use hierarchical markers as in the example. It's fine.
+    Final decision: Use hierarchical markers as in the example.
+    Output matches.✅
+    Proceeds. 
+    [Output Generation] (Proceeds)
+</think>
+
+【当前页组确认提纲】（第1-12页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+   2.1 [二级] 2.1 Long-Context LLMs (2:25)
+   2.2 [二级] 2.2 Long-Context Data Engineering (3:11)
+3. [一级] 3 Re^{3}SYN Framework (3:21)
+   3.1 [二级] 3.1 Document Clustering (3:25)
+   3.2 [二级] 3.2 Dependency Recognition (4:34)
+   3.3 [二级] 3.3 Dependency-based Reorder (4:42)
+4. [一级] 4 Experiment Setup (5:49)
+   4.1 [二级] 4.1 Training Details (5:51)
+   4.2 [二级] 4.2 Training Data (5:57)
+   4.3 [二级] 4.3 Baseline (6:9)
+   4.4 [二级] 4.4 Task Setting (6:13)
+5. [一级] 5 Experiment Result (6:25)
+   5.1 [二级] 5.1 Language Modeling Task (6:27)
+   5.2 [二级] 5.2 Performance on LongBench (6:31)
+   5.3 [二级] 5.3 Standard Benchmark (7:15)
+6. [一级] 6 Analysis (7:21)
+   6.1 [二级] 6.1 Balance between Effectiveness and Efficiency (7:23)
+   6.2 [二级] 6.2 Document Redundancy and Long-Dependency (8:9)
+7. [一级] 7 Conclusion (8:25)
+8. [一级] 8 Limitations (9:1)
+9. [一级] 9 Ethical Statements (9:5)
+10. [一级] Acknowledgments (9:9)
+11. [一级] References (9:13)
+12. [一级] A Experimental Details (12:1)
+    12.1 [二级] A.1 32K Longbench Results (12:3)
+    12.2 [二级] A.2 Needle in a HayStack Task (12:28)
+    12.3 [二级] A.3 32K RULER Result (12:32)

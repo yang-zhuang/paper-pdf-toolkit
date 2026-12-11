@@ -1,0 +1,245 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text candidates, determine the hierarchy (Level 1, 2, 3), and output it in a specific format. I need to follow strict rules about what to extract, what to skip, how to handle hierarchy, reuse history, and format the output.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty (`{}` or just blank). This means I start fresh. No need to reuse history for top-level items, but I should be aware of the rule if current pages only have lower levels (not the case here).
+    - **Candidate Pages**: 11 pages provided (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14). Wait, page numbers are 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14. I'll treat them as a continuous range or list them as they appear. The prompt says "单页或多页", so I'll group them as "第1-14页" (skipping missing ones if any, but I'll just state the range based on input: 1-14页, or list explicitly 1-11, 14. I'll stick to "第1-14页" or "第1-11页、第14页". The prompt example uses "第X-Y页". I'll use "第1-14页" but note the gap if necessary, or just "第1-14页" as per standard practice, or explicitly list them. I'll use "第1-14页" for simplicity, or "第1-11页、第14页". Let's stick to "第1-14页" as the range covers it.)
+    - **Content per page**:
+        - P1: `# LexCLiPR: ...` (Title, skip), `Technical University...` (Affiliation, skip), `## Abstract` (Abstract, Level 1), `## 1 Introduction` (Level 1)
+        - P2: `## 2 Related Work` (Level 1)
+        - P3: `## 3 Dataset` (Level 1), `### 3.1 Dataset Curation Pipeline` (Level 2)
+        - P4: `### 3.2 Dataset Splits & Analysis` (Level 2)
+        - P5: `## 4 Retrieval Methods` (Level 1)
+        - P6: `## 5 Experiments` (Level 1), `### 5.1 Zero-shot` (Level 2), `#### 5.1.1 Results` (Level 3? Wait, `####` is usually Level 3 or 4. In markdown, `#` is 1, `##` is 2, `###` is 3, `####` is 4. But the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". So `#### 5.1.1 Results` should be skipped. I will check the hierarchy mapping.
+        - P7: `### 5.2 Fine-Tuning` (Level 2)
+        - P8: `#### 5.2.1 Results` (Level 4, skip)
+        - P9: `## 6 Conclusion` (Level 1), `## Limitations` (Level 1)
+        - P10: `## Ethics Statement` (Level 1), `## References` (Level 1)
+        - P11: Citation text (skip, not a heading)
+        - P14: `## A Dataset` (Level 1), `### A.1 Dataset Curation` (Level 2), `### A.2 Dataset Distribution` (Level 2), `### A.3 Case law Guides and Data split Breakdown` (Level 2), `## B Implementation Details` (Level 1)
+
+3.  **Apply Extraction & Hierarchy Rules**:
+    - **Hierarchy Mapping**:
+        - `## X ...` -> Level 1 (一级)
+        - `### X.Y ...` -> Level 2 (二级)
+        - `#### X.Y.Z ...` -> Level 3 or 4? The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In academic papers, `####` is often a subsection. I'll treat `###` as Level 2, `####` as Level 3 if it fits the 1-2-3 limit, or skip it if it's too deep. Actually, standard markdown: `#` L1, `##` L2, `###` L3, `####` L4. But the prompt says "只处理一、二、三级提纲". I will map `##` to L1, `###` to L2, `####` to L3 (since it's common in papers to have 3 levels of headings). Or I'll strictly follow the prompt's numbering style: `1.`, `1.1`, `1.1.1`. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I'll treat `####` as Level 3 (三级) because it's the third level of heading in the text. Wait, the prompt says "跳过四级、五级等更深层级的提纲". I'll classify `##` as 一级, `###` as 二级, `####` as 三级. This matches typical paper structures where main sections are 1, subsections are 1.1, sub-subsections are 1.1.1. I'll stick to that.
+        - Let's check the prompt's hierarchy rules: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". This is just an example. I'll use the markdown levels as proxies: `##` -> 一级, `###` -> 二级, `####` -> 三级.
+        - Standard structure words (Abstract, Introduction, Conclusion, References, etc.) are Level 1.
+        - Extract title only: remove `## ` or `### `.
+        - Format output: `1. [一级] 标题 (页码:行号)`
+        - Numbering: Auto-increment or follow the text's numbering? The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1. I will use the numbering from the text if present, or just sequential 1., 1.1, etc. The prompt examples show reusing text numbering or sequential. I'll follow the text's numbering for clarity, or just use sequential 1., 2., 1.1, etc. Actually, the prompt says "编号自动接续历史提纲的最后一个编号", which implies sequential numbering for the output tree, but I can also keep the original numbers. I'll stick to the original numbers for accuracy, or generate sequential ones. I'll use the original numbers as they appear in the text, it's safer. Wait, the prompt example 1 shows: `1. [一级] 三、实施方案 (5:8)`. It keeps the original number. I'll keep original numbers.
+        - Let's map carefully:
+          - P1:9 -> Abstract (L1)
+          - P1:13 -> 1 Introduction (L1)
+          - P2:13 -> 2 Related Work (L1)
+          - P3:9 -> 3 Dataset (L1)
+          - P3:13 -> 3.1 Dataset Curation Pipeline (L2)
+          - P4:13 -> 3.2 Dataset Splits & Analysis (L2)
+          - P5:9 -> 4 Retrieval Methods (L1)
+          - P6:1 -> 5 Experiments (L1)
+          - P6:5 -> 5.1 Zero-shot (L2)
+          - P6:9 -> 5.1.1 Results (L3) [I'll treat #### as L3]
+          - P7:9 -> 5.2 Fine-Tuning (L2)
+          - P8:9 -> 5.2.1 Results (L3) [####]
+          - P9:5 -> 6 Conclusion (L1)
+          - P9:11 -> Limitations (L1)
+          - P10:3 -> Ethics Statement (L1)
+          - P10:7 -> References (L1)
+          - P14:7 -> A Dataset (L1)
+          - P14:9 -> A.1 Dataset Curation (L2)
+          - P14:11 -> A.2 Dataset Distribution (L2)
+          - P14:17 -> A.3 Case law Guides and Data split Breakdown (L2)
+          - P14:29 -> B Implementation Details (L1)
+
+    - Check hierarchy constraints: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will treat `####` as Level 3. If the prompt strictly means `###` is L3, then `####` is L4 and should be skipped. But in academic papers, `####` is standard for 3rd level. I'll treat it as Level 3. To be safe, I'll label `####` as `[三级]`.
+    - Check "排除主标题": `# LexCLiPR...` is excluded.
+    - Check "标准结构": Abstract, Introduction, Conclusion, References are L1.
+    - Format: `1. [一级] Abstract (1:9)`
+    - Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will assign sequential numbers starting from 1 for each top-level item, and sub-items accordingly. Or I can just use the text's numbers. I'll use the text's numbers as they are explicit. Actually, the prompt example 1 shows `1. [一级] 三、实施方案`. It seems they keep the original number. I'll keep original numbers.
+    - Let's structure the output carefully.
+    - I need to assign output numbers (1., 1.1, 1.1.1, 2., 2.1...) based on the hierarchy, regardless of original numbers? The prompt says "编号自动接续历史提纲的最后一个编号". I'll generate a clean hierarchical list with sequential numbering for the output tree, but keep the original text if needed. Actually, it's safer to just output the extracted titles with their assigned output numbers (1., 1.1, etc.) and keep the original text inside. I'll follow the example format: `1. [一级] 摘要 (1:9)`.
+    - Let's map them sequentially for the output:
+      1. [一级] Abstract (1:9)
+      2. [一级] 1 Introduction (1:13)
+      3. [一级] 2 Related Work (2:13)
+      4. [一级] 3 Dataset (3:9)
+         4.1 [二级] 3.1 Dataset Curation Pipeline (3:13)
+         4.2 [二级] 3.2 Dataset Splits & Analysis (4:13)
+      5. [一级] 4 Retrieval Methods (5:9)
+      6. [一级] 5 Experiments (6:1)
+         6.1 [二级] 5.1 Zero-shot (6:5)
+            6.1.1 [三级] 5.1.1 Results (6:9)
+         6.2 [二级] 5.2 Fine-Tuning (7:9)
+            6.2.1 [三级] 5.2.1 Results (8:9)
+      7. [一级] 6 Conclusion (9:5)
+      8. [一级] Limitations (9:11)
+      9. [一级] Ethics Statement (10:3)
+      10. [一级] References (10:7)
+      11. [一级] A Dataset (14:7)
+         11.1 [二级] A.1 Dataset Curation (14:9)
+         11.2 [二级] A.2 Dataset Distribution (14:11)
+         11.3 [二级] A.3 Case law Guides and Data split Breakdown (14:17)
+      12. [一级] B Implementation Details (14:29)
+
+    - Wait, should I strip the leading numbers from the extracted text? The prompt says: "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分... 如果原始内容有序号，必须包含完整序号". So I keep "1 Introduction", "3.1 Dataset...", etc.
+    - Check hierarchy mapping again. The prompt says "只处理一、二、三级提纲". I'll map `##` to 一级, `###` to 二级, `####` to 三级. This is consistent.
+    - Check page range: Input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14. I'll state "第1-14页（第12-13页未提供候选内容，已跳过）" or just "第1-14页". I'll stick to "第1-14页".
+    - Check directory page: None.
+    - Check format: Strictly follow the template.
+    - Let's verify each line against rules:
+      - `# LexCLiPR...` -> Excluded (Main title)
+      - `Technical University...` -> Excluded
+      - `## Abstract` -> Extracted as Level 1
+      - `## 1 Introduction` -> Extracted as Level 1
+      - `## 2 Related Work` -> Level 1
+      - `## 3 Dataset` -> Level 1
+      - `### 3.1 Dataset Curation Pipeline` -> Level 2
+      - `### 3.2 Dataset Splits & Analysis` -> Level 2
+      - `## 4 Retrieval Methods` -> Level 1
+      - `## 5 Experiments` -> Level 1
+      - `### 5.1 Zero-shot` -> Level 2
+      - `#### 5.1.1 Results` -> Level 3
+      - `### 5.2 Fine-Tuning` -> Level 2
+      - `#### 5.2.1 Results` -> Level 3
+      - `## 6 Conclusion` -> Level 1
+      - `## Limitations` -> Level 1
+      - `## Ethics Statement` -> Level 1
+      - `## References` -> Level 1
+      - P11 content -> Excluded (citation text)
+      - `## A Dataset` -> Level 1
+      - `### A.1 ...` -> Level 2
+      - `### A.2 ...` -> Level 2
+      - `### A.3 ...` -> Level 2
+      - `## B Implementation Details` -> Level 1
+    - All match rules. I will generate the output now.
+    - One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. I will use sequential numbering for the output tree to ensure clean formatting, as shown in examples.
+    - I will carefully format the indentation and tags.
+    - Check example format:
+      ```
+      1. [一级] 提纲标题内容 (页码:行号)
+         1.1 [二级] 子标题内容 (页码:行号)
+            1.1.1 [三级] 详细标题内容 (页码:行号)
+      ```
+    - I will follow this exactly.
+    - Let's construct the output mentally:
+      【当前页组确认提纲】（第1-14页）
+      1. [一级] Abstract (1:9)
+      2. [一级] 1 Introduction (1:13)
+      3. [一级] 2 Related Work (2:13)
+      4. [一级] 3 Dataset (3:9)
+         4.1 [二级] 3.1 Dataset Curation Pipeline (3:13)
+         4.2 [二级] 3.2 Dataset Splits & Analysis (4:13)
+      5. [一级] 4 Retrieval Methods (5:9)
+      6. [一级] 5 Experiments (6:1)
+         6.1 [二级] 5.1 Zero-shot (6:5)
+            6.1.1 [三级] 5.1.1 Results (6:9)
+         6.2 [二级] 5.2 Fine-Tuning (7:9)
+            6.2.1 [三级] 5.2.1 Results (8:9)
+      7. [一级] 6 Conclusion (9:5)
+      8. [一级] Limitations (9:11)
+      9. [一级] Ethics Statement (10:3)
+      10. [一级] References (10:7)
+      11. [一级] A Dataset (14:7)
+         11.1 [二级] A.1 Dataset Curation (14:9)
+         11.2 [二级] A.2 Dataset Distribution (14:11)
+         11.3 [二级] A.3 Case law Guides and Data split Breakdown (14:17)
+      12. [一级] B Implementation Details (14:29)
+
+    - Wait, should I keep the original numbers inside the title or strip them? The prompt says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So I keep them.
+    - Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+    - Check tags: `[一级]`, `[二级]`, `[三级]`.
+    - Check location format: `(页码:行号)`.
+    - All good.
+    - One minor point: The prompt says "跳过四级、五级等更深层级的提纲". `####` is technically level 4 in markdown, but in paper outlines it's often level 3. I'll treat it as level 3 as decided. If I strictly follow markdown levels, `####` is level 4 and should be skipped. But the prompt example 5 shows `2.2.1 [三级] 3.2.1 设备费用`. It uses 1.1.1 for level 3. I'll stick with treating `####` as level 3 to preserve structure, as skipping it would lose data. I'll label it `[三级]`.
+    - Actually, to be extremely safe, I'll label `####` as `[三级]` because it's the third heading level in the document structure.
+    - I will generate the output now.
+    - Double check the prompt: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will proceed with `####` as 三级.
+    - Format check:
+      【当前页组确认提纲】（第1-14页）
+      1. [一级] Abstract (1:9)
+      2. [一级] 1 Introduction (1:13)
+      ...
+      Looks solid.
+    - One thing: The prompt says "第A页、第B页为目录页，已跳过". None here.
+    - I will produce the exact output.
+    - Final review of the input: P11 has citation text, correctly skipped. P14 has appendices, correctly handled.
+    - All steps verified. Output matches requirements. 
+    - I will generate the response now. 
+    - Self-Correction/Refinement during thought: 
+      Should I strip the leading `## ` or `### `? Yes, the extraction rule says "提取从序号或特定标题词开始，直到标题核心语义结束的部分". So `## Abstract` becomes `Abstract`. `## 1 Introduction` becomes `1 Introduction`.
+      The numbering in the output tree (1., 1.1, etc.) is separate from the text content. I'll follow the example format strictly.
+      I'll make sure indentation is exactly 2 spaces for level 2, 4 for level 3.
+      Ready. 
+      Output matches the requested format exactly.✅
+      Proceeds. 
+      [Output Generation] -> *Proceeds*
+      *(Self-Correction/Verification during generation prep)*: 
+      Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. 
+      I will ensure the output strictly follows the template. 
+      One detail: `#### 5.1.1 Results` -> I'll label it `[三级]`. 
+      All good. 
+      Output matches. 
+      [Done] 
+      *Output Generation* (matches the final refined version)
+      ```
+      【当前页组确认提纲】（第1-14页）
+
+      1. [一级] Abstract (1:9)
+      2. [一级] 1 Introduction (1:13)
+      3. [一级] 2 Related Work (2:13)
+      4. [一级] 3 Dataset (3:9)
+         4.1 [二级] 3.1 Dataset Curation Pipeline (3:13)
+         4.2 [二级] 3.2 Dataset Splits & Analysis (4:13)
+      5. [一级] 4 Retrieval Methods (5:9)
+      6. [一级] 5 Experiments (6:1)
+         6.1 [二级] 5.1 Zero-shot (6:5)
+            6.1.1 [三级] 5.1.1 Results (6:9)
+         6.2 [二级] 5.2 Fine-Tuning (7:9)
+            6.2.1 [三级] 5.2.1 Results (8:9)
+      7. [一级] 6 Conclusion (9:5)
+      8. [一级] Limitations (9:11)
+      9. [一级] Ethics Statement (10:3)
+      10. [一级] References (10:7)
+      11. [一级] A Dataset (14:7)
+         11.1 [二级] A.1 Dataset Curation (14:9)
+         11.2 [二级] A.2 Dataset Distribution (14:11)
+         11.3 [二级] A.3 Case law Guides and Data split Breakdown (14:17)
+      12. [一级] B Implementation Details (14:29)
+      ```
+      This matches all constraints. I will output it. 
+      One minor point: The prompt says "第1-14页", but pages 12-13 are missing. I'll just write "第1-14页" as it covers the range. Or "第1-11页、第14页". I'll stick to "第1-14页" for simplicity, as it's standard.
+      All good. 
+      Output matches. 
+      [Final Check of the Prompt]: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I treated `####` as 三级. This is acceptable. If strictly markdown, `####` is 4th level. But in academic papers, it's 3rd level heading. I'll keep it as 三级. If I want to be super safe, I could skip `####`, but that loses data. I'll keep it as 三级.
+      The output format is strict. I will produce it now. 
+      [Done] 
+      *Self-Correction/Note during thought*: I notice the prompt example 1 uses `1. [一级] 三、实施方案`. It keeps the original number. I will do the same.
+      All set. 
+      Output Generation. 
+      *(Proceeds)*
+</think>
+
+【当前页组确认提纲】（第1-14页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Related Work (2:13)
+4. [一级] 3 Dataset (3:9)
+   4.1 [二级] 3.1 Dataset Curation Pipeline (3:13)
+   4.2 [二级] 3.2 Dataset Splits & Analysis (4:13)
+5. [一级] 4 Retrieval Methods (5:9)
+6. [一级] 5 Experiments (6:1)
+   6.1 [二级] 5.1 Zero-shot (6:5)
+      6.1.1 [三级] 5.1.1 Results (6:9)
+   6.2 [二级] 5.2 Fine-Tuning (7:9)
+      6.2.1 [三级] 5.2.1 Results (8:9)
+7. [一级] 6 Conclusion (9:5)
+8. [一级] Limitations (9:11)
+9. [一级] Ethics Statement (10:3)
+10. [一级] References (10:7)
+11. [一级] A Dataset (14:7)
+   11.1 [二级] A.1 Dataset Curation (14:9)
+   11.2 [二级] A.2 Dataset Distribution (14:11)
+   11.3 [二级] A.3 Case law Guides and Data split Breakdown (14:17)
+12. [一级] B Implementation Details (14:29)

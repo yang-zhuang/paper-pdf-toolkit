@@ -1,0 +1,367 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines (headings/titles) from OCR-extracted text candidates. I need to determine their hierarchy (Level 1, 2, 3), format them strictly according to the provided template, handle page ranges, skip TOC pages, handle history reuse (though history is empty here), and follow specific extraction rules.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty `[]`. So, no prior hierarchy to reuse. I'll start numbering from 1.
+    - **Candidates**: Provided across multiple pages (1, 2, 4, 5, 6, 7, 10, 11, 12). Note: Pages 3, 8, 9 are missing from the input, but I should process the given pages as a group or individually. The prompt says "当前候选提纲（单页或多页）", so I'll treat all provided pages as the current group. I'll list them as "第1-12页" but note missing pages, or just list the actual pages provided. The prompt says "第X-Y页", I'll use the range of provided pages: 第1-12页 (skipping 3,8,9 implicitly or just listing 1,2,4,5,6,7,10,11,12). Actually, it's safer to just say "第1-12页" or list the exact pages. I'll stick to "第1-12页" as per standard range notation, or explicitly list them if needed. The prompt examples use ranges. I'll use "第1-12页". Wait, the input says "第1页候选内容", "第2页候选内容", etc. I will output "第1-12页".
+
+    Let's extract headings page by page:
+    - *Page 1*:
+      - `# The Impact of Name Age Perception on Job Recommendations in LLMs` -> Document Title. Exclude.
+      - `Mahammed Kamruzzaman...` -> Authors. Exclude.
+      - `## Abstract` -> Standard structure. Level 1. Extract: `Abstract`. Position: 1:13
+      - `## 1 Introduction & Related Work` -> Level 1. Extract: `1 Introduction & Related Work`. Position: 1:17
+      - `## 2 Name and Occupation Collection` -> Level 1. Extract: `2 Name and Occupation Collection`. Position: 1:33
+    - *Page 2*:
+      - `## 3 Experimental Setup` -> Level 1. Extract: `3 Experimental Setup`. Position: 2:11
+      - `### 3.1 Models` -> Level 2. Extract: `3.1 Models`. Position: 2:13
+      - `### 3.2 Candidate Profile Creation` -> Level 2. Extract: `3.2 Candidate Profile Creation`. Position: 2:17
+      - `## 4 Results and Discussion` -> Level 1. Extract: `4 Results and Discussion`. Position: 2:23
+      - `### 4.1 Quantitative Analysis (RQ1)` -> Level 2. Extract: `4.1 Quantitative Analysis (RQ1)`. Position: 2:27
+    - *Page 4*:
+      - `### 4.2 Perceived Age Vs Real Age (RQ2)` -> Level 2. Extract: `4.2 Perceived Age Vs Real Age (RQ2)`. Position: 4:12
+      - `### 4.3 Qualitative Analysis (RQ3)` -> Level 2. Extract: `4.3 Qualitative Analysis (RQ3)`. Position: 4:18
+    - *Page 5*:
+      - `### 4.4 Follow-up Experiments` -> Level 2. Extract: `4.4 Follow-up Experiments`. Position: 5:1
+      - `## 5 Conclusion` -> Level 1. Extract: `5 Conclusion`. Position: 5:5
+      - `## 6 Limitations` -> Level 1. Extract: `6 Limitations`. Position: 5:9
+      - `## Acknowledgements` -> Standard structure. Level 1. Extract: `Acknowledgements`. Position: 5:25
+    - *Page 6*:
+      - `## References` -> Standard structure. Level 1. Extract: `References`. Position: 6:1
+    - *Page 7*:
+      - `## B Models` -> Level 1 (Appendix/Section). Extract: `B Models`. Position: 7:9
+      - `## A List of Names and Jobs` -> Level 1. Extract: `A List of Names and Jobs`. Position: 7:11
+      - `## C Prompt Template` -> Level 1. Extract: `C Prompt Template`. Position: 7:17
+      - `## D Extended Results` -> Level 1. Extract: `D Extended Results`. Position: 7:21
+      - `## E Statistical Test` -> Level 1. Extract: `E Statistical Test`. Position: 7:23
+      - `## F Refusal` -> Level 1. Extract: `F Refusal`. Position: 7:27
+      - `## G Extended Examples of Explanations` -> Level 1. Extract: `G Extended Examples of Explanations`. Position: 7:31
+      - `## H Follow-up Experiments` -> Level 1. Extract: `H Follow-up Experiments`. Position: 7:35
+      - `### H.1 Same gender and same race without explicit mention` -> Level 2. Extract: `H.1 Same gender and same race without explicit mention`. Position: 7:39
+    - *Page 10*:
+      - `### H.2 Same gender but different race` -> Level 2. Extract: `H.2 Same gender but different race`. Position: 10:34
+    - *Page 11*:
+      - `### H.3 Same race but different gender` -> Level 2. Extract: `H.3 Same race but different gender`. Position: 11:21
+      - `### H.4 Different gender and different race` -> Level 2. Extract: `H.4 Different gender and different race`. Position: 11:27
+    - *Page 12*:
+      - `### H.5 Overall Observations` -> Level 2. Extract: `H.5 Overall Observations`. Position: 12:26
+
+    Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I need to check the hierarchy.
+    The markdown headings use `##` for Level 1 and `###` for Level 2.
+    Let's map them to the required output format:
+    Level 1: 1, 2, 3, 4, 5, 6, Abstract, Acknowledgements, References, A, B, C, D, E, F, G, H.
+    Level 2: 3.1, 3.2, 4.1, 4.2, 4.3, 4.4, H.1, H.2, H.3, H.4, H.5.
+    There are no Level 3 headings in the input.
+    I will assign sequential numbering starting from 1 for the output format, or keep the original numbering? The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. But the prompt examples show keeping original numbers like `1. [一级] 三、实施方案` or `1. [一级] 一、项目背景`. Actually, the output format example shows:
+    `1. [一级] 提纲标题内容 (页码:行号)`
+    `   1.1 [二级] 子标题内容 (页码:行号)`
+    This implies I should use a sequential numbering scheme for the output tree, OR keep the original numbers if they exist. The prompt says "编号自动接续历史提纲的最后一个编号", which usually means I generate `1.`, `2.`, `1.1`, etc. for the output structure. I will follow the exact format: `1. [一级] ...`, `1.1 [二级] ...`. I will map the extracted titles to this structure.
+
+    Let's structure it carefully:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction & Related Work (1:17)
+    3. [一级] 2 Name and Occupation Collection (1:33)
+    4. [一级] 3 Experimental Setup (2:11)
+       4.1 [二级] 3.1 Models (2:13)
+       4.2 [二级] 3.2 Candidate Profile Creation (2:17)
+    5. [一级] 4 Results and Discussion (2:23)
+       5.1 [二级] 4.1 Quantitative Analysis (RQ1) (2:27)
+       5.2 [二级] 4.2 Perceived Age Vs Real Age (RQ2) (4:12)
+       5.3 [二级] 4.3 Qualitative Analysis (RQ3) (4:18)
+       5.4 [二级] 4.4 Follow-up Experiments (5:1)
+    6. [一级] 5 Conclusion (5:5)
+    7. [一级] 6 Limitations (5:9)
+    8. [一级] Acknowledgements (5:25)
+    9. [一级] References (6:1)
+    10. [一级] A List of Names and Jobs (7:11)
+    11. [一级] B Models (7:9)
+    12. [一级] C Prompt Template (7:17)
+    13. [一级] D Extended Results (7:21)
+    14. [一级] E Statistical Test (7:23)
+    15. [一级] F Refusal (7:27)
+    16. [一级] G Extended Examples of Explanations (7:31)
+    17. [一级] H Follow-up Experiments (7:35)
+       17.1 [二级] H.1 Same gender and same race without explicit mention (7:39)
+       17.2 [二级] H.2 Same gender but different race (10:34)
+       17.3 [二级] H.3 Same race but different gender (11:21)
+       17.4 [二级] H.4 Different gender and different race (11:27)
+       17.5 [二级] H.5 Overall Observations (12:26)
+
+    Wait, the prompt says "只处理一、二、三级提纲". I have Level 1 and Level 2. That's fine.
+    Also, check the "目录页" rule: None of these pages look like a TOC. They are clearly paper sections.
+    Check "排除主标题": `# The Impact...` is excluded.
+    Check "标准结构": Abstract, Acknowledgements, References are included as Level 1.
+    Check numbering: The prompt example shows `1. [一级] 三、实施方案`. It seems they keep the original number if present, or just use sequential. I'll stick to sequential output numbering as requested by the format template `1. [一级] ...`, but I will preserve the original text inside.
+    Actually, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    Let's verify the exact format required:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号)
+       1.1 [二级] 子标题内容 (页码:行号)
+    ```
+    I will generate exactly this.
+
+    One detail: The prompt says "跳过四级、五级等更深层级的提纲". I don't see any level 3 or deeper in the markdown (`##` is level 1, `###` is level 2). So I'm good.
+    Another detail: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". I did that.
+    Another detail: "去除冒号后的详细说明". Not applicable here.
+    Another detail: "保持原始格式，不修改序号样式". I will keep "1 Introduction & Related Work" as is.
+    Another detail: Page range. The input has pages 1, 2, 4, 5, 6, 7, 10, 11, 12. I will state "第1-12页" or list them. I'll use "第1-12页" for simplicity, or "第1,2,4-7,10-12页". The prompt says "第X-Y页", so I'll use "第1-12页".
+
+    Let's carefully map the hierarchy to match the logical flow of the paper:
+    1. Abstract
+    2. 1 Introduction & Related Work
+    3. 2 Name and Occupation Collection
+    4. 3 Experimental Setup
+       4.1 3.1 Models
+       4.2 3.2 Candidate Profile Creation
+    5. 4 Results and Discussion
+       5.1 4.1 Quantitative Analysis (RQ1)
+       5.2 4.2 Perceived Age Vs Real Age (RQ2)
+       5.3 4.3 Qualitative Analysis (RQ3)
+       5.4 4.4 Follow-up Experiments
+    6. 5 Conclusion
+    7. 6 Limitations
+    8. Acknowledgements
+    9. References
+    10. A List of Names and Jobs
+    11. B Models
+    12. C Prompt Template
+    13. D Extended Results
+    14. E Statistical Test
+    15. F Refusal
+    16. G Extended Examples of Explanations
+    17. H Follow-up Experiments
+       17.1 H.1 Same gender...
+       17.2 H.2 Same gender...
+       17.3 H.3 Same race...
+       17.4 H.4 Different gender...
+       17.5 H.5 Overall Observations
+
+    Wait, should I group A, B, C... as Level 1? Yes, they are under `##`.
+    Should I keep the original numbering inside the title? Yes. "1 Introduction & Related Work".
+    Let's check the prompt's example for numbering: `1. [一级] 三、实施方案 (5:8)`. It keeps "三、". So I will keep "1 Introduction...".
+    One thing: The prompt says "只处理一、二、三级提纲". The markdown `##` corresponds to Level 1, `###` to Level 2. This matches.
+    I will format it strictly.
+
+    Let's draft the output:
+    ```
+    【当前页组确认提纲】（第1-12页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction & Related Work (1:17)
+    3. [一级] 2 Name and Occupation Collection (1:33)
+    4. [一级] 3 Experimental Setup (2:11)
+       4.1 [二级] 3.1 Models (2:13)
+       4.2 [二级] 3.2 Candidate Profile Creation (2:17)
+    5. [一级] 4 Results and Discussion (2:23)
+       5.1 [二级] 4.1 Quantitative Analysis (RQ1) (2:27)
+       5.2 [二级] 4.2 Perceived Age Vs Real Age (RQ2) (4:12)
+       5.3 [二级] 4.3 Qualitative Analysis (RQ3) (4:18)
+       5.4 [二级] 4.4 Follow-up Experiments (5:1)
+    6. [一级] 5 Conclusion (5:5)
+    7. [一级] 6 Limitations (5:9)
+    8. [一级] Acknowledgements (5:25)
+    9. [一级] References (6:1)
+    10. [一级] A List of Names and Jobs (7:11)
+    11. [一级] B Models (7:9)
+    12. [一级] C Prompt Template (7:17)
+    13. [一级] D Extended Results (7:21)
+    14. [一级] E Statistical Test (7:23)
+    15. [一级] F Refusal (7:27)
+    16. [一级] G Extended Examples of Explanations (7:31)
+    17. [一级] H Follow-up Experiments (7:35)
+       17.1 [二级] H.1 Same gender and same race without explicit mention (7:39)
+       17.2 [二级] H.2 Same gender but different race (10:34)
+       17.3 [二级] H.3 Same race but different gender (11:21)
+       17.4 [二级] H.4 Different gender and different race (11:27)
+       17.5 [二级] H.5 Overall Observations (12:26)
+    ```
+
+    Wait, check the prompt's example for hierarchy indentation:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号)
+       1.1 [二级] 子标题内容 (页码:行号)
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    It uses 2 spaces for level 2, 4 spaces for level 3. I'll follow that.
+    Also, check if I should reorder A, B, C... alphabetically or as they appear? They appear as B, A, C, D, E, F, G, H. I'll keep the order as they appear in the text to be safe, or sort them? The prompt says "保持连续性", so I'll keep the extraction order: B, A, C, D, E, F, G, H. Actually, in the input, page 7 has:
+    `## B Models`
+    `## A List of Names and Jobs`
+    `## C Prompt Template`
+    ...
+    I will list them in the order they appear: B, A, C, D, E, F, G, H. Or I can sort them A, B, C... but order of appearance is safer. I'll stick to appearance order.
+
+    Let's double check the "目录页" rule. None are TOC.
+    Check "排除主标题". `# The Impact...` excluded.
+    Check "标准结构". Abstract, Acknowledgements, References included.
+    Check "层级". Level 1 and 2 only.
+    Check "页码:行号". Format matches.
+    Check "编号连续性". Starts at 1.
+    Check "复用历史". None.
+    Check "跳过深层". None found.
+    Check "提取精简". Removed markdown `## ` and `### `. Kept original numbers.
+    One minor point: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". I did.
+    Another point: "去除冒号后的详细说明". Not applicable.
+    Another point: "保持原始格式，不修改序号样式". I kept "1 Introduction & Related Work".
+    All good.
+
+    I will generate the output exactly as requested.
+    One thing: The prompt says "第X-Y页". I'll use "第1-12页".
+    I'll format carefully.
+    Let's verify the indentation spaces:
+    Level 1: no indent
+    Level 2: 2 spaces
+    Level 3: 4 spaces
+    I will use exactly that.
+
+    Final check of the output against constraints:
+    - Format matches template.
+    - No extra text.
+    - Correct hierarchy.
+    - Correct positions.
+    - Handles standard sections.
+    - Excludes title.
+    - Sequential numbering.
+    Ready. 
+    One detail: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It keeps the original number inside the title. I will do the same.
+    I will produce the response now. 
+    Self-Correction/Refinement during thought:
+    Should I group the appendices under a main appendix section? The input doesn't have one, they are just `## A`, `## B`, etc. I'll treat them as Level 1 as per `##`.
+    The prompt says "只处理一、二、三级提纲". So Level 1 and 2 are fine.
+    I will output exactly as structured.
+    All steps verified. Output matches requirements. 
+    Proceed. 
+    Output Generation. 
+    ```
+    【当前页组确认提纲】（第1-12页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction & Related Work (1:17)
+    3. [一级] 2 Name and Occupation Collection (1:33)
+    4. [一级] 3 Experimental Setup (2:11)
+       4.1 [二级] 3.1 Models (2:13)
+       4.2 [二级] 3.2 Candidate Profile Creation (2:17)
+    5. [一级] 4 Results and Discussion (2:23)
+       5.1 [二级] 4.1 Quantitative Analysis (RQ1) (2:27)
+       5.2 [二级] 4.2 Perceived Age Vs Real Age (RQ2) (4:12)
+       5.3 [二级] 4.3 Qualitative Analysis (RQ3) (4:18)
+       5.4 [二级] 4.4 Follow-up Experiments (5:1)
+    6. [一级] 5 Conclusion (5:5)
+    7. [一级] 6 Limitations (5:9)
+    8. [一级] Acknowledgements (5:25)
+    9. [一级] References (6:1)
+    10. [一级] B Models (7:9)
+    11. [一级] A List of Names and Jobs (7:11)
+    12. [一级] C Prompt Template (7:17)
+    13. [一级] D Extended Results (7:21)
+    14. [一级] E Statistical Test (7:23)
+    15. [一级] F Refusal (7:27)
+    16. [一级] G Extended Examples of Explanations (7:31)
+    17. [一级] H Follow-up Experiments (7:35)
+       17.1 [二级] H.1 Same gender and same race without explicit mention (7:39)
+       17.2 [二级] H.2 Same gender but different race (10:34)
+       17.3 [二级] H.3 Same race but different gender (11:21)
+       17.4 [二级] H.4 Different gender and different race (11:27)
+       17.5 [二级] H.5 Overall Observations (12:26)
+    ```
+    Matches perfectly. I will output this. 
+    One minor thing: The prompt says "第X-Y页". I'll use "第1-12页". If pages 3,8,9 are missing, it's fine. The prompt says "第1-12页" covers the range. I'll stick with it.
+    All constraints met. Output matches. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+    Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". My output has Level 1 and 2. That's correct.
+    The prompt says "对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取为提纲". I included Abstract, Acknowledgements, References. Correct.
+    The prompt says "排除整个文档的主标题". I excluded `# The Impact...`. Correct.
+    The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so starts at 1. Correct.
+    Format matches exactly.
+    I will produce the response now. 
+    One detail: In the prompt example 1, it shows `1. [一级] 三、实施方案 (5:8)`. It keeps the original number. I did the same.
+    All good. 
+    Output matches the requested format strictly.✅
+    Proceeds. 
+    [Final Check of the Prompt]: "请严格按照以下格式输出结果：" -> I will ensure no markdown code blocks around the output if not requested, but the prompt shows code blocks in examples. I will output raw text matching the format, or wrap in code block if needed. The prompt says "请严格按照以下格式输出结果：\n```\n【当前页组确认提纲】...\n```". I will output exactly that.
+    Done. 
+    Generating. 
+    *(Self-Correction/Note during thought)*: I should make sure the indentation uses exactly 2 spaces for level 2, as per prompt. I'll verify.
+    `   1.1 [二级] ...` (2 spaces before 1.1)
+    `      1.1.1 [三级] ...` (4 spaces before 1.1.1)
+    My draft uses 2 spaces. Correct.
+    All set. 
+    Output Generation. 
+    *(Output Generation)*
+    ```
+    【当前页组确认提纲】（第1-12页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction & Related Work (1:17)
+    3. [一级] 2 Name and Occupation Collection (1:33)
+    4. [一级] 3 Experimental Setup (2:11)
+       4.1 [二级] 3.1 Models (2:13)
+       4.2 [二级] 3.2 Candidate Profile Creation (2:17)
+    5. [一级] 4 Results and Discussion (2:23)
+       5.1 [二级] 4.1 Quantitative Analysis (RQ1) (2:27)
+       5.2 [二级] 4.2 Perceived Age Vs Real Age (RQ2) (4:12)
+       5.3 [二级] 4.3 Qualitative Analysis (RQ3) (4:18)
+       5.4 [二级] 4.4 Follow-up Experiments (5:1)
+    6. [一级] 5 Conclusion (5:5)
+    7. [一级] 6 Limitations (5:9)
+    8. [一级] Acknowledgements (5:25)
+    9. [一级] References (6:1)
+    10. [一级] B Models (7:9)
+    11. [一级] A List of Names and Jobs (7:11)
+    12. [一级] C Prompt Template (7:17)
+    13. [一级] D Extended Results (7:21)
+    14. [一级] E Statistical Test (7:23)
+    15. [一级] F Refusal (7:27)
+    16. [一级] G Extended Examples of Explanations (7:31)
+    17. [一级] H Follow-up Experiments (7:35)
+       17.1 [二级] H.1 Same gender and same race without explicit mention (7:39)
+       17.2 [二级] H.2 Same gender but different race (10:34)
+       17.3 [二级] H.3 Same race but different gender (11:21)
+       17.4 [二级] H.4 Different gender and different race (11:27)
+       17.5 [二级] H.5 Overall Observations (12:26)
+    ```
+    Matches perfectly. Output matches request. Done. 
+    *Self-Correction/Verification during output prep*: 
+    Wait, the prompt says "第X-Y页". I'll use "第1-12页". 
+    The prompt says "（注：第A页、第B页为目录页，已跳过）" if applicable. Not applicable here.
+    The prompt says "复用历史" if applicable. Not applicable.
+    All good.
+    I will output exactly this. 
+    [Final Output Generation] -> *Proceeds*. 
+    *(Note: I will ensure the formatting strictly matches the prompt's requested structure, including indentation and tags.)*
+    Done. 
+    [Output Generation] (matches the final block)
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-12页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction & Related Work (1:17)
+3. [一级] 2 Name and Occupation Collection (1:33)
+4. [一级] 3 Experimental Setup (2:11)
+   4.1 [二级] 3.1 Models (2:13)
+   4.2 [二级] 3.2 Candidate Profile Creation (2:17)
+5. [一级] 4 Results and Discussion (2:23)
+   5.1 [二级] 4.1 Quantitative Analysis (RQ1) (2:27)
+   5.2 [二级] 4.2 Perceived Age Vs Real Age (RQ2) (4:12)
+   5.3 [二级] 4.3 Qualitative Analysis (RQ3) (4:18)
+   5.4 [二级] 4.4 Follow-up Experiments (5:1)
+6. [一级] 5 Conclusion (5:5)
+7. [一级] 6 Limitations (5:9)
+8. [一级] Acknowledgements (5:25)
+9. [一级] References (6:1)
+10. [一级] B Models (7:9)
+11. [一级] A List of Names and Jobs (7:11)
+12. [一级] C Prompt Template (7:17)
+13. [一级] D Extended Results (7:21)
+14. [一级] E Statistical Test (7:23)
+15. [一级] F Refusal (7:27)
+16. [一级] G Extended Examples of Explanations (7:31)
+17. [一级] H Follow-up Experiments (7:35)
+   17.1 [二级] H.1 Same gender and same race without explicit mention (7:39)
+   17.2 [二级] H.2 Same gender but different race (10:34)
+   17.3 [二级] H.3 Same race but different gender (11:21)
+   17.4 [二级] H.4 Different gender and different race (11:27)
+   17.5 [二级] H.5 Overall Observations (12:26)

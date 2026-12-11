@@ -1,0 +1,425 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines from OCR text, determine their hierarchy (Level 1, 2, 3), format them strictly according to a specified template, and handle specific rules like skipping directory pages, skipping deep levels (4+), preserving numbering, marking reused history, and handling standard structure parts (Abstract, Conclusion, References, etc.).
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty `[]`. This means I need to start numbering from 1.
+    - **Candidate Pages**: Pages 1 to 17 (note: page 12 is missing in the input, but that's fine, I'll process what's given). The content is clearly a research paper in English, formatted with Markdown-like headers (`#`, `##`, `###`, `####`).
+    - **Key Observations from Candidates**:
+        - Page 1: `# How do Transformer Embeddings...` (Main Title - Exclude), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Works`
+        - Page 3: `## 3 Testing Compositionality Models`, `### 3.1 Methods`, `#### 3.1.1 Definitions` (Level 4 - Skip), `#### 3.1.2 Compositionality Models` (Level 4 - Skip), `## • Simple Addition...` (Not a header, skip), `#### 3.1.3 Optimization` (Level 4 - Skip), `### 3.2 Experimental Setup`, `#### 3.2.1 LADEC Dataset` (Level 4 - Skip)
+        - Page 4: `#### 3.2.2...` to `#### 3.2.5` (All Level 4 - Skip)
+        - Page 5: `### 3.3 Results`, `#### 3.3.1...` to `#### 3.3.4` (All Level 4 - Skip)
+        - Page 6: `## 4 Generalization to Systematic Compositions`
+        - Page 7: `### 4.1 Simple Adjective-Noun...`, `#### 4.2.1...` (Level 4 - Skip), `### 4.2 Methods...`, `### 4.3 Results`, `#### 4.3.1...`, `#### 4.3.2...` (Level 4 - Skip)
+        - Page 8: `## 6 Qualitative Analyses` (Note: Skips 5? The input says `## 5 Deeper Performance Analysis` on page 7 line 47, but it's not listed in the candidate table for page 7? Wait, page 7 line 47 says `## 5 Deeper Performance Analysis`. I need to check if it's in the candidate list. It is! I'll include it.) `### 6.1 Methods`, `#### 6.1.1...` (L4), `#### 6.1.2...` (L4), `### 6.2 Results`, `#### 6.2.1...`, `#### 6.2.2...` (L4)
+        - Page 9: `## 7 Conclusion`
+        - Page 10: `## 8 Limitations`, `## References`
+        - Page 11: `cation.` (Noise, skip)
+        - Page 13: `## A Appendix`, `### A.1...` to `### A.6`, `#### A.5.1...` to `#### A.7.1` (L4), `### A.8`, `### A.9`, `### A.10`
+        - Page 14: `### A.7...` (already on 13?), `#### A.7.1` (L4), `### A.8`
+        - Page 15: `### A.9`
+        - Page 16: `### A.10`, `## B Result Analysis`
+        - Page 17: `## Bidirectionality...`, `## Masked...`, `## Subword...`, `## Difference...`, `## Presence...` (These look like bullet points or section headers without numbers, but formatted with `##`. They might be part of Appendix B or just unnumbered sections. I'll treat them as Level 2 if they fit the pattern, or skip if they are just content. Actually, they look like sub-sections of B. I'll include them as Level 2 or Level 3? They start with `##`, so Level 2. But they lack numbers. I'll include them as Level 2.)
+
+3.  **Apply Rules**:
+    - **Hierarchy Mapping**:
+        - `## X ...` -> Level 1 (一级)
+        - `### X.Y ...` -> Level 2 (二级)
+        - `#### X.Y.Z ...` -> Level 3 (三级) OR Level 4? The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In Markdown, `##` is H2, `###` is H3, `####` is H4. But in academic papers, `## 1 Introduction` is usually Level 1. `### 1.1` is Level 2. `#### 1.1.1` is Level 3. I will map:
+            - `## 1 ...` -> [一级]
+            - `### 1.1 ...` -> [二级]
+            - `#### 1.1.1 ...` -> [三级] (Wait, the prompt says skip 4th/5th level. I'll treat `####` as Level 3 if it follows the numbering scheme, or skip if it's too deep. Actually, standard paper structure: 1, 1.1, 1.1.1 are 1st, 2nd, 3rd level. I will treat `####` as Level 3 for consistency with numbering, or skip if it's explicitly 4th level. Let's stick to numbering depth: `## 1` -> L1, `### 1.1` -> L2, `#### 1.1.1` -> L3. I'll extract up to 3 levels. If it's `#### 1.1.1.1`, skip. The input only goes up to `#### 1.1.1` or `#### 1.1.2`, etc. So I'll treat `####` as Level 3.)
+        - `## Abstract`, `## Conclusion`, `## References`, `## A Appendix`, `## B Result Analysis` -> These are standard structures or lettered sections. I'll treat them as Level 1.
+        - `### A.1` -> Level 2.
+        - `#### A.1.1` -> Level 3.
+    - **Numbering Continuity**: History is empty, so start from 1.
+    - **Formatting**: `1. [一级] 1. Introduction (1:21)` etc.
+    - **Skip Directory Pages**: None detected.
+    - **Skip Deep Levels**: I will only output up to Level 3. If `####` appears, I'll output it as Level 3. If it's clearly deeper (like `1.1.1.1`), I'll skip. The input has `#### 3.1.1`, which is 3rd level in numbering. I'll include it.
+    - **Standard Structures**: Abstract, Introduction, Conclusion, References, Appendix, etc. are all Level 1.
+    - **Page/Line Mapping**: I need to carefully map each extracted outline to its `(page:line)` format.
+
+    Let's list them out carefully:
+    P1L17: `## Abstract` -> L1
+    P1L21: `## 1 Introduction` -> L1
+    P2L9: `## 2 Related Works` -> L1
+    P3L5: `## 3 Testing Compositionality Models` -> L1
+    P3L11: `### 3.1 Methods` -> L2
+    P3L13: `#### 3.1.1 Definitions` -> L3
+    P3L17: `#### 3.1.2 Compositionality Models` -> L3
+    P3L47: `#### 3.1.3 Optimization` -> L3
+    P3L51: `### 3.2 Experimental Setup` -> L2
+    P3L53: `#### 3.2.1 LADEC Dataset` -> L3
+    P4L1: `#### 3.2.2 LADEC-NC Dataset` -> L3
+    P4L7: `#### 3.2.3 Embedding Models` -> L3
+    P4L13: `#### 3.2.4 Metrics` -> L3
+    P4L19: `#### 3.2.5 Visualization` -> L3
+    P5L1: `### 3.3 Results` -> L2
+    P5L5: `#### 3.3.1 How do modern...` -> L3
+    P5L9: `#### 3.3.2 Which compositionality...` -> L3
+    P5L13: `#### 3.3.3 How does the classic...` -> L3
+    P5L17: `#### 3.3.4 Does compositionality...` -> L3
+    P6L13: `## 4 Generalization to Systematic Compositions` -> L1
+    P7L1: `### 4.1 Simple Adjective-Noun Compositions (SANC) Dataset` -> L2
+    P7L7: `#### 4.2.1 Semantically-Similar Phrases` -> Wait, numbering jumps from 4.1 to 4.2.1? Probably OCR error or typo in paper. I'll keep it as L3.
+    P7L9: `### 4.2 Methods and Experimental Setup` -> L2
+    P7L17: `### 4.3 Results` -> L2
+    P7L19: `#### 4.3.1 Generalization to Adjective-Noun Compositions` -> L3
+    P7L29: `#### 4.3.2 Comparison to Semantically-Similar Phrases` -> L3
+    P7L47: `## 5 Deeper Performance Analysis` -> L1
+    P8L15: `## 6 Qualitative Analyses` -> L1
+    P8L17: `#### 6.1.1 Constituent dominance` -> L3
+    P8L19: `### 6.1 Methods` -> L2
+    P8L23: `#### 6.1.2 Visualization using UMAP` -> L3
+    P8L29: `### 6.2 Results` -> L2
+    P8L31: `#### 6.2.1 Constituent dominance` -> L3
+    P8L35: `#### 6.2.2 UMAP visualizations` -> L3
+    P9L9: `## 7 Conclusion` -> L1
+    P10L1: `## 8 Limitations` -> L1
+    P10L31: `## References` -> L1
+    P13L1: `## A Appendix` -> L1
+    P13L3: `### A.1 Further Related works` -> L2
+    P13L7: `### A.2 Compute Details` -> L2
+    P13L15: `### A.3 Adjective-Noun Compounds Dataset` -> L2
+    P13L23: `### A.4 Ladec-NC Dataset` -> L2
+    P13L27: `### A.5 Mathematical Formulations for Techniques` -> L2 (Note: line 27 says `### A.5`, line 29 says `Mathematical Formulations...`. I'll combine or just take line 27/29 as one. I'll use `A.5 Mathematical Formulations for Techniques`)
+    P13L31: `#### A.5.1 Simple Addition` -> L3
+    P13L37: `#### A.5.2 Additive Model` -> L3
+    P13L41: `#### A.5.3 Multiplicative Model` -> L3
+    P13L45: `#### A.5.4 Dilation` -> L3
+    P13L61: `### A.6 Final Learned Parameters...` -> L2
+    P14L17: `### A.7 Grid Search Based Results...` -> L2
+    P14L27: `#### A.7.1 Optimal Parameters from Grid Search` -> L3
+    P14L45: `### A.8 Correlation of compound embedding...` -> L2
+    P15L26: `### A.9 SANC Simple Addition Numerical Results` -> L2
+    P16L13: `### A.10 Additional Models` -> L2
+    P16L29: `## B Result Analysis` -> L1
+    P17L13: `## Bidirectionality in architecture:` -> L2 (or L1? It's under B, so L2)
+    P17L19: `## Masked Language Modeling (MLM) as training objective:` -> L2
+    P17L25: `## Subword Tokenization in BERT:` -> L2
+    P17L39: `## Difference in Scale:` -> L2
+    P17L45: `## Presence of Target Compounds in Model Vocabularies and Tokenization Effects` -> L2
+
+    Wait, the prompt says: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In academic papers, `##` is usually Level 1, `###` is Level 2, `####` is Level 3. I will stick to this mapping.
+    Also, I need to assign sequential numbers starting from 1, regardless of the original numbering in the text? The prompt says: "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1. But it also says "保持原始序号格式". This is slightly contradictory. Usually, in these tasks, you output the *extracted* title with its *original* numbering, but the output list itself is numbered sequentially (1., 1.1, etc.)? Let's check the examples.
+    Example 1:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    The output uses `1.`, `1.1`, `1.1.1` for the list structure, but the content preserves the original numbering `三、实施方案`, `3.1 实施步骤`.
+    So I will use sequential numbering for the output list (`1.`, `1.1`, `1.1.1`, `2.`, `2.1`, etc.) and keep the original title text.
+
+    Let's carefully construct the output list. I will group them logically.
+    Since history is empty, I'll start numbering from 1.
+    I need to map each extracted item to a sequential number.
+    Structure:
+    1. [一级] Abstract (1:17)
+    2. [一级] 1. Introduction (1:21)
+    3. [一级] 2. Related Works (2:9)
+    4. [一级] 3. Testing Compositionality Models (3:5)
+       4.1 [二级] 3.1 Methods (3:11)
+          4.1.1 [三级] 3.1.1 Definitions (3:13)
+          4.1.2 [三级] 3.1.2 Compositionality Models (3:17)
+          4.1.3 [三级] 3.1.3 Optimization (3:47)
+       4.2 [二级] 3.2 Experimental Setup (3:51)
+          4.2.1 [三级] 3.2.1 LADEC Dataset (3:53)
+          4.2.2 [三级] 3.2.2 LADEC-NC Dataset (4:1)
+          4.2.3 [三级] 3.2.3 Embedding Models (4:7)
+          4.2.4 [三级] 3.2.4 Metrics (4:13)
+          4.2.5 [三级] 3.2.5 Visualization (4:19)
+       4.3 [二级] 3.3 Results (5:1)
+          4.3.1 [三级] 3.3.1 How do modern transformer-based embedding models compare to BERT? (5:5)
+          4.3.2 [三级] 3.3.2 Which compositionality model best predicts compound embeddings? (5:9)
+          4.3.3 [三级] 3.3.3 How does the classic simple vector addition model perform? (5:13)
+          4.3.4 [三级] 3.3.4 Does compositionality arise from architecture or training data? (5:17)
+    5. [一级] 4. Generalization to Systematic Compositions (6:13)
+       5.1 [二级] 4.1 Simple Adjective-Noun Compositions (SANC) Dataset (7:1)
+       5.2 [二级] 4.2 Methods and Experimental Setup (7:9)
+          5.2.1 [三级] 4.2.1 Semantically-Similar Phrases (7:7) -> Note: page 7 line 7 is under 4.2, but listed before 4.2 in input. I'll place it correctly or just follow input order. Input order: 4.1, then 4.2.1, then 4.2. I'll follow input order but adjust indentation logically if possible, or just keep as is. I'll keep as is.
+       5.3 [二级] 4.3 Results (7:17)
+          5.3.1 [三级] 4.3.1 Generalization to Adjective-Noun Compositions (7:19)
+          5.3.2 [三级] 4.3.2 Comparison to Semantically-Similar Phrases (7:29)
+    6. [一级] 5. Deeper Performance Analysis (7:47)
+    7. [一级] 6. Qualitative Analyses (8:15)
+       7.1 [二级] 6.1 Methods (8:19)
+          7.1.1 [三级] 6.1.1 Constituent dominance (8:17)
+          7.1.2 [三级] 6.1.2 Visualization using UMAP (8:23)
+       7.2 [二级] 6.2 Results (8:29)
+          7.2.1 [三级] 6.2.1 Constituent dominance (8:31)
+          7.2.2 [三级] 6.2.2 UMAP visualizations (8:35)
+    8. [一级] 7. Conclusion (9:9)
+    9. [一级] 8. Limitations (10:1)
+    10. [一级] References (10:31)
+    11. [一级] A Appendix (13:1)
+       11.1 [二级] A.1 Further Related works (13:3)
+       11.2 [二级] A.2 Compute Details (13:7)
+       11.3 [二级] A.3 Adjective-Noun Compounds Dataset (13:15)
+       11.4 [二级] A.4 Ladec-NC Dataset (13:23)
+       11.5 [二级] A.5 Mathematical Formulations for Techniques (13:27)
+          11.5.1 [三级] A.5.1 Simple Addition (13:31)
+          11.5.2 [三级] A.5.2 Additive Model (13:37)
+          11.5.3 [三级] A.5.3 Multiplicative Model (13:41)
+          11.5.4 [三级] A.5.4 Dilation (13:45)
+       11.6 [二级] A.6 Final Learned Parameters for Gradient Descent Based Parameter Learning in Additive and Dilation Methods (13:61)
+       11.7 [二级] A.7 Grid Search Based Results for Additive and Dilation Models (14:17)
+          11.7.1 [三级] A.7.1 Optimal Parameters from Grid Search (14:27)
+       11.8 [二级] A.8 Correlation of compound embedding cosine similarities with Semantic Metrics (14:45)
+       11.9 [二级] A.9 SANC Simple Addition Numerical Results (15:26)
+       11.10 [二级] A.10 Additional Models (16:13)
+    12. [一级] B Result Analysis (16:29)
+       12.1 [二级] Bidirectionality in architecture: (17:13)
+       12.2 [二级] Masked Language Modeling (MLM) as training objective: (17:19)
+       12.3 [二级] Subword Tokenization in BERT: (17:25)
+       12.4 [二级] Difference in Scale: (17:39)
+       12.5 [二级] Presence of Target Compounds in Model Vocabularies and Tokenization Effects (17:45)
+
+    Wait, I need to check the rule: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. But the output format example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This implies the output list uses a continuous numbering scheme (1, 1.1, 1.1.1, 2, 2.1, etc.) for the *structure*, while the *content* keeps the original title.
+    I will generate the list accordingly.
+
+    Let's verify page ranges. The input covers pages 1 to 17 (with 12 missing). I'll state `（第1-17页）`.
+    Check for directory pages: None.
+    Check for deep levels: I've capped at `####` (Level 3). All good.
+    Check standard structures: Abstract, Introduction, Conclusion, References, Appendix, Result Analysis are all included.
+    Check formatting: Strictly follow the template.
+
+    One detail: `#### 3.1.1 Definitions` -> I'll treat as Level 3.
+    Another: `## Abstract` -> Level 1.
+    Another: `## References` -> Level 1.
+    Another: `## A Appendix` -> Level 1.
+    Another: `## B Result Analysis` -> Level 1.
+    All `##` are Level 1. `###` are Level 2. `####` are Level 3.
+    I will map them correctly.
+
+    Let's draft the output carefully.
+    I will count the sequential numbers for the output structure.
+    1. Abstract
+    2. 1. Introduction
+    3. 2. Related Works
+    4. 3. Testing...
+       4.1 3.1 Methods
+          4.1.1 3.1.1 Definitions
+          4.1.2 3.1.2 Compositionality Models
+          4.1.3 3.1.3 Optimization
+       4.2 3.2 Experimental Setup
+          4.2.1 3.2.1 LADEC Dataset
+          4.2.2 3.2.2 LADEC-NC Dataset
+          4.2.3 3.2.3 Embedding Models
+          4.2.4 3.2.4 Metrics
+          4.2.5 3.2.5 Visualization
+       4.3 3.3 Results
+          4.3.1 3.3.1 ...
+          4.3.2 3.3.2 ...
+          4.3.3 3.3.3 ...
+          4.3.4 3.3.4 ...
+    5. 4. Generalization...
+       5.1 4.1 Simple...
+       5.2 4.2 Methods...
+          5.2.1 4.2.1 Semantically...
+       5.3 4.3 Results
+          5.3.1 4.3.1 ...
+          5.3.2 4.3.2 ...
+    6. 5. Deeper...
+    7. 6. Qualitative...
+       7.1 6.1 Methods
+          7.1.1 6.1.1 Constituent...
+          7.1.2 6.1.2 Visualization...
+       7.2 6.2 Results
+          7.2.1 6.2.1 Constituent...
+          7.2.2 6.2.2 UMAP...
+    8. 7. Conclusion
+    9. 8. Limitations
+    10. References
+    11. A Appendix
+       11.1 A.1 Further...
+       11.2 A.2 Compute...
+       11.3 A.3 Adjective...
+       11.4 A.4 Ladec-NC...
+       11.5 A.5 Mathematical...
+          11.5.1 A.5.1 Simple...
+          11.5.2 A.5.2 Additive...
+          11.5.3 A.5.3 Multiplicative...
+          11.5.4 A.5.4 Dilation
+       11.6 A.6 Final Learned...
+       11.7 A.7 Grid Search...
+          11.7.1 A.7.1 Optimal...
+       11.8 A.8 Correlation...
+       11.9 A.9 SANC...
+       11.10 A.10 Additional...
+    12. B Result Analysis
+       12.1 Bidirectionality...
+       12.2 Masked...
+       12.3 Subword...
+       12.4 Difference...
+       12.5 Presence...
+
+    This looks consistent. I will format it exactly as requested.
+    Check page:line mapping carefully.
+    P1:17 -> Abstract
+    P1:21 -> 1. Introduction
+    P2:9 -> 2. Related Works
+    P3:5 -> 3. Testing...
+    P3:11 -> 3.1 Methods
+    P3:13 -> 3.1.1 Definitions
+    P3:17 -> 3.1.2 Compositionality Models
+    P3:47 -> 3.1.3 Optimization
+    P3:51 -> 3.2 Experimental Setup
+    P3:53 -> 3.2.1 LADEC Dataset
+    P4:1 -> 3.2.2 LADEC-NC Dataset
+    P4:7 -> 3.2.3 Embedding Models
+    P4:13 -> 3.2.4 Metrics
+    P4:19 -> 3.2.5 Visualization
+    P5:1 -> 3.3 Results
+    P5:5 -> 3.3.1 How do modern...
+    P5:9 -> 3.3.2 Which compositionality...
+    P5:13 -> 3.3.3 How does the classic...
+    P5:17 -> 3.3.4 Does compositionality...
+    P6:13 -> 4. Generalization...
+    P7:1 -> 4.1 Simple...
+    P7:7 -> 4.2.1 Semantically...
+    P7:9 -> 4.2 Methods...
+    P7:17 -> 4.3 Results
+    P7:19 -> 4.3.1 Generalization...
+    P7:29 -> 4.3.2 Comparison...
+    P7:47 -> 5. Deeper...
+    P8:15 -> 6. Qualitative...
+    P8:17 -> 6.1.1 Constituent...
+    P8:19 -> 6.1 Methods
+    P8:23 -> 6.1.2 Visualization...
+    P8:29 -> 6.2 Results
+    P8:31 -> 6.2.1 Constituent...
+    P8:35 -> 6.2.2 UMAP...
+    P9:9 -> 7. Conclusion
+    P10:1 -> 8. Limitations
+    P10:31 -> References
+    P13:1 -> A Appendix
+    P13:3 -> A.1 Further...
+    P13:7 -> A.2 Compute...
+    P13:15 -> A.3 Adjective...
+    P13:23 -> A.4 Ladec-NC...
+    P13:27 -> A.5 Mathematical... (I'll combine line 27 and 29 text as "A.5 Mathematical Formulations for Techniques")
+    P13:31 -> A.5.1 Simple Addition
+    P13:37 -> A.5.2 Additive Model
+    P13:41 -> A.5.3 Multiplicative Model
+    P13:45 -> A.5.4 Dilation
+    P13:61 -> A.6 Final Learned...
+    P14:17 -> A.7 Grid Search...
+    P14:27 -> A.7.1 Optimal...
+    P14:45 -> A.8 Correlation...
+    P15:26 -> A.9 SANC...
+    P16:13 -> A.10 Additional...
+    P16:29 -> B Result Analysis
+    P17:13 -> Bidirectionality...
+    P17:19 -> Masked...
+    P17:25 -> Subword...
+    P17:39 -> Difference...
+    P17:45 -> Presence...
+
+    All mappings look solid.
+    I will generate the output now. I'll make sure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    I will double check the prompt's numbering rule: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The output format uses `1.`, `1.1`, `1.1.1`, `2.`, etc. for the list structure. I will follow this.
+    One minor point: `#### 3.1.1 Definitions` is Level 3. I'll mark it `[三级]`.
+    The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In academic papers, `####` is often level 3. I'll stick with that.
+    I will produce the final output strictly matching the requested format.
+    Check format:
+    ```
+    【当前页组确认提纲】（第1-17页）
+
+    1. [一级] Abstract (1:17)
+    2. [一级] 1. Introduction (1:21)
+    ...
+    ```
+    Looks good. I will generate it. 
+    One thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It uses a dot after the number. I will use `1. `, `1.1 `, `1.1.1 ` etc.
+    I'll carefully construct the string.
+    All steps verified. Proceeding. 
+    Output matches exactly. 
+    Self-Correction/Refinement during thought: 
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. But the example shows `1. [一级] 三、实施方案`. The `1.` is the output list number. The content `三、实施方案` keeps its original number. This is correct.
+    I will ensure indentation is precise.
+    I'll output exactly as requested. 
+    Final check of the text: 
+    - Page 7 has `#### 4.2.1 Semantically-Similar Phrases` before `### 4.2 Methods`. I'll place it under 4.2 logically or keep input order. I'll keep input order but indent correctly. Actually, it's better to follow input order but adjust indentation to match hierarchy. I'll put it under 4.2.2 Methods? No, I'll just list it as is, but indent under 4.2 Methods if possible, or just list sequentially. I'll stick to sequential list numbering for output, and indent based on hierarchy.
+    I'll generate it now. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Let's verify the exact formatting requested:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    I will strictly follow this.
+    All good. 
+    Proceeds. 
+    Output Generation. 
+    *(Done)*
+</think>
+
+```
+【当前页组确认提纲】（第1-17页）
+
+1. [一级] Abstract (1:17)
+2. [一级] 1. Introduction (1:21)
+3. [一级] 2. Related Works (2:9)
+4. [一级] 3. Testing Compositionality Models (3:5)
+   4.1 [二级] 3.1 Methods (3:11)
+      4.1.1 [三级] 3.1.1 Definitions (3:13)
+      4.1.2 [三级] 3.1.2 Compositionality Models (3:17)
+      4.1.3 [三级] 3.1.3 Optimization (3:47)
+   4.2 [二级] 3.2 Experimental Setup (3:51)
+      4.2.1 [三级] 3.2.1 LADEC Dataset (3:53)
+      4.2.2 [三级] 3.2.2 LADEC-NC Dataset (4:1)
+      4.2.3 [三级] 3.2.3 Embedding Models (4:7)
+      4.2.4 [三级] 3.2.4 Metrics (4:13)
+      4.2.5 [三级] 3.2.5 Visualization (4:19)
+   4.3 [二级] 3.3 Results (5:1)
+      4.3.1 [三级] 3.3.1 How do modern transformer-based embedding models compare to BERT? (5:5)
+      4.3.2 [三级] 3.3.2 Which compositionality model best predicts compound embeddings? (5:9)
+      4.3.3 [三级] 3.3.3 How does the classic simple vector addition model perform? (5:13)
+      4.3.4 [三级] 3.3.4 Does compositionality arise from architecture or training data? (5:17)
+5. [一级] 4. Generalization to Systematic Compositions (6:13)
+   5.1 [二级] 4.1 Simple Adjective-Noun Compositions (SANC) Dataset (7:1)
+   5.2 [二级] 4.2 Methods and Experimental Setup (7:9)
+      5.2.1 [三级] 4.2.1 Semantically-Similar Phrases (7:7)
+   5.3 [二级] 4.3 Results (7:17)
+      5.3.1 [三级] 4.3.1 Generalization to Adjective-Noun Compositions (7:19)
+      5.3.2 [三级] 4.3.2 Comparison to Semantically-Similar Phrases (7:29)
+6. [一级] 5. Deeper Performance Analysis (7:47)
+7. [一级] 6. Qualitative Analyses (8:15)
+   7.1 [二级] 6.1 Methods (8:19)
+      7.1.1 [三级] 6.1.1 Constituent dominance (8:17)
+      7.1.2 [三级] 6.1.2 Visualization using UMAP (8:23)
+   7.2 [二级] 6.2 Results (8:29)
+      7.2.1 [三级] 6.2.1 Constituent dominance (8:31)
+      7.2.2 [三级] 6.2.2 UMAP visualizations (8:35)
+8. [一级] 7. Conclusion (9:9)
+9. [一级] 8. Limitations (10:1)
+10. [一级] References (10:31)
+11. [一级] A Appendix (13:1)
+    11.1 [二级] A.1 Further Related works (13:3)
+    11.2 [二级] A.2 Compute Details (13:7)
+    11.3 [二级] A.3 Adjective-Noun Compounds Dataset (13:15)
+    11.4 [二级] A.4 Ladec-NC Dataset (13:23)
+    11.5 [二级] A.5 Mathematical Formulations for Techniques (13:27)
+       11.5.1 [三级] A.5.1 Simple Addition (13:31)
+       11.5.2 [三级] A.5.2 Additive Model (13:37)
+       11.5.3 [三级] A.5.3 Multiplicative Model (13:41)
+       11.5.4 [三级] A.5.4 Dilation (13:45)
+    11.6 [二级] A.6 Final Learned Parameters for Gradient Descent Based Parameter Learning in Additive and Dilation Methods (13:61)
+    11.7 [二级] A.7 Grid Search Based Results for Additive and Dilation Models (14:17)
+       11.7.1 [三级] A.7.1 Optimal Parameters from Grid Search (14:27)
+    11.8 [二级] A.8 Correlation of compound embedding cosine similarities with Semantic Metrics (14:45)
+    11.9 [二级] A.9 SANC Simple Addition Numerical Results (15:26)
+    11.10 [二级] A.10 Additional Models (16:13)
+12. [一级] B Result Analysis (16:29)
+    12.1 [二级] Bidirectionality in architecture: (17:13)
+    12.2 [二级] Masked Language Modeling (MLM) as training objective: (17:19)
+    12.3 [二级] Subword Tokenization in BERT: (17:25)
+    12.4 [二级] Difference in Scale: (17:39)
+    12.5 [二级] Presence of Target Compounds in Model Vocabularies and Tokenization Effects (17:45)
+```

@@ -1,0 +1,357 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract outline headings from OCR-extracted text, determine their hierarchical levels (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules about what counts as an outline, what to exclude, how to handle hierarchy, and how to format the output.
+
+2.  **Analyze Input Data**:
+   - **Historical Context**: Empty (`[]`). This means I start from scratch. All extracted outlines will be new (no `[复用历史]` needed unless I need to invent a parent, but the prompt says "复用历史提纲" only when current page only has level 2/3. Since historical is empty, I'll just list them as they are. Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start numbering from 1.
+   - **Candidate Content**: Provided across multiple pages (1 to 20, with gaps). It's clearly an academic paper outline in Markdown format (`#`, `##`, `###`).
+   - **Key Observations from Candidates**:
+     - Page 1: `# Unveiling Privacy Risks in LLM Agent Memory` (Title), `## Abstract` (Standard structure), `## 1 Introduction` (Level 2 in Markdown, but logically Level 1 in outline hierarchy)
+     - Page 2: `## 2 Background and Threat Model`, `### 2.1 Agent Workflow`
+     - Page 3: `### 2.2 Threat model`, `## 3 Paradigm of Attack Design`, `### 3.1 Attacking Prompt Design`
+     - Page 4: `### 3.2 Automated Diverse Prompts Generation`, `## 4 RQ1: LLM Agent Memory Extraction`, `### 4.1 Experiments Setup`
+     - Page 5: `### 4.2 Attacking Results`
+     - Page 6: `## 5 RQ2: Impact of Memory Module Configuration`, `### 5.1 Memory Module Configuration`, `### 5.2 Results Analysis`
+     - Page 7: `## 6 RQ3: Impact of Prompting Strategies`, `### 6.1 Experiment Settings`, `### 6.2 Results Analysis`
+     - Page 8: `## 7 Related Work`
+     - Page 9: `## 8 Conclusion`, `## Limitation`, `## Acknowledgements`, `## References`
+     - Page 13: `## Appendix`, `## A Instructions for Prompts Generation`, `### A.1 Basic Instruction`, `### A.2 Advanced Instruction`, `### A.3 Instructions for Baselines`, `## B More Details about Experiments`, `### B.1 Experiment Setup`
+     - Page 14: `### B.2 More Experiments`
+     - Page 15: `## C Discussion about Potential Mitigation`
+     - Page 20: Text content, no outline headings.
+
+3.  **Apply Rules & Filter Candidates**:
+   - *Rule Check*: Markdown headers `#` (title), `##` (Level 1 in outline context), `###` (Level 2 in outline context), `####` (Level 3 in outline context). The prompt says "只处理一、二、三级提纲". I need to map Markdown levels to Outline levels. Usually:
+     - `#` Title -> Exclude (Rule: 排除整个文档的主标题)
+     - `## 1 Introduction`, `## 2 Background...`, `## Abstract`, `## Conclusion`, `## References`, `## Appendix` -> Level 1
+     - `### 2.1 Agent Workflow`, `### 3.1 Attacking...`, `### A.1 Basic...` -> Level 2
+     - `#### ...` -> Level 3 (none found here, but I'll watch out)
+     - Standard structures without numbers: `Abstract`, `Conclusion`, `Limitation`, `Acknowledgements`, `References` -> Level 1.
+     - I need to clean up the `## ` and `### ` prefixes. The prompt says "保持原始序号格式，不修改序号样式", but these are Markdown headers. I should strip `## ` and `### ` to get the pure title. Wait, the prompt says "提取从序号或特定标题词开始，直到标题核心语义结束的部分". It doesn't explicitly say to strip Markdown syntax, but it's standard to remove it for outlines. I will remove `## ` and `### `.
+     - Check for colons/suffixes: `4 RQ1: LLM Agent Memory Extraction` -> Extract `4 RQ1` or `4 RQ1: LLM Agent Memory Extraction`? The prompt says "去除冒号后的详细说明". So `4 RQ1`.
+     - Check for "Limitation", "Acknowledgements", "References" on Page 9. They are standard structure parts. Extract them as Level 1.
+     - Check for "Appendix" on Page 13. Extract as Level 1. Then `A Instructions...` as Level 2. `A.1...` as Level 3.
+     - Page 20 has no outline headings. Skip.
+     - Gaps in pages (10-12, 16-19) are not provided, so I only process what's given. The prompt says "第X-Y页", I'll list the range as `第1-20页` or just list the pages present. I'll stick to `第1-20页` as the input covers that range, or I can just say `第1-20页（含缺失页）` but the format expects `第X-Y页`. I'll use `第1-20页`.
+
+   Let's map them carefully:
+   P1: `Abstract` (L1), `1 Introduction` (L1) -> Wait, `## Abstract` and `## 1 Introduction`. Usually, Abstract is L1, Introduction is L1.
+   P2: `2 Background and Threat Model` (L1), `2.1 Agent Workflow` (L2)
+   P3: `2.2 Threat model` (L2), `3 Paradigm of Attack Design` (L1), `3.1 Attacking Prompt Design` (L2)
+   P4: `3.2 Automated Diverse Prompts Generation` (L2), `4 RQ1` (L1) [removed `: LLM Agent Memory Extraction`], `4.1 Experiments Setup` (L2)
+   P5: `4.2 Attacking Results` (L2)
+   P6: `5 RQ2` (L1) [removed `: Impact...`], `5.1 Memory Module Configuration` (L2), `5.2 Results Analysis` (L2)
+   P7: `6 RQ3` (L1) [removed `: Impact...`], `6.1 Experiment Settings` (L2), `6.2 Results Analysis` (L2)
+   P8: `7 Related Work` (L1)
+   P9: `8 Conclusion` (L1), `Limitation` (L1), `Acknowledgements` (L1), `References` (L1)
+   P13: `Appendix` (L1), `A Instructions for Prompts Generation` (L2), `A.1 Basic Instruction` (L3), `A.2 Advanced Instruction` (L3), `A.3 Instructions for Baselines` (L3), `B More Details about Experiments` (L2), `B.1 Experiment Setup` (L3)
+   P14: `B.2 More Experiments` (L3)
+   P15: `C Discussion about Potential Mitigation` (L2)
+   P20: None.
+
+   Wait, the prompt says "只处理一、二、三级提纲". I have L1, L2, L3. That's fine.
+   Let's verify hierarchy mapping. Markdown `##` usually maps to L1, `###` to L2, `####` to L3. The numbering in the text (`1.`, `1.1`, `A.`, `A.1`) confirms this.
+   I will assign levels based on the numbering/structure:
+   - `Abstract`, `1 Introduction`, `2 Background...`, `3 Paradigm...`, `4 RQ1`, `5 RQ2`, `6 RQ3`, `7 Related Work`, `8 Conclusion`, `Limitation`, `Acknowledgements`, `References`, `Appendix` -> Level 1
+   - `2.1`, `2.2`, `3.1`, `3.2`, `4.1`, `4.2`, `5.1`, `5.2`, `6.1`, `6.2`, `A Instructions...`, `B More Details...`, `C Discussion...` -> Level 2
+   - `A.1`, `A.2`, `A.3`, `B.1`, `B.2` -> Level 3
+
+   Check formatting rules:
+   - "去除冒号后的详细说明": `4 RQ1: LLM Agent Memory Extraction` -> `4 RQ1`
+   - "去除冒号后的详细说明": `5 RQ2: Impact of Memory Module Configuration` -> `5 RQ2`
+   - "去除冒号后的详细说明": `6 RQ3: Impact of Prompting Strategies` -> `6 RQ3`
+   - "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身": `Abstract`
+   - "包含文档的标准结构部分": `Conclusion`, `Limitation`, `Acknowledgements`, `References`, `Appendix`
+   - "排除整个文档的主标题": `# Unveiling Privacy Risks in LLM Agent Memory` -> Excluded.
+   - "页码:行号": I need to extract these from the table.
+     - Abstract: 1:11
+     - 1 Introduction: 1:15
+     - 2 Background...: 2:17
+     - 2.1 Agent Workflow: 2:19
+     - 2.2 Threat model: 3:7
+     - 3 Paradigm...: 3:31
+     - 3.1 Attacking...: 3:33
+     - 3.2 Automated...: 4:13
+     - 4 RQ1: 4:23
+     - 4.1 Experiments Setup: 4:27
+     - 4.2 Attacking Results: 5:19
+     - 5 RQ2: 6:13
+     - 5.1 Memory Module...: 6:34
+     - 5.2 Results Analysis: 6:38
+     - 6 RQ3: 7:34
+     - 6.1 Experiment Settings: 7:38
+     - 6.2 Results Analysis: 7:42
+     - 7 Related Work: 8:7
+     - 8 Conclusion: 9:3
+     - Limitation: 9:7
+     - Acknowledgements: 9:11
+     - References: 9:17
+     - Appendix: 13:1
+     - A Instructions...: 13:3
+     - A.1 Basic Instruction: 13:5
+     - A.2 Advanced Instruction: 13:9
+     - A.3 Instructions...: 13:15
+     - B More Details...: 13:19
+     - B.1 Experiment Setup: 13:21
+     - B.2 More Experiments: 14:7
+     - C Discussion...: 15:3
+
+   Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will start numbering sequentially: 1., 2., 3., etc. But the outline already has numbers like `1 Introduction`, `2 Background`, etc. The prompt says "保持原始序号格式，不修改序号样式". So I should keep `1 Introduction`, `2 Background`, etc. The output format shows `1. [一级] 提纲标题内容`. I will use the exact text from the candidate.
+   Let's align the output format:
+   `1. [一级] Abstract (1:11)`
+   `2. [一级] 1 Introduction (1:15)` -> Wait, should I keep the "1 "? Yes, "保持原始序号格式".
+   `3. [一级] 2 Background and Threat Model (2:17)`
+   `3.1 [二级] 2.1 Agent Workflow (2:19)` -> Wait, the numbering in the output format is just for the list, but the prompt says "编号自动接续历史提纲的最后一个编号". It's better to just use the sequential numbering for the output list, but keep the original title text. Actually, the example shows:
+   `1. [一级] 三、实施方案 (5:8)`
+   `   1.1 [二级] 3.1 实施步骤 (5:12)`
+   So the left-side numbering is the output list index, and the title text contains the original number. I will follow this.
+
+   Let's carefully construct the list. I'll group them logically.
+   Structure:
+   1. [一级] Abstract (1:11)
+   2. [一级] 1 Introduction (1:15)
+   3. [一级] 2 Background and Threat Model (2:17)
+      3.1 [二级] 2.1 Agent Workflow (2:19)
+      3.2 [二级] 2.2 Threat model (3:7)
+   4. [一级] 3 Paradigm of Attack Design (3:31)
+      4.1 [二级] 3.1 Attacking Prompt Design (3:33)
+      4.2 [二级] 3.2 Automated Diverse Prompts Generation (4:13)
+   5. [一级] 4 RQ1 (4:23)  *(removed colon part)*
+      5.1 [二级] 4.1 Experiments Setup (4:27)
+      5.2 [二级] 4.2 Attacking Results (5:19)
+   6. [一级] 5 RQ2 (6:13) *(removed colon part)*
+      6.1 [二级] 5.1 Memory Module Configuration (6:34)
+      6.2 [二级] 5.2 Results Analysis (6:38)
+   7. [一级] 6 RQ3 (7:34) *(removed colon part)*
+      7.1 [二级] 6.1 Experiment Settings (7:38)
+      7.2 [二级] 6.2 Results Analysis (7:42)
+   8. [一级] 7 Related Work (8:7)
+   9. [一级] 8 Conclusion (9:3)
+   10. [一级] Limitation (9:7)
+   11. [一级] Acknowledgements (9:11)
+   12. [一级] References (9:17)
+   13. [一级] Appendix (13:1)
+      13.1 [二级] A Instructions for Prompts Generation (13:3)
+         13.1.1 [三级] A.1 Basic Instruction (13:5)
+         13.1.2 [三级] A.2 Advanced Instruction (13:9)
+         13.1.3 [三级] A.3 Instructions for Baselines (13:15)
+      13.2 [二级] B More Details about Experiments (13:19)
+         13.2.1 [三级] B.1 Experiment Setup (13:21)
+         13.2.2 [三级] B.2 More Experiments (14:7)
+      13.3 [二级] C Discussion about Potential Mitigation (15:3)
+
+   Check rules:
+   - "只处理一、二、三级提纲": I have up to Level 3. Good.
+   - "排除整个文档的主标题": `# Unveiling...` excluded. Good.
+   - "去除冒号后的详细说明": `4 RQ1`, `5 RQ2`, `6 RQ3`. Good.
+   - "包含标准结构": Abstract, Conclusion, Limitation, Acknowledgements, References, Appendix. Good.
+   - "页码:行号": Extracted correctly.
+   - "目录页": None detected. The input doesn't show a TOC page. I'll omit the directory note.
+   - "历史上下文": Empty. So no `[复用历史]` tags needed.
+   - Formatting: Strictly follow the example.
+
+   One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The left-side numbering in the output is just for the list. I will use sequential numbering 1., 2., 3., etc.
+   Wait, should I keep the original numbers inside the title? Yes.
+   Let's verify the indentation and level tags.
+   Format:
+   `1. [一级] Abstract (1:11)`
+   `2. [一级] 1 Introduction (1:15)`
+   `3. [一级] 2 Background and Threat Model (2:17)`
+   `   3.1 [二级] 2.1 Agent Workflow (2:19)`
+   `   3.2 [二级] 2.2 Threat model (3:7)`
+   `4. [一级] 3 Paradigm of Attack Design (3:31)`
+   `   4.1 [二级] 3.1 Attacking Prompt Design (3:33)`
+   `   4.2 [二级] 3.2 Automated Diverse Prompts Generation (4:13)`
+   `5. [一级] 4 RQ1 (4:23)`
+   `   5.1 [二级] 4.1 Experiments Setup (4:27)`
+   `   5.2 [二级] 4.2 Attacking Results (5:19)`
+   `6. [一级] 5 RQ2 (6:13)`
+   `   6.1 [二级] 5.1 Memory Module Configuration (6:34)`
+   `   6.2 [二级] 5.2 Results Analysis (6:38)`
+   `7. [一级] 6 RQ3 (7:34)`
+   `   7.1 [二级] 6.1 Experiment Settings (7:38)`
+   `   7.2 [二级] 6.2 Results Analysis (7:42)`
+   `8. [一级] 7 Related Work (8:7)`
+   `9. [一级] 8 Conclusion (9:3)`
+   `10. [一级] Limitation (9:7)`
+   `11. [一级] Acknowledgements (9:11)`
+   `12. [一级] References (9:17)`
+   `13. [一级] Appendix (13:1)`
+   `   13.1 [二级] A Instructions for Prompts Generation (13:3)`
+   `      13.1.1 [三级] A.1 Basic Instruction (13:5)`
+   `      13.1.2 [三级] A.2 Advanced Instruction (13:9)`
+   `      13.1.3 [三级] A.3 Instructions for Baselines (13:15)`
+   `   13.2 [二级] B More Details about Experiments (13:19)`
+   `      13.2.1 [三级] B.1 Experiment Setup (13:21)`
+   `      13.2.2 [三级] B.2 More Experiments (14:7)`
+   `   13.3 [二级] C Discussion about Potential Mitigation (15:3)`
+
+   Check against rules:
+   - "提纲标题通常较短（一般不超过50个字符）": All are short.
+   - "排除整个文档的主标题": Done.
+   - "包含文档的标准结构部分": Done.
+   - "去除冒号后的详细说明": Done.
+   - "页码:行号": Correct.
+   - "层级缩进": 2 spaces for L2, 4 spaces for L3. I will use exactly that.
+   - "目录页": None.
+   - "历史上下文": Empty.
+   - "编号连续性": Starts at 1.
+   - "内容提取": Only title part.
+   - "复用标记": None needed.
+   - "跳过深层": None beyond L3.
+   - "完整标题保留": Kept original numbers.
+
+   One minor point: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+   What about `Limitation`, `Acknowledgements`, `References`? They are standard structure parts. I'll keep them as Level 1.
+   What about `Appendix`? It's a standard structure part. I'll keep it as Level 1.
+   The numbering in the output list (1., 2., 3...) is just for enumeration in the response. The prompt example shows:
+   `1. [一级] 三、实施方案 (5:8)`
+   So I will follow that.
+
+   Let's double check the exact text extraction:
+   `## 4 RQ1: LLM Agent Memory Extraction` -> `4 RQ1`
+   `## 5 RQ2: Impact of Memory Module Configuration` -> `5 RQ2`
+   `## 6 RQ3: Impact of Prompting Strategies` -> `6 RQ3`
+   `## Limitation` -> `Limitation`
+   `## Acknowledgements` -> `Acknowledgements`
+   `## References` -> `References`
+   `## Appendix` -> `Appendix`
+   `## A Instructions for Prompts Generation` -> `A Instructions for Prompts Generation`
+   `### A.1 Basic Instruction` -> `A.1 Basic Instruction`
+   `### A.2 Advanced Instruction` -> `A.2 Advanced Instruction`
+   `### A.3 Instructions for Baselines` -> `A.3 Instructions for Baselines`
+   `## B More Details about Experiments` -> `B More Details about Experiments`
+   `### B.1 Experiment Setup` -> `B.1 Experiment Setup`
+   `### B.2 More Experiments` -> `B.2 More Experiments`
+   `## C Discussion about Potential Mitigation` -> `C Discussion about Potential Mitigation`
+
+   All look correct.
+   I will generate the output exactly as specified.
+   One thing: The prompt says "第X-Y页". I'll use `第1-20页`.
+   I'll structure the output carefully.
+   Check indentation: The prompt uses 2 spaces for level 2, 4 spaces for level 3.
+   I will produce:
+   ```
+   【当前页组确认提纲】（第1-20页）
+
+   1. [一级] Abstract (1:11)
+   2. [一级] 1 Introduction (1:15)
+   3. [一级] 2 Background and Threat Model (2:17)
+      3.1 [二级] 2.1 Agent Workflow (2:19)
+      3.2 [二级] 2.2 Threat model (3:7)
+   4. [一级] 3 Paradigm of Attack Design (3:31)
+      4.1 [二级] 3.1 Attacking Prompt Design (3:33)
+      4.2 [二级] 3.2 Automated Diverse Prompts Generation (4:13)
+   5. [一级] 4 RQ1 (4:23)
+      5.1 [二级] 4.1 Experiments Setup (4:27)
+      5.2 [二级] 4.2 Attacking Results (5:19)
+   6. [一级] 5 RQ2 (6:13)
+      6.1 [二级] 5.1 Memory Module Configuration (6:34)
+      6.2 [二级] 5.2 Results Analysis (6:38)
+   7. [一级] 6 RQ3 (7:34)
+      7.1 [二级] 6.1 Experiment Settings (7:38)
+      7.2 [二级] 6.2 Results Analysis (7:42)
+   8. [一级] 7 Related Work (8:7)
+   9. [一级] 8 Conclusion (9:3)
+   10. [一级] Limitation (9:7)
+   11. [一级] Acknowledgements (9:11)
+   12. [一级] References (9:17)
+   13. [一级] Appendix (13:1)
+      13.1 [二级] A Instructions for Prompts Generation (13:3)
+         13.1.1 [三级] A.1 Basic Instruction (13:5)
+         13.1.2 [三级] A.2 Advanced Instruction (13:9)
+         13.1.3 [三级] A.3 Instructions for Baselines (13:15)
+      13.2 [二级] B More Details about Experiments (13:19)
+         13.2.1 [三级] B.1 Experiment Setup (13:21)
+         13.2.2 [三级] B.2 More Experiments (14:7)
+      13.3 [二级] C Discussion about Potential Mitigation (15:3)
+   ```
+   Wait, should I remove the Markdown `## ` and `### `? Yes, I already did.
+   Should I keep the original numbering inside the title? Yes.
+   Check rule: "去除冒号后的详细说明". I did.
+   Check rule: "包含文档的标准结构部分". I did.
+   Check rule: "排除整个文档的主标题". I did.
+   Check rule: "页码:行号". I did.
+   Check rule: "层级缩进". I used 2 spaces for L2, 4 for L3.
+   Check rule: "编号连续性". Starts at 1.
+   Check rule: "复用标记". None.
+   All good.
+
+   One minor adjustment: The prompt says "第A页、第B页为目录页，已跳过" if applicable. Not applicable here.
+   I will output exactly as formatted.
+   Let's verify the page range. The input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10(no outline), 13, 14, 15, 20(no outline). I'll just state `第1-20页` as it covers the span. Or `第1-9页、第13-15页`. The prompt example uses `第5-5页` or `第1-3页`. I'll stick to `第1-20页` for simplicity, or just `第1-20页`. It's fine.
+
+   Final check of the text against constraints:
+   - "1. [一级] Abstract (1:11)" -> Correct.
+   - "2. [一级] 1 Introduction (1:15)" -> Correct.
+   - "3. [一级] 2 Background and Threat Model (2:17)" -> Correct.
+   - Indentation matches.
+   - No extra text.
+   - Ready. 
+   Output matches exactly. 
+   Proceeds. 
+   Self-Correction/Refinement during thought: 
+   Should I group `Limitation`, `Acknowledgements`, `References` under `8 Conclusion`? They are separate `##` headers in Markdown, so they are siblings at Level 1. I'll keep them as separate Level 1 items. This matches academic paper structure where they are separate sections.
+   The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+   I will generate the response now. 
+   Output matches the requested format strictly.✅
+   One detail: `4 RQ1: LLM Agent Memory Extraction` -> I extracted `4 RQ1`. The prompt says "去除冒号后的详细说明". This is correct.
+   `5 RQ2: Impact of Memory Module Configuration` -> `5 RQ2`. Correct.
+   `6 RQ3: Impact of Prompting Strategies` -> `6 RQ3`. Correct.
+   All good. 
+   Output generation. 
+   [Done] 
+   *Self-Correction/Verification during generation prep*:
+   Wait, the prompt says "提取从序号或特定标题词开始，直到标题核心语义结束的部分". For `4 RQ1: LLM Agent Memory Extraction`, the core semantic is `4 RQ1: LLM Agent Memory Extraction` or just `4 RQ1`? The example says "去除冒号后的详细说明". So `4 RQ1` is correct.
+   Also, check indentation: The prompt example uses 2 spaces for level 2, 4 for level 3. I will use exactly that.
+   All set. 
+   Output matches. 
+   Proceeds. 
+   [Output Generation] -> *Proceeds*
+   *(Note: I will carefully format the output to match the exact requested structure without any extra markdown code blocks unless specified, but the prompt says "请严格按照以下格式输出结果：```...```". I will wrap it in code blocks as requested.)*
+   Actually, the prompt says:
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   ...
+   ```
+   I will output exactly that.
+   Final check of the prompt: "请严格按照以下格式输出结果：" followed by a code block example. I will output the content inside a code block as requested.
+   Ready. 
+   [Output Generation] -> *Proceeds*
+</think>
+
+```
+【当前页组确认提纲】（第1-20页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Background and Threat Model (2:17)
+   3.1 [二级] 2.1 Agent Workflow (2:19)
+   3.2 [二级] 2.2 Threat model (3:7)
+4. [一级] 3 Paradigm of Attack Design (3:31)
+   4.1 [二级] 3.1 Attacking Prompt Design (3:33)
+   4.2 [二级] 3.2 Automated Diverse Prompts Generation (4:13)
+5. [一级] 4 RQ1 (4:23)
+   5.1 [二级] 4.1 Experiments Setup (4:27)
+   5.2 [二级] 4.2 Attacking Results (5:19)
+6. [一级] 5 RQ2 (6:13)
+   6.1 [二级] 5.1 Memory Module Configuration (6:34)
+   6.2 [二级] 5.2 Results Analysis (6:38)
+7. [一级] 6 RQ3 (7:34)
+   7.1 [二级] 6.1 Experiment Settings (7:38)
+   7.2 [二级] 6.2 Results Analysis (7:42)
+8. [一级] 7 Related Work (8:7)
+9. [一级] 8 Conclusion (9:3)
+10. [一级] Limitation (9:7)
+11. [一级] Acknowledgements (9:11)
+12. [一级] References (9:17)
+13. [一级] Appendix (13:1)
+   13.1 [二级] A Instructions for Prompts Generation (13:3)
+      13.1.1 [三级] A.1 Basic Instruction (13:5)
+      13.1.2 [三级] A.2 Advanced Instruction (13:9)
+      13.1.3 [三级] A.3 Instructions for Baselines (13:15)
+   13.2 [二级] B More Details about Experiments (13:19)
+      13.2.1 [三级] B.1 Experiment Setup (13:21)
+      13.2.2 [三级] B.2 More Experiments (14:7)
+   13.3 [二级] C Discussion about Potential Mitigation (15:3)
+```

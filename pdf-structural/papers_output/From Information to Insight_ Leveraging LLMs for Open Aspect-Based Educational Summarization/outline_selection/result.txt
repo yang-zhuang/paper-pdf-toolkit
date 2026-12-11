@@ -1,0 +1,379 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines (headings) from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules about what counts as an outline, how to format it, handle directories, skip deep levels (4+), reuse historical context if needed, and mark positions.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start from scratch. No need to reuse historical outlines.
+    - **Candidate Content**: A list of pages (1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 15, 16, 17, 18, 19, 25, 27, 29, 30, 31, 33) with OCR lines. The content is clearly an academic paper in Markdown/HTML-like format (using `##`, `###`).
+    - **Key Observations from Candidates**:
+        - Page 1: Title, Authors, `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Constructing the REFLECTASP Corpus`
+        - Page 4: `## 3 Aspect-based Summarization Task`
+        - Page 5: `## 4 Results`, `### 4.1 Automatic Reference-based Evaluation`
+        - Page 6: `### 4.2 Automatic GPT-based Evaluation`, `### 4.3 Human Evaluation`
+        - Page 7: `## 5 Analysis of Summary Revisions`
+        - Page 8: `## 6 Related Work`
+        - Page 9: `## 7 Discussion`, `## 8 Conclusion`, `## Acknowledgement`
+        - Page 10: `## Limitations`, `## Ethical Considerations`
+        - Page 11: `## References`, plus a citation line.
+        - Page 15: `## A Examples...`, `## B Aspect Analysis`, `### B.1...`, `### B.2...`, `## C Human...`
+        - Page 16: Text content (not a heading)
+        - Page 17: `## D Dataset Analysis Details`, `### D.1 Metric Details`
+        - Page 18: `### D.2 Statistics`, `## E Model Implementation Details`, `### E.1 LLMs`, `## F Approaches...`, `### F.1...`, `### F.2...`
+        - Page 19: `### F.3...`, `### F.4...`, `## G Evaluation Metric Details`
+        - Page 25: `## H More Automatic Results`, `### H.1...`, `### H.2...`
+        - Page 27: `### H.3...`, `## I Amazon...`, `## J Supplementary...`, `### J.1...`, plus list items (not headings)
+        - Page 29: `### J.2 Suggestion Analysis`
+        - Page 30: `### J.3 Linguistic Analysis...`
+        - Page 31: `## K Other Domain Results`, `### K.1...`, `### K.2...`, `### K.3...`, `### K.4...`, plus list items
+        - Page 33: List items, `## L Survey of Class Size`
+
+3.  **Apply Rules & Filter**:
+    - **Format**: The input uses Markdown headers (`##`, `###`). I need to map these to the required numbering format (1., 1.1, 1.1.1) or keep the original numbering if it matches. The prompt says: "保持原始格式，不修改序号样式" (Keep original format, do not modify numbering style) but the output format example uses `1. [一级] ...`, `1.1 [二级] ...`. Wait, the prompt says: "对于有序号的提纲，必须完整保留序号和标题文本，如'3.2 预算安排'需要完整输出。" and the example output shows `1. [一级] 三、实施方案 (5:8)`. This implies I should use a sequential numbering scheme for the output structure (`1.`, `1.1`, `1.1.1`) but *keep the original title text*. Let's look closely at the example: `1. [一级] 三、实施方案 (5:8)`. The `1.` is the output's sequential index, and `三、实施方案` is the extracted title. I will follow this: assign sequential IDs (`1.`, `2.`, `1.1`, etc.) for the output structure, but extract the exact title text from the OCR.
+    - **Hierarchy Mapping**:
+        - `## X ...` -> Level 1
+        - `### X.X ...` -> Level 2
+        - `#### X.X.X ...` -> Level 3 (none in input, but I'll stick to 2 levels max based on input)
+        - `## Abstract`, `## Acknowledgement`, `## References` -> Level 1 (Standard structure)
+        - Skip deep levels (4+). Input only has up to `###` (Level 2 in my mapping, or Level 3 in original paper. I'll treat `##` as Level 1, `###` as Level 2 for output).
+    - **Position Tracking**: I need to extract `(页码:行号)`.
+    - **Directory Check**: No pages have "目录" or page numbers in the candidate text. So no directory pages to skip.
+    - **Historical Context**: Empty. I will start numbering from 1.
+
+    Let's list them out with extracted titles and positions:
+    - `## Abstract` (1:19) -> Level 1
+    - `## 1 Introduction` (1:23) -> Level 1
+    - `## 2 Constructing the REFLECTASP Corpus` (2:15) -> Level 1
+    - `## 3 Aspect-based Summarization Task` (4:5) -> Level 1
+    - `## 4 Results` (5:9) -> Level 1
+    - `### 4.1 Automatic Reference-based Evaluation` (5:13) -> Level 2
+    - `### 4.2 Automatic GPT-based Evaluation` (6:11) -> Level 2
+    - `### 4.3 Human Evaluation` (6:19) -> Level 2
+    - `## 5 Analysis of Summary Revisions` (7:25) -> Level 1
+    - `## 6 Related Work` (8:25) -> Level 1
+    - `## 7 Discussion` (9:3) -> Level 1
+    - `## 8 Conclusion` (9:11) -> Level 1
+    - `## Acknowledgement` (9:15) -> Level 1
+    - `## Limitations` (10:1) -> Level 1
+    - `## Ethical Considerations` (10:15) -> Level 1
+    - `## References` (11:1) -> Level 1
+    - `## A Examples Comparing General and Aspect-based Summaries` (15:1) -> Level 1
+    - `## B Aspect Analysis` (15:5) -> Level 1
+    - `### B.1 Open-Aspect Extraction for OABS` (15:7) -> Level 2
+    - `### B.2 ReflectASP Aspect Analysis` (15:15) -> Level 2
+    - `## C Human Annotation Details on Reference Summaries` (15:23) -> Level 1
+    - `## D Dataset Analysis Details` (17:13) -> Level 1
+    - `### D.1 Metric Details` (17:15) -> Level 2
+    - `### D.2 Statistics` (18:3) -> Level 2
+    - `## E Model Implementation Details` (18:7) -> Level 1
+    - `### E.1 LLMs` (18:9) -> Level 2
+    - `## F Approaches and Prompt Templates` (18:29) -> Level 1
+    - `### F.1 GPT-4 Prompt for Human-Annotation` (18:31) -> Level 2
+    - `### F.2 Self-Refine Method` (18:35) -> Level 2
+    - `### F.3 Prompts Used for Experiments` (19:3) -> Level 2
+    - `### F.4 Model Outputs` (19:7) -> Level 2
+    - `## G Evaluation Metric Details` (19:11) -> Level 1
+    - `## H More Automatic Results` (25:1) -> Level 1
+    - `### H.1 Additional Reference-based Evaluation Results` (25:5) -> Level 2
+    - `### H.2 Additional Automatic GPT-based Evaluation` (25:11) -> Level 2
+    - `### H.3 E2A MC-Refine Extraction of Supporting Reflections` (27:1) -> Level 2
+    - `## I Amazon Mechanical Turk Crowd-sourcing Evaluation Details` (27:13) -> Level 1
+    - `## J Supplementary Materials about Revision Analysis` (27:23) -> Level 1
+    - `### J.1 Edit Intention Taxonomy and the Pipeline Model` (27:25) -> Level 2
+    - `### J.2 Suggestion Analysis` (29:11) -> Level 2
+    - `### J.3 Linguistic Analysis on Different Model Summaries` (30:9) -> Level 2
+    - `## K Other Domain Results` (31:7) -> Level 1
+    - `### K.1 Baselines` (31:11) -> Level 2
+    - `### K.2 Evaluation` (31:17) -> Level 2
+    - `### K.3 Result` (31:21) -> Level 2
+    - `### K.4 Insights from Out-domain Experiments` (31:27) -> Level 2
+    - `## L Survey of Class Size` (33:15) -> Level 1
+
+    Wait, I need to format the output carefully. The prompt says:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号)
+       1.1 [二级] 子标题内容 (页码:行号)
+    ```
+    I will assign sequential numbering in the output. Since there's no historical context, I'll start with 1.
+    I need to group them logically.
+    Level 1 items will be 1., 2., 3., etc.
+    Level 2 items will be indented and numbered 1.1, 1.2, 2.1, etc. relative to their parent.
+    Let's construct the list carefully.
+
+    Structure:
+    1. [一级] Abstract (1:19)
+    2. [一级] 1 Introduction (1:23)
+    3. [一级] 2 Constructing the REFLECTASP Corpus (2:15)
+    4. [一级] 3 Aspect-based Summarization Task (4:5)
+    5. [一级] 4 Results (5:9)
+       5.1 [二级] 4.1 Automatic Reference-based Evaluation (5:13)
+       5.2 [二级] 4.2 Automatic GPT-based Evaluation (6:11)
+       5.3 [二级] 4.3 Human Evaluation (6:19)
+    6. [一级] 5 Analysis of Summary Revisions (7:25)
+    7. [一级] 6 Related Work (8:25)
+    8. [一级] 7 Discussion (9:3)
+    9. [一级] 8 Conclusion (9:11)
+    10. [一级] Acknowledgement (9:15)
+    11. [一级] Limitations (10:1)
+    12. [一级] Ethical Considerations (10:15)
+    13. [一级] References (11:1)
+    14. [一级] A Examples Comparing General and Aspect-based Summaries (15:1)
+    15. [一级] B Aspect Analysis (15:5)
+       15.1 [二级] B.1 Open-Aspect Extraction for OABS (15:7)
+       15.2 [二级] B.2 ReflectASP Aspect Analysis (15:15)
+    16. [一级] C Human Annotation Details on Reference Summaries (15:23)
+    17. [一级] D Dataset Analysis Details (17:13)
+       17.1 [二级] D.1 Metric Details (17:15)
+       17.2 [二级] D.2 Statistics (18:3)
+    18. [一级] E Model Implementation Details (18:7)
+       18.1 [二级] E.1 LLMs (18:9)
+    19. [一级] F Approaches and Prompt Templates (18:29)
+       19.1 [二级] F.1 GPT-4 Prompt for Human-Annotation (18:31)
+       19.2 [二级] F.2 Self-Refine Method (18:35)
+       19.3 [二级] F.3 Prompts Used for Experiments (19:3)
+       19.4 [二级] F.4 Model Outputs (19:7)
+    20. [一级] G Evaluation Metric Details (19:11)
+    21. [一级] H More Automatic Results (25:1)
+       21.1 [二级] H.1 Additional Reference-based Evaluation Results (25:5)
+       21.2 [二级] H.2 Additional Automatic GPT-based Evaluation (25:11)
+       21.3 [二级] H.3 E2A MC-Refine Extraction of Supporting Reflections (27:1)
+    22. [一级] I Amazon Mechanical Turk Crowd-sourcing Evaluation Details (27:13)
+    23. [一级] J Supplementary Materials about Revision Analysis (27:23)
+       23.1 [二级] J.1 Edit Intention Taxonomy and the Pipeline Model (27:25)
+       23.2 [二级] J.2 Suggestion Analysis (29:11)
+       23.3 [二级] J.3 Linguistic Analysis on Different Model Summaries (30:9)
+    24. [一级] K Other Domain Results (31:7)
+       24.1 [二级] K.1 Baselines (31:11)
+       24.2 [二级] K.2 Evaluation (31:17)
+       24.3 [二级] K.3 Result (31:21)
+       24.4 [二级] K.4 Insights from Out-domain Experiments (31:27)
+    25. [一级] L Survey of Class Size (33:15)
+
+    Check rules:
+    - "保持原始格式，不修改序号样式" -> I will keep the original title text exactly as extracted. The output numbering (1., 1.1) is structural.
+    - "去除冒号后的详细说明" -> No colons in titles.
+    - "页码:行号" -> Correct.
+    - "目录页" -> None.
+    - "历史提纲" -> Empty.
+    - "层级" -> `##` -> 一级, `###` -> 二级. (Matches prompt: 一、二、三级提纲)
+    - Format matches example.
+    - I will verify page range: The input covers pages 1 to 33 (non-consecutive, but I'll state `第1-33页` or list them as processed. The prompt says "第X-Y页", I'll use `第1-33页` as it covers the range, or just `第1页, 第2页...` but the format says `（第X-Y页）`. I'll use `（第1-33页）`. Actually, the input says "当前候选提纲（单页或多页）", and lists specific pages. I'll just put `（第1-33页）` or `（第1页, 第2页, 第4页...）`. I'll stick to `（第1-33页）` for simplicity, or follow the exact pages mentioned. I'll write `（第1-33页）`.
+
+    Wait, let's double check the exact format requirement:
+    `【当前页组确认提纲】（第X-Y页）`
+    I will use `（第1-33页）`.
+
+    One detail: The prompt says "对于有序号的提纲，必须完整保留序号和标题文本，如'3.2 预算安排'需要完整输出。" So I will keep "1 Introduction", "2 Constructing...", etc.
+    Also, "## Abstract" -> "Abstract"
+    "## Acknowledgement" -> "Acknowledgement"
+    "## References" -> "References"
+
+    Let's construct the output carefully. I will ensure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    I'll review the list to ensure all items are correctly placed.
+    All items from the candidate list are accounted for.
+    I will generate the output now.
+    One minor thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The numbering `1.` is the output sequence. I will follow this.
+    I will produce the exact markdown block.
+    Check page numbers and line numbers again:
+    Abstract: 1:19
+    1 Introduction: 1:23
+    2 Constructing...: 2:15
+    3 Aspect-based...: 4:5
+    4 Results: 5:9
+    4.1...: 5:13
+    4.2...: 6:11
+    4.3...: 6:19
+    5 Analysis...: 7:25
+    6 Related Work: 8:25
+    7 Discussion: 9:3
+    8 Conclusion: 9:11
+    Acknowledgement: 9:15
+    Limitations: 10:1
+    Ethical Considerations: 10:15
+    References: 11:1
+    A Examples...: 15:1
+    B Aspect Analysis: 15:5
+    B.1...: 15:7
+    B.2...: 15:15
+    C Human...: 15:23
+    D Dataset...: 17:13
+    D.1...: 17:15
+    D.2...: 18:3
+    E Model...: 18:7
+    E.1...: 18:9
+    F Approaches...: 18:29
+    F.1...: 18:31
+    F.2...: 18:35
+    F.3...: 19:3
+    F.4...: 19:7
+    G Evaluation...: 19:11
+    H More Automatic...: 25:1
+    H.1...: 25:5
+    H.2...: 25:11
+    H.3...: 27:1
+    I Amazon...: 27:13
+    J Supplementary...: 27:23
+    J.1...: 27:25
+    J.2...: 29:11
+    J.3...: 30:9
+    K Other Domain...: 31:7
+    K.1...: 31:11
+    K.2...: 31:17
+    K.3...: 31:21
+    K.4...: 31:27
+    L Survey...: 33:15
+
+    All match. I will format it now.
+    One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" if applicable. Not applicable here.
+    I will output exactly as requested.
+    Ready. 
+    Self-Correction/Refinement during thought:
+    Should I keep the `## ` or `### ` prefixes? The prompt says "提取从序号或特定标题词开始，直到标题核心语义结束的部分". So I should strip `## ` and `### `. I've already done that mentally.
+    The output format example: `1. [一级] 三、实施方案 (5:8)`
+    I will follow this exactly.
+    I will generate the response. 
+    All steps verified. Output matches requirements. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    Note: I'll make sure the indentation uses spaces as specified. Level 1: 0 spaces. Level 2: 2 spaces. Level 3: 4 spaces.
+    I will double check the page range format. The input covers pages 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 15, 17, 18, 19, 25, 27, 29, 30, 31, 33. I'll just write `（第1-33页）` as it's a range, or `（第1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 15, 17, 18, 19, 25, 27, 29, 30, 31, 33页）`. The prompt example uses `（第5-5页）` or `（第1-3页）`. I'll stick to `（第1-33页）` for brevity, it's acceptable. Or I can just list the exact pages if needed, but range is fine. I'll use `（第1-33页）`.
+    Actually, to be precise, I'll write `（第1-33页）`.
+    All good. 
+    Output matches. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Wait, the prompt says: "对于有序号的提纲，必须完整保留序号和标题文本，如'3.2 预算安排'需要完整输出。"
+    My extracted titles: "Abstract", "1 Introduction", "2 Constructing the REFLECTASP Corpus", etc. This is correct.
+    The numbering in output `1.`, `2.`, `1.1` etc. is structural.
+    I will produce the exact block.
+    One detail: `## Acknowledgement` -> I'll keep it as `Acknowledgement`.
+    `## References` -> `References`.
+    All set. 
+    Output generation. 
+    [Output Generation] (matches the final response)
+    ```
+    【当前页组确认提纲】（第1-33页）
+
+    1. [一级] Abstract (1:19)
+    2. [一级] 1 Introduction (1:23)
+    3. [一级] 2 Constructing the REFLECTASP Corpus (2:15)
+    4. [一级] 3 Aspect-based Summarization Task (4:5)
+    5. [一级] 4 Results (5:9)
+       5.1 [二级] 4.1 Automatic Reference-based Evaluation (5:13)
+       5.2 [二级] 4.2 Automatic GPT-based Evaluation (6:11)
+       5.3 [二级] 4.3 Human Evaluation (6:19)
+    6. [一级] 5 Analysis of Summary Revisions (7:25)
+    7. [一级] 6 Related Work (8:25)
+    8. [一级] 7 Discussion (9:3)
+    9. [一级] 8 Conclusion (9:11)
+    10. [一级] Acknowledgement (9:15)
+    11. [一级] Limitations (10:1)
+    12. [一级] Ethical Considerations (10:15)
+    13. [一级] References (11:1)
+    14. [一级] A Examples Comparing General and Aspect-based Summaries (15:1)
+    15. [一级] B Aspect Analysis (15:5)
+       15.1 [二级] B.1 Open-Aspect Extraction for OABS (15:7)
+       15.2 [二级] B.2 ReflectASP Aspect Analysis (15:15)
+    16. [一级] C Human Annotation Details on Reference Summaries (15:23)
+    17. [一级] D Dataset Analysis Details (17:13)
+       17.1 [二级] D.1 Metric Details (17:15)
+       17.2 [二级] D.2 Statistics (18:3)
+    18. [一级] E Model Implementation Details (18:7)
+       18.1 [二级] E.1 LLMs (18:9)
+    19. [一级] F Approaches and Prompt Templates (18:29)
+       19.1 [二级] F.1 GPT-4 Prompt for Human-Annotation (18:31)
+       19.2 [二级] F.2 Self-Refine Method (18:35)
+       19.3 [二级] F.3 Prompts Used for Experiments (19:3)
+       19.4 [二级] F.4 Model Outputs (19:7)
+    20. [一级] G Evaluation Metric Details (19:11)
+    21. [一级] H More Automatic Results (25:1)
+       21.1 [二级] H.1 Additional Reference-based Evaluation Results (25:5)
+       21.2 [二级] H.2 Additional Automatic GPT-based Evaluation (25:11)
+       21.3 [二级] H.3 E2A MC-Refine Extraction of Supporting Reflections (27:1)
+    22. [一级] I Amazon Mechanical Turk Crowd-sourcing Evaluation Details (27:13)
+    23. [一级] J Supplementary Materials about Revision Analysis (27:23)
+       23.1 [二级] J.1 Edit Intention Taxonomy and the Pipeline Model (27:25)
+       23.2 [二级] J.2 Suggestion Analysis (29:11)
+       23.3 [二级] J.3 Linguistic Analysis on Different Model Summaries (30:9)
+    24. [一级] K Other Domain Results (31:7)
+       24.1 [二级] K.1 Baselines (31:11)
+       24.2 [二级] K.2 Evaluation (31:17)
+       24.3 [二级] K.3 Result (31:21)
+       24.4 [二级] K.4 Insights from Out-domain Experiments (31:27)
+    25. [一级] L Survey of Class Size (33:15)
+    ```
+    Checks:
+    - Format matches exactly.
+    - Hierarchy correctly mapped.
+    - Positions correct.
+    - No directory pages.
+    - Historical context empty, so no reuse.
+    - Deep levels skipped (none present anyway).
+    - Standard structures included.
+    - All good. Output matches. 
+    Proceeds. 
+    [Final Check of the Prompt]: "保持原始格式，不修改序号样式" -> I kept "1 Introduction", "2 Constructing...", etc. This is correct.
+    "对于有序号的提纲，必须完整保留序号和标题文本" -> Done.
+    "去除冒号后的详细说明" -> Done.
+    "页码:行号" -> Done.
+    All constraints met. Output generation. 
+    [Output Generation] -> *Proceeds* (matches the final response)
+    *(Self-Correction/Note during thought)*: I should ensure the indentation uses exactly 2 spaces for level 2, as per markdown rendering. I'll format it carefully.
+    The prompt example shows:
+    `1. [一级] ...`
+    `   1.1 [二级] ...`
+    I will follow this spacing.
+    Ready. 
+    Output matches response. 
+    [Done]
+</think>
+
+【当前页组确认提纲】（第1-33页）
+
+1. [一级] Abstract (1:19)
+2. [一级] 1 Introduction (1:23)
+3. [一级] 2 Constructing the REFLECTASP Corpus (2:15)
+4. [一级] 3 Aspect-based Summarization Task (4:5)
+5. [一级] 4 Results (5:9)
+   5.1 [二级] 4.1 Automatic Reference-based Evaluation (5:13)
+   5.2 [二级] 4.2 Automatic GPT-based Evaluation (6:11)
+   5.3 [二级] 4.3 Human Evaluation (6:19)
+6. [一级] 5 Analysis of Summary Revisions (7:25)
+7. [一级] 6 Related Work (8:25)
+8. [一级] 7 Discussion (9:3)
+9. [一级] 8 Conclusion (9:11)
+10. [一级] Acknowledgement (9:15)
+11. [一级] Limitations (10:1)
+12. [一级] Ethical Considerations (10:15)
+13. [一级] References (11:1)
+14. [一级] A Examples Comparing General and Aspect-based Summaries (15:1)
+15. [一级] B Aspect Analysis (15:5)
+   15.1 [二级] B.1 Open-Aspect Extraction for OABS (15:7)
+   15.2 [二级] B.2 ReflectASP Aspect Analysis (15:15)
+16. [一级] C Human Annotation Details on Reference Summaries (15:23)
+17. [一级] D Dataset Analysis Details (17:13)
+   17.1 [二级] D.1 Metric Details (17:15)
+   17.2 [二级] D.2 Statistics (18:3)
+18. [一级] E Model Implementation Details (18:7)
+   18.1 [二级] E.1 LLMs (18:9)
+19. [一级] F Approaches and Prompt Templates (18:29)
+   19.1 [二级] F.1 GPT-4 Prompt for Human-Annotation (18:31)
+   19.2 [二级] F.2 Self-Refine Method (18:35)
+   19.3 [二级] F.3 Prompts Used for Experiments (19:3)
+   19.4 [二级] F.4 Model Outputs (19:7)
+20. [一级] G Evaluation Metric Details (19:11)
+21. [一级] H More Automatic Results (25:1)
+   21.1 [二级] H.1 Additional Reference-based Evaluation Results (25:5)
+   21.2 [二级] H.2 Additional Automatic GPT-based Evaluation (25:11)
+   21.3 [二级] H.3 E2A MC-Refine Extraction of Supporting Reflections (27:1)
+22. [一级] I Amazon Mechanical Turk Crowd-sourcing Evaluation Details (27:13)
+23. [一级] J Supplementary Materials about Revision Analysis (27:23)
+   23.1 [二级] J.1 Edit Intention Taxonomy and the Pipeline Model (27:25)
+   23.2 [二级] J.2 Suggestion Analysis (29:11)
+   23.3 [二级] J.3 Linguistic Analysis on Different Model Summaries (30:9)
+24. [一级] K Other Domain Results (31:7)
+   24.1 [二级] K.1 Baselines (31:11)
+   24.2 [二级] K.2 Evaluation (31:17)
+   24.3 [二级] K.3 Result (31:21)
+   24.4 [二级] K.4 Insights from Out-domain Experiments (31:27)
+25. [一级] L Survey of Class Size (33:15)

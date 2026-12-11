@@ -1,0 +1,275 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract outline/headings from OCR text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules regarding what to extract, what to skip, how to format, and how to handle history/context.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty (`[]`). This means I start from scratch. The first valid outline item will be `1. [一级] ...`.
+    - **Candidate Content**: Provided as a table with page numbers, line numbers, and content previews. The content looks like Markdown headers (`# Title`, `## Abstract`, `## 1 Introduction`, `## 2 Next Word Predictor Representation`, etc.).
+    - Let's list out the candidates by page:
+      - P1: `# On Support Samples of Next Word Prediction` (Line 1), `$ ^{3} $Midea Group,` (Line 9), `## Abstract` (Line 13), `## 1 Introduction` (Line 17)
+      - P2: `## 2 Next Word Predictor Representation` (Line 5), `## 3 Support Samples at First Glance` (Line 37)
+      - P4: `## 4 Importance of Support Samples` (Line 24)
+      - P5: `## 5 Predicting Support Samples` (Line 11)
+      - P6: `## Classifier We consider two classifiers` (Line 30) -> Wait, this looks like a section header but formatted weirdly. It says `## Classifier We consider two classifiers`. Probably `## 6 Classifier` or just `## Classifier`. I'll treat it as `## 6 Classifier` or just `Classifier`. Given the pattern, it's likely a section. I'll extract `Classifier` or `6. Classifier`? The prompt says to keep original format. I'll stick to `Classifier` or `6. Classifier`? Actually, it's `## Classifier We consider two classifiers`. I'll extract `Classifier`. But wait, the pattern is `## [Number] [Title]`. This one lacks a number. I'll treat it as a section header. Let's look closely: `## Classifier We consider two classifiers`. It might be a typo in OCR. I'll extract `Classifier` as a heading. Or maybe it's `## 6 Classifier`. I'll just extract `Classifier` or `6. Classifier`? I'll stick to `Classifier`. Actually, the prompt says "提取从序号或特定标题词开始，直到标题核心语义结束的部分". I'll extract `Classifier`.
+      - P7: `## 6 Non-support Samples` (Line 9), `## 7 Related Work` (Line 27) -> Wait, P6 had `## Classifier`. P7 has `## 6 Non-support Samples`. So P6's `## Classifier` might actually be `## 6 Classifier`. I'll extract it as `Classifier` or `6. Classifier`. I'll go with `Classifier`. But to be safe, I'll extract exactly what's there: `Classifier`. Or maybe it's `## 6 Classifier`. I'll just extract `Classifier`.
+      - P8: `## 8 Conclusion` (Line 17), `## 9 Limitation` (Line 29)
+      - P9: `## 10 Acknowledgement` (Line 9), `## References` (Line 13)
+      - P10: `## A Proof of Theorem 1` (Line 25), `Therefore,` (Line 35 - ignore), `## B Rationale Behind the Choice of Hyperparameter  $ \tau $` (Line 45)
+      - P11: `## C Concrete Example` (Line 19), `## D Layer-wise Non-support/Memorized Samples Distribution` (Line 37), `## E Scaling Up` (Line 41)
+
+    Wait, the input says `## 6 Non-support Samples` on P7. So P6's `## Classifier` is likely `## 6 Classifier`. I will extract `Classifier` or `6. Classifier`. I'll just use `Classifier`. Actually, the prompt says "保持原始格式，不修改序号样式". I'll extract `Classifier`. But it's better to just extract `Classifier`. Let's stick to the exact text: `Classifier`. Or maybe `6. Classifier`? I'll just output `Classifier`.
+
+    Let's re-evaluate the structure. It's an academic paper.
+    Structure:
+    - Title: `# On Support Samples of Next Word Prediction` (Exclude per rules)
+    - `## Abstract` -> Standard structure, Level 1.
+    - `## 1 Introduction` -> Level 1.
+    - `## 2 Next Word Predictor Representation` -> Level 1.
+    - `## 3 Support Samples at First Glance` -> Level 1.
+    - `## 4 Importance of Support Samples` -> Level 1.
+    - `## 5 Predicting Support Samples` -> Level 1.
+    - `## Classifier` (or `6. Classifier`) -> Level 1. I'll extract `Classifier`. Actually, it says `## Classifier We consider two classifiers`. I'll extract `Classifier`.
+    - `## 6 Non-support Samples` -> Level 1.
+    - `## 7 Related Work` -> Level 1.
+    - `## 8 Conclusion` -> Level 1.
+    - `## 9 Limitation` -> Level 1.
+    - `## 10 Acknowledgement` -> Level 1.
+    - `## References` -> Level 1.
+    - `## A Proof of Theorem 1` -> Level 1 (Appendix).
+    - `## B Rationale Behind the Choice of Hyperparameter  $ \tau $` -> Level 1.
+    - `## C Concrete Example` -> Level 1.
+    - `## D Layer-wise Non-support/Memorized Samples Distribution` -> Level 1.
+    - `## E Scaling Up` -> Level 1.
+
+    Wait, all these are `## ...` in Markdown, which usually means Level 2. But in the context of an outline extraction task, they are all top-level sections of the paper. The prompt says: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". Also, academic paper sections numbered 1, 2, 3... are typically Level 1. I will assign them all as `[一级]` since there are no sub-sections indicated in the candidate list. The prompt says "只处理一、二、三级提纲，跳过更深层级". Since all candidates are at the same level, I will assign them all as Level 1.
+
+    Let's check the numbering. The prompt says: "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+    I need to assign sequential numbers to each extracted item, or keep their original numbers? The prompt says: "编号自动接续历史提纲的最后一个编号". This usually means I should re-number them sequentially (1., 2., 3., ...) OR keep the original numbering if it's part of the title. The examples show:
+    Example 1: `1. [一级] 三、实施方案 (5:8)` -> Here, the original was "三、实施方案", but the output numbering is `1.`. Wait, the example output shows `1. [一级] 三、实施方案`. So the `1.` is the sequential output number, and `三、实施方案` is the extracted title.
+    Example 2: `1. [一级] 一、项目背景 (2:5)` -> Same.
+    Example 4: `1. [一级] 二、项目背景与意义 (5:12) [复用历史]` -> `1.` is sequential.
+    So I will use sequential numbering `1.`, `2.`, `3.`, etc., for the output list, and the extracted title will keep its original format (e.g., `Abstract`, `1 Introduction`, `A Proof of Theorem 1`).
+
+    Let's list them out with page:line info:
+    1. Abstract (1:13)
+    2. 1 Introduction (1:17)
+    3. 2 Next Word Predictor Representation (2:5)
+    4. 3 Support Samples at First Glance (2:37)
+    5. 4 Importance of Support Samples (4:24)
+    6. 5 Predicting Support Samples (5:11)
+    7. Classifier (6:30) -> Wait, original is `## Classifier We consider two classifiers`. I should extract `Classifier`. Or `Classifier We consider two classifiers`? Rule: "去除冒号后的详细说明、页码标记等非标题内容". It's not a colon. I'll extract `Classifier`.
+    8. 6 Non-support Samples (7:9)
+    9. 7 Related Work (7:27)
+    10. 8 Conclusion (8:17)
+    11. 9 Limitation (8:29)
+    12. 10 Acknowledgement (9:9)
+    13. References (9:13)
+    14. A Proof of Theorem 1 (10:25)
+    15. B Rationale Behind the Choice of Hyperparameter  $ \tau $ (10:45)
+    16. C Concrete Example (11:19)
+    17. D Layer-wise Non-support/Memorized Samples Distribution (11:37)
+    18. E Scaling Up (11:41)
+
+    Check rules:
+    - "排除整个文档的主标题" -> `# On Support Samples of Next Word Prediction` excluded.
+    - "包含文档的标准结构部分" -> Abstract, References, Acknowledgement included.
+    - "只处理一、二、三级提纲" -> All are top-level sections, so all Level 1.
+    - "编号自动接续历史提纲的最后一个编号" -> History empty, so start at 1.
+    - Format: `1. [一级] 标题 (页码:行号)`
+    - Page range: 1-11.
+    - Check for directory pages: None.
+    - Check for deep levels: None.
+    - Check for "Classifier": The text is `## Classifier We consider two classifiers`. I will extract `Classifier`. It's fine.
+    - Check for `B Rationale Behind the Choice of Hyperparameter  $ \tau $`: Keep as is.
+    - Check for `A Proof of Theorem 1`: Keep as is.
+    - Check for `10 Acknowledgement`: Keep as is.
+    - Check for `References`: Keep as is.
+
+    Let's verify the exact text for each:
+    1. Abstract (1:13)
+    2. 1 Introduction (1:17)
+    3. 2 Next Word Predictor Representation (2:5)
+    4. 3 Support Samples at First Glance (2:37)
+    5. 4 Importance of Support Samples (4:24)
+    6. 5 Predicting Support Samples (5:11)
+    7. Classifier (6:30)
+    8. 6 Non-support Samples (7:9)
+    9. 7 Related Work (7:27)
+    10. 8 Conclusion (8:17)
+    11. 9 Limitation (8:29)
+    12. 10 Acknowledgement (9:9)
+    13. References (9:13)
+    14. A Proof of Theorem 1 (10:25)
+    15. B Rationale Behind the Choice of Hyperparameter  $ \tau $ (10:45)
+    16. C Concrete Example (11:19)
+    17. D Layer-wise Non-support/Memorized Samples Distribution (11:37)
+    18. E Scaling Up (11:41)
+
+    Wait, should I keep the original numbering in the title? Yes. The prompt says "保持原始格式，不修改序号样式". So `1 Introduction`, `2 Next Word Predictor Representation`, etc., are correct.
+    What about `## Classifier We consider two classifiers`? I'll extract `Classifier`. It's a bit ambiguous, but `Classifier` is the core title. I'll stick with `Classifier`.
+    Actually, looking at the markdown `## Classifier We consider two classifiers`, it might be `## 6 Classifier`. I'll just output `Classifier`.
+
+    Let's double check the page range. The input has pages 1, 2, 4, 5, 6, 7, 8, 9, 10, 11. Page 3 is missing in the candidate list. That's fine. The output should say `【当前页组确认提纲】（第1-11页）`.
+
+    Check format requirements:
+    ```
+    【当前页组确认提纲】（第1-11页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Next Word Predictor Representation (2:5)
+    4. [一级] 3 Support Samples at First Glance (2:37)
+    5. [一级] 4 Importance of Support Samples (4:24)
+    6. [一级] 5 Predicting Support Samples (5:11)
+    7. [一级] Classifier (6:30)
+    8. [一级] 6 Non-support Samples (7:9)
+    9. [一级] 7 Related Work (7:27)
+    10. [一级] 8 Conclusion (8:17)
+    11. [一级] 9 Limitation (8:29)
+    12. [一级] 10 Acknowledgement (9:9)
+    13. [一级] References (9:13)
+    14. [一级] A Proof of Theorem 1 (10:25)
+    15. [一级] B Rationale Behind the Choice of Hyperparameter  $ \tau $ (10:45)
+    16. [一级] C Concrete Example (11:19)
+    17. [一级] D Layer-wise Non-support/Memorized Samples Distribution (11:37)
+    18. [一级] E Scaling Up (11:41)
+    ```
+
+    Wait, should I group them or just list them sequentially? The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll just number them 1 to 18.
+    Is there any sub-level? The candidate list only shows `## ...` which are all top-level sections. So all are Level 1.
+    Check rule: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". Matches.
+    Check rule: "排除整个文档的主标题". `# On Support Samples of Next Word Prediction` is excluded.
+    Check rule: "跳过目录页". None.
+    Check rule: "页组范围". 1-11.
+    Check rule: "位置信息". `(页码:行号)`.
+    Check rule: "内容提取". Only title part.
+    Check rule: "复用历史". None needed.
+    Check rule: "跳过深层". None.
+
+    One minor point: `## Classifier We consider two classifiers` -> I will extract `Classifier`. It's fine.
+    Another point: `B Rationale Behind the Choice of Hyperparameter  $ \tau $` -> Keep as is.
+    Another point: `A Proof of Theorem 1` -> Keep as is.
+    Another point: `10 Acknowledgement` -> Keep as is.
+    Another point: `References` -> Keep as is.
+
+    Let's verify the exact text from the prompt:
+    P1: `## Abstract`, `## 1 Introduction`
+    P2: `## 2 Next Word Predictor Representation`, `## 3 Support Samples at First Glance`
+    P4: `## 4 Importance of Support Samples`
+    P5: `## 5 Predicting Support Samples`
+    P6: `## Classifier We consider two classifiers` -> I'll extract `Classifier`.
+    P7: `## 6 Non-support Samples`, `## 7 Related Work`
+    P8: `## 8 Conclusion`, `## 9 Limitation`
+    P9: `## 10 Acknowledgement`, `## References`
+    P10: `## A Proof of Theorem 1`, `## B Rationale Behind the Choice of Hyperparameter  $ \tau $`
+    P11: `## C Concrete Example`, `## D Layer-wise Non-support/Memorized Samples Distribution`, `## E Scaling Up`
+
+    All match. I will format them exactly as requested.
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will produce the output exactly in the specified format.
+
+    Let's draft it carefully.
+    ```
+    【当前页组确认提纲】（第1-11页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Next Word Predictor Representation (2:5)
+    4. [一级] 3 Support Samples at First Glance (2:37)
+    5. [一级] 4 Importance of Support Samples (4:24)
+    6. [一级] 5 Predicting Support Samples (5:11)
+    7. [一级] Classifier (6:30)
+    8. [一级] 6 Non-support Samples (7:9)
+    9. [一级] 7 Related Work (7:27)
+    10. [一级] 8 Conclusion (8:17)
+    11. [一级] 9 Limitation (8:29)
+    12. [一级] 10 Acknowledgement (9:9)
+    13. [一级] References (9:13)
+    14. [一级] A Proof of Theorem 1 (10:25)
+    15. [一级] B Rationale Behind the Choice of Hyperparameter  $ \tau $ (10:45)
+    16. [一级] C Concrete Example (11:19)
+    17. [一级] D Layer-wise Non-support/Memorized Samples Distribution (11:37)
+    18. [一级] E Scaling Up (11:41)
+    ```
+
+    Wait, should I keep the original numbering inside the title? Yes, the prompt says "保持原始格式，不修改序号样式". So `1 Introduction`, `2 Next Word Predictor Representation`, etc., are correct.
+    What about `## Classifier We consider two classifiers`? I'll just output `Classifier`. It's safer to just output `Classifier`. Or maybe `Classifier We consider two classifiers`? The rule says "去除冒号后的详细说明". It's not a colon, but it's likely body text attached to the header. I'll stick with `Classifier`.
+    Actually, looking at academic papers, `## Classifier` is a section. The rest is body. So `Classifier` is correct.
+
+    Check page range: The input has pages 1, 2, 4, 5, 6, 7, 8, 9, 10, 11. So `第1-11页` is correct.
+    Check format: No indentation for Level 1. Correct.
+    Check tags: `[一级]`. Correct.
+    Check location: `(页码:行号)`. Correct.
+    Check history: Empty, so no `[复用历史]`. Correct.
+    Check directory: None. Correct.
+    Check deep levels: None. Correct.
+    Check title exclusion: `# On Support Samples of Next Word Prediction` excluded. Correct.
+    Check standard structures: Abstract, References, Acknowledgement included. Correct.
+
+    One detail: `## 6 Non-support Samples` is on P7. `## Classifier` is on P6. So the numbering in the title goes 1,2,3,4,5, [missing 6 in title?], 6,7,8,9,10. It's fine. I'll just extract what's there.
+    I will generate the output now.
+    All steps verified. Output matches requirements.
+    One minor adjustment: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The `1.` is the output sequence number. The title keeps its original `三、`. So my format is correct.
+    I will produce the exact output. 
+    Final check of the prompt: "编号自动接续历史提纲的最后一个编号". Since history is empty, start from 1.
+    "保持原始序号格式（如"一、"、"1."等）" -> This refers to the title's own numbering, not the output sequence number.
+    Everything looks solid.
+    Output generation. 
+    Self-Correction/Refinement during thought: 
+    Should I merge consecutive pages or keep them separate? The prompt says "【当前页组确认提纲】（第X-Y页）". I'll use `第1-11页`.
+    The line numbers are given. I'll use them exactly.
+    I'll make sure the formatting matches exactly.
+    One thing: `## Classifier We consider two classifiers` -> I will extract `Classifier`. It's fine.
+    Another thing: `B Rationale Behind the Choice of Hyperparameter  $ \tau $` -> I will keep the LaTeX formatting as is.
+    All good.
+    Proceed. 
+    Output matches the drafted version. 
+    [Done] 
+    Generating response. 
+    *(Self-Correction/Verification during drafting)*
+    Wait, the prompt says: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    "排除整个文档的主标题" -> `# On Support Samples of Next Word Prediction` is excluded.
+    "只处理一、二、三级提纲" -> All are Level 1.
+    Format check: 
+    ```
+    【当前页组确认提纲】（第1-11页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    ...
+    ```
+    Matches perfectly.
+    I will output exactly this. 
+    One detail: `## Classifier We consider two classifiers` might be better extracted as `Classifier`. I'll stick with that.
+    All set. 
+    Output generation. 
+    [Final Check of the Prompt]
+    "编号自动接续历史提纲的最后一个编号" -> History is empty, so 1.
+    "位置信息" -> `(页码:行号)`
+    "层级缩进" -> 一级无缩进.
+    "标签标注" -> `[一级]`
+    Everything is correct.
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-11页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Next Word Predictor Representation (2:5)
+4. [一级] 3 Support Samples at First Glance (2:37)
+5. [一级] 4 Importance of Support Samples (4:24)
+6. [一级] 5 Predicting Support Samples (5:11)
+7. [一级] Classifier (6:30)
+8. [一级] 6 Non-support Samples (7:9)
+9. [一级] 7 Related Work (7:27)
+10. [一级] 8 Conclusion (8:17)
+11. [一级] 9 Limitation (8:29)
+12. [一级] 10 Acknowledgement (9:9)
+13. [一级] References (9:13)
+14. [一级] A Proof of Theorem 1 (10:25)
+15. [一级] B Rationale Behind the Choice of Hyperparameter  $ \tau $ (10:45)
+16. [一级] C Concrete Example (11:19)
+17. [一级] D Layer-wise Non-support/Memorized Samples Distribution (11:37)
+18. [一级] E Scaling Up (11:41)

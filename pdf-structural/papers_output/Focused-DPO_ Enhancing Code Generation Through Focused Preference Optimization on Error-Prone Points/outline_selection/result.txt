@@ -1,0 +1,286 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract outline/headings from OCR text, determine their hierarchy (Level 1, 2, 3), format them strictly according to a specific template, and handle special cases like directory pages, historical context reuse, skipping deep levels, and excluding main titles.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`{}` or `null`). So, no historical hierarchy to reuse. I will start numbering from 1.
+    - **Candidate Content**: Provided page by page (1 to 13, skipping 11). It's a markdown-formatted academic paper outline.
+    - **Format of Candidates**: Uses Markdown headings (`#`, `##`, `###`).
+    - **Content**:
+        - Page 1: `# Focused-DPO...` (Main Title, exclude), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`
+        - Page 3: `## 3 Focused-DPO`
+        - Page 4: `### 3.1 Synthetic Data Generation...`, `### 3.2 Fine-Grained Verification...`, `### 3.3 Focused Preference Optimization Learning`
+        - Page 5: `## 4 Experiment Setup`, `### 4.1 Baselines`
+        - Page 6: `### 4.2 Training and Inference Settings`, `## 5 Results and Analyses`, `### 5.1 Exploration of Error-Prone Points...`
+        - Page 7: `### 5.2 Main Results (RQ2)`, `Enhancing Heavily Post-trained Models` (ignore, not a heading)
+        - Page 8: `### 5.3 Ablation Study (RQ3)`
+        - Page 9: `## 6 Discussions`, `### 6.1 Error-Prone Points Identification`, `### 6.2 Improvement in Error-Prone Points`, `## 7 Conclusion`, `## 8 Acknowledgement`
+        - Page 10: `## Limitation`, `Comparison with Advanced RL Techniques` (ignore), `## References`
+        - Page 12: `## A Data Scaling For Focused-DPO`, `## B Dataset Statistics`, `## C Scalability and Dataset Independence`, `## D Evaluation of k's Impact`
+        - Page 13: `## E Suffix in Positive Loss`, `## F Case Studies for Error-Prone Points`
+
+3.  **Apply Rules & Filtering**:
+    - *Exclude Main Title*: `# Focused-DPO...` on Page 1 is the document title. Exclude.
+    - *Identify Hierarchy*:
+        - `## Abstract` -> Level 1 (Standard structure)
+        - `## 1 Introduction` -> Level 1
+        - `## 2 Related Work` -> Level 1
+        - `## 3 Focused-DPO` -> Level 1
+        - `### 3.1 ...` -> Level 2
+        - `### 3.2 ...` -> Level 2
+        - `### 3.3 ...` -> Level 2
+        - `## 4 Experiment Setup` -> Level 1
+        - `### 4.1 ...` -> Level 2
+        - `### 4.2 ...` -> Level 2
+        - `## 5 Results and Analyses` -> Level 1
+        - `### 5.1 ...` -> Level 2
+        - `### 5.2 ...` -> Level 2
+        - `### 5.3 ...` -> Level 2
+        - `## 6 Discussions` -> Level 1
+        - `### 6.1 ...` -> Level 2
+        - `### 6.2 ...` -> Level 2
+        - `## 7 Conclusion` -> Level 1
+        - `## 8 Acknowledgement` -> Level 1
+        - `## Limitation` -> Level 1
+        - `## References` -> Level 1
+        - `## A ...`, `## B ...`, etc. -> Level 1 (Appendices/Supplementary)
+    - *Clean Text*: Remove markdown symbols (`#`, `##`, `###`). Keep numbers/letters. Remove colons/descriptions if any (none here, except maybe parentheses, but they are part of the heading like `(RQ1)`). The prompt says "去除冒号后的详细说明、页码标记等非标题内容", but here it's just `## 5.1 Exploration of Error-Prone Points in Code (RQ1)`. I'll keep `(RQ1)` as it's part of the title. I will strip the `## ` or `### `.
+    - *Check Directory Pages*: No page contains "目录" or page numbers. Skip directory check.
+    - *Hierarchy Mapping to Output Format*:
+        - Level 1: `1. [一级] Abstract (1:13)`, `2. [一级] 1. Introduction (1:17)`, etc. Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But the input already has numbers like `1 Introduction`, `2 Related Work`. I should keep the original numbering as per "保持原始序号格式" and "编号自动接续历史提纲的最后一个编号". Actually, the prompt says "编号自动接续历史提纲的最后一个编号", which usually means I generate sequential numbers for the output structure (1., 1.1, 2., etc.) OR I keep the original numbers. Looking at the examples:
+          Example 1: Input "三、实施方案" -> Output "1. [一级] 三、实施方案"
+          Example 2: Input "一、项目背景" -> Output "1. [一级] 一、项目背景"
+          Example 4: Input "（三）市场分析" -> Output "1.3 [二级] （三）市场分析"
+          So, the output prefix (`1.`, `1.1`, etc.) is for the *output list numbering*, but the *content* retains the original title/number. I will follow the example format: `1. [一级] Abstract (1:13)`
+        - Let's list them out carefully with page:line info.
+        - P1: Abstract (1:13), 1 Introduction (1:17)
+        - P2: 2 Related Work (2:21)
+        - P3: 3 Focused-DPO (3:5)
+        - P4: 3.1 Synthetic Data Generation with Real-World Source Code (4:1), 3.2 Fine-Grained Verification to Identify Error-Prone Points (4:5), 3.3 Focused Preference Optimization Learning (4:21)
+        - P5: 4 Experiment Setup (5:23), 4.1 Baselines (5:33)
+        - P6: 4.2 Training and Inference Settings (6:5), 5 Results and Analyses (6:9), 5.1 Exploration of Error-Prone Points in Code (RQ1) (6:11)
+        - P7: 5.2 Main Results (RQ2) (7:9)
+        - P8: 5.3 Ablation Study (RQ3) (8:9)
+        - P9: 6 Discussions (9:1), 6.1 Error-Prone Points Identification (9:3), 6.2 Improvement in Error-Prone Points (9:11), 7 Conclusion (9:27), 8 Acknowledgement (9:31)
+        - P10: Limitation (10:1), References (10:15)
+        - P12: A Data Scaling For Focused-DPO (12:1), B Dataset Statistics (12:11), C Scalability and Dataset Independence (12:25), D Evaluation of k's Impact (12:43)
+        - P13: E Suffix in Positive Loss (13:16), F Case Studies for Error-Prone Points (13:26)
+
+    - *Structure & Hierarchy Check*:
+        The markdown uses `##` for Level 1 and `###` for Level 2. There are no `####` (Level 3) in the candidates. So all `###` will be Level 2 in the output.
+        I will map them to the output format sequentially.
+        Since history is empty, I start numbering from 1.
+        I need to be careful with the output numbering vs original numbering. The prompt examples show:
+        `1. [一级] 三、实施方案 (5:8)`
+        So the left number is just the list index for the output block. I will assign sequential numbers to Level 1 items, and sequential sub-numbers to Level 2 items under each Level 1.
+        Let's build the tree:
+        1. [一级] Abstract (1:13)
+        2. [一级] 1. Introduction (1:17)
+        3. [一级] 2. Related Work (2:21)
+        4. [一级] 3. Focused-DPO (3:5)
+           4.1 [二级] 3.1 Synthetic Data Generation with Real-World Source Code (4:1)
+           4.2 [二级] 3.2 Fine-Grained Verification to Identify Error-Prone Points (4:5)
+           4.3 [二级] 3.3 Focused Preference Optimization Learning (4:21)
+        5. [一级] 4. Experiment Setup (5:23)
+           5.1 [二级] 4.1 Baselines (5:33)
+           5.2 [二级] 4.2 Training and Inference Settings (6:5)
+        6. [一级] 5. Results and Analyses (6:9)
+           6.1 [二级] 5.1 Exploration of Error-Prone Points in Code (RQ1) (6:11)
+           6.2 [二级] 5.2 Main Results (RQ2) (7:9)
+           6.3 [二级] 5.3 Ablation Study (RQ3) (8:9)
+        7. [一级] 6. Discussions (9:1)
+           7.1 [二级] 6.1 Error-Prone Points Identification (9:3)
+           7.2 [二级] 6.2 Improvement in Error-Prone Points (9:11)
+        8. [一级] 7. Conclusion (9:27)
+        9. [一级] 8. Acknowledgement (9:31)
+        10. [一级] Limitation (10:1)
+        11. [一级] References (10:15)
+        12. [一级] A Data Scaling For Focused-DPO (12:1)
+        13. [一级] B Dataset Statistics (12:11)
+        14. [一级] C Scalability and Dataset Independence (12:25)
+        15. [一级] D Evaluation of k's Impact (12:43)
+        16. [一级] E Suffix in Positive Loss (13:16)
+        17. [一级] F Case Studies for Error-Prone Points (13:26)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    Let's double check the formatting rules:
+    - `1. [一级] 提纲标题内容 (页码:行号)`
+    - Indentation: 0 for L1, 2 for L2, 4 for L3.
+    - I will strictly follow this.
+
+    Let's verify page ranges: The input covers pages 1 to 13 (skipping 11). So "第1-13页".
+    No directory pages.
+    I will generate the output exactly as requested.
+
+    One detail: The prompt says "对于标准结构部分（摘要、引言、结论等），即使没有数字序号也应提取为提纲". I have them.
+    The prompt says "排除整个文档的主标题". I excluded `# Focused-DPO...`.
+    The prompt says "四级、五级等更深层级的提纲直接跳过". None here.
+    The prompt says "保持原始序号格式". I kept `1. Introduction`, `3.1 ...`, etc.
+    The prompt says "去除冒号后的详细说明". None present.
+    I will construct the output carefully.
+
+    Structure check:
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1. Introduction (1:17)
+    3. [一级] 2. Related Work (2:21)
+    4. [一级] 3. Focused-DPO (3:5)
+       4.1 [二级] 3.1 Synthetic Data Generation with Real-World Source Code (4:1)
+       4.2 [二级] 3.2 Fine-Grained Verification to Identify Error-Prone Points (4:5)
+       4.3 [二级] 3.3 Focused Preference Optimization Learning (4:21)
+    5. [一级] 4. Experiment Setup (5:23)
+       5.1 [二级] 4.1 Baselines (5:33)
+       5.2 [二级] 4.2 Training and Inference Settings (6:5)
+    6. [一级] 5. Results and Analyses (6:9)
+       6.1 [二级] 5.1 Exploration of Error-Prone Points in Code (RQ1) (6:11)
+       6.2 [二级] 5.2 Main Results (RQ2) (7:9)
+       6.3 [二级] 5.3 Ablation Study (RQ3) (8:9)
+    7. [一级] 6. Discussions (9:1)
+       7.1 [二级] 6.1 Error-Prone Points Identification (9:3)
+       7.2 [二级] 6.2 Improvement in Error-Prone Points (9:11)
+    8. [一级] 7. Conclusion (9:27)
+    9. [一级] 8. Acknowledgement (9:31)
+    10. [一级] Limitation (10:1)
+    11. [一级] References (10:15)
+    12. [一级] A Data Scaling For Focused-DPO (12:1)
+    13. [一级] B Dataset Statistics (12:11)
+    14. [一级] C Scalability and Dataset Independence (12:25)
+    15. [一级] D Evaluation of k's Impact (12:43)
+    16. [一级] E Suffix in Positive Loss (13:16)
+    17. [一级] F Case Studies for Error-Prone Points (13:26)
+
+    Wait, should I keep the original numbering inside the title? Yes, example shows `1. [一级] 三、实施方案`. So `1. [一级] 1. Introduction` is fine. Or maybe just `1. [一级] 1 Introduction`? The input has `## 1 Introduction`. I'll keep it as `1. Introduction`.
+    Let's check the exact text: `## 1 Introduction` -> `1 Introduction`.
+    `### 3.1 Synthetic Data Generation...` -> `3.1 Synthetic Data Generation...`
+    I will strip the markdown `## ` and `### `.
+    I'll adjust the spacing slightly to match standard formatting, but keep it clean.
+
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. The output numbering `1.`, `2.`, `3.` etc. is just for the list.
+    I will generate it exactly.
+
+    Let's verify page numbers and line numbers from input:
+    P1: Abstract (1:13), 1 Introduction (1:17)
+    P2: 2 Related Work (2:21)
+    P3: 3 Focused-DPO (3:5)
+    P4: 3.1 ... (4:1), 3.2 ... (4:5), 3.3 ... (4:21)
+    P5: 4 Experiment Setup (5:23), 4.1 Baselines (5:33)
+    P6: 4.2 ... (6:5), 5 Results... (6:9), 5.1 ... (6:11)
+    P7: 5.2 ... (7:9)
+    P8: 5.3 ... (8:9)
+    P9: 6 Discussions (9:1), 6.1 ... (9:3), 6.2 ... (9:11), 7 Conclusion (9:27), 8 Acknowledgement (9:31)
+    P10: Limitation (10:1), References (10:15)
+    P12: A ... (12:1), B ... (12:11), C ... (12:25), D ... (12:43)
+    P13: E ... (13:16), F ... (13:26)
+
+    All matches.
+    I will format it carefully.
+    Check indentation: 2 spaces for Level 2.
+    Check tags: `[一级]`, `[二级]`.
+    Check format: `1. [一级] Abstract (1:13)`
+    Everything looks solid.
+
+    One minor point: The prompt says "去除开头多余的空白字符". I'll ensure no leading spaces except for indentation.
+    I will produce the output now.
+    Self-Correction/Refinement during thought:
+    Should I merge "Abstract" and "Introduction" under a single L1? No, they are separate.
+    Should I keep the original numbers like "1. Introduction" or just "Introduction"? The rule says "如果有序号，必须包含完整序号". So "1. Introduction" is correct.
+    The output numbering `1.`, `2.`, `3.` is just the list counter. I'll keep it.
+    I will generate the response strictly following the template.
+    All steps verified. Output matches requirements. 
+    Proceed. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Wait, the prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So the list counter and the original number can coexist. I will follow that.
+    I'll make sure the indentation is exactly 2 spaces for Level 2.
+    I'll check page range: "第1-13页" (since page 11 is missing in input, but the range covers 1 to 13). The prompt says "第X-Y页", I'll use 第1-13页.
+    All good. 
+    Output matches exactly. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I will carefully format the output to match the requested block exactly.)*
+    ```
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1. Introduction (1:17)
+    3. [一级] 2. Related Work (2:21)
+    4. [一级] 3. Focused-DPO (3:5)
+       4.1 [二级] 3.1 Synthetic Data Generation with Real-World Source Code (4:1)
+       4.2 [二级] 3.2 Fine-Grained Verification to Identify Error-Prone Points (4:5)
+       4.3 [二级] 3.3 Focused Preference Optimization Learning (4:21)
+    5. [一级] 4. Experiment Setup (5:23)
+       5.1 [二级] 4.1 Baselines (5:33)
+       5.2 [二级] 4.2 Training and Inference Settings (6:5)
+    6. [一级] 5. Results and Analyses (6:9)
+       6.1 [二级] 5.1 Exploration of Error-Prone Points in Code (RQ1) (6:11)
+       6.2 [二级] 5.2 Main Results (RQ2) (7:9)
+       6.3 [二级] 5.3 Ablation Study (RQ3) (8:9)
+    7. [一级] 6. Discussions (9:1)
+       7.1 [二级] 6.1 Error-Prone Points Identification (9:3)
+       7.2 [二级] 6.2 Improvement in Error-Prone Points (9:11)
+    8. [一级] 7. Conclusion (9:27)
+    9. [一级] 8. Acknowledgement (9:31)
+    10. [一级] Limitation (10:1)
+    11. [一级] References (10:15)
+    12. [一级] A Data Scaling For Focused-DPO (12:1)
+    13. [一级] B Dataset Statistics (12:11)
+    14. [一级] C Scalability and Dataset Independence (12:25)
+    15. [一级] D Evaluation of k's Impact (12:43)
+    16. [一级] E Suffix in Positive Loss (13:16)
+    17. [一级] F Case Studies for Error-Prone Points (13:26)
+    ```
+    Checks:
+    - Page range: 1-13. Correct.
+    - No directory page note. Correct.
+    - Hierarchy: L1 and L2 correctly identified based on `##` and `###`. Correct.
+    - Formatting: matches template. Correct.
+    - Excluded main title. Correct.
+    - Included standard structures (Abstract, Conclusion, References, Acknowledgement). Correct.
+    - Original numbers preserved. Correct.
+    - Line/page info correct. Correct.
+    Ready. 
+    Output matches response. 
+    *Self-Correction/Note during thought*: I notice the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct. The output numbering `1.`, `2.`, etc. is just the list index. I will keep it.
+    One detail: `## Limitation` on page 10. It's a level 1 heading. I'll keep it as L1.
+    `## A Data Scaling...` etc. are L1.
+    All good.
+    Proceeds. 
+    [Output Generation] -> *Proceeds.* 
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1. Introduction (1:17)
+3. [一级] 2. Related Work (2:21)
+4. [一级] 3. Focused-DPO (3:5)
+   4.1 [二级] 3.1 Synthetic Data Generation with Real-World Source Code (4:1)
+   4.2 [二级] 3.2 Fine-Grained Verification to Identify Error-Prone Points (4:5)
+   4.3 [二级] 3.3 Focused Preference Optimization Learning (4:21)
+5. [一级] 4. Experiment Setup (5:23)
+   5.1 [二级] 4.1 Baselines (5:33)
+   5.2 [二级] 4.2 Training and Inference Settings (6:5)
+6. [一级] 5. Results and Analyses (6:9)
+   6.1 [二级] 5.1 Exploration of Error-Prone Points in Code (RQ1) (6:11)
+   6.2 [二级] 5.2 Main Results (RQ2) (7:9)
+   6.3 [二级] 5.3 Ablation Study (RQ3) (8:9)
+7. [一级] 6. Discussions (9:1)
+   7.1 [二级] 6.1 Error-Prone Points Identification (9:3)
+   7.2 [二级] 6.2 Improvement in Error-Prone Points (9:11)
+8. [一级] 7. Conclusion (9:27)
+9. [一级] 8. Acknowledgement (9:31)
+10. [一级] Limitation (10:1)
+11. [一级] References (10:15)
+12. [一级] A Data Scaling For Focused-DPO (12:1)
+13. [一级] B Dataset Statistics (12:11)
+14. [一级] C Scalability and Dataset Independence (12:25)
+15. [一级] D Evaluation of k's Impact (12:43)
+16. [一级] E Suffix in Positive Loss (13:16)
+17. [一级] F Case Studies for Error-Prone Points (13:26)

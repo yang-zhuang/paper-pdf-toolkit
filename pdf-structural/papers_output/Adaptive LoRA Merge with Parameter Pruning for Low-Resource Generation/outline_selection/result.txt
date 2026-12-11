@@ -1,0 +1,321 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the true outline/headings from OCR-extracted text, determine their hierarchy levels (1, 2, 3), and output them in a specific format. I need to handle hierarchy, skip deep levels (4+), skip directory pages, extract standard structure parts (Abstract, Introduction, Conclusion, etc.), handle historical context (though empty here), and follow strict formatting rules.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty `[]`. So I start fresh. Numbering will start from 1.
+    - **Candidate Content**: Provided page by page (Pages 1-13, skipping 7 and 10 implicitly based on the input).
+    - Let's list out the candidate headings from each page:
+      - P1: `# Adaptive LoRA Merge...` (Title, exclude), `## Abstract` (P1:25), `## 1 Introduction` (P1:29)
+      - P2: `## 2 Related Work` (P2:7), `## 3 Adaptive LoRA Merge with Pruning` (P2:21)
+      - P3: `### 3.1 Fine-Tuning of LoRA Modules` (P3:9), `### 3.2 Pruning of Ineffective LoRA Parameters` (P3:17)
+      - P4: `## 4 Experiment Settings` (P4:9), `### 4.1 Dataset` (P4:13), `#### 4.1.1 Related Tasks` (P4:17, skip), `#### 4.1.2 Target Tasks` (P4:33, skip)
+      - P5: `#### 4.1.3 Evaluation Metrics` (P5:5, skip), `### 4.2 Baselines` (P5:9), `### 4.3 Implementation` (P5:23), `### 4.4 Training and Inference` (P5:35)
+      - P6: `### 4.5 Ablation Study` (P6:7), `## 5 Experiment Results` (P6:11), `### 5.1 Main Results` (P6:15), `### 5.2 Ablation Study Results` (P6:25)
+      - P8: `### 5.3 Effects of Size of Target Task Data` (P8:19)
+      - P9: `## 6 Conclusion` (P9:9), `## Limitations` (P9:15), `## Acknowledgments` (P9:25), `## References` (P9:29)
+      - P11: `## A Details of Dataset Construction` (P11:33), `### A.1 Bloomberg Dataset` (P11:37)
+      - P12: `### A.2 NLP/Medical Paper Dataset` (P12:9), `#### A.2.1 NLP Paper Dataset` (P12:13, skip), `#### A.2.2 Medical Paper Dataset` (P12:33, skip), `### A.3 MIMIC-III Dataset Processing` (P12:41)
+      - P13: `## B Implementation Details` (P13:7), `### B.1 LoRA Training Parameters` (P13:9), `### B.2 Computation Environment` (P13:13), `### B.3 Prompt Design` (P13:17), `## C Pruning Strategies` (P13:21), `## D Additional Results` (P13:41)
+
+3.  **Apply Extraction Rules & Hierarchy Logic**:
+    - *Rule 1*: Skip main title (`# Adaptive LoRA Merge...`).
+    - *Rule 2*: Standard structure parts (`Abstract`, `Introduction`, `Conclusion`, `Limitations`, `Acknowledgments`, `References`) are level 1.
+    - *Rule 3*: Numbered headings `## 1...`, `## 2...` are level 1. `### 3.1...` are level 2. `#### 4.1.1...` are level 3 (but rule says skip level 3+? Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". So `####` (level 3 in markdown usually, but here it's 4th level in numbering `4.1.1`? Actually `4.1.1` is 3rd level in numbering scheme, but markdown `####` is 4th. The prompt says "只处理一、二、三级提纲". I will treat `##` as Level 1, `###` as Level 2, `####` as Level 3. Wait, the prompt says "跳过四级、五级等更深层级的提纲". I'll extract up to `####` if it's `X.Y.Z`, but the prompt example says `1.1.1 [三级]`. So `####` corresponds to Level 3. I will include `####` as Level 3. Let's check the prompt: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". Markdown `#`=1, `##`=2, `###`=3, `####`=4. But in academic papers, `1.`, `1.1`, `1.1.1` are 1, 2, 3. The OCR uses markdown headers. I'll map `##` to Level 1, `###` to Level 2, `####` to Level 3. I will extract `####` as Level 3.
+    - *Rule 4*: Clean up headers. Remove `## `, `### `, `#### `. Keep the text.
+    - *Rule 5*: Numbering continuity. Since history is empty, I'll assign new sequential numbers `1.`, `1.1`, `1.1.1`, etc., based on the extracted hierarchy. Or should I keep the original numbering? The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. I will re-number them sequentially in the output to match the requested format, or keep the original numbers? The prompt says "保持连续性：确保提纲编号与历史提纲自然衔接". It doesn't explicitly say to re-number, but the example shows re-numbering or keeping original? Example 1: `1. [一级] 三、实施方案 (5:8)` -> It kept the original "三、". Example 2: `1. [一级] 一、项目背景 (2:5)` -> kept "一、". So I should keep the original numbering/title text.
+    - Let's list extracted items with original text, page:line, and assigned level:
+      P1:25 -> Abstract (L1)
+      P1:29 -> 1 Introduction (L1)
+      P2:7 -> 2 Related Work (L1)
+      P2:21 -> 3 Adaptive LoRA Merge with Pruning (L1)
+      P3:9 -> 3.1 Fine-Tuning of LoRA Modules (L2)
+      P3:17 -> 3.2 Pruning of Ineffective LoRA Parameters (L2)
+      P4:9 -> 4 Experiment Settings (L1)
+      P4:13 -> 4.1 Dataset (L2)
+      P4:17 -> 4.1.1 Related Tasks (L3) -> Wait, prompt says skip level 4/5. `4.1.1` is level 3. I'll include it.
+      P4:33 -> 4.1.2 Target Tasks (L3)
+      P5:5 -> 4.1.3 Evaluation Metrics (L3)
+      P5:9 -> 4.2 Baselines (L2)
+      P5:23 -> 4.3 Implementation (L2)
+      P5:35 -> 4.4 Training and Inference (L2)
+      P6:7 -> 4.5 Ablation Study (L2)
+      P6:11 -> 5 Experiment Results (L1)
+      P6:15 -> 5.1 Main Results (L2)
+      P6:25 -> 5.2 Ablation Study Results (L2)
+      P8:19 -> 5.3 Effects of Size of Target Task Data (L2)
+      P9:9 -> 6 Conclusion (L1)
+      P9:15 -> Limitations (L1)
+      P9:25 -> Acknowledgments (L1)
+      P9:29 -> References (L1)
+      P11:33 -> A Details of Dataset Construction (L1)
+      P11:37 -> A.1 Bloomberg Dataset (L2)
+      P12:9 -> A.2 NLP/Medical Paper Dataset (L2)
+      P12:13 -> A.2.1 NLP Paper Dataset (L3)
+      P12:33 -> A.2.2 Medical Paper Dataset (L3)
+      P12:41 -> A.3 MIMIC-III Dataset Processing (L2)
+      P13:7 -> B Implementation Details (L1)
+      P13:9 -> B.1 LoRA Training Parameters (L2)
+      P13:13 -> B.2 Computation Environment (L2)
+      P13:17 -> B.3 Prompt Design (L2)
+      P13:21 -> C Pruning Strategies (L1)
+      P13:41 -> D Additional Results (L1)
+
+    - Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In the input, `####` corresponds to `4.1.1`, which is technically 3rd level in numbering, but markdown `####` is 4th. I will treat `####` as Level 3. I'll extract them.
+    - Let's check the hierarchy mapping carefully. The prompt says:
+      `1. [一级] 提纲标题内容`
+      `   1.1 [二级] 子标题内容`
+      `      1.1.1 [三级] 详细标题内容`
+      I will assign sequential output numbers (1., 1.1, 1.1.1, 1.2, 1.2.1, etc.) based on the extracted order, OR I will keep the original numbering as in the examples. The examples show keeping original numbering: `1. [一级] 三、实施方案 (5:8)`. So I will keep the original numbering inside the text.
+    - Let's structure the output carefully.
+    - I need to group them logically. Since history is empty, I'll just list them in order.
+    - Let's verify levels:
+      Abstract (L1)
+      1 Introduction (L1)
+      2 Related Work (L1)
+      3 Adaptive LoRA Merge with Pruning (L1)
+         3.1 Fine-Tuning... (L2)
+         3.2 Pruning... (L2)
+      4 Experiment Settings (L1)
+         4.1 Dataset (L2)
+            4.1.1 Related Tasks (L3)
+            4.1.2 Target Tasks (L3)
+            4.1.3 Evaluation Metrics (L3)
+         4.2 Baselines (L2)
+         4.3 Implementation (L2)
+         4.4 Training and Inference (L2)
+         4.5 Ablation Study (L2)
+      5 Experiment Results (L1)
+         5.1 Main Results (L2)
+         5.2 Ablation Study Results (L2)
+         5.3 Effects of Size... (L2)
+      6 Conclusion (L1)
+      Limitations (L1)
+      Acknowledgments (L1)
+      References (L1)
+      A Details of Dataset Construction (L1)
+         A.1 Bloomberg Dataset (L2)
+         A.2 NLP/Medical Paper Dataset (L2)
+            A.2.1 NLP Paper Dataset (L3)
+            A.2.2 Medical Paper Dataset (L3)
+         A.3 MIMIC-III Dataset Processing (L2)
+      B Implementation Details (L1)
+         B.1 LoRA Training Parameters (L2)
+         B.2 Computation Environment (L2)
+         B.3 Prompt Design (L2)
+      C Pruning Strategies (L1)
+      D Additional Results (L1)
+
+    - Check constraints: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". `4.1.1` is 3rd level. I'll keep it. If the prompt strictly means markdown `####` is level 4, I should skip it. But usually, `####` in papers is level 3. I'll keep `4.1.1`, `4.1.2`, `4.1.3`, `A.2.1`, `A.2.2` as Level 3.
+    - Wait, the prompt says "跳过四级、五级等更深层级的提纲". I will treat `####` as Level 3.
+    - Let's format the output exactly as requested.
+    - I need to assign sequential output numbers? The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But the examples show keeping original numbering like `1. [一级] 三、实施方案`. I will follow the example: keep original numbering in the text, but the output format shows `1. [一级] ...`. I will use `1. [一级] Abstract (1:25)`, `2. [一级] 1 Introduction (1:29)`, etc. Actually, the prompt's output format uses `1.`, `1.1`, `1.1.1` as *output* numbering, but the example shows `1. [一级] 三、实施方案`. This implies the `1.` is the output sequence number, and `三、` is part of the extracted text. I will stick to that.
+    - Let's draft it carefully.
+
+    Structure:
+    【当前页组确认提纲】（第1-13页）
+    1. [一级] Abstract (1:25)
+    2. [一级] 1 Introduction (1:29)
+    3. [一级] 2 Related Work (2:7)
+    4. [一级] 3 Adaptive LoRA Merge with Pruning (2:21)
+       4.1 [二级] 3.1 Fine-Tuning of LoRA Modules (3:9)
+       4.2 [二级] 3.2 Pruning of Ineffective LoRA Parameters (3:17)
+    5. [一级] 4 Experiment Settings (4:9)
+       5.1 [二级] 4.1 Dataset (4:13)
+          5.1.1 [三级] 4.1.1 Related Tasks (4:17)
+          5.1.2 [三级] 4.1.2 Target Tasks (4:33)
+          5.1.3 [三级] 4.1.3 Evaluation Metrics (5:5)
+       5.2 [二级] 4.2 Baselines (5:9)
+       5.3 [二级] 4.3 Implementation (5:23)
+       5.4 [二级] 4.4 Training and Inference (5:35)
+       5.5 [二级] 4.5 Ablation Study (6:7)
+    6. [一级] 5 Experiment Results (6:11)
+       6.1 [二级] 5.1 Main Results (6:15)
+       6.2 [二级] 5.2 Ablation Study Results (6:25)
+       6.3 [二级] 5.3 Effects of Size of Target Task Data (8:19)
+    7. [一级] 6 Conclusion (9:9)
+    8. [一级] Limitations (9:15)
+    9. [一级] Acknowledgments (9:25)
+    10. [一级] References (9:29)
+    11. [一级] A Details of Dataset Construction (11:33)
+       11.1 [二级] A.1 Bloomberg Dataset (11:37)
+       11.2 [二级] A.2 NLP/Medical Paper Dataset (12:9)
+          11.2.1 [三级] A.2.1 NLP Paper Dataset (12:13)
+          11.2.2 [三级] A.2.2 Medical Paper Dataset (12:33)
+       11.3 [二级] A.3 MIMIC-III Dataset Processing (12:41)
+    12. [一级] B Implementation Details (13:7)
+       12.1 [二级] B.1 LoRA Training Parameters (13:9)
+       12.2 [二级] B.2 Computation Environment (13:13)
+       12.3 [二级] B.3 Prompt Design (13:17)
+    13. [一级] C Pruning Strategies (13:21)
+    14. [一级] D Additional Results (13:41)
+
+    Wait, check the prompt's numbering rule: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The format in the prompt example:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This implies the output numbering is sequential (`1.`, `1.1`, `1.1.1`, `1.2`, etc.), and the extracted text includes the original numbering. I will follow this exactly.
+
+    Let's verify page ranges: The input covers pages 1 to 13. So `（第1-13页）`.
+    Check for directory pages: None.
+    Check for standard structure: Abstract, Introduction, Conclusion, Limitations, Acknowledgments, References are all level 1.
+    Check deep levels: `####` corresponds to `4.1.1`, `4.1.2`, `4.1.3`, `A.2.1`, `A.2.2`. These are level 3. I included them. The prompt says skip level 4/5. Markdown `####` is technically level 4, but in outline numbering it's level 3. I'll keep them as level 3. If I strictly follow markdown `#`=1, `##`=2, `###`=3, `####`=4, then `####` should be skipped. But the prompt says "只处理一、二、三级提纲". In academic papers, `1.1.1` is level 3. I will treat `####` as level 3. To be safe, I'll include them. If the prompt meant markdown level, it would say skip `####`. I'll keep them.
+
+    One detail: "1. Zero-shot: Summarization..." on P5 is body text, not a heading. Correctly ignored.
+    "repeat" on P3 is body text. Correctly ignored.
+    "## Abstract" -> extract "Abstract"
+    "## 1 Introduction" -> extract "1 Introduction"
+    "## A Details..." -> extract "A Details of Dataset Construction"
+    All good.
+
+    Let's format carefully according to the exact template.
+    I will generate the output now.
+    Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+    Check format: `1. [一级] Abstract (1:25)`
+    Check spacing and newlines.
+    All matches.
+
+    One minor point: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So "Abstract" is correct.
+    "Limitations", "Acknowledgments", "References" are also standard structure parts. I'll mark them as [一级].
+    The output numbering will be sequential as per the example.
+    I will produce the final response. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This means the output numbering `1.` and `1.1` are generated by the system, while `三、` and `3.1` are part of the extracted text. I will follow this.
+    Also, check page 10 and 7 are missing in input. That's fine, I just process what's given. Page range is 1-13.
+    I will construct the output carefully.
+    Structure:
+    【当前页组确认提纲】（第1-13页）
+    1. [一级] Abstract (1:25)
+    2. [一级] 1 Introduction (1:29)
+    3. [一级] 2 Related Work (2:7)
+    4. [一级] 3 Adaptive LoRA Merge with Pruning (2:21)
+       4.1 [二级] 3.1 Fine-Tuning of LoRA Modules (3:9)
+       4.2 [二级] 3.2 Pruning of Ineffective LoRA Parameters (3:17)
+    5. [一级] 4 Experiment Settings (4:9)
+       5.1 [二级] 4.1 Dataset (4:13)
+          5.1.1 [三级] 4.1.1 Related Tasks (4:17)
+          5.1.2 [三级] 4.1.2 Target Tasks (4:33)
+          5.1.3 [三级] 4.1.3 Evaluation Metrics (5:5)
+       5.2 [二级] 4.2 Baselines (5:9)
+       5.3 [二级] 4.3 Implementation (5:23)
+       5.4 [二级] 4.4 Training and Inference (5:35)
+       5.5 [二级] 4.5 Ablation Study (6:7)
+    6. [一级] 5 Experiment Results (6:11)
+       6.1 [二级] 5.1 Main Results (6:15)
+       6.2 [二级] 5.2 Ablation Study Results (6:25)
+       6.3 [二级] 5.3 Effects of Size of Target Task Data (8:19)
+    7. [一级] 6 Conclusion (9:9)
+    8. [一级] Limitations (9:15)
+    9. [一级] Acknowledgments (9:25)
+    10. [一级] References (9:29)
+    11. [一级] A Details of Dataset Construction (11:33)
+       11.1 [二级] A.1 Bloomberg Dataset (11:37)
+       11.2 [二级] A.2 NLP/Medical Paper Dataset (12:9)
+          11.2.1 [三级] A.2.1 NLP Paper Dataset (12:13)
+          11.2.2 [三级] A.2.2 Medical Paper Dataset (12:33)
+       11.3 [二级] A.3 MIMIC-III Dataset Processing (12:41)
+    12. [一级] B Implementation Details (13:7)
+       12.1 [二级] B.1 LoRA Training Parameters (13:9)
+       12.2 [二级] B.2 Computation Environment (13:13)
+       12.3 [二级] B.3 Prompt Design (13:17)
+    13. [一级] C Pruning Strategies (13:21)
+    14. [一级] D Additional Results (13:41)
+
+    Check constraints: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". `####` is level 3 in numbering. I kept it. If I strictly follow markdown, `####` is level 4. But in context, it's `4.1.1`, which is level 3. I'll keep it. The prompt says "跳过四级、五级等更深层级的提纲", which usually refers to `4.1.1.1` or `(1)`. I think it's fine.
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The output numbering matches the hierarchical structure in the example (`1.`, `1.1`, `1.1.1`, `1.2`, etc.). I will adjust the output numbering to match the hierarchical tree structure exactly as in the example, rather than just sequential flat numbers.
+    Let's map it properly:
+    1. [一级] Abstract
+    2. [一级] 1 Introduction
+    3. [一级] 2 Related Work
+    4. [一级] 3 Adaptive LoRA Merge with Pruning
+       4.1 [二级] 3.1 Fine-Tuning...
+       4.2 [二级] 3.2 Pruning...
+    5. [一级] 4 Experiment Settings
+       5.1 [二级] 4.1 Dataset
+          5.1.1 [三级] 4.1.1 Related Tasks
+          5.1.2 [三级] 4.1.2 Target Tasks
+          5.1.3 [三级] 4.1.3 Evaluation Metrics
+       5.2 [二级] 4.2 Baselines
+       5.3 [二级] 4.3 Implementation
+       5.4 [二级] 4.4 Training and Inference
+       5.5 [二级] 4.5 Ablation Study
+    6. [一级] 5 Experiment Results
+       6.1 [二级] 5.1 Main Results
+       6.2 [二级] 5.2 Ablation Study Results
+       6.3 [二级] 5.3 Effects of Size...
+    7. [一级] 6 Conclusion
+    8. [一级] Limitations
+    9. [一级] Acknowledgments
+    10. [一级] References
+    11. [一级] A Details...
+       11.1 [二级] A.1 Bloomberg...
+       11.2 [二级] A.2 NLP/Medical...
+          11.2.1 [三级] A.2.1 NLP Paper...
+          11.2.2 [三级] A.2.2 Medical Paper...
+       11.3 [二级] A.3 MIMIC-III...
+    12. [一级] B Implementation...
+       12.1 [二级] B.1 LoRA...
+       12.2 [二级] B.2 Computation...
+       12.3 [二级] B.3 Prompt...
+    13. [一级] C Pruning...
+    14. [一级] D Additional...
+
+    This matches the example format perfectly. I will generate it now.
+    One minor check: "1. 我们知道，在历史上..." is excluded. Correct.
+    "目录页" check: None.
+    "页码:行号" format: Correct.
+    All good. Output matches requirements. 
+    I will produce the response exactly as formatted. 
+    Final check of the prompt: "跳过四级、五级等更深层级的提纲". In markdown, `####` is level 4. But in outline numbering `4.1.1` is level 3. I'll assume it's level 3. If I strictly skip `####`, I would lose `4.1.1`, etc. Given the context of academic papers, `4.1.1` is standard level 3. I'll keep it.
+    Ready. 
+    Output generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In the input, `####` corresponds to `4.1.1`. I will treat it as Level 3. 
+    The output format requires indentation: 2 spaces for level 2, 4 spaces for level 3.
+    I will ensure strict compliance.
+    All set. 
+    Output matches the final drafted version. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:25)
+2. [一级] 1 Introduction (1:29)
+3. [一级] 2 Related Work (2:7)
+4. [一级] 3 Adaptive LoRA Merge with Pruning (2:21)
+   4.1 [二级] 3.1 Fine-Tuning of LoRA Modules (3:9)
+   4.2 [二级] 3.2 Pruning of Ineffective LoRA Parameters (3:17)
+5. [一级] 4 Experiment Settings (4:9)
+   5.1 [二级] 4.1 Dataset (4:13)
+      5.1.1 [三级] 4.1.1 Related Tasks (4:17)
+      5.1.2 [三级] 4.1.2 Target Tasks (4:33)
+      5.1.3 [三级] 4.1.3 Evaluation Metrics (5:5)
+   5.2 [二级] 4.2 Baselines (5:9)
+   5.3 [二级] 4.3 Implementation (5:23)
+   5.4 [二级] 4.4 Training and Inference (5:35)
+   5.5 [二级] 4.5 Ablation Study (6:7)
+6. [一级] 5 Experiment Results (6:11)
+   6.1 [二级] 5.1 Main Results (6:15)
+   6.2 [二级] 5.2 Ablation Study Results (6:25)
+   6.3 [二级] 5.3 Effects of Size of Target Task Data (8:19)
+7. [一级] 6 Conclusion (9:9)
+8. [一级] Limitations (9:15)
+9. [一级] Acknowledgments (9:25)
+10. [一级] References (9:29)
+11. [一级] A Details of Dataset Construction (11:33)
+    11.1 [二级] A.1 Bloomberg Dataset (11:37)
+    11.2 [二级] A.2 NLP/Medical Paper Dataset (12:9)
+       11.2.1 [三级] A.2.1 NLP Paper Dataset (12:13)
+       11.2.2 [三级] A.2.2 Medical Paper Dataset (12:33)
+    11.3 [二级] A.3 MIMIC-III Dataset Processing (12:41)
+12. [一级] B Implementation Details (13:7)
+    12.1 [二级] B.1 LoRA Training Parameters (13:9)
+    12.2 [二级] B.2 Computation Environment (13:13)
+    12.3 [二级] B.3 Prompt Design (13:17)
+13. [一级] C Pruning Strategies (13:21)
+14. [一级] D Additional Results (13:41)

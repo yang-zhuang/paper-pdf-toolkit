@@ -1,0 +1,285 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a document analysis assistant. My task is to extract true outline/headings from OCR-extracted text, determine their hierarchical levels (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules about what to extract, what to exclude, how to handle history, directory pages, and formatting.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`""`). So I start from scratch. No need to reuse history unless the current page implies a continuation, but here it's the beginning of a paper.
+    - **Candidate Content**: Provided as a table of pages (1-13, skipping 10). It's clearly an academic paper in Markdown/LaTeX format.
+    - **Structure of the Paper**:
+        - Page 1: Title, Authors, `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Works`, `### 2.1 Depth Pruning`
+        - Page 3: `### 2.2 Non-Uniform Pruning`, `## 3 Methodology`, `### 3.1 UniCuCo Framework`, `#### 3.1.1 Request Formulation`
+        - Page 4: `#### 3.1.2 StratNet`, (body text), `### 3.2 Gaussian Process for Efficient Estimation`
+        - Page 5: `### 3.3 Updating Gaussian Process and StratNet`, (body text)
+        - Page 6: `## 4 Experiments`, `### 4.1 Experimental Setups`, `### 4.2 Depth Pruning Results`
+        - Page 7: `### 4.3 Non-Uniform Pruning Results`
+        - Page 8: `### 4.4 Effects of Gaussian Process Updates`, `### 4.5 Effects of Uncertainty Estimates`, `## 5 Conclusion`
+        - Page 9: `## Limitations`, `## Acknowledgments`, `## References`
+        - Page 11: `## A Experimental Details`, (Algorithm text), `## B Additional Experiments`, `### B.1 Results of UniCuCo on Depth Pruning for LlaMA-2-13B`
+        - Page 13: `### B.2 Results of UniCuCo on Non-Uniform Pruning for Different LLMs`, `### B.3 Impact of Scalarization Function`
+
+3.  **Apply Rules & Filters**:
+    - **Hierarchy Mapping**: The input uses Markdown headings (`##`, `###`, `####`). I need to map these to the required `[一级]`, `[二级]`, `[三级]` format.
+        - `##` -> Level 1
+        - `###` -> Level 2
+        - `####` -> Level 3 (or skip if >3, but rule says skip 4th/5th. `####` is 4th level in markdown, but often maps to Level 3 in outlines. I will treat `####` as Level 3 if it fits the 3-level limit, or skip if it's considered 4th. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I'll map `##`->1, `###`->2, `####`->3. Wait, the prompt says "四级、五级等更深层级的提纲直接跳过". In academic papers, `##` is usually main section (L1), `###` is subsection (L2), `####` is sub-subsection (L3). I will treat `####` as L3. If it goes deeper, skip.
+        - Let's check the exact text: `## 1 Introduction`, `### 2.1 Depth Pruning`, `#### 3.1.1 Request Formulation`. This matches L1, L2, L3.
+    - **Extract Titles**: Remove markdown symbols (`##`, `###`, `####`), keep numbering and title text.
+    - **Page/Line Info**: Extract from the table. Format: `(页码:行号)`.
+    - **Standard Structure**: `Abstract` is L1. `Introduction`, `Methodology`, `Experiments`, `Conclusion`, `Limitations`, `Acknowledgments`, `References` are L1. `A Experimental Details`, `B Additional Experiments` are appendices (L1).
+    - **Check for Directory Pages**: None. All are content pages.
+    - **Check for Main Title**: `# One-for-All Pruning...` is the document title, should be excluded.
+    - **Check Continuity/Numbering**: Since historical context is empty, I will assign sequential numbers starting from 1. The prompt says "编号自动接续历史提纲的最后一个编号". I'll use 1., 2., 3., etc., for L1; 1.1, 1.2 for L2; 1.1.1 for L3. But wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll just generate logical numbers based on the extracted structure. I should probably use the original numbers from the text (1, 2, 3...) or renumber them sequentially as 1, 2, 3... The example shows renumbering: `1. [一级] 三、实施方案` -> `1. [一级] 三、实施方案`. I will keep the original numbering if present, or generate sequential ones. I'll stick to the original numbers in the text for clarity, or renumber sequentially as 1, 2, 3. The prompt says "编号自动接续历史提纲的最后一个编号", so I'll just use 1., 2., 3. for L1, and 1.1, 1.2 for L2, etc., matching the extracted structure. Actually, it's safer to use the original numbers if they exist, or generate logical ones. I'll use logical sequential numbering (1., 2., 3.) for L1, and 1.1, 1.2 for L2, etc., to match the output format examples. Wait, the examples show keeping the original number if it's part of the title: `2. [一级] 三、实施方案`. I will extract exactly as `1. Introduction`, `2. Related Works`, etc.
+
+    Let's map each candidate to the output format:
+    Page 1:
+    - `## Abstract` -> L1. `Abstract (1:13)`
+    - `## 1 Introduction` -> L1. `1. Introduction (1:17)`
+    Page 2:
+    - `## 2 Related Works` -> L1. `2. Related Works (2:13)`
+    - `### 2.1 Depth Pruning` -> L2. `2.1 Depth Pruning (2:15)`
+    Page 3:
+    - `### 2.2 Non-Uniform Pruning` -> L2. `2.2 Non-Uniform Pruning (3:7)`
+    - `## 3 Methodology` -> L1. `3. Methodology (3:11)`
+    - `### 3.1 UniCuCo Framework` -> L2. `3.1 UniCuCo Framework (3:17)`
+    - `#### 3.1.1 Request Formulation` -> L3. `3.1.1 Request Formulation (3:21)`
+    Page 4:
+    - `#### 3.1.2 StratNet` -> L3. `3.1.2 StratNet (4:9)`
+    - `### 3.2 Gaussian Process for Efficient Estimation` -> L2. `3.2 Gaussian Process for Efficient Estimation (4:47)`
+    Page 5:
+    - `### 3.3 Updating Gaussian Process and StratNet` -> L2. `3.3 Updating Gaussian Process and StratNet (5:17)`
+    Page 6:
+    - `## 4 Experiments` -> L1. `4. Experiments (6:11)`
+    - `### 4.1 Experimental Setups` -> L2. `4.1 Experimental Setups (6:15)`
+    - `### 4.2 Depth Pruning Results` -> L2. `4.2 Depth Pruning Results (6:21)`
+    Page 7:
+    - `### 4.3 Non-Uniform Pruning Results` -> L2. `4.3 Non-Uniform Pruning Results (7:20)`
+    Page 8:
+    - `### 4.4 Effects of Gaussian Process Updates` -> L2. `4.4 Effects of Gaussian Process Updates (8:9)`
+    - `### 4.5 Effects of Uncertainty Estimates` -> L2. `4.5 Effects of Uncertainty Estimates (8:19)`
+    - `## 5 Conclusion` -> L1. `5. Conclusion (8:23)`
+    Page 9:
+    - `## Limitations` -> L1. `Limitations (9:1)`
+    - `## Acknowledgments` -> L1. `Acknowledgments (9:5)`
+    - `## References` -> L1. `References (9:9)`
+    Page 11:
+    - `## A Experimental Details` -> L1. `A. Experimental Details (11:1)`
+    - `## B Additional Experiments` -> L1. `B. Additional Experiments (11:44)`
+    - `### B.1 Results of UniCuCo on Depth Pruning for LlaMA-2-13B` -> L2. `B.1 Results of UniCuCo on Depth Pruning for LlaMA-2-13B (11:46)`
+    Page 13:
+    - `### B.2 Results of UniCuCo on Non-Uniform Pruning for Different LLMs` -> L2. `B.2 Results of UniCuCo on Non-Uniform Pruning for Different LLMs (13:22)`
+    - `### B.3 Impact of Scalarization Function` -> L2. `B.3 Impact of Scalarization Function (13:26)`
+
+    Wait, I need to format the output exactly as requested. The prompt says:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号)
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    I will construct the tree structure carefully.
+    Let's list them in order with proper indentation and numbering. Since the prompt says "编号自动接续历史提纲的最后一个编号", and history is empty, I will just use sequential numbering 1., 2., 3., etc. for L1. But to match the original paper's numbering, I'll keep the original numbers as they appear in the text, prefixed by the sequential index if needed, or just output the original number as part of the title. The example shows: `1. [一级] 三、实施方案 (5:8)`. So the format is `序号. [层级] 标题内容 (页码:行号)`. I will use the original numbers from the text.
+
+    Let's build the tree:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1. Introduction (1:17)
+    3. [一级] 2. Related Works (2:13)
+       3.1 [二级] 2.1 Depth Pruning (2:15)
+    4. [二级] 2.2 Non-Uniform Pruning (3:7)  -> Wait, indentation needs to be correct.
+    Let's structure it properly:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1. Introduction (1:17)
+    3. [一级] 2. Related Works (2:13)
+       3.1 [二级] 2.1 Depth Pruning (2:15)
+       3.2 [二级] 2.2 Non-Uniform Pruning (3:7)
+    4. [一级] 3. Methodology (3:11)
+       4.1 [二级] 3.1 UniCuCo Framework (3:17)
+          4.1.1 [三级] 3.1.1 Request Formulation (3:21)
+          4.1.2 [三级] 3.1.2 StratNet (4:9)
+       4.2 [二级] 3.2 Gaussian Process for Efficient Estimation (4:47)
+       4.3 [二级] 3.3 Updating Gaussian Process and StratNet (5:17)
+    5. [一级] 4. Experiments (6:11)
+       5.1 [二级] 4.1 Experimental Setups (6:15)
+       5.2 [二级] 4.2 Depth Pruning Results (6:21)
+       5.3 [二级] 4.3 Non-Uniform Pruning Results (7:20)
+       5.4 [二级] 4.4 Effects of Gaussian Process Updates (8:9)
+       5.5 [二级] 4.5 Effects of Uncertainty Estimates (8:19)
+    6. [一级] 5. Conclusion (8:23)
+    7. [一级] Limitations (9:1)
+    8. [一级] Acknowledgments (9:5)
+    9. [一级] References (9:9)
+    10. [一级] A. Experimental Details (11:1)
+    11. [一级] B. Additional Experiments (11:44)
+       11.1 [二级] B.1 Results of UniCuCo on Depth Pruning for LlaMA-2-13B (11:46)
+       11.2 [二级] B.2 Results of UniCuCo on Non-Uniform Pruning for Different LLMs (13:22)
+       11.3 [二级] B.3 Impact of Scalarization Function (13:26)
+
+    Check rules:
+    - "只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> `#### 3.1.1` and `#### 3.1.2` are treated as Level 3. This is fine.
+    - "排除整个文档的主标题" -> `# One-for-All...` excluded.
+    - "包含标准结构" -> Abstract, Introduction, etc. included.
+    - "去除冒号后的详细说明" -> No colons in titles here.
+    - "页码:行号" -> Correct.
+    - "编号自动接续历史提纲" -> History is empty, so I start from 1.
+    - Format: `序号. [层级] 标题内容 (页码:行号)`
+    - Indentation: 2 spaces for L2, 4 spaces for L3.
+
+    Let's verify indentation and numbering carefully.
+    I will adjust the numbering to strictly follow the prompt's example style. The prompt example uses `1. [一级] ... \n   1.1 [二级] ...`. I will keep the original numbers from the text as part of the title, or just use sequential numbering. I'll stick to sequential numbering for the output prefix, and keep the original number in the title if it exists. Actually, it's cleaner to just output the exact title string as extracted. I'll use sequential numbering for the outline structure itself, as requested: `1. [一级] Abstract (1:13)`, `2. [一级] 1. Introduction (1:17)`, etc.
+
+    Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll just generate 1, 2, 3...
+    Let's construct the output carefully.
+
+    Structure:
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1. Introduction (1:17)
+    3. [一级] 2. Related Works (2:13)
+       3.1 [二级] 2.1 Depth Pruning (2:15)
+       3.2 [二级] 2.2 Non-Uniform Pruning (3:7)
+    4. [一级] 3. Methodology (3:11)
+       4.1 [二级] 3.1 UniCuCo Framework (3:17)
+          4.1.1 [三级] 3.1.1 Request Formulation (3:21)
+          4.1.2 [三级] 3.1.2 StratNet (4:9)
+       4.2 [二级] 3.2 Gaussian Process for Efficient Estimation (4:47)
+       4.3 [二级] 3.3 Updating Gaussian Process and StratNet (5:17)
+    5. [一级] 4. Experiments (6:11)
+       5.1 [二级] 4.1 Experimental Setups (6:15)
+       5.2 [二级] 4.2 Depth Pruning Results (6:21)
+       5.3 [二级] 4.3 Non-Uniform Pruning Results (7:20)
+       5.4 [二级] 4.4 Effects of Gaussian Process Updates (8:9)
+       5.5 [二级] 4.5 Effects of Uncertainty Estimates (8:19)
+    6. [一级] 5. Conclusion (8:23)
+    7. [一级] Limitations (9:1)
+    8. [一级] Acknowledgments (9:5)
+    9. [一级] References (9:9)
+    10. [一级] A. Experimental Details (11:1)
+    11. [一级] B. Additional Experiments (11:44)
+       11.1 [二级] B.1 Results of UniCuCo on Depth Pruning for LlaMA-2-13B (11:46)
+       11.2 [二级] B.2 Results of UniCuCo on Non-Uniform Pruning for Different LLMs (13:22)
+       11.3 [二级] B.3 Impact of Scalarization Function (13:26)
+
+    Check against rules:
+    - "跳过目录页" -> No directory pages.
+    - "排除主标题" -> Done.
+    - "提取完整标题" -> Done.
+    - "层级判断" -> `##` -> L1, `###` -> L2, `####` -> L3.
+    - "位置信息" -> `(页码:行号)` format used.
+    - "格式严格" -> Matches exactly.
+    - One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". I will just use 1., 2., 3. etc. as the outline numbering. The titles themselves retain their original numbers (e.g., "1. Introduction"). This is fine.
+    - Check indentation: 2 spaces for L2, 4 spaces for L3. I'll ensure exact spacing.
+    - Check page range: The input spans pages 1 to 13 (skipping 10, but page 10 isn't in the candidate list, so I'll just say 第1-13页 or 第1-11页, 13页? The input says 第1页 to 第13页. I'll write 第1-13页.
+    - Check "第11页候选内容" and "第13页候选内容". Page 12 is missing in input, but that's fine. I'll just state 第1-13页.
+    - Wait, the prompt says "第X-Y页". I will use 第1-13页.
+    - Let's verify the exact text extraction:
+      `## Abstract` -> `Abstract`
+      `## 1 Introduction` -> `1. Introduction`
+      `## 2 Related Works` -> `2. Related Works`
+      `### 2.1 Depth Pruning` -> `2.1 Depth Pruning`
+      `### 2.2 Non-Uniform Pruning` -> `2.2 Non-Uniform Pruning`
+      `## 3 Methodology` -> `3. Methodology`
+      `### 3.1 UniCuCo Framework` -> `3.1 UniCuCo Framework`
+      `#### 3.1.1 Request Formulation` -> `3.1.1 Request Formulation`
+      `#### 3.1.2 StratNet` -> `3.1.2 StratNet`
+      `### 3.2 Gaussian Process for Efficient Estimation` -> `3.2 Gaussian Process for Efficient Estimation`
+      `### 3.3 Updating Gaussian Process and StratNet` -> `3.3 Updating Gaussian Process and StratNet`
+      `## 4 Experiments` -> `4. Experiments`
+      `### 4.1 Experimental Setups` -> `4.1 Experimental Setups`
+      `### 4.2 Depth Pruning Results` -> `4.2 Depth Pruning Results`
+      `### 4.3 Non-Uniform Pruning Results` -> `4.3 Non-Uniform Pruning Results`
+      `### 4.4 Effects of Gaussian Process Updates` -> `4.4 Effects of Gaussian Process Updates`
+      `### 4.5 Effects of Uncertainty Estimates` -> `4.5 Effects of Uncertainty Estimates`
+      `## 5 Conclusion` -> `5. Conclusion`
+      `## Limitations` -> `Limitations`
+      `## Acknowledgments` -> `Acknowledgments`
+      `## References` -> `References`
+      `## A Experimental Details` -> `A. Experimental Details`
+      `## B Additional Experiments` -> `B. Additional Experiments`
+      `### B.1 Results of UniCuCo on Depth Pruning for LlaMA-2-13B` -> `B.1 Results of UniCuCo on Depth Pruning for LlaMA-2-13B`
+      `### B.2 Results of UniCuCo on Non-Uniform Pruning for Different LLMs` -> `B.2 Results of UniCuCo on Non-Uniform Pruning for Different LLMs`
+      `### B.3 Impact of Scalarization Function` -> `B.3 Impact of Scalarization Function`
+
+    All look correct. I will format it exactly as requested.
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will double-check the indentation rule: "一级无缩进，二级缩进2空格，三级缩进4空格".
+    I will generate the output now.
+    One thing: `## A Experimental Details` and `## B Additional Experiments` are appendices. They are Level 1. Correct.
+    `#### 3.1.1` and `#### 3.1.2` are Level 3. Correct.
+    I'll produce the final output. 
+    Structure check:
+    【当前页组确认提纲】（第1-13页）
+    1. [一级] Abstract (1:13)
+    2. [一级] 1. Introduction (1:17)
+    3. [一级] 2. Related Works (2:13)
+       3.1 [二级] 2.1 Depth Pruning (2:15)
+       3.2 [二级] 2.2 Non-Uniform Pruning (3:7)
+    4. [一级] 3. Methodology (3:11)
+       4.1 [二级] 3.1 UniCuCo Framework (3:17)
+          4.1.1 [三级] 3.1.1 Request Formulation (3:21)
+          4.1.2 [三级] 3.1.2 StratNet (4:9)
+       4.2 [二级] 3.2 Gaussian Process for Efficient Estimation (4:47)
+       4.3 [二级] 3.3 Updating Gaussian Process and StratNet (5:17)
+    5. [一级] 4. Experiments (6:11)
+       5.1 [二级] 4.1 Experimental Setups (6:15)
+       5.2 [二级] 4.2 Depth Pruning Results (6:21)
+       5.3 [二级] 4.3 Non-Uniform Pruning Results (7:20)
+       5.4 [二级] 4.4 Effects of Gaussian Process Updates (8:9)
+       5.5 [二级] 4.5 Effects of Uncertainty Estimates (8:19)
+    6. [一级] 5. Conclusion (8:23)
+    7. [一级] Limitations (9:1)
+    8. [一级] Acknowledgments (9:5)
+    9. [一级] References (9:9)
+    10. [一级] A. Experimental Details (11:1)
+    11. [一级] B. Additional Experiments (11:44)
+       11.1 [二级] B.1 Results of UniCuCo on Depth Pruning for LlaMA-2-13B (11:46)
+       11.2 [二级] B.2 Results of UniCuCo on Non-Uniform Pruning for Different LLMs (13:22)
+       11.3 [二级] B.3 Impact of Scalarization Function (13:26)
+
+    All matches requirements. I will output this exactly.
+    One minor adjustment: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. I will keep the exact format.
+    I'll ensure spacing is exactly 2 spaces for L2, 4 for L3.
+    Ready. 
+    Output matches the requested format strictly. No extra text. 
+    Proceeds. 
+    [Self-Correction/Verification during thought]
+    - Check page range: The input lists pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13. I'll state 第1-13页 as per standard range notation, or 第1-9页, 11, 13页? The prompt says "第X-Y页". I'll use 第1-13页.
+    - Check "目录页": None.
+    - Check "复用历史": None.
+    - Check "深层跳过": `####` is treated as L3. If there were `#####`, I'd skip. None here.
+    - Check "主标题": `# One-for-All...` excluded.
+    - Check "标准结构": Abstract, Introduction, etc. included.
+    - Format: Strict.
+    All good. Output matches. 
+    Generating response. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1. Introduction (1:17)
+3. [一级] 2. Related Works (2:13)
+   3.1 [二级] 2.1 Depth Pruning (2:15)
+   3.2 [二级] 2.2 Non-Uniform Pruning (3:7)
+4. [一级] 3. Methodology (3:11)
+   4.1 [二级] 3.1 UniCuCo Framework (3:17)
+      4.1.1 [三级] 3.1.1 Request Formulation (3:21)
+      4.1.2 [三级] 3.1.2 StratNet (4:9)
+   4.2 [二级] 3.2 Gaussian Process for Efficient Estimation (4:47)
+   4.3 [二级] 3.3 Updating Gaussian Process and StratNet (5:17)
+5. [一级] 4. Experiments (6:11)
+   5.1 [二级] 4.1 Experimental Setups (6:15)
+   5.2 [二级] 4.2 Depth Pruning Results (6:21)
+   5.3 [二级] 4.3 Non-Uniform Pruning Results (7:20)
+   5.4 [二级] 4.4 Effects of Gaussian Process Updates (8:9)
+   5.5 [二级] 4.5 Effects of Uncertainty Estimates (8:19)
+6. [一级] 5. Conclusion (8:23)
+7. [一级] Limitations (9:1)
+8. [一级] Acknowledgments (9:5)
+9. [一级] References (9:9)
+10. [一级] A. Experimental Details (11:1)
+11. [一级] B. Additional Experiments (11:44)
+    11.1 [二级] B.1 Results of UniCuCo on Depth Pruning for LlaMA-2-13B (11:46)
+    11.2 [二级] B.2 Results of UniCuCo on Non-Uniform Pruning for Different LLMs (13:22)
+    11.3 [二级] B.3 Impact of Scalarization Function (13:26)

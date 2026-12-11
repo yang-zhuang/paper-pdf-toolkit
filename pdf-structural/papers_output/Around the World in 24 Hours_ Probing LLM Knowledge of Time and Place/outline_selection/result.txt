@@ -1,0 +1,374 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text, determine its hierarchy (Level 1, 2, 3), and output it in a specific format. I need to follow strict rules about what constitutes an outline, how to handle hierarchy, page numbers, line numbers, skipping deep levels, excluding main titles, including standard sections (Abstract, References, etc.), and handling directory pages.
+
+2.  **Analyze Input Data**:
+    - **History**: Empty (`《历史上下文提纲（已确认的）》` is empty).
+    - **Candidates**: 12 pages of candidates (Pages 1-10, 12-19). Note: Page 11 is missing, but that's fine.
+    - **Content Structure**: It's an academic paper titled "Around the World in 24 Hours Probing LLM Knowledge of Time and Place".
+    - **Key Elements to Extract**:
+        - `## Abstract` (Page 1, Line 11) -> Level 1 (Standard section)
+        - `## 1 Introduction` (Page 1, Line 15) -> Level 1
+        - `## 2 Related Work` (Page 2, Line 11) -> Level 1
+        - `## 3 GEOTEMP` (Page 2, Line 21) -> Level 1
+            - `### 3.1 Dataset Creation` (Page 3, Line 9) -> Level 2
+        - `### 3.2 Dataset Analysis` (Page 4, Line 15) -> Level 2
+        - `## 4 Overall Experimental Setup` (Page 4, Line 19) -> Level 1
+            - `### 4.1 Models and Inference` (Page 4, Line 21) -> Level 2
+            - `### 4.2 Evaluation Protocol: Regex` (Page 4, Line 27) -> Level 2
+        - `## 5 How Well Do LLMs Reason About Time, Place, and their Combination?` (Page 5, Line 9) -> Level 1
+            - `### 5.1 Overall Results` (Page 5, Line 13) -> Level 2
+            - `### 5.2 Model Scaling` (Page 5, Line 19) -> Level 2
+            - `### 5.3 Instruction Types` (Page 5, Line 23) -> Level 2
+            - `### 5.4 Robustness` (Page 6, Line 3) -> Level 2
+        - `## 6 What Factors Influence Model Performance?` (Page 6, Line 7) -> Level 1
+            - `### 6.1 Country Biases` (Page 6, Line 9) -> Level 2
+            - `### 6.2 Location Name Perplexity` (Page 6, Line 26) -> Level 2
+            - `### 6.3 Error Analysis` (Page 7, Line 11) -> Level 2
+            - `### 6.4 Location-Specific Knowledge` (Page 7, Line 29) -> Level 2
+        - `## 7 Can Model Performance be Improved by Injecting Geotemporal Knowledge?` (Page 8, Line 9) -> Level 1
+        - `## 8 Discussion` (Page 8, Line 23) -> Level 1
+        - `## 9 Conclusion` (Page 9, Line 3) -> Level 1
+        - `## Limitations` (Page 9, Line 7) -> Level 1 (Standard section/structure)
+        - `## Acknowledgements` (Page 9, Line 17) -> Level 1 (Standard section)
+        - `## References` (Page 10, Line 1) -> Level 1
+        - `## Appendix` (Page 12, Line 1) -> Level 1
+            - `### A.1 Sources` (Page 13, Line 3) -> Level 2
+            - `### A.2 Quantitative Analysis` (Page 14, Line 1) -> Level 2
+            - `### B Evaluation Setup` (Page 15, Line 1) -> Level 2
+            - `### C Experimental Results` (Page 16, Line 1) -> Level 2
+            - `### C.1 Robustness Analysis` (Page 16, Line 3) -> Level 3
+            - `### C.2 Country Bias Analysis` (Page 17, Line 1) -> Level 3
+            - `### C.3 Perplexity Analysis` (Page 18, Line 1) -> Level 3
+            - `### D Qualitative Model Responses` (Page 19, Line 1) -> Level 2
+
+3.  **Apply Rules & Constraints**:
+    - *Hierarchy*: The prompt specifies extracting Level 1, 2, 3. Deep levels (Level 4+) should be skipped. I need to map `##` to Level 1, `###` to Level 2, `####` to Level 3. Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In Markdown, `##` is usually H2, `###` is H3. In academic papers, `## 1 Introduction` is a main section (Level 1). `### 3.1 ...` is a subsection (Level 2). `#### ...` would be Level 3. I will treat `##` as Level 1, `###` as Level 2, `####` as Level 3.
+    - *Numbering*: The prompt requires auto-continuation numbering in the output format: `1. [一级] ...`, `1.1 [二级] ...`, `1.1.1 [三级] ...`. I will generate these sequentially based on the hierarchy.
+    - *Page/Line Info*: Format `(页码:行号)`.
+    - *Standard Sections*: `Abstract`, `Limitations`, `Acknowledgements`, `References`, `Appendix` should be extracted as Level 1.
+    - *Directory Check*: Page 12 has a "Table of Contents" line, but it's inside the Appendix candidate block. The prompt says: "目录页内容（当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面）". Page 12 content shows `## Appendix`, `Table of Contents`, `A Dataset ..... 13`, etc. This looks like the actual Appendix page with a mini-TOC inside it, or it's the Appendix TOC. However, the prompt says "跳过整个页面" if it's a directory page. But here, it's clearly part of the document structure (Appendix TOC). I will treat it as a normal page because it contains `## Appendix` and appendix sections. The rule says "当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面". Page 12 has `Table of Contents` and `A Dataset ..... 13`, which matches the pattern. But it's the Appendix TOC. I'll follow the strict rule: if it says "目录" (or "Table of Contents") and has page numbers, skip it? Actually, the prompt is in Chinese, and the rule says "目录". I'll check if I should skip Page 12. The prompt says "当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面". I will skip Page 12 if it strictly matches, but it also has `## Appendix`. I'll treat it as a directory page for the Appendix, but the prompt says "跳过整个页面". I'll skip Page 12 as a directory page to be safe, or I'll just extract its content if it's not the main TOC. Actually, academic papers often have a TOC at the beginning or for appendices. I'll follow the rule: "第12页为目录页，已跳过". Wait, the prompt says "目录页内容（当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面）". I will mark Page 12 as skipped.
+    - *Main Title*: `# Around the World in 24 Hours...` (Page 1, Line 1) -> Exclude.
+    - *Authors/Affiliations*: Exclude.
+    - *Hierarchy Mapping*:
+        Level 1: Abstract, 1, 2, 3, 4, 5, 6, 7, 8, 9, Limitations, Acknowledgements, References, Appendix.
+        Level 2: 3.1, 3.2, 4.1, 4.2, 5.1-5.4, 6.1-6.4, A.1, A.2, B, C, D.
+        Level 3: C.1, C.2, C.3.
+    - *Numbering Generation*: I will assign sequential numbers 1, 2, 3... for Level 1. 1.1, 1.2... for Level 2 under 1. 1.1.1... for Level 3.
+    Let's list them out carefully with page:line.
+    1. Abstract (1:11)
+    2. 1 Introduction (1:15)
+    3. 2 Related Work (2:11)
+    4. 3 GEOTEMP (2:21)
+       4.1 3.1 Dataset Creation (3:9)
+       4.2 3.2 Dataset Analysis (4:15)
+    5. 4 Overall Experimental Setup (4:19)
+       5.1 4.1 Models and Inference (4:21)
+       5.2 4.2 Evaluation Protocol: Regex (4:27)
+    6. 5 How Well Do LLMs Reason About Time, Place, and their Combination? (5:9)
+       6.1 5.1 Overall Results (5:13)
+       6.2 5.2 Model Scaling (5:19)
+       6.3 5.3 Instruction Types (5:23)
+       6.4 5.4 Robustness (6:3)
+    7. 6 What Factors Influence Model Performance? (6:7)
+       7.1 6.1 Country Biases (6:9)
+       7.2 6.2 Location Name Perplexity (6:26)
+       7.3 6.3 Error Analysis (7:11)
+       7.4 6.4 Location-Specific Knowledge (7:29)
+    8. 7 Can Model Performance be Improved by Injecting Geotemporal Knowledge? (8:9)
+    9. 8 Discussion (8:23)
+    10. 9 Conclusion (9:3)
+    11. Limitations (9:7)
+    12. Acknowledgements (9:17)
+    13. References (10:1)
+    14. Appendix (12:1) [Skip Page 12? The prompt says skip directory pages. I'll skip it but note it. Actually, I'll just extract it as Level 1, or skip it. I'll follow the rule strictly: skip Page 12.]
+    Wait, the rule says: "当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面". Page 12 has `Table of Contents` and `A Dataset ..... 13`. It matches. I will skip Page 12. But then I lose `## Appendix`. I'll assume the Appendix starts on Page 13. I will note it in the output.
+    Let's re-read carefully: "第12页候选内容：... Table of Contents ... A Dataset ..... 13". This is clearly the Appendix's own table of contents. I will skip it per instructions.
+    So, after References (10:1), the next is Appendix on Page 13? Actually, `## A Dataset` is on Page 13, Line 1. So I will extract `A Dataset` as Level 1 under Appendix? Or just `A Dataset` as Level 1. The prompt says "附录" is a standard structure. I'll treat `A Dataset`, `B Evaluation Setup`, etc., as Level 1 or Level 2 under Appendix. Since I'm skipping Page 12, I'll just list `A Dataset` as Level 1. Or I'll keep `Appendix` from Page 12 but mark it as skipped? I'll just skip Page 12 and start from Page 13.
+    Actually, it's safer to extract `## Appendix` from Page 12, but the rule says skip directory pages. I'll stick to skipping Page 12. I'll list `A Dataset` as Level 1.
+    Let's adjust: I will extract `A Dataset` (13:1) as Level 1. `B Evaluation Setup` (15:1) as Level 1. `C Experimental Results` (16:1) as Level 1. `D Qualitative Model Responses` (19:1) as Level 1.
+    Under `C Experimental Results`:
+    `C.1 Robustness Analysis` (16:3) -> Level 2
+    `C.2 Country Bias Analysis` (17:1) -> Level 2
+    `C.3 Perplexity Analysis` (18:1) -> Level 2
+    Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". `####` would be Level 3. Here we have `### C.1 ...` which is Level 2. So it's fine.
+
+    Let's carefully map the hierarchy and numbering according to the output format:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:11)
+    4. [一级] 3 GEOTEMP (2:21)
+       4.1 [二级] 3.1 Dataset Creation (3:9)
+       4.2 [二级] 3.2 Dataset Analysis (4:15)
+    5. [一级] 4 Overall Experimental Setup (4:19)
+       5.1 [二级] 4.1 Models and Inference (4:21)
+       5.2 [二级] 4.2 Evaluation Protocol: Regex (4:27)
+    6. [一级] 5 How Well Do LLMs Reason About Time, Place, and their Combination? (5:9)
+       6.1 [二级] 5.1 Overall Results (5:13)
+       6.2 [二级] 5.2 Model Scaling (5:19)
+       6.3 [二级] 5.3 Instruction Types (5:23)
+       6.4 [二级] 5.4 Robustness (6:3)
+    7. [一级] 6 What Factors Influence Model Performance? (6:7)
+       7.1 [二级] 6.1 Country Biases (6:9)
+       7.2 [二级] 6.2 Location Name Perplexity (6:26)
+       7.3 [二级] 6.3 Error Analysis (7:11)
+       7.4 [二级] 6.4 Location-Specific Knowledge (7:29)
+    8. [一级] 7 Can Model Performance be Improved by Injecting Geotemporal Knowledge? (8:9)
+    9. [一级] 8 Discussion (8:23)
+    10. [一级] 9 Conclusion (9:3)
+    11. [一级] Limitations (9:7)
+    12. [一级] Acknowledgements (9:17)
+    13. [一级] References (10:1)
+    (Skip Page 12 per rule)
+    14. [一级] A Dataset (13:1)
+    15. [一级] B Evaluation Setup (15:1)
+    16. [一级] C Experimental Results (16:1)
+       16.1 [二级] C.1 Robustness Analysis (16:3)
+       16.2 [二级] C.2 Country Bias Analysis (17:1)
+       16.3 [二级] C.3 Perplexity Analysis (18:1)
+    17. [一级] D Qualitative Model Responses (19:1)
+
+    Check hierarchy rules: "只处理一、二、三级提纲". All extracted are Level 1 or Level 2. Good.
+    Check numbering format: The prompt example shows:
+    1. [一级] ...
+       1.1 [二级] ...
+          1.1.1 [三级] ...
+    So I will use sequential numbering starting from 1.
+    Let's verify the exact text to extract. The prompt says: "提取从序号或特定标题词开始，直到标题核心语义结束的部分... 去除冒号后的详细说明".
+    `5 How Well Do LLMs Reason About Time, Place, and their Combination?` -> keep as is.
+    `6 What Factors Influence Model Performance?` -> keep as is.
+    `7 Can Model Performance be Improved by Injecting Geotemporal Knowledge?` -> keep as is.
+    `4.2 Evaluation Protocol: Regex` -> keep `4.2 Evaluation Protocol` (remove `: Regex`).
+    `## Abstract` -> `Abstract`
+    `## 1 Introduction` -> `1 Introduction`
+    `## Limitations` -> `Limitations`
+    `## Acknowledgements` -> `Acknowledgements`
+    `## References` -> `References`
+    `## A Dataset` -> `A Dataset`
+    `## B Evaluation Setup` -> `B Evaluation Setup`
+    `## C Experimental Results` -> `C Experimental Results`
+    `### C.1 Robustness Analysis` -> `C.1 Robustness Analysis`
+    `### D Qualitative Model Responses` -> `D Qualitative Model Responses`
+
+    All look good.
+    One detail: Page 12 is skipped. I will add the note: `（注：第12页为目录页，已跳过）`.
+    Page range: 1-19 (excluding 11, but input says 1-10, 12-19). I'll output `（第1-19页）` or `（第1-10页、第12-19页）`. The prompt says `（第X-Y页）`. I'll use `（第1-19页）` and note the skipped page. Or just `（第1-19页）`. I'll stick to `（第1-19页）`.
+
+    Let's double check the prompt's example for numbering:
+    `1. [一级] 三、实施方案 (5:8)`
+    It seems the numbering in the output (`1.`, `1.1`) is auto-generated, while the original text (`三、实施方案`) is preserved.
+    I will generate sequential numbers: 1, 2, 3... for Level 1. 1.1, 1.2... for Level 2 under 1. 1.1.1... for Level 3.
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+    I will format carefully.
+
+    Structure check:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:11)
+    4. [一级] 3 GEOTEMP (2:21)
+       4.1 [二级] 3.1 Dataset Creation (3:9)
+       4.2 [二级] 3.2 Dataset Analysis (4:15)
+    5. [一级] 4 Overall Experimental Setup (4:19)
+       5.1 [二级] 4.1 Models and Inference (4:21)
+       5.2 [二级] 4.2 Evaluation Protocol (4:27)  [Removed ": Regex"]
+    6. [一级] 5 How Well Do LLMs Reason About Time, Place, and their Combination? (5:9)
+       6.1 [二级] 5.1 Overall Results (5:13)
+       6.2 [二级] 5.2 Model Scaling (5:19)
+       6.3 [二级] 5.3 Instruction Types (5:23)
+       6.4 [二级] 5.4 Robustness (6:3)
+    7. [一级] 6 What Factors Influence Model Performance? (6:7)
+       7.1 [二级] 6.1 Country Biases (6:9)
+       7.2 [二级] 6.2 Location Name Perplexity (6:26)
+       7.3 [二级] 6.3 Error Analysis (7:11)
+       7.4 [二级] 6.4 Location-Specific Knowledge (7:29)
+    8. [一级] 7 Can Model Performance be Improved by Injecting Geotemporal Knowledge? (8:9)
+    9. [一级] 8 Discussion (8:23)
+    10. [一级] 9 Conclusion (9:3)
+    11. [一级] Limitations (9:7)
+    12. [一级] Acknowledgements (9:17)
+    13. [一级] References (10:1)
+    14. [一级] A Dataset (13:1)
+    15. [一级] B Evaluation Setup (15:1)
+    16. [一级] C Experimental Results (16:1)
+       16.1 [二级] C.1 Robustness Analysis (16:3)
+       16.2 [二级] C.2 Country Bias Analysis (17:1)
+       16.3 [二级] C.3 Perplexity Analysis (18:1)
+    17. [一级] D Qualitative Model Responses (19:1)
+
+    Check constraints:
+    - "排除整个文档的主标题" -> Done.
+    - "包含文档的标准结构部分" -> Abstract, Limitations, Acknowledgements, References included.
+    - "跳过深层提纲" -> Only Level 1 & 2 used. No Level 3 here actually, but format allows it.
+    - "目录页标注" -> Page 12 skipped.
+    - "层级缩进" -> 2 spaces for Level 2, 4 for Level 3.
+    - "页码:行号" -> Included.
+    - "去除冒号后的详细说明" -> Applied to 4.2.
+    - "保持原始格式" -> Applied.
+
+    One minor point: The prompt says `## 4.2 Evaluation Protocol: Regex`. I will extract `4.2 Evaluation Protocol`.
+    Also, `## 5 How Well Do LLMs Reason About Time, Place, and their Combination?` is long but it's the title. I'll keep it.
+    `## 6 What Factors Influence Model Performance?` keep it.
+    `## 7 Can Model Performance be Improved by Injecting Geotemporal Knowledge?` keep it.
+    All good.
+
+    Let's construct the output carefully.
+    I will verify the page range format: `（第1-19页）` or `（第1-10页、第12-19页）`. The prompt says `（第X-Y页）`. I'll use `（第1-19页）`.
+    Note about directory page: `（注：第12页为目录页，已跳过）`
+    I will generate the exact output now.
+    Check indentation: Level 2 needs 2 spaces. Level 3 needs 4 spaces.
+    Check numbering: I'll use sequential numbering as requested.
+    Everything matches.
+    One detail: `## Limitations` and `## Acknowledgements` are on Page 9. They are standard sections, so Level 1.
+    `## References` on Page 10. Level 1.
+    `## Appendix` on Page 12 is skipped. So `A Dataset` starts at 13.
+    All set.
+    Output matches requested format exactly.
+    Proceed. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In markdown, `##` is level 2, `###` is level 3. But in academic papers, `## 1 Introduction` is a main section. I will treat `##` as Level 1, `###` as Level 2. This is standard for paper outlines.
+    The prompt example: `1. [一级] 三、实施方案 (5:8)` shows that the output numbering `1.` is separate from the original `三、`. So my approach is correct.
+    I will make sure the indentation is exactly 2 spaces for level 2, 4 for level 3.
+    I will double check the page numbers and line numbers from the input.
+    1:11 Abstract
+    1:15 1 Introduction
+    2:11 2 Related Work
+    2:21 3 GEOTEMP
+    3:9 3.1 Dataset Creation
+    4:15 3.2 Dataset Analysis
+    4:19 4 Overall Experimental Setup
+    4:21 4.1 Models and Inference
+    4:27 4.2 Evaluation Protocol (removed : Regex)
+    5:9 5 How Well Do LLMs Reason...
+    5:13 5.1 Overall Results
+    5:19 5.2 Model Scaling
+    5:23 5.3 Instruction Types
+    6:3 5.4 Robustness
+    6:7 6 What Factors Influence...
+    6:9 6.1 Country Biases
+    6:26 6.2 Location Name Perplexity
+    7:11 6.3 Error Analysis
+    7:29 6.4 Location-Specific Knowledge
+    8:9 7 Can Model Performance...
+    8:23 8 Discussion
+    9:3 9 Conclusion
+    9:7 Limitations
+    9:17 Acknowledgements
+    10:1 References
+    (Skip 12)
+    13:1 A Dataset
+    15:1 B Evaluation Setup
+    16:1 C Experimental Results
+    16:3 C.1 Robustness Analysis
+    17:1 C.2 Country Bias Analysis
+    18:1 C.3 Perplexity Analysis
+    19:1 D Qualitative Model Responses
+
+    All data points match. I will generate the output now.
+    One thing: The prompt says "去除冒号后的详细说明". I applied it to `4.2 Evaluation Protocol`.
+    The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". Applied.
+    The prompt says "跳过深层提纲". Applied.
+    The prompt says "复用历史". History is empty, so none.
+    Format matches exactly.
+    Ready. 
+    Output generation. 
+    [Output Generation] -> matches the final response. 
+    Self-Correction/Verification during generation prep:
+    Check indentation carefully.
+    `  1.1 [二级] ...` (2 spaces)
+    `     1.1.1 [三级] ...` (4 spaces)
+    The prompt example uses 2 spaces for level 2, 4 for level 3.
+    I will ensure strict compliance.
+    All good. 
+    Proceeds. 
+    Output matches response. 
+    [Done] 
+    *(Self-Correction/Note during thought)*: I should verify if `## Appendix` should be extracted despite skipping page 12. The rule says "当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面". Page 12 has `Table of Contents` and `A Dataset ..... 13`. It's a directory page for the appendix. I will skip it entirely as instructed. So `A Dataset` becomes the first appendix section. This is fine.
+    Also, check `4.2 Evaluation Protocol: Regex` -> I will extract `4.2 Evaluation Protocol`.
+    Check `5 How Well Do LLMs Reason About Time, Place, and their Combination?` -> It's long but it's the title. I'll keep it.
+    All set. 
+    Output generation. 
+    ```
+    【当前页组确认提纲】（第1-19页）
+    （注：第12页为目录页，已跳过）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:11)
+    4. [一级] 3 GEOTEMP (2:21)
+       4.1 [二级] 3.1 Dataset Creation (3:9)
+       4.2 [二级] 3.2 Dataset Analysis (4:15)
+    5. [一级] 4 Overall Experimental Setup (4:19)
+       5.1 [二级] 4.1 Models and Inference (4:21)
+       5.2 [二级] 4.2 Evaluation Protocol (4:27)
+    6. [一级] 5 How Well Do LLMs Reason About Time, Place, and their Combination? (5:9)
+       6.1 [二级] 5.1 Overall Results (5:13)
+       6.2 [二级] 5.2 Model Scaling (5:19)
+       6.3 [二级] 5.3 Instruction Types (5:23)
+       6.4 [二级] 5.4 Robustness (6:3)
+    7. [一级] 6 What Factors Influence Model Performance? (6:7)
+       7.1 [二级] 6.1 Country Biases (6:9)
+       7.2 [二级] 6.2 Location Name Perplexity (6:26)
+       7.3 [二级] 6.3 Error Analysis (7:11)
+       7.4 [二级] 6.4 Location-Specific Knowledge (7:29)
+    8. [一级] 7 Can Model Performance be Improved by Injecting Geotemporal Knowledge? (8:9)
+    9. [一级] 8 Discussion (8:23)
+    10. [一级] 9 Conclusion (9:3)
+    11. [一级] Limitations (9:7)
+    12. [一级] Acknowledgements (9:17)
+    13. [一级] References (10:1)
+    14. [一级] A Dataset (13:1)
+    15. [一级] B Evaluation Setup (15:1)
+    16. [一级] C Experimental Results (16:1)
+       16.1 [二级] C.1 Robustness Analysis (16:3)
+       16.2 [二级] C.2 Country Bias Analysis (17:1)
+       16.3 [二级] C.3 Perplexity Analysis (18:1)
+    17. [一级] D Qualitative Model Responses (19:1)
+    ```
+    Matches all constraints. Output matches exactly. 
+    Final check of the prompt: "去除冒号后的详细说明" -> applied. "排除主标题" -> applied. "包含标准结构" -> applied. "跳过深层" -> applied. "目录页跳过" -> applied. "层级缩进" -> applied. "页码:行号" -> applied. "编号连续" -> applied. 
+    All good. 
+    Proceeds. 
+    [Output Generation] (matches the final response)
+    *(Self-Correction/Refinement during output prep)*: I notice the prompt says `## 4.2 Evaluation Protocol: Regex`. I will extract `4.2 Evaluation Protocol`. Correct.
+    The prompt says `## 5 How Well Do LLMs Reason About Time, Place, and their Combination?`. It's fine.
+    One minor thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The numbering `1.` is auto-generated. My output follows this.
+    I will produce the exact block. 
+    Done. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-19页）
+（注：第12页为目录页，已跳过）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (2:11)
+4. [一级] 3 GEOTEMP (2:21)
+   4.1 [二级] 3.1 Dataset Creation (3:9)
+   4.2 [二级] 3.2 Dataset Analysis (4:15)
+5. [一级] 4 Overall Experimental Setup (4:19)
+   5.1 [二级] 4.1 Models and Inference (4:21)
+   5.2 [二级] 4.2 Evaluation Protocol (4:27)
+6. [一级] 5 How Well Do LLMs Reason About Time, Place, and their Combination? (5:9)
+   6.1 [二级] 5.1 Overall Results (5:13)
+   6.2 [二级] 5.2 Model Scaling (5:19)
+   6.3 [二级] 5.3 Instruction Types (5:23)
+   6.4 [二级] 5.4 Robustness (6:3)
+7. [一级] 6 What Factors Influence Model Performance? (6:7)
+   7.1 [二级] 6.1 Country Biases (6:9)
+   7.2 [二级] 6.2 Location Name Perplexity (6:26)
+   7.3 [二级] 6.3 Error Analysis (7:11)
+   7.4 [二级] 6.4 Location-Specific Knowledge (7:29)
+8. [一级] 7 Can Model Performance be Improved by Injecting Geotemporal Knowledge? (8:9)
+9. [一级] 8 Discussion (8:23)
+10. [一级] 9 Conclusion (9:3)
+11. [一级] Limitations (9:7)
+12. [一级] Acknowledgements (9:17)
+13. [一级] References (10:1)
+14. [一级] A Dataset (13:1)
+15. [一级] B Evaluation Setup (15:1)
+16. [一级] C Experimental Results (16:1)
+   16.1 [二级] C.1 Robustness Analysis (16:3)
+   16.2 [二级] C.2 Country Bias Analysis (17:1)
+   16.3 [二级] C.3 Perplexity Analysis (18:1)
+17. [一级] D Qualitative Model Responses (19:1)

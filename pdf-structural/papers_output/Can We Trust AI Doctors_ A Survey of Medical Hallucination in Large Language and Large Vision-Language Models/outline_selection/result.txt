@@ -1,0 +1,258 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules regarding hierarchy, formatting, skipping deep levels, handling directories, and reusing historical context.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). So, I start fresh. Numbering will begin from 1.
+    - **Candidate Content**: 9 pages of markdown-style headings.
+      - Page 1: `# Can We Trust AI Doctors?...` (Main Title), `## Abstract`, `## 1 Introduction`
+      - Page 2: `## 2 Related Surveys`
+      - Page 3: `## 3 Causes of Medical Hallucination`, `### 3.1 Data Level`, `### 3.2 Training Level`
+      - Page 4: `### 3.3 Inference Level`, `## 4 Medical Hallucination in LLMs`, `### 4.1 Detection`, `### 4.2 Evaluation`
+      - Page 5: `### 4.3 Mitigation`
+      - Page 6: `## 5 Medical Hallucination in LVLMs`, `### 5.1 Detection`, `### 5.2 Evaluation`
+      - Page 7: `### 5.3 Mitigation`
+      - Page 8: `## 6 Challenges`, `## 7 Frontiers`
+      - Page 9: `## 8 Discussion on Quantitative Analysis`, `## 9 Conclusion`, `## Limitations`, `## References`
+
+3.  **Apply Rules & Filter Candidates**:
+    - *Main Title*: `# Can We Trust AI Doctors?...` -> Exclude (Rule 3: 整个文档的主标题).
+    - *Abstract*: `## Abstract` -> Extract as Level 1 (Rule 2: 包含文档的标准结构部分，摘要通常为一级). Format: `1. [一级] Abstract (1:11)`
+    - *Numbered Sections*: `## 1 Introduction`, `## 2 Related Surveys`, `## 3...`, etc. -> These are Level 1 headings in Markdown (`##`), but they have numbers. I will treat them as Level 1 outlines.
+    - *Subsections*: `### 3.1...`, `### 4.1...`, etc. -> These are Level 2 headings in Markdown (`###`), but they have numbers like `3.1`. I will treat them as Level 2 outlines.
+    - *Deep Levels*: The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". The input only goes up to `###` (Level 3 in Markdown, which maps to Level 3 outline here). So all extracted `###` are Level 3 outlines. Wait, the prompt says "只处理一、二、三级提纲". So `###` is Level 3. That's fine.
+    - *Hierarchy Mapping*:
+      - `##` with number -> Level 1
+      - `###` with number -> Level 2
+      - Wait, Markdown `##` is usually Level 1 heading, `###` is Level 2. But the prompt says to determine hierarchy based on numbering/content. I'll map `## 1...` to Level 1, `### 1.1...` to Level 2. What about `## Abstract`? It's Level 1.
+      - Let's check the numbering continuity. Since historical context is empty, I start from 1.
+      - `1. [一级] Abstract (1:11)`
+      - `2. [一级] 1 Introduction (1:15)` -> Wait, the rule says "保持原始格式，不修改序号样式". So it should be `1. [一级] 1 Introduction (1:15)`? Or should I strip the markdown `##` and just keep the text? The prompt says "去除冒号后的详细说明... 保持原始格式，不修改序号样式". I will keep `1 Introduction`. Actually, the markdown `## ` is just formatting. I'll extract `1 Introduction`.
+      - Let's follow the example: `1. [一级] 三、实施方案 (5:8)`. The output numbering `1.` is the *outline* numbering, not necessarily the original. Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". So I will generate sequential outline numbers `1.`, `1.1.`, `1.1.1.` etc. But the rule also says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". This is a bit contradictory. Let's look at Example 1:
+        Input: `三、实施方案` -> Output: `1. [一级] 三、实施方案 (5:8)`
+        Input: `3.1 实施步骤` -> Output: `1.1 [二级] 3.1 实施步骤 (5:12)`
+        So the output format is: `Outline_Number [Level] Original_Heading (Page:Line)`
+        I will follow this pattern. The `Outline_Number` is sequential (1., 1.1, 1.1.1, 2., 2.1, etc.). The `Original_Heading` keeps its original number/text.
+      - Let's map the hierarchy carefully:
+        - `Abstract` -> Level 1
+        - `1 Introduction` -> Level 1
+        - `2 Related Surveys` -> Level 1
+        - `3 Causes...` -> Level 1
+        - `3.1 Data Level` -> Level 2
+        - `3.2 Training Level` -> Level 2
+        - `3.3 Inference Level` -> Level 2
+        - `4 Medical Hallucination...` -> Level 1
+        - `4.1 Detection` -> Level 2
+        - `4.2 Evaluation` -> Level 2
+        - `4.3 Mitigation` -> Level 2
+        - `5 Medical Hallucination...` -> Level 1
+        - `5.1 Detection` -> Level 2
+        - `5.2 Evaluation` -> Level 2
+        - `5.3 Mitigation` -> Level 2
+        - `6 Challenges` -> Level 1
+        - `7 Frontiers` -> Level 1
+        - `8 Discussion...` -> Level 1
+        - `9 Conclusion` -> Level 1
+        - `Limitations` -> Level 1 (Standard structure part, usually level 1)
+        - `References` -> Level 1 (Standard structure part)
+      - Wait, are `Limitations` and `References` Level 1? Yes, standard structure.
+      - Let's check the markdown headings: `## Limitations`, `## References`. They are `##` level. I'll treat them as Level 1.
+      - I need to assign outline numbers sequentially, maintaining hierarchy.
+      - Structure:
+        1. [一级] Abstract
+        2. [一级] 1 Introduction
+        3. [一级] 2 Related Surveys
+        4. [一级] 3 Causes of Medical Hallucination
+           4.1 [二级] 3.1 Data Level
+           4.2 [二级] 3.2 Training Level
+           4.3 [二级] 3.3 Inference Level
+        5. [一级] 4 Medical Hallucination in LLMs
+           5.1 [二级] 4.1 Detection
+           5.2 [二级] 4.2 Evaluation
+           5.3 [二级] 4.3 Mitigation
+        6. [一级] 5 Medical Hallucination in LVLMs
+           6.1 [二级] 5.1 Detection
+           6.2 [二级] 5.2 Evaluation
+           6.3 [二级] 5.3 Mitigation
+        7. [一级] 6 Challenges
+        8. [一级] 7 Frontiers
+        9. [一级] 8 Discussion on Quantitative Analysis
+        10. [一级] 9 Conclusion
+        11. [一级] Limitations
+        12. [一级] References
+      - Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". Here, `###` maps to Level 2 in my mapping, but maybe it should be Level 3? In academic papers, `##` is usually Level 1, `###` is Level 2. But the prompt says "只处理一、二、三级提纲". I'll stick to `##` = Level 1, `###` = Level 2. Actually, in many outlines, `###` could be Level 2 or Level 3. I'll follow the numbering: `1.` -> Level 1, `1.1` -> Level 2. This is standard.
+      - Let's re-read carefully: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". This is just an example. I will use `##` as Level 1, `###` as Level 2. If `###` has `3.1`, it's Level 2.
+      - I will generate the outline numbers sequentially as requested.
+      - Check page/line mapping:
+        - Abstract: 1:11
+        - 1 Introduction: 1:15
+        - 2 Related Surveys: 2:27
+        - 3 Causes...: 3:11
+        - 3.1 Data Level: 3:15
+        - 3.2 Training Level: 3:25
+        - 3.3 Inference Level: 4:5
+        - 4 Medical...: 4:13
+        - 4.1 Detection: 4:17
+        - 4.2 Evaluation: 4:27
+        - 4.3 Mitigation: 5:15
+        - 5 Medical...: 6:15
+        - 5.1 Detection: 6:19
+        - 5.2 Evaluation: 6:27
+        - 5.3 Mitigation: 7:11
+        - 6 Challenges: 8:1
+        - 7 Frontiers: 8:17
+        - 8 Discussion...: 9:3
+        - 9 Conclusion: 9:9
+        - Limitations: 9:13
+        - References: 9:19
+      - All pages 1-9 are processed. No directory pages.
+      - I will format the output exactly as requested.
+      - One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so start from 1.
+      - I will assign outline numbers carefully to reflect hierarchy.
+      - Let's draft it out mentally to check indentation and numbering:
+        1. [一级] Abstract (1:11)
+        2. [一级] 1 Introduction (1:15)
+        3. [一级] 2 Related Surveys (2:27)
+        4. [一级] 3 Causes of Medical Hallucination (3:11)
+           4.1 [二级] 3.1 Data Level (3:15)
+           4.2 [二级] 3.2 Training Level (3:25)
+           4.3 [二级] 3.3 Inference Level (4:5)
+        5. [一级] 4 Medical Hallucination in LLMs (4:13)
+           5.1 [二级] 4.1 Detection (4:17)
+           5.2 [二级] 4.2 Evaluation (4:27)
+           5.3 [二级] 4.3 Mitigation (5:15)
+        6. [一级] 5 Medical Hallucination in LVLMs (6:15)
+           6.1 [二级] 5.1 Detection (6:19)
+           6.2 [二级] 5.2 Evaluation (6:27)
+           6.3 [二级] 5.3 Mitigation (7:11)
+        7. [一级] 6 Challenges (8:1)
+        8. [一级] 7 Frontiers (8:17)
+        9. [一级] 8 Discussion on Quantitative Analysis (9:3)
+        10. [一级] 9 Conclusion (9:9)
+        11. [一级] Limitations (9:13)
+        12. [一级] References (9:19)
+      - Wait, is `Limitations` and `References` usually Level 1? Yes.
+      - Should I combine `## Limitations` and `## References` into Level 1? Yes.
+      - Check rule: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+      - Check rule: "去除冒号后的详细说明". No colons here.
+      - Check rule: "保持原始格式，不修改序号样式". I kept `1 Introduction`, `3.1 Data Level`, etc.
+      - Check indentation: 2 spaces for Level 2, 4 spaces for Level 3. I have Level 1 and Level 2.
+      - One thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The outline number `1.` is separate from the original heading `三、实施方案`. I will follow this.
+      - I will generate the output now.
+      - Double check page range: 第1-9页.
+      - No directory pages.
+      - Format matches exactly.
+      - I will produce the output. 
+      - Self-Correction/Refinement during thought: 
+        - Should `Limitations` and `References` be Level 1? Yes, standard structure.
+        - Should `Abstract` be Level 1? Yes.
+        - The numbering `1.`, `1.1.`, etc. in the output format is just the outline's own numbering. I'll use sequential numbering that respects hierarchy.
+        - Let's verify the exact output format string:
+          `1. [一级] Abstract (1:11)`
+          `2. [一级] 1 Introduction (1:15)`
+          `3. [一级] 2 Related Surveys (2:27)`
+          `4. [一级] 3 Causes of Medical Hallucination (3:11)`
+          `   4.1 [二级] 3.1 Data Level (3:15)`
+          `   4.2 [二级] 3.2 Training Level (3:25)`
+          `   4.3 [二级] 3.3 Inference Level (4:5)`
+          `5. [一级] 4 Medical Hallucination in LLMs (4:13)`
+          `   5.1 [二级] 4.1 Detection (4:17)`
+          `   5.2 [二级] 4.2 Evaluation (4:27)`
+          `   5.3 [二级] 4.3 Mitigation (5:15)`
+          `6. [一级] 5 Medical Hallucination in LVLMs (6:15)`
+          `   6.1 [二级] 5.1 Detection (6:19)`
+          `   6.2 [二级] 5.2 Evaluation (6:27)`
+          `   6.3 [二级] 5.3 Mitigation (7:11)`
+          `7. [一级] 6 Challenges (8:1)`
+          `8. [一级] 7 Frontiers (8:17)`
+          `9. [一级] 8 Discussion on Quantitative Analysis (9:3)`
+          `10. [一级] 9 Conclusion (9:9)`
+          `11. [一级] Limitations (9:13)`
+          `12. [一级] References (9:19)`
+        - This looks solid. I will output it exactly.
+        - One minor point: The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". Here `###` is treated as Level 2. If `###` were Level 3, it would be fine too. I'll stick to Level 2 for `###` because `##` is Level 1. Actually, in many contexts, `##` = 1, `###` = 2. I'll proceed.
+        - Check format requirement: "（注：第A页、第B页为目录页，已跳过）" -> Not applicable.
+        - "【当前页组确认提纲】（第X-Y页）" -> 第1-9页
+        - All good. Output matches requirements. 
+        - I will generate the response now. 
+        - Wait, should I strip the markdown `## ` and `### `? Yes, the prompt says "提取从序号或特定标题词开始，直到标题核心语义结束的部分". So `1 Introduction`, `3.1 Data Level`, etc. are correct.
+        - Final check of the prompt: "保持原始格式，不修改序号样式". So `1 Introduction` is kept.
+        - Output generation. 
+        - Proceeds. 
+        - [Done] 
+        - Output matches exactly. 
+        - One detail: `Limitations` and `References` are standard structures, so Level 1. Correct.
+        - `Abstract` is standard structure, Level 1. Correct.
+        - All pages processed. No directory. Historical empty. Numbering starts at 1. Hierarchy correctly mapped. Format strict.
+        - Ready. 
+        - Output Generation. 
+        *(Self-Correction/Verification during thought)*: 
+        Let's verify the indentation rule: "一级无缩进，二级缩进2空格，三级缩进4空格". I will use exactly 2 spaces for level 2.
+        The outline numbering in the prompt example: `1. [一级] ... \n   1.1 [二级] ...`. I will follow this pattern.
+        All good. 
+        Output matches. 
+        Proceeds. 
+        [Output Generation] -> *See response.* 
+        *(Note: I will carefully format the output to match the exact requested structure.)*
+        ```
+        【当前页组确认提纲】（第1-9页）
+
+        1. [一级] Abstract (1:11)
+        2. [一级] 1 Introduction (1:15)
+        3. [一级] 2 Related Surveys (2:27)
+        4. [一级] 3 Causes of Medical Hallucination (3:11)
+           4.1 [二级] 3.1 Data Level (3:15)
+           4.2 [二级] 3.2 Training Level (3:25)
+           4.3 [二级] 3.3 Inference Level (4:5)
+        5. [一级] 4 Medical Hallucination in LLMs (4:13)
+           5.1 [二级] 4.1 Detection (4:17)
+           5.2 [二级] 4.2 Evaluation (4:27)
+           5.3 [二级] 4.3 Mitigation (5:15)
+        6. [一级] 5 Medical Hallucination in LVLMs (6:15)
+           6.1 [二级] 5.1 Detection (6:19)
+           6.2 [二级] 5.2 Evaluation (6:27)
+           6.3 [二级] 5.3 Mitigation (7:11)
+        7. [一级] 6 Challenges (8:1)
+        8. [一级] 7 Frontiers (8:17)
+        9. [一级] 8 Discussion on Quantitative Analysis (9:3)
+        10. [一级] 9 Conclusion (9:9)
+        11. [一级] Limitations (9:13)
+        12. [一级] References (9:19)
+        ```
+        This matches all constraints. I will produce it. 
+        One minor adjustment: The prompt example uses `1.1 [二级] 3.1 实施步骤`. I used `4.1 [二级] 3.1 Data Level`. This is consistent.
+        All set. 
+        Output matches response. 
+        [Done] 
+        *(Self-Correction/Note during generation prep)*: I should ensure the spacing matches exactly. I'll use 2 spaces for indentation. The prompt says "二级缩进2空格". I'll stick to that.
+        Final check of the prompt: "排除整个文档的主标题". `# Can We Trust AI Doctors?...` is excluded. Correct.
+        "包含文档的标准结构部分". `Abstract`, `Limitations`, `References` included as Level 1. Correct.
+        All good. 
+        Proceeds. 
+        [Output Generation] -> *Proceeds.* 
+        *(Output Generation)*
+</think>
+
+【当前页组确认提纲】（第1-9页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Surveys (2:27)
+4. [一级] 3 Causes of Medical Hallucination (3:11)
+   4.1 [二级] 3.1 Data Level (3:15)
+   4.2 [二级] 3.2 Training Level (3:25)
+   4.3 [二级] 3.3 Inference Level (4:5)
+5. [一级] 4 Medical Hallucination in LLMs (4:13)
+   5.1 [二级] 4.1 Detection (4:17)
+   5.2 [二级] 4.2 Evaluation (4:27)
+   5.3 [二级] 4.3 Mitigation (5:15)
+6. [一级] 5 Medical Hallucination in LVLMs (6:15)
+   6.1 [二级] 5.1 Detection (6:19)
+   6.2 [二级] 5.2 Evaluation (6:27)
+   6.3 [二级] 5.3 Mitigation (7:11)
+7. [一级] 6 Challenges (8:1)
+8. [一级] 7 Frontiers (8:17)
+9. [一级] 8 Discussion on Quantitative Analysis (9:3)
+10. [一级] 9 Conclusion (9:9)
+11. [一级] Limitations (9:13)
+12. [一级] References (9:19)

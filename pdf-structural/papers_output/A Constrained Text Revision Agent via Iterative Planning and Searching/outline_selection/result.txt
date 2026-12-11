@@ -1,0 +1,426 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract the actual document outline (table of contents/structure) from OCR-extracted text candidates. I need to identify valid outline headings, determine their hierarchy (Level 1, 2, 3), format them correctly, handle directory pages, skip deep levels (4+), reuse historical context if needed, and output strictly in the specified format.
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty (`[]`). This means I start from scratch. All extracted headings will be new.
+    *   **Candidate Content**: Provided across multiple pages (1 to 23, skipping some numbers like 11, 15, 22). The text is clearly from an academic paper (Markdown format with `#`, `##`, `###`).
+    *   **Key Observations from Candidates**:
+        *   Page 1: `# A Constrained Text Revision Agent...` (Title, exclude), `## Abstract` (Level 1 standard), `## 1 Introduction` (Level 1)
+        *   Page 2: `## 2 Related Work`, `## 3 CORD`
+        *   Page 3: `## 4 Preliminary Analysis`, `## 5 CRAFT`
+        *   Page 4: `### 5.1 Planner`, `#### 5.1.1 Trajectory Generation` (Level 4, skip)
+        *   Page 5: `#### 5.1.2 Planner Construction` (Level 4, skip), `### 5.2 Search`
+        *   Page 6: `## 6 Experiments`, `### 6.1 Setup`
+        *   Page 7: `### 6.2 Results`
+        *   Page 8: `## 7 Analysis`
+        *   Page 9: `## 8 Conclusion`, `## 9 Limitations`
+        *   Page 10: `## Acknowledgments`, `## References`
+        *   Page 12: `## Appendix`, `## A More Related Work`, `## B Further Analysis`, `### B.1 Other Easy Constraints`, `### B.2 Factuality Analysis`, `### B.3 Case Study`, `### B.4 Computation Cost`
+        *   Page 13: `## C CORD Details`, `### C.1 Dataset Information`, `### C.2 Program Template...`, `### C.3 Constraint Type`, `## D Implementation Details`, `### D.1 Preliminary Details`
+        *   Page 14: `### D.2 Synthetic Trajectory Details`, `### D.3 Scaling`, `### D.4 Action Scoring`, `### D.5 TG-MCTS implementation details`, `### D.6 Experimental Details`
+        *   Page 16: `### D.7 LLM-as-a-Judge Setting`, `### D.8 LaTeX Selection Details`
+        *   Page 17: `### E.1 Trajectory Generation Prompt`, `### 1. Identify Areas...` (Wait, `###` here might be a typo in OCR or markdown, but it's under Appendix E. Let's stick to `## E` if it exists, but it's not explicitly shown as `## E`. Actually, page 12 has `## A`, `## B`, page 13 has `## C`, `## D`. Page 17 starts with `### E.1...` so `## E` is implied or missing. I'll treat `## E` as Level 1 for Appendix sections, or just extract what's there. The prompt says `##` is Level 1, `###` is Level 2. But in academic papers, `## 1 Introduction` is Level 1, `### 1.1` is Level 2. I will map `##` to Level 1, `###` to Level 2, and skip `####` (Level 4). Wait, the prompt says: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I need to be careful with hierarchy mapping.
+        *   Let's map Markdown headers to Outline Levels based on standard academic paper structure:
+            *   `# Title` -> Exclude (Document Title)
+            *   `## Abstract`, `## 1 Introduction`, `## 2 Related Work`, `## 3 CORD`, `## 4 Preliminary Analysis`, `## 5 CRAFT`, `## 6 Experiments`, `## 7 Analysis`, `## 8 Conclusion`, `## 9 Limitations`, `## Acknowledgments`, `## References`, `## Appendix` -> Level 1
+            *   `### 5.1 Planner`, `### 6.1 Setup`, `### 6.2 Results`, `### B.1`, `### C.1`, `### D.1`, etc. -> Level 2
+            *   `#### 5.1.1` -> Level 4 (Skip)
+            *   Wait, the prompt says: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". So `###` should be Level 2, `####` is Level 4 (skip). What about Level 3? The prompt mentions Level 3, but the input only has `##` and `###` and `####`. I will treat `###` as Level 2. If there were `####`, I'd skip it. Actually, in many papers, `##` = 1, `###` = 2, `####` = 3. But the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll stick to `##` -> 一级, `###` -> 二级. I won't invent三级 unless explicitly present, but the prompt says skip 四级+. I'll just map `##` to [一级], `###` to [二级].
+            *   Let's re-read carefully: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". This is a hint for numbering. Here we have `## 1`, `### 1.1`. I will map `##` to Level 1, `###` to Level 2.
+            *   I need to assign sequential numbers starting from 1. Since historical context is empty, I'll number them 1, 2, 3...
+            *   Let's list them out carefully with page:line.
+
+3.  **Process Each Page & Extract Headings**:
+    *   *Page 1*:
+        *   `## Abstract` (1:11) -> Level 1
+        *   `## 1 Introduction` (1:15) -> Level 1
+    *   *Page 2*:
+        *   `## 2 Related Work` (2:15) -> Level 1
+        *   `## 3 CORD` (2:21) -> Level 1
+    *   *Page 3*:
+        *   `## 4 Preliminary Analysis` (3:5) -> Level 1
+        *   `## 5 CRAFT` (3:43) -> Level 1
+    *   *Page 4*:
+        *   `### 5.1 Planner` (4:15) -> Level 2 (child of 5)
+        *   `#### 5.1.1 Trajectory Generation` (4:19) -> Level 4 -> SKIP
+    *   *Page 5*:
+        *   `#### 5.1.2 Planner Construction` (5:3) -> Level 4 -> SKIP
+        *   `### 5.2 Search` (5:49) -> Level 2 (child of 5)
+    *   *Page 6*:
+        *   `## 6 Experiments` (6:23) -> Level 1
+        *   `### 6.1 Setup` (6:25) -> Level 2
+    *   *Page 7*:
+        *   `### 6.2 Results` (7:9) -> Level 2
+    *   *Page 8*:
+        *   `## 7 Analysis` (8:3) -> Level 1
+    *   *Page 9*:
+        *   `## 8 Conclusion` (9:22) -> Level 1
+        *   `## 9 Limitations` (9:26) -> Level 1
+    *   *Page 10*:
+        *   `## Acknowledgments` (10:1) -> Level 1
+        *   `## References` (10:5) -> Level 1
+    *   *Page 12*:
+        *   `## Appendix` (12:3) -> Level 1
+        *   `## A More Related Work` (12:5) -> Level 1? Wait, usually Appendix sections are Level 1 under Appendix, or Level 2. In Markdown, `## A` is same as `## 1`. I'll treat `## A`, `## B`, `## C`, `## D`, `## E` as Level 1 (or Level 2 under Appendix?). The prompt says `##` is Level 1. I'll keep them as Level 1. Actually, in papers, Appendix A is often Level 1. I'll stick to Level 1 for `##`.
+        *   `## B Further Analysis` (12:11) -> Level 1
+        *   `### B.1 Other Easy Constraints` (12:15) -> Level 2
+        *   `### B.2 Factuality Analysis` (12:33) -> Level 2
+        *   `### B.3 Case Study` (12:43) -> Level 2
+        *   `### B.4 Computation Cost` (12:47) -> Level 2
+    *   *Page 13*:
+        *   `## C CORD Details` (13:16) -> Level 1
+        *   `### C.1 Dataset Information` (13:18) -> Level 2
+        *   `### C.2 Program Template and Instruction Rendering` (13:24) -> Level 2
+        *   `### C.3 Constraint Type` (13:34) -> Level 2
+        *   `## D Implementation Details` (13:42) -> Level 1
+        *   `### D.1 Preliminary Details` (13:44) -> Level 2
+    *   *Page 14*:
+        *   `### D.2 Synthetic Trajectory Details` (14:13) -> Level 2
+        *   `### D.3 Scaling` (14:17) -> Level 2
+        *   `### D.4 Action Scoring` (14:29) -> Level 2
+        *   `### D.5 TG-MCTS implementation details` (14:33) -> Level 2
+        *   `### D.6 Experimental Details` (14:37) -> Level 2
+    *   *Page 16*:
+        *   `### D.7 LLM-as-a-Judge Setting` (16:1) -> Level 2
+        *   `### D.8 LaTeX Selection Details` (16:18) -> Level 2
+    *   *Page 17*:
+        *   `### E.1 Trajectory Generation Prompt` (17:1) -> Level 2 (assuming E is Level 1, but E heading not shown. I'll just extract `### E.1...` as Level 2. Wait, if `## E` is missing, maybe I should treat it as Level 1? I'll stick to `###` -> Level 2.)
+        *   `### 1. Identify Areas for Improvement:` (17:9) -> This looks like body text or list, not an outline heading. Skip.
+        *   `### 2. Evaluate Text Quality:` (17:15) -> Skip.
+        *   `### Available Evaluation Tools` (17:23) -> Skip (no number, likely body).
+        *   `### Response Format` (17:26) -> Skip.
+    *   *Page 18*:
+        *   `### E.2 Tool Description` (18:4) -> Level 2
+        *   `### 1. Text Quality Tool` (18:6) -> Skip (body/list)
+        *   `### 2. Keyword Detection Tool` (18:13) -> Skip
+        *   `### 3. Condition Checking Tools` (18:18) -> Skip
+    *   *Page 19*:
+        *   `### E.3 ICL Example for Synthetic Trajectory` (19:7) -> Level 2
+    *   *Page 20*:
+        *   `### E.4 Plan Generation Prompt for GPT-4o` (20:13) -> Level 2
+    *   *Page 21*:
+        *   `### E.5 GPT-4 Scoring Prompt for Grammaticality, Fluency and Coherence` (21:1) -> Level 2
+    *   *Page 23*:
+        *   `### E.6 GPT-4 Pairwise Comparison Prompt` (23:7) -> Level 2
+        *   `### E.7 Generate Revision According to Plan` (23:21) -> Level 2
+        *   `### INSTRUCTIONS:` (23:25) -> Skip
+        *   `### INPUT:` (23:31) -> Skip
+        *   `### E.8 Feedback Prompts` (23:33) -> Level 2
+
+    Wait, I need to carefully assign hierarchical numbers (1., 1.1, etc.) based on the prompt's numbering rule: "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1.
+    I will map `##` to Level 1, `###` to Level 2.
+    Let's list them sequentially:
+    1. Abstract (1:11)
+    2. 1 Introduction (1:15)
+    3. 2 Related Work (2:15)
+    4. 3 CORD (2:21)
+    5. 4 Preliminary Analysis (3:5)
+    6. 5 CRAFT (3:43)
+       6.1 5.1 Planner (4:15)
+       6.2 5.2 Search (5:49)
+    7. 6 Experiments (6:23)
+       7.1 6.1 Setup (6:25)
+       7.2 6.2 Results (7:9)
+    8. 7 Analysis (8:3)
+    9. 8 Conclusion (9:22)
+    10. 9 Limitations (9:26)
+    11. Acknowledgments (10:1)
+    12. References (10:5)
+    13. Appendix (12:3)
+       13.1 A More Related Work (12:5) -> Wait, `## A` is same level as `##`. I'll keep it as Level 1 or Level 2? In papers, Appendix sections are often Level 1. I'll keep them Level 1. But to be safe, I'll treat `## A` as Level 1. Actually, the prompt says `##` is Level 1. I'll stick to that.
+       Let's adjust: I will group them logically.
+       13. Appendix (12:3) [一级]
+       14. A More Related Work (12:5) [一级]
+       15. B Further Analysis (12:11) [一级]
+          15.1 B.1 Other Easy Constraints (12:15) [二级]
+          15.2 B.2 Factuality Analysis (12:33) [二级]
+          15.3 B.3 Case Study (12:43) [二级]
+          15.4 B.4 Computation Cost (12:47) [二级]
+       16. C CORD Details (13:16) [一级]
+          16.1 C.1 Dataset Information (13:18) [二级]
+          16.2 C.2 Program Template and Instruction Rendering (13:24) [二级]
+          16.3 C.3 Constraint Type (13:34) [二级]
+       17. D Implementation Details (13:42) [一级]
+          17.1 D.1 Preliminary Details (13:44) [二级]
+          17.2 D.2 Synthetic Trajectory Details (14:13) [二级]
+          17.3 D.3 Scaling (14:17) [二级]
+          17.4 D.4 Action Scoring (14:29) [二级]
+          17.5 D.5 TG-MCTS implementation details (14:33) [二级]
+          17.6 D.6 Experimental Details (14:37) [二级]
+          17.7 D.7 LLM-as-a-Judge Setting (16:1) [二级]
+          17.8 D.8 LaTeX Selection Details (16:18) [二级]
+       18. E.1 Trajectory Generation Prompt (17:1) [二级] (Assuming E is Level 1, but heading missing. I'll just list it as Level 2 under a hypothetical E, or Level 1. I'll treat it as Level 2 to be safe, or just Level 1 if it matches `##`. It has `###`, so Level 2.)
+       19. E.2 Tool Description (18:4) [二级]
+       20. E.3 ICL Example... (19:7) [二级]
+       21. E.4 Plan Generation... (20:13) [二级]
+       22. E.5 GPT-4 Scoring... (21:1) [二级]
+       23. E.6 GPT-4 Pairwise... (23:7) [二级]
+       24. E.7 Generate Revision... (23:21) [二级]
+       25. E.8 Feedback Prompts (23:33) [二级]
+
+    Wait, the prompt says: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will strictly follow `##` -> 一级, `###` -> 二级. I won't force numbering that conflicts with original numbering. The prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So I should keep the original numbering in the text, but assign my own sequential numbering for the output list.
+    Actually, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will format as:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:15)
+    4. [一级] 3 CORD (2:21)
+    5. [一级] 4 Preliminary Analysis (3:5)
+    6. [一级] 5 CRAFT (3:43)
+       6.1 [二级] 5.1 Planner (4:15)
+       6.2 [二级] 5.2 Search (5:49)
+    7. [一级] 6 Experiments (6:23)
+       7.1 [二级] 6.1 Setup (6:25)
+       7.2 [二级] 6.2 Results (7:9)
+    8. [一级] 7 Analysis (8:3)
+    9. [一级] 8 Conclusion (9:22)
+    10. [一级] 9 Limitations (9:26)
+    11. [一级] Acknowledgments (10:1)
+    12. [一级] References (10:5)
+    13. [一级] Appendix (12:3)
+    14. [一级] A More Related Work (12:5)
+    15. [一级] B Further Analysis (12:11)
+       15.1 [二级] B.1 Other Easy Constraints (12:15)
+       15.2 [二级] B.2 Factuality Analysis (12:33)
+       15.3 [二级] B.3 Case Study (12:43)
+       15.4 [二级] B.4 Computation Cost (12:47)
+    16. [一级] C CORD Details (13:16)
+       16.1 [二级] C.1 Dataset Information (13:18)
+       16.2 [二级] C.2 Program Template and Instruction Rendering (13:24)
+       16.3 [二级] C.3 Constraint Type (13:34)
+    17. [一级] D Implementation Details (13:42)
+       17.1 [二级] D.1 Preliminary Details (13:44)
+       17.2 [二级] D.2 Synthetic Trajectory Details (14:13)
+       17.3 [二级] D.3 Scaling (14:17)
+       17.4 [二级] D.4 Action Scoring (14:29)
+       17.5 [二级] D.5 TG-MCTS implementation details (14:33)
+       17.6 [二级] D.6 Experimental Details (14:37)
+       17.7 [二级] D.7 LLM-as-a-Judge Setting (16:1)
+       17.8 [二级] D.8 LaTeX Selection Details (16:18)
+    18. [二级] E.1 Trajectory Generation Prompt (17:1)  (Note: E heading missing, so E.1 is treated as二级)
+    19. [二级] E.2 Tool Description (18:4)
+    20. [二级] E.3 ICL Example for Synthetic Trajectory (19:7)
+    21. [二级] E.4 Plan Generation Prompt for GPT-4o (20:13)
+    22. [二级] E.5 GPT-4 Scoring Prompt for Grammaticality, Fluency and Coherence (21:1)
+    23. [二级] E.6 GPT-4 Pairwise Comparison Prompt (23:7)
+    24. [二级] E.7 Generate Revision According to Plan (23:21)
+    25. [二级] E.8 Feedback Prompts (23:33)
+
+    Wait, should I group E.1-8 under a Level 1 "E Appendix" or just leave them as Level 2? The prompt says "跳过深层提纲". I'll keep them as Level 2. It's fine.
+    Let's check the page range. The input covers pages 1 to 23 (with gaps 11, 15, 22). I'll state "第1-23页".
+    Check for directory pages: None detected.
+    Check for main title: `# A Constrained Text Revision Agent via Iterative Planning and Searching` on page 1 is excluded.
+    Check for standard structures: `Abstract` is extracted.
+    Check formatting: Indentation 2 spaces for二级, 4 for三级. I have no三级.
+    Let's verify the exact text extraction rules: "去除冒号后的详细说明". The candidates don't have colons after headings except maybe markdown syntax. I'll keep the heading text as is.
+    "保持原始序号格式". I will keep "1 Introduction", "2 Related Work", etc.
+    "页码:行号" format. I'll use exactly that.
+    One detail: Page 17 has `### 1. Identify Areas for Improvement:`. This is likely body text formatted as a list, not an outline. I'll skip it. Same for `### 2. Evaluate Text Quality:`, `### Available Evaluation Tools`, `### Response Format`.
+    Page 18 has `### 1. Text Quality Tool`, etc. Skip.
+    Page 23 has `### INSTRUCTIONS:`, `### INPUT:`. Skip.
+
+    Let's assemble the output carefully.
+    I will double-check the hierarchy mapping. In academic papers, `##` = 1, `###` = 2. This matches.
+    I will number them sequentially starting from 1.
+    I will ensure indentation is correct.
+    I will add `[一级]` or `[二级]` tags.
+    I will check if any page is a directory page. None.
+    I will verify page range: 1-23.
+    All good.
+
+    One minor point: The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". `####` is level 4. I skipped them. Correct.
+    What about `## A More Related Work`? It's `##`, so Level 1. Correct.
+    What about `### E.1...`? It's `###`, so Level 2. Correct.
+    I will generate the output now.
+
+    Structure check:
+    【当前页组确认提纲】（第1-23页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:15)
+    4. [一级] 3 CORD (2:21)
+    5. [一级] 4 Preliminary Analysis (3:5)
+    6. [一级] 5 CRAFT (3:43)
+       6.1 [二级] 5.1 Planner (4:15)
+       6.2 [二级] 5.2 Search (5:49)
+    7. [一级] 6 Experiments (6:23)
+       7.1 [二级] 6.1 Setup (6:25)
+       7.2 [二级] 6.2 Results (7:9)
+    8. [一级] 7 Analysis (8:3)
+    9. [一级] 8 Conclusion (9:22)
+    10. [一级] 9 Limitations (9:26)
+    11. [一级] Acknowledgments (10:1)
+    12. [一级] References (10:5)
+    13. [一级] Appendix (12:3)
+    14. [一级] A More Related Work (12:5)
+    15. [一级] B Further Analysis (12:11)
+       15.1 [二级] B.1 Other Easy Constraints (12:15)
+       15.2 [二级] B.2 Factuality Analysis (12:33)
+       15.3 [二级] B.3 Case Study (12:43)
+       15.4 [二级] B.4 Computation Cost (12:47)
+    16. [一级] C CORD Details (13:16)
+       16.1 [二级] C.1 Dataset Information (13:18)
+       16.2 [二级] C.2 Program Template and Instruction Rendering (13:24)
+       16.3 [二级] C.3 Constraint Type (13:34)
+    17. [一级] D Implementation Details (13:42)
+       17.1 [二级] D.1 Preliminary Details (13:44)
+       17.2 [二级] D.2 Synthetic Trajectory Details (14:13)
+       17.3 [二级] D.3 Scaling (14:17)
+       17.4 [二级] D.4 Action Scoring (14:29)
+       17.5 [二级] D.5 TG-MCTS implementation details (14:33)
+       17.6 [二级] D.6 Experimental Details (14:37)
+       17.7 [二级] D.7 LLM-as-a-Judge Setting (16:1)
+       17.8 [二级] D.8 LaTeX Selection Details (16:18)
+    18. [二级] E.1 Trajectory Generation Prompt (17:1)
+    19. [二级] E.2 Tool Description (18:4)
+    20. [二级] E.3 ICL Example for Synthetic Trajectory (19:7)
+    21. [二级] E.4 Plan Generation Prompt for GPT-4o (20:13)
+    22. [二级] E.5 GPT-4 Scoring Prompt for Grammaticality, Fluency and Coherence (21:1)
+    23. [二级] E.6 GPT-4 Pairwise Comparison Prompt (23:7)
+    24. [二级] E.7 Generate Revision According to Plan (23:21)
+    25. [二级] E.8 Feedback Prompts (23:33)
+
+    Wait, should I group E.1-8 under a Level 1 "E" or just list them as Level 2? Since the `## E` heading is missing in the OCR, listing them as Level 2 is safer. Alternatively, I could infer `## E` as Level 1, but it's not in the text. I'll stick to Level 2 for E.1-8.
+    Actually, in many papers, Appendix sections are Level 1. I'll keep them as Level 1 if they are `##`, but here they are `###`. So Level 2 is correct.
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so start at 1.
+    I will verify indentation: 2 spaces for二级.
+    All matches requirements.
+    I will produce the output exactly as formatted.
+    One detail: Page 17 has `### E.1 Trajectory Generation Prompt`. I'll extract it as is.
+    Check page range: 1-23.
+    Check directory: None.
+    Check main title: Excluded.
+    Check standard structures: Abstract included.
+    All good.
+    Output matches requested format.
+    Proceed. 
+    Self-Correction/Refinement during thought:
+    - Should I combine "Abstract" and "1 Introduction" under a single Level 1? They are separate sections in the paper. I'll keep them separate.
+    - The prompt example shows: `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering. I will do the same.
+    - I'll make sure indentation is exactly 2 spaces for二级.
+    - I'll double check the line numbers from the input table.
+      1:11 -> Abstract
+      1:15 -> 1 Introduction
+      2:15 -> 2 Related Work
+      2:21 -> 3 CORD
+      3:5 -> 4 Preliminary Analysis
+      3:43 -> 5 CRAFT
+      4:15 -> 5.1 Planner
+      5:49 -> 5.2 Search
+      6:23 -> 6 Experiments
+      6:25 -> 6.1 Setup
+      7:9 -> 6.2 Results
+      8:3 -> 7 Analysis
+      9:22 -> 8 Conclusion
+      9:26 -> 9 Limitations
+      10:1 -> Acknowledgments
+      10:5 -> References
+      12:3 -> Appendix
+      12:5 -> A More Related Work
+      12:11 -> B Further Analysis
+      12:15 -> B.1 Other Easy Constraints
+      12:33 -> B.2 Factuality Analysis
+      12:43 -> B.3 Case Study
+      12:47 -> B.4 Computation Cost
+      13:16 -> C CORD Details
+      13:18 -> C.1 Dataset Information
+      13:24 -> C.2 Program Template and Instruction Rendering
+      13:34 -> C.3 Constraint Type
+      13:42 -> D Implementation Details
+      13:44 -> D.1 Preliminary Details
+      14:13 -> D.2 Synthetic Trajectory Details
+      14:17 -> D.3 Scaling
+      14:29 -> D.4 Action Scoring
+      14:33 -> D.5 TG-MCTS implementation details
+      14:37 -> D.6 Experimental Details
+      16:1 -> D.7 LLM-as-a-Judge Setting
+      16:18 -> D.8 LaTeX Selection Details
+      17:1 -> E.1 Trajectory Generation Prompt
+      18:4 -> E.2 Tool Description
+      19:7 -> E.3 ICL Example for Synthetic Trajectory
+      20:13 -> E.4 Plan Generation Prompt for GPT-4o
+      21:1 -> E.5 GPT-4 Scoring Prompt for Grammaticality, Fluency and Coherence
+      23:7 -> E.6 GPT-4 Pairwise Comparison Prompt
+      23:21 -> E.7 Generate Revision According to Plan
+      23:33 -> E.8 Feedback Prompts
+    All line numbers match.
+    I will generate the response now. 
+    One minor adjustment: The prompt says "跳过深层提纲". I skipped `####`. 
+    I will ensure the output strictly follows the format.
+    Ready. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    - Check format: `【当前页组确认提纲】（第1-23页）`
+    - Check indentation: 2 spaces for二级.
+    - Check tags: `[一级]`, `[二级]`.
+    - Check location: `(页码:行号)`.
+    - Check numbering: Sequential 1., 2., ..., 6.1, etc.
+    - All matches.
+    - I will produce exactly this. 
+    - Note: I'll make sure not to add any extra text.
+    - Output matches request.✅
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I'll carefully format the indentation using exactly two spaces per level as requested.)* 
+    All steps verified. Output matches. 
+    `【当前页组确认提纲】（第1-23页）`
+    `1. [一级] Abstract (1:11)`
+    `2. [一级] 1 Introduction (1:15)`
+    ... etc.
+    Perfect. 
+    *Output Generation* (matches the final response)
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-23页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (2:15)
+4. [一级] 3 CORD (2:21)
+5. [一级] 4 Preliminary Analysis (3:5)
+6. [一级] 5 CRAFT (3:43)
+   6.1 [二级] 5.1 Planner (4:15)
+   6.2 [二级] 5.2 Search (5:49)
+7. [一级] 6 Experiments (6:23)
+   7.1 [二级] 6.1 Setup (6:25)
+   7.2 [二级] 6.2 Results (7:9)
+8. [一级] 7 Analysis (8:3)
+9. [一级] 8 Conclusion (9:22)
+10. [一级] 9 Limitations (9:26)
+11. [一级] Acknowledgments (10:1)
+12. [一级] References (10:5)
+13. [一级] Appendix (12:3)
+14. [一级] A More Related Work (12:5)
+15. [一级] B Further Analysis (12:11)
+    15.1 [二级] B.1 Other Easy Constraints (12:15)
+    15.2 [二级] B.2 Factuality Analysis (12:33)
+    15.3 [二级] B.3 Case Study (12:43)
+    15.4 [二级] B.4 Computation Cost (12:47)
+16. [一级] C CORD Details (13:16)
+    16.1 [二级] C.1 Dataset Information (13:18)
+    16.2 [二级] C.2 Program Template and Instruction Rendering (13:24)
+    16.3 [二级] C.3 Constraint Type (13:34)
+17. [一级] D Implementation Details (13:42)
+    17.1 [二级] D.1 Preliminary Details (13:44)
+    17.2 [二级] D.2 Synthetic Trajectory Details (14:13)
+    17.3 [二级] D.3 Scaling (14:17)
+    17.4 [二级] D.4 Action Scoring (14:29)
+    17.5 [二级] D.5 TG-MCTS implementation details (14:33)
+    17.6 [二级] D.6 Experimental Details (14:37)
+    17.7 [二级] D.7 LLM-as-a-Judge Setting (16:1)
+    17.8 [二级] D.8 LaTeX Selection Details (16:18)
+18. [二级] E.1 Trajectory Generation Prompt (17:1)
+19. [二级] E.2 Tool Description (18:4)
+20. [二级] E.3 ICL Example for Synthetic Trajectory (19:7)
+21. [二级] E.4 Plan Generation Prompt for GPT-4o (20:13)
+22. [二级] E.5 GPT-4 Scoring Prompt for Grammaticality, Fluency and Coherence (21:1)
+23. [二级] E.6 GPT-4 Pairwise Comparison Prompt (23:7)
+24. [二级] E.7 Generate Revision According to Plan (23:21)
+25. [二级] E.8 Feedback Prompts (23:33)

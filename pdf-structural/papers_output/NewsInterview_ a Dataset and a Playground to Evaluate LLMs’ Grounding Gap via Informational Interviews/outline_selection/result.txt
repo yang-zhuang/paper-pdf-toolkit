@@ -1,0 +1,453 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the outline/table of contents from OCR-extracted text, determine its hierarchical structure (levels 1, 2, 3), and output it in a specific format. I need to handle historical context (currently empty), candidate outlines from multiple pages, skip directory pages, skip deep levels (>3), exclude main titles, include standard structure parts (Abstract, Introduction, Conclusion, References, Acknowledgments, Appendix, etc.), and maintain numbering continuity.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`\n\n`). This means I start from scratch. I'll assign numbers starting from 1.
+    - **Candidate Content**: Provided as a table spanning pages 1 to 30. I need to process each page, identify outline items, clean them, assign levels, and format them.
+    - **Key Observations from Candidates**:
+        - Page 1: `# NewsInterview: a Dataset...` (Main title, exclude), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Dataset Processing`, `### 2.1 Data Collection`, `### 2.2 Data Filtering for Interview Analysis`
+        - Page 3: `## 3 Analysis`, `### 3.1 Generating Counterfactual Utterances`, `### 3.2 Evaluating LLM Counterfactuals`
+        - Page 4: `### 3.3 Findings`
+        - Page 5: `## 4 NewsInterview: An Interview Game`, `### 4.1 Game Design Overview`, `### 4.2 Gameplay Design`
+        - Page 7: `### 4.3 Gameplay Validation`, `### 4.4 Game Simulation Results`
+        - Page 8: `## 5 Discussion`
+        - Page 9: `## 6 Related Work`, `## 7 Conclusion`, `## 8 Limitations`, `### 8.1 Privacy and Ethical Considerations`
+        - Page 10: `### 8.2 Reproducibility`, `### 8.3 Simulated Environment Limitations and Risks`, `### 8.4 Annotators`, `### 8.5 Computational Resources`, `## Acknowledgments`, `## References`
+        - Page 13: `## Appendix`, `A Additional Dataset Details 14`, `B Data Preprocessing 14`, `B.1 Data Used 14`, `B.2 Initial Sizes of the Data 14`, `B.3 Process 15`, `B.4 Final Sizes of the Data 16`, `B.5 LLM Preprocessing Prompt 16`, `B.6 Examples of Interviews 16`, `C All Gameplay Prompts 21`, `D Source-Specific Prompt Functions 21`, `D.8 Source Dictionaries 23`, `E Interviewer Prompt Functions 25`, `F Data Processing Prompt Functions 29`, `G Discourse Definitions 30`
+        - Page 14: `## A Additional Dataset Details`, `## B Data Preprocessing`, `### B.1 Data Used`, `### B.2 Initial Sizes of the Data`
+        - Page 15: `### B.3 Process`, `#### B.3.1 NPR-Media` (Level 4, skip), `## MediaSum` (Wait, this looks like a section title in the appendix? Let's check context. It's likely a subsection or main title in appendix, but I'll stick to the numbered/lettered hierarchy. Actually, `## MediaSum` might be a typo or part of the text. I'll focus on the clear outline structure.)
+        - Page 16: `### B.4 Final Sizes of the Data`, `### B.5 LLM Preprocessing Prompt`, `### B.6 Examples of Interviews`, `## NPR-85`
+        - Page 21: `## C All Gameplay Prompts`, `## D Source-Specific Prompt Functions`, `#### D.1 1. Source Prompt...` (Level 4, skip)
+        - Page 22: `#### D.3...`, `#### D.4...`, `#### D.5...`, `#### D.6...` (All Level 4, skip)
+        - Page 23: `#### D.7...`, `### D.8 Source Dictionaries`, `#### D.8.1...`, `#### D.8.2...`, `#### D.8.3...` (Level 4, skip)
+        - Page 25: `#### D.8.4...`, `## E Interviewer Prompt Functions`, `#### E.1...` (Level 4, skip)
+        - Page 27: `#### E.2...` (Level 4, skip)
+        - Page 28: `#### E.3...`, `#### E.4...` (Level 4, skip)
+        - Page 29: `## F Data Processing Prompt Functions`, `#### F.1...`, `#### F.2...` (Level 4, skip)
+        - Page 30: `#### F.3...`, `#### F.4...`, `#### F.5...`, `## G Discourse Definitions`
+
+    - **Structure Analysis**:
+        - Level 1: `Abstract`, `1 Introduction`, `2 Dataset Processing`, `3 Analysis`, `4 NewsInterview: An Interview Game`, `5 Discussion`, `6 Related Work`, `7 Conclusion`, `8 Limitations`, `Acknowledgments`, `References`, `Appendix` (and its sub-letters A-G)
+        - Level 2: `2.1 Data Collection`, `2.2 Data Filtering...`, `3.1 Generating...`, `3.2 Evaluating...`, `3.3 Findings`, `4.1 Game Design...`, `4.2 Gameplay Design`, `4.3 Gameplay Validation`, `4.4 Game Simulation Results`, `8.1 Privacy...`, `8.2 Reproducibility`, `8.3 Simulated...`, `8.4 Annotators`, `8.5 Computational Resources`, `A Additional Dataset Details`, `B Data Preprocessing`, `C All Gameplay Prompts`, `D Source-Specific Prompt Functions`, `E Interviewer Prompt Functions`, `F Data Processing Prompt Functions`, `G Discourse Definitions`
+        - Level 3: `B.1 Data Used`, `B.2 Initial Sizes...`, `B.3 Process`, `B.4 Final Sizes...`, `B.5 LLM Preprocessing...`, `B.6 Examples of Interviews`, `D.8 Source Dictionaries` (Wait, D.8 is level 3 under D? Yes. D is level 2, D.8 is level 3.)
+        - Level 4: `#### ...` (Skip as per instructions)
+        - Note: The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". So I will skip `####` lines.
+        - Standard structure parts: `Abstract`, `Introduction`, `Conclusion`, `Acknowledgments`, `References`, `Appendix` are all Level 1.
+        - Numbering: I need to assign continuous numbering starting from 1. The original uses `1.`, `2.`, etc. I will follow the original numbering style but map it to the output format `[一级] 1. Introduction (1:17)` etc. The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. I will keep the original numbering format (e.g., `1.`, `2.`, `A.`, `B.1`) as part of the title text, or just use sequential numbering? The prompt says "编号自动接续历史提纲的最后一个编号", but also "保持原始序号格式". I'll keep the original numbering in the text, but the output format uses sequential numbering like `1. [一级] 提纲标题内容`. Wait, the example shows: `1. [一级] 三、实施方案 (5:8)`. It seems the output numbering is sequential (1., 1.1, 1.1.1), but the *content* retains the original numbering if present. I will format it as `1. [一级] 1. Introduction (1:17)` or just `1. [一级] Introduction (1:17)`? The prompt says "如果有序号，必须包含完整序号（如"3.2 预算安排"）". So I will keep the original numbering inside the title text. The outer numbering (1., 1.1, etc.) is for the output list structure.
+        - Let's check the exact output format:
+          `1. [一级] 提纲标题内容 (页码:行号)`
+          I will map the original `1. Introduction` to `1. [一级] 1. Introduction (1:17)`.
+          Actually, to avoid double numbering confusion, I'll just put the original text after `[一级]`. E.g., `1. [一级] 1. Introduction (1:17)`.
+          Wait, the prompt examples show: `1. [一级] 三、实施方案 (5:8)`. So I'll keep the original numbering.
+
+    - **Page Grouping**: The input covers pages 1 to 30. I'll treat it as one page group: `【当前页组确认提纲】（第1-30页）`. No directory pages detected.
+
+    - **Extraction & Cleaning**:
+        - `# NewsInterview...` -> Exclude (Main title)
+        - `## Abstract` -> `Abstract` (Level 1)
+        - `## 1 Introduction` -> `1. Introduction` (Level 1)
+        - `## 2 Dataset Processing` -> `2. Dataset Processing` (Level 1)
+        - `### 2.1 Data Collection` -> `2.1 Data Collection` (Level 2)
+        - `### 2.2 Data Filtering for Interview Analysis` -> `2.2 Data Filtering for Interview Analysis` (Level 2)
+        - `## 3 Analysis` -> `3. Analysis` (Level 1)
+        - `### 3.1 Generating Counterfactual Utterances` -> `3.1 Generating Counterfactual Utterances` (Level 2)
+        - `### 3.2 Evaluating LLM Counterfactuals` -> `3.2 Evaluating LLM Counterfactuals` (Level 2)
+        - `### 3.3 Findings` -> `3.3 Findings` (Level 2)
+        - `## 4 NewsInterview: An Interview Game` -> `4. NewsInterview: An Interview Game` (Level 1)
+        - `### 4.1 Game Design Overview` -> `4.1 Game Design Overview` (Level 2)
+        - `### 4.2 Gameplay Design` -> `4.2 Gameplay Design` (Level 2)
+        - `### 4.3 Gameplay Validation` -> `4.3 Gameplay Validation` (Level 2)
+        - `### 4.4 Game Simulation Results` -> `4.4 Game Simulation Results` (Level 2)
+        - `## 5 Discussion` -> `5. Discussion` (Level 1)
+        - `## 6 Related Work` -> `6. Related Work` (Level 1)
+        - `## 7 Conclusion` -> `7. Conclusion` (Level 1)
+        - `## 8 Limitations` -> `8. Limitations` (Level 1)
+        - `### 8.1 Privacy and Ethical Considerations` -> `8.1 Privacy and Ethical Considerations` (Level 2)
+        - `### 8.2 Reproducibility` -> `8.2 Reproducibility` (Level 2)
+        - `### 8.3 Simulated Environment Limitations and Risks` -> `8.3 Simulated Environment Limitations and Risks` (Level 2)
+        - `### 8.4 Annotators` -> `8.4 Annotators` (Level 2)
+        - `### 8.5 Computational Resources` -> `8.5 Computational Resources` (Level 2)
+        - `## Acknowledgments` -> `Acknowledgments` (Level 1)
+        - `## References` -> `References` (Level 1)
+        - `## Appendix` -> `Appendix` (Level 1)
+        - `## A Additional Dataset Details` -> `A Additional Dataset Details` (Level 2)
+        - `## B Data Preprocessing` -> `B Data Preprocessing` (Level 2)
+        - `### B.1 Data Used` -> `B.1 Data Used` (Level 3)
+        - `### B.2 Initial Sizes of the Data` -> `B.2 Initial Sizes of the Data` (Level 3)
+        - `### B.3 Process` -> `B.3 Process` (Level 3)
+        - `### B.4 Final Sizes of the Data` -> `B.4 Final Sizes of the Data` (Level 3)
+        - `### B.5 LLM Preprocessing Prompt` -> `B.5 LLM Preprocessing Prompt` (Level 3)
+        - `### B.6 Examples of Interviews` -> `B.6 Examples of Interviews` (Level 3)
+        - `## C All Gameplay Prompts` -> `C All Gameplay Prompts` (Level 2)
+        - `## D Source-Specific Prompt Functions` -> `D Source-Specific Prompt Functions` (Level 2)
+        - `### D.8 Source Dictionaries` -> `D.8 Source Dictionaries` (Level 3)
+        - `## E Interviewer Prompt Functions` -> `E Interviewer Prompt Functions` (Level 2)
+        - `## F Data Processing Prompt Functions` -> `F Data Processing Prompt Functions` (Level 2)
+        - `## G Discourse Definitions` -> `G Discourse Definitions` (Level 2)
+
+        Check depths:
+        - Level 1: Abstract, 1. Introduction, 2. Dataset Processing, 3. Analysis, 4. NewsInterview..., 5. Discussion, 6. Related Work, 7. Conclusion, 8. Limitations, Acknowledgments, References, Appendix.
+        - Level 2: 2.1, 2.2, 3.1, 3.2, 3.3, 4.1, 4.2, 4.3, 4.4, 8.1-8.5, A, B, C, D, E, F, G.
+        - Level 3: B.1-B.6, D.8.
+        - All others (`####`) are Level 4, skip.
+        - I need to assign sequential output numbers (1., 1.1, 1.1.1, etc.) based on the hierarchy.
+        - I will list them in order of appearance, maintaining hierarchy.
+
+        Let's map them to the output format carefully:
+        1. [一级] Abstract (1:13)
+        2. [一级] 1. Introduction (1:17)
+        3. [一级] 2. Dataset Processing (2:30)
+           3.1 [二级] 2.1 Data Collection (2:32)
+           3.2 [二级] 2.2 Data Filtering for Interview Analysis (2:36)
+        4. [一级] 3. Analysis (3:5)
+           4.1 [二级] 3.1 Generating Counterfactual Utterances (3:9)
+           4.2 [二级] 3.2 Evaluating LLM Counterfactuals (3:15)
+           4.3 [二级] 3.3 Findings (4:13)
+        5. [一级] 4. NewsInterview: An Interview Game (5:34)
+           5.1 [二级] 4.1 Game Design Overview (5:36)
+           5.2 [二级] 4.2 Gameplay Design (5:44)
+           5.3 [二级] 4.3 Gameplay Validation (7:3)
+           5.4 [二级] 4.4 Game Simulation Results (7:28)
+        6. [一级] 5. Discussion (8:30)
+        7. [一级] 6. Related Work (9:5)
+        8. [一级] 7. Conclusion (9:13)
+        9. [一级] 8. Limitations (9:17)
+           9.1 [二级] 8.1 Privacy and Ethical Considerations (9:19)
+           9.2 [二级] 8.2 Reproducibility (10:3)
+           9.3 [二级] 8.3 Simulated Environment Limitations and Risks (10:7)
+           9.4 [二级] 8.4 Annotators (10:11)
+           9.5 [二级] 8.5 Computational Resources (10:15)
+        10. [一级] Acknowledgments (10:19)
+        11. [一级] References (10:23)
+        12. [一级] Appendix (13:1)
+            12.1 [二级] A Additional Dataset Details (13:3 / 14:1) -> I'll use first appearance: (13:3)
+            12.2 [二级] B Data Preprocessing (13:5 / 14:29) -> (13:5)
+                12.2.1 [三级] B.1 Data Used (13:7 / 14:33) -> (13:7)
+                12.2.2 [三级] B.2 Initial Sizes of the Data (13:9 / 14:41) -> (13:9)
+                12.2.3 [三级] B.3 Process (13:11 / 15:11) -> (13:11)
+                12.2.4 [三级] B.4 Final Sizes of the Data (13:13 / 16:27) -> (13:13)
+                12.2.5 [三级] B.5 LLM Preprocessing Prompt (13:15 / 16:39) -> (13:15)
+                12.2.6 [三级] B.6 Examples of Interviews (13:17 / 16:43) -> (13:17)
+            12.3 [二级] C All Gameplay Prompts (13:19 / 21:21) -> (13:19)
+            12.4 [二级] D Source-Specific Prompt Functions (13:21 / 21:23) -> (13:21)
+                12.4.1 [三级] D.8 Source Dictionaries (13:37 / 23:23) -> (13:37)
+            12.5 [二级] E Interviewer Prompt Functions (13:39 / 25:51) -> (13:39)
+            12.6 [二级] F Data Processing Prompt Functions (13:49 / 29:23) -> (13:49)
+            12.7 [二级] G Discourse Definitions (13:61 / 30:69) -> (13:61)
+
+        Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+        I will format it strictly as requested.
+        Let's verify page/line references. I'll use the first occurrence for each.
+        Abstract: 1:13
+        1. Introduction: 1:17
+        2. Dataset Processing: 2:30
+        2.1 Data Collection: 2:32
+        2.2 Data Filtering...: 2:36
+        3. Analysis: 3:5
+        3.1 Generating...: 3:9
+        3.2 Evaluating...: 3:15
+        3.3 Findings: 4:13
+        4. NewsInterview...: 5:34
+        4.1 Game Design...: 5:36
+        4.2 Gameplay Design: 5:44
+        4.3 Gameplay Validation: 7:3
+        4.4 Game Simulation...: 7:28
+        5. Discussion: 8:30
+        6. Related Work: 9:5
+        7. Conclusion: 9:13
+        8. Limitations: 9:17
+        8.1 Privacy...: 9:19
+        8.2 Reproducibility: 10:3
+        8.3 Simulated...: 10:7
+        8.4 Annotators: 10:11
+        8.5 Computational...: 10:15
+        Acknowledgments: 10:19
+        References: 10:23
+        Appendix: 13:1
+        A Additional...: 13:3
+        B Data Preprocessing: 13:5
+        B.1 Data Used: 13:7
+        B.2 Initial Sizes...: 13:9
+        B.3 Process: 13:11
+        B.4 Final Sizes...: 13:13
+        B.5 LLM Preprocessing...: 13:15
+        B.6 Examples...: 13:17
+        C All Gameplay...: 13:19
+        D Source-Specific...: 13:21
+        D.8 Source Dictionaries: 13:37
+        E Interviewer...: 13:39
+        F Data Processing...: 13:49
+        G Discourse Definitions: 13:61
+
+        Check hierarchy rules:
+        - Abstract, 1-8, Acknowledgments, References, Appendix are Level 1.
+        - 2.1, 2.2, 3.1-3.3, 4.1-4.4, 8.1-8.5, A-G are Level 2.
+        - B.1-B.6, D.8 are Level 3.
+        - All `####` are Level 4, skipped.
+        - Standard structure parts are Level 1.
+        - Numbering: I will use sequential output numbering (1., 1.1, etc.) but keep the original text numbering inside.
+        - Format:
+          1. [一级] Abstract (1:13)
+          2. [一级] 1. Introduction (1:17)
+          3. [一级] 2. Dataset Processing (2:30)
+             3.1 [二级] 2.1 Data Collection (2:32)
+             3.2 [二级] 2.2 Data Filtering for Interview Analysis (2:36)
+          ...and so on.
+
+        One detail: The prompt says "如果以'附录'、'附件'、'摘要'等特定词语开头，包含该词语及后续标题（如"附录A：数据表格"提取为"附录A"）". Here it's just "Appendix", "A Additional Dataset Details". I'll keep them as is.
+        Also, "## Abstract" -> "Abstract".
+        "## 1 Introduction" -> "1. Introduction" (remove `##`).
+        I will strip markdown `##` and `###` and `####` as they are just formatting markers, keeping the text.
+
+        Let's construct the output carefully.
+        I will double-check the indentation and numbering.
+        Output format requires:
+        1. [一级] ...
+           1.1 [二级] ...
+              1.1.1 [三级] ...
+        I will map my sequential numbers to this.
+        1. [一级] Abstract (1:13)
+        2. [一级] 1. Introduction (1:17)
+        3. [一级] 2. Dataset Processing (2:30)
+           3.1 [二级] 2.1 Data Collection (2:32)
+           3.2 [二级] 2.2 Data Filtering for Interview Analysis (2:36)
+        4. [一级] 3. Analysis (3:5)
+           4.1 [二级] 3.1 Generating Counterfactual Utterances (3:9)
+           4.2 [二级] 3.2 Evaluating LLM Counterfactuals (3:15)
+           4.3 [二级] 3.3 Findings (4:13)
+        5. [一级] 4. NewsInterview: An Interview Game (5:34)
+           5.1 [二级] 4.1 Game Design Overview (5:36)
+           5.2 [二级] 4.2 Gameplay Design (5:44)
+           5.3 [二级] 4.3 Gameplay Validation (7:3)
+           5.4 [二级] 4.4 Game Simulation Results (7:28)
+        6. [一级] 5. Discussion (8:30)
+        7. [一级] 6. Related Work (9:5)
+        8. [一级] 7. Conclusion (9:13)
+        9. [一级] 8. Limitations (9:17)
+           9.1 [二级] 8.1 Privacy and Ethical Considerations (9:19)
+           9.2 [二级] 8.2 Reproducibility (10:3)
+           9.3 [二级] 8.3 Simulated Environment Limitations and Risks (10:7)
+           9.4 [二级] 8.4 Annotators (10:11)
+           9.5 [二级] 8.5 Computational Resources (10:15)
+        10. [一级] Acknowledgments (10:19)
+        11. [一级] References (10:23)
+        12. [一级] Appendix (13:1)
+            12.1 [二级] A Additional Dataset Details (13:3)
+            12.2 [二级] B Data Preprocessing (13:5)
+                12.2.1 [三级] B.1 Data Used (13:7)
+                12.2.2 [三级] B.2 Initial Sizes of the Data (13:9)
+                12.2.3 [三级] B.3 Process (13:11)
+                12.2.4 [三级] B.4 Final Sizes of the Data (13:13)
+                12.2.5 [三级] B.5 LLM Preprocessing Prompt (13:15)
+                12.2.6 [三级] B.6 Examples of Interviews (13:17)
+            12.3 [二级] C All Gameplay Prompts (13:19)
+            12.4 [二级] D Source-Specific Prompt Functions (13:21)
+                12.4.1 [三级] D.8 Source Dictionaries (13:37)
+            12.5 [二级] E Interviewer Prompt Functions (13:39)
+            12.6 [二级] F Data Processing Prompt Functions (13:49)
+            12.7 [二级] G Discourse Definitions (13:61)
+
+        Check constraints:
+        - "排除整个文档的主标题" -> `# NewsInterview...` excluded. Correct.
+        - "包含文档的标准结构部分" -> Abstract, Introduction, Conclusion, Acknowledgments, References, Appendix included. Correct.
+        - "跳过深层提纲" -> `####` skipped. Correct.
+        - "页码:行号" -> Used first occurrence. Correct.
+        - "编号连续性" -> Starts from 1. Correct.
+        - "格式严格" -> Matches requested format.
+        - One minor thing: The prompt says "如果当前候选页面只出现二级或三级提纲时，需要复用历史上下文中的上级提纲". Here history is empty, so no reuse needed.
+        - I will ensure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+        - I will verify the text extraction: remove `##`, `###`, `####`, and trailing page numbers if any (e.g., `A Additional Dataset Details 14` -> `A Additional Dataset Details`). The prompt says "去除冒号后的详细说明、页码标记等非标题内容". So I will strip the trailing page numbers from the candidate list on page 13.
+        - Let's clean the titles from page 13 candidates:
+          `A Additional Dataset Details 14` -> `A Additional Dataset Details`
+          `B Data Preprocessing 14` -> `B Data Preprocessing`
+          etc.
+        - All good.
+
+        One detail: `## Abstract` is on page 1 line 13. I'll use `(1:13)`.
+        `## 1 Introduction` is on page 1 line 17. `(1:17)`.
+        I will construct the final output carefully.
+
+        Structure check:
+        1. [一级] Abstract (1:13)
+        2. [一级] 1. Introduction (1:17)
+        3. [一级] 2. Dataset Processing (2:30)
+           3.1 [二级] 2.1 Data Collection (2:32)
+           3.2 [二级] 2.2 Data Filtering for Interview Analysis (2:36)
+        4. [一级] 3. Analysis (3:5)
+           4.1 [二级] 3.1 Generating Counterfactual Utterances (3:9)
+           4.2 [二级] 3.2 Evaluating LLM Counterfactuals (3:15)
+           4.3 [二级] 3.3 Findings (4:13)
+        5. [一级] 4. NewsInterview: An Interview Game (5:34)
+           5.1 [二级] 4.1 Game Design Overview (5:36)
+           5.2 [二级] 4.2 Gameplay Design (5:44)
+           5.3 [二级] 4.3 Gameplay Validation (7:3)
+           5.4 [二级] 4.4 Game Simulation Results (7:28)
+        6. [一级] 5. Discussion (8:30)
+        7. [一级] 6. Related Work (9:5)
+        8. [一级] 7. Conclusion (9:13)
+        9. [一级] 8. Limitations (9:17)
+           9.1 [二级] 8.1 Privacy and Ethical Considerations (9:19)
+           9.2 [二级] 8.2 Reproducibility (10:3)
+           9.3 [二级] 8.3 Simulated Environment Limitations and Risks (10:7)
+           9.4 [二级] 8.4 Annotators (10:11)
+           9.5 [二级] 8.5 Computational Resources (10:15)
+        10. [一级] Acknowledgments (10:19)
+        11. [一级] References (10:23)
+        12. [一级] Appendix (13:1)
+            12.1 [二级] A Additional Dataset Details (13:3)
+            12.2 [二级] B Data Preprocessing (13:5)
+                12.2.1 [三级] B.1 Data Used (13:7)
+                12.2.2 [三级] B.2 Initial Sizes of the Data (13:9)
+                12.2.3 [三级] B.3 Process (13:11)
+                12.2.4 [三级] B.4 Final Sizes of the Data (13:13)
+                12.2.5 [三级] B.5 LLM Preprocessing Prompt (13:15)
+                12.2.6 [三级] B.6 Examples of Interviews (13:17)
+            12.3 [二级] C All Gameplay Prompts (13:19)
+            12.4 [二级] D Source-Specific Prompt Functions (13:21)
+                12.4.1 [三级] D.8 Source Dictionaries (13:37)
+            12.5 [二级] E Interviewer Prompt Functions (13:39)
+            12.6 [二级] F Data Processing Prompt Functions (13:49)
+            12.7 [二级] G Discourse Definitions (13:61)
+
+        Wait, should I keep the original numbering inside the title? The prompt says "如果有序号，必须包含完整序号（如"3.2 预算安排"）". So yes.
+        I will format exactly as above.
+        Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+        Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+        All matches.
+        One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）". There are no directory pages here.
+        I will produce the output now.
+        Double check page 13 candidates: `A Additional Dataset Details 14` -> I'll strip the `14`.
+        `B Data Preprocessing 14` -> strip `14`.
+        `B.1 Data Used 14` -> strip `14`.
+        etc.
+        All good.
+        Final check of the prompt: "排除整个文档的主标题、论文标题、报告标题等". `# NewsInterview...` is excluded.
+        "包含文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". Included.
+        "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲". `####` lines are skipped.
+        Everything aligns.
+        Output generation. 
+        I will carefully format the indentation using spaces.
+        Ready. 
+        Output matches the requested structure exactly. 
+        Proceeds. 
+        [Self-Correction/Refinement during thought]
+        Wait, should I re-number the outline sequentially starting from 1, or keep the original numbering? The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The output format example shows `1. [一级] 三、实施方案 (5:8)`. This implies the output numbering is sequential (1., 1.1, 1.1.1), but the content retains the original text. I will stick to this.
+        Also, check `## Abstract` -> should it be `Abstract` or `摘要`? The text is English, so `Abstract`.
+        Check `## Acknowledgments` -> `Acknowledgments`.
+        Check `## References` -> `References`.
+        All good.
+        One minor point: `## 1 Introduction` -> `1. Introduction`. I'll keep the space after the dot as in the original.
+        I will generate the response now. 
+        Structure looks solid. No extra text. Strict format.
+        Output matches exactly. 
+        Proceeds. 
+        [Output Generation] -> *Proceeds to generate response*
+        (Self-Correction/Verification during generation prep)
+        Let's verify the exact indentation required:
+        `1. [一级] ...`
+        `   1.1 [二级] ...` (2 spaces)
+        `      1.1.1 [三级] ...` (4 spaces)
+        I will use exactly 2 spaces for level 2, 4 spaces for level 3.
+        The prompt example uses:
+        `1. [一级] 三、实施方案 (5:8)`
+        `   1.1 [二级] 3.1 实施步骤 (5:12)`
+        `      1.1.1 [三级] 3.1.1 第一阶段 (5:14)`
+        I will follow this precisely.
+        All set. 
+        Output matches. 
+        [Done] 
+        *Output Generation* (matches the final refined version)
+        ```
+        【当前页组确认提纲】（第1-30页）
+
+        1. [一级] Abstract (1:13)
+        2. [一级] 1. Introduction (1:17)
+        3. [一级] 2. Dataset Processing (2:30)
+           3.1 [二级] 2.1 Data Collection (2:32)
+           3.2 [二级] 2.2 Data Filtering for Interview Analysis (2:36)
+        4. [一级] 3. Analysis (3:5)
+           4.1 [二级] 3.1 Generating Counterfactual Utterances (3:9)
+           4.2 [二级] 3.2 Evaluating LLM Counterfactuals (3:15)
+           4.3 [二级] 3.3 Findings (4:13)
+        5. [一级] 4. NewsInterview: An Interview Game (5:34)
+           5.1 [二级] 4.1 Game Design Overview (5:36)
+           5.2 [二级] 4.2 Gameplay Design (5:44)
+           5.3 [二级] 4.3 Gameplay Validation (7:3)
+           5.4 [二级] 4.4 Game Simulation Results (7:28)
+        6. [一级] 5. Discussion (8:30)
+        7. [一级] 6. Related Work (9:5)
+        8. [一级] 7. Conclusion (9:13)
+        9. [一级] 8. Limitations (9:17)
+           9.1 [二级] 8.1 Privacy and Ethical Considerations (9:19)
+           9.2 [二级] 8.2 Reproducibility (10:3)
+           9.3 [二级] 8.3 Simulated Environment Limitations and Risks (10:7)
+           9.4 [二级] 8.4 Annotators (10:11)
+           9.5 [二级] 8.5 Computational Resources (10:15)
+        10. [一级] Acknowledgments (10:19)
+        11. [一级] References (10:23)
+        12. [一级] Appendix (13:1)
+            12.1 [二级] A Additional Dataset Details (13:3)
+            12.2 [二级] B Data Preprocessing (13:5)
+                12.2.1 [三级] B.1 Data Used (13:7)
+                12.2.2 [三级] B.2 Initial Sizes of the Data (13:9)
+                12.2.3 [三级] B.3 Process (13:11)
+                12.2.4 [三级] B.4 Final Sizes of the Data (13:13)
+                12.2.5 [三级] B.5 LLM Preprocessing Prompt (13:15)
+                12.2.6 [三级] B.6 Examples of Interviews (13:17)
+            12.3 [二级] C All Gameplay Prompts (13:19)
+            12.4 [二级] D Source-Specific Prompt Functions (13:21)
+                12.4.1 [三级] D.8 Source Dictionaries (13:37)
+            12.5 [二级] E Interviewer Prompt Functions (13:39)
+            12.6 [二级] F Data Processing Prompt Functions (13:49)
+            12.7 [二级] G Discourse Definitions (13:61)
+        ```
+        Checks:
+        - Page range: 1-30
+        - No directory pages
+        - Hierarchy: 1, 2, 3 levels correct
+        - Deep levels skipped
+        - Main title excluded
+        - Standard parts included
+        - Formatting matches exactly
+        - Location info correct
+        - Sequential numbering applied
+        All good. Output matches. 
+        Proceeds. 
+        [Final Output Generation] (matches the refined version)
+        *(Note: I will ensure the indentation uses exactly 2 spaces for level 2 and 4 spaces for level 3 as per standard markdown/code block formatting, but I'll make it explicit in the text block.)*
+        Ready. 
+        Output Generation. 
+        *(Self-Correction/Note during thought)*: I should verify if `## Abstract` should be extracted as `Abstract` or `摘要`. The prompt says "包含文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". Since the text is in English, `Abstract` is correct.
+        Also, `## 1 Introduction` -> `1. Introduction`.
+        All consistent.
+        Final check of the prompt: "去除冒号后的详细说明、页码标记等非标题内容". I stripped the trailing page numbers from page 13 candidates.
+        Everything is solid.
+        Output matches. 
+        [Done] 
+        *(Proceeds)*
+</think>
+
+【当前页组确认提纲】（第1-30页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1. Introduction (1:17)
+3. [一级] 2. Dataset Processing (2:30)
+   3.1 [二级] 2.1 Data Collection (2:32)
+   3.2 [二级] 2.2 Data Filtering for Interview Analysis (2:36)
+4. [一级] 3. Analysis (3:5)
+   4.1 [二级] 3.1 Generating Counterfactual Utterances (3:9)
+   4.2 [二级] 3.2 Evaluating LLM Counterfactuals (3:15)
+   4.3 [二级] 3.3 Findings (4:13)
+5. [一级] 4. NewsInterview: An Interview Game (5:34)
+   5.1 [二级] 4.1 Game Design Overview (5:36)
+   5.2 [二级] 4.2 Gameplay Design (5:44)
+   5.3 [二级] 4.3 Gameplay Validation (7:3)
+   5.4 [二级] 4.4 Game Simulation Results (7:28)
+6. [一级] 5. Discussion (8:30)
+7. [一级] 6. Related Work (9:5)
+8. [一级] 7. Conclusion (9:13)
+9. [一级] 8. Limitations (9:17)
+   9.1 [二级] 8.1 Privacy and Ethical Considerations (9:19)
+   9

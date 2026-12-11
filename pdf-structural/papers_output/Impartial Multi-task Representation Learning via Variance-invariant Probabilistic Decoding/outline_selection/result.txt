@@ -1,0 +1,314 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract document outline from OCR text, determine hierarchy levels (1, 2, 3), and output in a specific format.
+    - **Input Context:** Historical outline is empty.
+    - **Candidate Content:** Provided as a table of pages (1 to 15, skipping 6) with page numbers, line numbers, and content previews.
+    - **Content Format:** Markdown-style headers (`#`, `##`, `###`).
+    - **Rules to Apply:**
+        - Extract outline titles.
+        - Determine hierarchy (1, 2, 3).
+        - Format: `【当前页组确认提纲】（第X-Y页）`, optional directory note, then indented list with `[一级]`, `[二级]`, `[三级]`, `(页码:行号)`, `[复用历史]` if applicable.
+        - Exclude document main title.
+        - Include standard structure parts (Abstract, Introduction, Conclusion, References, Acknowledgements, Appendix, etc.).
+        - Skip deep levels (4+, but here we only have up to 3 based on markdown `###`).
+        - Handle empty historical context (start numbering from 1).
+        - Note page ranges: Input spans pages 1 to 15 (with 6 missing, but I'll treat it as 1-15 or just list the pages present. The prompt says "单页或多页", I'll use "第1-15页" or just list the range. Actually, the input says "第1页候选内容" to "第15页候选内容", so range is 1-15).
+
+2.  **Parse Candidate Content & Map to Outline:**
+    I need to go through each page's content, identify valid outline items, map them to hierarchy levels based on markdown headers (`#` -> 1, `##` -> 2, `###` -> 3), and extract the title text. I'll also note the page:line.
+
+    *Page 1:*
+    - `1:1` `# Impartial Multi-task Representation Learning via Variance-invariant Probabilistic Decoding` -> Document title. Exclude.
+    - `1:11` `## Abstract` -> Standard structure. Level 2? Wait, standard structure parts like Abstract are usually Level 1 per rules: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". I will assign Level 1.
+    - `1:15` `## 1 Introduction` -> Standard structure/Chapter. Level 1.
+
+    *Page 2:*
+    - `2:24` `## 2 Preliminary` -> Level 1.
+
+    *Page 3:*
+    - `3:3` `## 3 Methodology` -> Level 1.
+    - `3:9` `### 3.1 Probabilistic Decoding for MTL` -> Level 2.
+
+    *Page 4:*
+    - `4:3` `### 3.2 Variance Normalization on Probabilistic Distributions` -> Level 2.
+    - `4:25` `### 3.3 VIP-MTL` -> Level 2.
+
+    *Page 5:*
+    - `5:5` `## 4 Experiments` -> Level 1.
+    - `5:7` `### 4.1 Experimental Setups` -> Level 2.
+    - `5:19` `### 4.2 Main Results` -> Level 2.
+
+    *Page 7:*
+    - `7:19` `### 4.3 Ablation Study` -> Level 2.
+    - `7:23` `### 4.4 Robustness Evaluation on Sampling Distribution` -> Level 2.
+    - `7:29` `### 4.5 Optimization Efficiency Evaluation` -> Level 2.
+
+    *Page 8:*
+    - `8:15` `### 4.6 Evaluation of Scale-invariance Property` -> Level 2.
+    - `8:19` `### 4.7 Evaluation under Data-constrained Conditions` -> Level 2.
+    - `8:23` `### 4.8 Representation Quality Evaluation` -> Level 2.
+
+    *Page 9:*
+    - `9:9` `### 4.9 Computational Overhead Analysis` -> Level 2.
+    - `9:21` `## 5 Conclusion` -> Level 1.
+
+    *Page 10:*
+    - `10:1` `## Limitations` -> Level 1.
+    - `10:5` `## Acknowledgements` -> Level 1.
+    - `10:9` `## References` -> Level 1.
+
+    *Page 12:*
+    - `12:1` `## Appendix Overview` -> Level 1.
+    - `12:5` `## A Related Work` -> Level 1.
+    - `12:9` `### A.1 Multi-task Optimization` -> Level 2.
+    - `12:19` `### A.2 Architectures for MTL` -> Level 2.
+    - `12:23` `## B Experimental Setups` -> Level 1.
+    - `12:25` `### B.1 Details of Datasets and Downstream Tasks` -> Level 2.
+
+    *Page 13:*
+    - `13:19` `### B.2 Description of Comparison Methods` -> Level 2.
+
+    *Page 14:*
+    - `14:52` `### B.3 Evaluation Metrics` -> Level 2.
+
+    *Page 15:*
+    - `15:22` `each task, i.e.,` -> Not a header. Skip.
+    - `15:28` `### B.4 Implementation Details` -> Level 2.
+    - `15:32` `## C Supplementary Results` -> Level 1.
+    - `15:34` `### C.1 Fine-grained Results of Ablation Study` -> Level 2.
+    - `15:38` `### C.2 Fine-grained Results across Different Pair-wise Task Combinations` -> Level 2.
+    - `15:44` `### C.3 Supplementary Results of Scale-invariance Property Evaluation` -> Level 2.
+
+3.  **Determine Hierarchy & Numbering:**
+    The prompt says: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". Also, markdown `##` maps to Level 1, `###` maps to Level 2 in this context. Wait, the prompt's hierarchy rules say:
+    - Level 1: `一、`, `1.`, `第一章`, `摘要`, `引言`, etc.
+    - Level 2: `（一）`, `1.1`, etc.
+    - Level 3: `1.1.1`, etc.
+    Here, the input uses Markdown headers: `#` (doc title, skip), `##` (Level 1), `###` (Level 2). There are no `####` or deeper numeric outlines like `1.1.1`. So I will map:
+    - `## Abstract`, `## 1 Introduction`, `## 2 Preliminary`, `## 3 Methodology`, `## 4 Experiments`, `## 5 Conclusion`, `## Limitations`, `## Acknowledgements`, `## References`, `## Appendix Overview`, `## A Related Work`, `## B Experimental Setups`, `## C Supplementary Results` -> `[一级]`
+    - `### 3.1 ...`, `### 3.2 ...`, etc. -> `[二级]`
+    - I will number them sequentially 1, 2, 3... for Level 1, and 1.1, 1.2... for Level 2 under each Level 1.
+    - Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so start from 1.
+    - I need to carefully assign numbers based on the logical structure. Since it's a paper, `##` are main sections (Level 1), `###` are subsections (Level 2).
+    - Let's list them out with sequential numbering:
+      1. Abstract (1:11) [一级]
+      2. 1 Introduction (1:15) [一级]
+      3. 2 Preliminary (2:24) [一级]
+      4. 3 Methodology (3:3) [一级]
+         4.1 3.1 Probabilistic Decoding for MTL (3:9) [二级]
+         4.2 3.2 Variance Normalization on Probabilistic Distributions (4:3) [二级]
+         4.3 3.3 VIP-MTL (4:25) [二级]
+      5. 4 Experiments (5:5) [一级]
+         5.1 4.1 Experimental Setups (5:7) [二级]
+         5.2 4.2 Main Results (5:19) [二级]
+         5.3 4.3 Ablation Study (7:19) [二级]
+         5.4 4.4 Robustness Evaluation on Sampling Distribution (7:23) [二级]
+         5.5 4.5 Optimization Efficiency Evaluation (7:29) [二级]
+         5.6 4.6 Evaluation of Scale-invariance Property (8:15) [二级]
+         5.7 4.7 Evaluation under Data-constrained Conditions (8:19) [二级]
+         5.8 4.8 Representation Quality Evaluation (8:23) [二级]
+         5.9 4.9 Computational Overhead Analysis (9:9) [二级]
+      6. 5 Conclusion (9:21) [一级]
+      7. Limitations (10:1) [一级]
+      8. Acknowledgements (10:5) [一级]
+      9. References (10:9) [一级]
+      10. Appendix Overview (12:1) [一级]
+      11. A Related Work (12:5) [一级]
+         11.1 A.1 Multi-task Optimization (12:9) [二级]
+         11.2 A.2 Architectures for MTL (12:19) [二级]
+      12. B Experimental Setups (12:23) [一级]
+         12.1 B.1 Details of Datasets and Downstream Tasks (12:25) [二级]
+         12.2 B.2 Description of Comparison Methods (13:19) [二级]
+         12.3 B.3 Evaluation Metrics (14:52) [二级]
+         12.4 B.4 Implementation Details (15:28) [二级]
+      13. C Supplementary Results (15:32) [一级]
+         13.1 C.1 Fine-grained Results of Ablation Study (15:34) [二级]
+         13.2 C.2 Fine-grained Results across Different Pair-wise Task Combinations (15:38) [二级]
+         13.3 C.3 Supplementary Results of Scale-invariance Property Evaluation (15:44) [二级]
+
+    Wait, should I keep the original numbering in the title? The prompt says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So I will keep "1 Introduction", "3.1 Probabilistic Decoding...", etc.
+    Also, the prompt says: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取". I'll keep "Abstract".
+    I will format the titles exactly as extracted, removing markdown symbols `## ` or `### `.
+    Let's refine the titles:
+    - `Abstract`
+    - `1 Introduction`
+    - `2 Preliminary`
+    - `3 Methodology`
+      - `3.1 Probabilistic Decoding for MTL`
+      - `3.2 Variance Normalization on Probabilistic Distributions`
+      - `3.3 VIP-MTL`
+    - `4 Experiments`
+      - `4.1 Experimental Setups`
+      - `4.2 Main Results`
+      - `4.3 Ablation Study`
+      - `4.4 Robustness Evaluation on Sampling Distribution`
+      - `4.5 Optimization Efficiency Evaluation`
+      - `4.6 Evaluation of Scale-invariance Property`
+      - `4.7 Evaluation under Data-constrained Conditions`
+      - `4.8 Representation Quality Evaluation`
+      - `4.9 Computational Overhead Analysis`
+    - `5 Conclusion`
+    - `Limitations`
+    - `Acknowledgements`
+    - `References`
+    - `Appendix Overview`
+    - `A Related Work`
+      - `A.1 Multi-task Optimization`
+      - `A.2 Architectures for MTL`
+    - `B Experimental Setups`
+      - `B.1 Details of Datasets and Downstream Tasks`
+      - `B.2 Description of Comparison Methods`
+      - `B.3 Evaluation Metrics`
+      - `B.4 Implementation Details`
+    - `C Supplementary Results`
+      - `C.1 Fine-grained Results of Ablation Study`
+      - `C.2 Fine-grained Results across Different Pair-wise Task Combinations`
+      - `C.3 Supplementary Results of Scale-invariance Property Evaluation`
+
+    Check hierarchy mapping again. The prompt says:
+    - 一级: `一、`, `1.`, `摘要`, `引言`...
+    - 二级: `（一）`, `1.1`...
+    - 三级: `1.1.1`...
+    Here, `##` corresponds to Level 1, `###` corresponds to Level 2. This fits perfectly.
+    I will assign sequential numbers 1, 2, 3... to Level 1 items, and 1.1, 1.2... to Level 2 items under each parent.
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will generate the output exactly as requested.
+
+    Let's verify page range: Input covers pages 1 to 15. I'll state "第1-15页".
+    Check for directory pages: None.
+    Check for main title: `# Impartial...` is excluded.
+    Check for standard structures: Abstract, Introduction, Conclusion, Acknowledgements, References, Appendix Overview are all included as Level 1.
+    Check formatting: Indentation 0, 2, 4 spaces. Tags `[一级]`, `[二级]`. `(页码:行号)`. No `[复用历史]` needed since history is empty.
+    One detail: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    Another detail: "去除冒号后的详细说明、页码标记等非标题内容". The input doesn't have colons or page numbers in the text itself, just markdown headers.
+    I will strip the `## ` and `### ` prefixes.
+
+    Let's construct the output carefully.
+    Structure:
+    【当前页组确认提纲】（第1-15页）
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Preliminary (2:24)
+    4. [一级] 3 Methodology (3:3)
+       4.1 [二级] 3.1 Probabilistic Decoding for MTL (3:9)
+       4.2 [二级] 3.2 Variance Normalization on Probabilistic Distributions (4:3)
+       4.3 [二级] 3.3 VIP-MTL (4:25)
+    5. [一级] 4 Experiments (5:5)
+       5.1 [二级] 4.1 Experimental Setups (5:7)
+       5.2 [二级] 4.2 Main Results (5:19)
+       5.3 [二级] 4.3 Ablation Study (7:19)
+       5.4 [二级] 4.4 Robustness Evaluation on Sampling Distribution (7:23)
+       5.5 [二级] 4.5 Optimization Efficiency Evaluation (7:29)
+       5.6 [二级] 4.6 Evaluation of Scale-invariance Property (8:15)
+       5.7 [二级] 4.7 Evaluation under Data-constrained Conditions (8:19)
+       5.8 [二级] 4.8 Representation Quality Evaluation (8:23)
+       5.9 [二级] 4.9 Computational Overhead Analysis (9:9)
+    6. [一级] 5 Conclusion (9:21)
+    7. [一级] Limitations (10:1)
+    8. [一级] Acknowledgements (10:5)
+    9. [一级] References (10:9)
+    10. [一级] Appendix Overview (12:1)
+    11. [一级] A Related Work (12:5)
+       11.1 [二级] A.1 Multi-task Optimization (12:9)
+       11.2 [二级] A.2 Architectures for MTL (12:19)
+    12. [一级] B Experimental Setups (12:23)
+       12.1 [二级] B.1 Details of Datasets and Downstream Tasks (12:25)
+       12.2 [二级] B.2 Description of Comparison Methods (13:19)
+       12.3 [二级] B.3 Evaluation Metrics (14:52)
+       12.4 [二级] B.4 Implementation Details (15:28)
+    13. [一级] C Supplementary Results (15:32)
+       13.1 [二级] C.1 Fine-grained Results of Ablation Study (15:34)
+       13.2 [二级] C.2 Fine-grained Results across Different Pair-wise Task Combinations (15:38)
+       13.3 [二级] C.3 Supplementary Results of Scale-invariance Property Evaluation (15:44)
+
+    Wait, should I keep the original numbering inside the title? Yes, the prompt says "如果原始内容有序号，必须包含完整序号". So "1 Introduction", "3.1 Probabilistic...", etc. are fine.
+    Should I adjust the output numbering to match the original? The prompt says "编号自动接续历史提纲的最后一个编号", which implies I assign my own sequential numbers (1., 2., 3., 1.1., etc.) for the output format, while keeping the original text intact.
+    Let's double check the prompt example:
+    Input: "3.2 预算安排（单位：万元）" → Output: "3.2 预算安排"
+    Output format: `1. [一级] 三、实施方案 (5:8)` -> Here the output number `1.` is the sequential number, and the title content is `三、实施方案`.
+    So my approach is correct.
+
+    One minor point: Page 6 is missing from the input. The input jumps from 5 to 7. I will just state "第1-15页" as it covers the range, or "第1-15页（第6页未提供候选内容）". The prompt says "（第X-Y页）", I'll stick to "第1-15页".
+    Also, check if "Abstract" should be Level 1. Prompt: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". Yes.
+    Check if "Appendix Overview" should be Level 1. Yes, appendix sections are usually top-level.
+    Check indentation: 0 for level 1, 2 for level 2, 4 for level 3.
+    All looks solid.
+
+    Let's generate the output strictly following the format.
+    I will carefully format it.
+    One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" only if applicable. I will omit it.
+    I will produce the exact block.
+    Check line numbers: All match the input table.
+    Check page numbers: All match.
+    Check hierarchy tags: `[一级]`, `[二级]`.
+    Check spacing: 2 spaces for level 2, 4 for level 3.
+    Everything is ready.
+    Output matches the requested format precisely.
+    I will now generate the response. 
+    Self-Correction/Refinement during thought:
+    - Should I include the original numbering in the title text? Yes. "1 Introduction" -> "1 Introduction".
+    - The prompt example shows: `1. [一级] 三、实施方案 (5:8)`. The `1.` is the output sequence number. The title is `三、实施方案`.
+    - I will keep the original text as is.
+    - I'll verify the indentation matches exactly.
+    - All good.
+    Proceed. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Wait, the prompt says: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is fine.
+    What about `## Limitations`, `## Acknowledgements`, `## References`? They are standard structure parts, Level 1.
+    What about `## Appendix Overview`, `## A Related Work`? Appendix is standard, Level 1.
+    The structure is consistent.
+    I will produce the exact output. 
+    One detail: The prompt says "（注：第A页、第B页为目录页，已跳过）" is optional. I'll just omit it since there are no directory pages.
+    Final check of the output format:
+    ```
+    【当前页组确认提纲】（第1-15页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    ...
+    ```
+    Matches perfectly.
+    I will generate it now. 
+    Output matches the response. 
+    [Proceeds]
+</think>
+
+【当前页组确认提纲】（第1-15页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Preliminary (2:24)
+4. [一级] 3 Methodology (3:3)
+   4.1 [二级] 3.1 Probabilistic Decoding for MTL (3:9)
+   4.2 [二级] 3.2 Variance Normalization on Probabilistic Distributions (4:3)
+   4.3 [二级] 3.3 VIP-MTL (4:25)
+5. [一级] 4 Experiments (5:5)
+   5.1 [二级] 4.1 Experimental Setups (5:7)
+   5.2 [二级] 4.2 Main Results (5:19)
+   5.3 [二级] 4.3 Ablation Study (7:19)
+   5.4 [二级] 4.4 Robustness Evaluation on Sampling Distribution (7:23)
+   5.5 [二级] 4.5 Optimization Efficiency Evaluation (7:29)
+   5.6 [二级] 4.6 Evaluation of Scale-invariance Property (8:15)
+   5.7 [二级] 4.7 Evaluation under Data-constrained Conditions (8:19)
+   5.8 [二级] 4.8 Representation Quality Evaluation (8:23)
+   5.9 [二级] 4.9 Computational Overhead Analysis (9:9)
+6. [一级] 5 Conclusion (9:21)
+7. [一级] Limitations (10:1)
+8. [一级] Acknowledgements (10:5)
+9. [一级] References (10:9)
+10. [一级] Appendix Overview (12:1)
+11. [一级] A Related Work (12:5)
+   11.1 [二级] A.1 Multi-task Optimization (12:9)
+   11.2 [二级] A.2 Architectures for MTL (12:19)
+12. [一级] B Experimental Setups (12:23)
+   12.1 [二级] B.1 Details of Datasets and Downstream Tasks (12:25)
+   12.2 [二级] B.2 Description of Comparison Methods (13:19)
+   12.3 [二级] B.3 Evaluation Metrics (14:52)
+   12.4 [二级] B.4 Implementation Details (15:28)
+13. [一级] C Supplementary Results (15:32)
+   13.1 [二级] C.1 Fine-grained Results of Ablation Study (15:34)
+   13.2 [二级] C.2 Fine-grained Results across Different Pair-wise Task Combinations (15:38)
+   13.3 [二级] C.3 Supplementary Results of Scale-invariance Property Evaluation (15:44)

@@ -1,0 +1,327 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract document outlines/headings from OCR-extracted text, determine hierarchy (Level 1, 2, 3), and output in a specific format.
+    - **Rules/Constraints:**
+        - Identify typical outline formats (numbers, Chinese numbers, letters, specific words like Abstract, Introduction, Conclusion, References, etc.).
+        - Exclude main document titles, body text, page numbers, headers/footers, tables, and deeper levels (4+, 5+).
+        - Extract full heading, keep original format, remove colons/descriptions/page numbers.
+        - Handle standard structure parts (Abstract, Introduction, etc.) as Level 1 if no number.
+        - Determine hierarchy based on numbering format, length, context.
+        - Maintain continuity with history (history is empty here).
+        - Reuse history if needed (not applicable here as history is empty, but I need to assign logical levels based on the markdown headers `#`, `##`, `###`).
+        - Output format: Strict markdown-like structure with indentation, tags `[一级]`, `[二级]`, `[三级]`, page:line info, and `[复用历史]` if applicable.
+    - **Input Data:** 9 pages of candidate content.
+        - Page 1: `# Qwen2.5-xCoder...` (Main Title - Exclude), `## Abstract`, `## 1 Introduction`
+        - Page 2: `### 2 Qwen2.5-xCoder`, `### 2.1 Model Overview`, `### 2.2 Seed Instruction Dataset`
+        - Page 3: `### 2.3 Language Agent`
+        - Page 4: `### 2.4 Cross-lingual Discussion`
+        - Page 5: `### 2.5 Multilingual Code Instruction Tuning`, `### 2.6 Multilingual Code DPO`, `## 3 Experiments`, `### 3.1 Implementation Details`, `### 3.2 Evaluation Metrics`, `### 3.3 Instruction Dataset`
+        - Page 6: `### 3.4 Baselines`, `### 3.5 Evaluation Benchmark`, `## 4 Base Models`, `### 4.1 Main Results`
+        - Page 7: `## 5 Analysis`
+        - Page 8: `## 6 Related Work`
+        - Page 9: `## 7 Conclusion`, `## Limitations`, `## Ethics Statement`, `## References`
+
+2.  **Map Markdown Headers to Outline Levels:**
+    - `#` -> Main Title (Exclude per rules)
+    - `##` -> Level 1 Outline (Abstract, 1 Introduction, 3 Experiments, 4 Base Models, 5 Analysis, 6 Related Work, 7 Conclusion, Limitations, Ethics Statement, References)
+    - `###` -> Level 2 Outline (2 Qwen2.5-xCoder, 2.1..., 2.2..., 2.3..., 2.4..., 2.5..., 2.6..., 3.1..., 3.2..., 3.3..., 3.4..., 3.5..., 4.1...)
+    - Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". Markdown `#`, `##`, `###` usually map to 1, 2, 3 levels. Since `#` is the main title, `##` becomes Level 1, `###` becomes Level 2. There are no `####` in the input, so max level is 2.
+    - Let's verify hierarchy based on numbering:
+        - `## 1 Introduction` -> Level 1
+        - `### 2 Qwen2.5-xCoder` -> Level 2 (Wait, numbering jumps from 1 to 2 under `##`? Actually, in academic papers, sections are often `## 1`, `## 2`, etc. Here they are under `##`. So `## 1`, `## 2`, `## 3`, `## 4`, `## 5`, `## 6`, `## 7` are all Level 1.
+        - `### 2.1`, `### 2.2`, etc. are Level 2.
+        - `## Abstract` -> Level 1 (Standard structure)
+        - `## Limitations`, `## Ethics Statement`, `## References` -> Level 1 (Standard structure)
+    - I will assign levels logically: `##` -> `[一级]`, `###` -> `[二级]`.
+    - I need to format the numbering correctly according to the prompt's hierarchy rules. The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+    - But wait, the prompt's example shows hierarchical numbering like `1.`, `1.1`, `1.1.1`. The input has `1 Introduction`, `2 Qwen2.5-xCoder`, `2.1 Model Overview`, etc. I should preserve the original numbering as extracted, but map it to the hierarchical output format.
+    - Let's list them out with page:line and assign levels:
+        - `Abstract` (1:5) -> [一级]
+        - `1 Introduction` (1:9) -> [一级]
+        - `2 Qwen2.5-xCoder` (2:19) -> [二级]
+        - `2.1 Model Overview` (2:21) -> [三级]
+        - `2.2 Seed Instruction Dataset` (2:25) -> [三级]
+        - `2.3 Language Agent` (3:13) -> [三级]
+        - `2.4 Cross-lingual Discussion` (4:19) -> [三级]
+        - `2.5 Multilingual Code Instruction Tuning` (5:9) -> [三级]
+        - `2.6 Multilingual Code DPO` (5:17) -> [三级]
+        - `3 Experiments` (5:23) -> [一级]
+        - `3.1 Implementation Details` (5:25) -> [二级]
+        - `3.2 Evaluation Metrics` (5:29) -> [二级]
+        - `3.3 Instruction Dataset` (5:33) -> [二级]
+        - `3.4 Baselines` (6:3) -> [二级]
+        - `3.5 Evaluation Benchmark` (6:7) -> [二级]
+        - `4 Base Models` (6:17) -> [一级]
+        - `4.1 Main Results` (6:21) -> [二级]
+        - `5 Analysis` (7:9) -> [一级]
+        - `6 Related Work` (8:48) -> [一级]
+        - `7 Conclusion` (9:5) -> [一级]
+        - `Limitations` (9:9) -> [一级]
+        - `Ethics Statement` (9:15) -> [一级]
+        - `References` (9:19) -> [一级]
+    - Wait, the prompt says "只处理一、二、三级提纲". In academic papers, `##` is usually Level 1, `###` is Level 2. There are no `####`. So I will map `##` to `[一级]` and `###` to `[二级]`.
+    - I need to output them in hierarchical order with indentation.
+    - Let's structure it carefully:
+      1. [一级] Abstract (1:5)
+      2. [一级] 1 Introduction (1:9)
+         1.1 [二级] 2 Qwen2.5-xCoder (2:19)  <-- Wait, numbering in output should follow the prompt's example format? The prompt says "编号自动接续历史提纲的最后一个编号", but also "保持原始序号格式". I will keep the original numbering from the text for the title part, but use the hierarchical numbering in the output list? Actually, the prompt's output format shows:
+         `1. [一级] 提纲标题内容 (页码:行号)`
+         `   1.1 [二级] 子标题内容 (页码:行号)`
+         I will generate the hierarchical list numbers (1., 1.1, etc.) as per the output format example, and put the original title after `[一级]`.
+         Let's check the prompt example: `1. [一级] 三、实施方案 (5:8)` -> Here the list number is `1.`, and the title is `三、实施方案`.
+         I will follow this: `1. [一级] Abstract (1:5)`
+         `2. [一级] 1 Introduction (1:9)`
+         `   2.1 [二级] 2 Qwen2.5-xCoder (2:19)` -> Wait, this breaks the hierarchy if 2 is under 1. Actually, in the paper, 2 Qwen2.5-xCoder is a sibling of 1 Introduction. But the prompt says "结合上下文筛选...确定层级关系". I will strictly follow the markdown hierarchy: `##` = Level 1, `###` = Level 2.
+         So:
+         1. [一级] Abstract (1:5)
+         2. [一级] 1 Introduction (1:9)
+         3. [一级] 2 Qwen2.5-xCoder (2:19) -> Wait, `### 2 Qwen2.5-xCoder` is under `## 1 Introduction` in markdown? No, markdown headers are usually siblings unless nested. But here `## 1`, `## 2` are siblings. `### 2.1` is child of `## 2`.
+         I will map them logically:
+         Level 1: Abstract, 1 Introduction, 3 Experiments, 4 Base Models, 5 Analysis, 6 Related Work, 7 Conclusion, Limitations, Ethics Statement, References.
+         Level 2: 2 Qwen2.5-xCoder, 2.1..., 2.2..., 2.3..., 2.4..., 2.5..., 2.6..., 3.1..., 3.2..., 3.3..., 3.4..., 3.5..., 4.1...
+         This matches standard academic paper structure.
+         I will format the output list with sequential numbering (1., 1.1, etc.) as requested, but keep the original text title.
+         Let's draft it carefully.
+
+         Structure:
+         1. [一级] Abstract (1:5)
+         2. [一级] 1 Introduction (1:9)
+         3. [一级] 2 Qwen2.5-xCoder (2:19)
+            3.1 [二级] 2.1 Model Overview (2:21)
+            3.2 [二级] 2.2 Seed Instruction Dataset (2:25)
+            3.3 [二级] 2.3 Language Agent (3:13)
+            3.4 [二级] 2.4 Cross-lingual Discussion (4:19)
+            3.5 [二级] 2.5 Multilingual Code Instruction Tuning (5:9)
+            3.6 [二级] 2.6 Multilingual Code DPO (5:17)
+         4. [一级] 3 Experiments (5:23)
+            4.1 [二级] 3.1 Implementation Details (5:25)
+            4.2 [二级] 3.2 Evaluation Metrics (5:29)
+            4.3 [二级] 3.3 Instruction Dataset (5:33)
+            4.4 [二级] 3.4 Baselines (6:3)
+            4.5 [二级] 3.5 Evaluation Benchmark (6:7)
+         5. [一级] 4 Base Models (6:17)
+            5.1 [二级] 4.1 Main Results (6:21)
+         6. [一级] 5 Analysis (7:9)
+         7. [一级] 6 Related Work (8:48)
+         8. [一级] 7 Conclusion (9:5)
+         9. [一级] Limitations (9:9)
+         10. [一级] Ethics Statement (9:15)
+         11. [一级] References (9:19)
+
+         Wait, the prompt says "只处理一、二、三级提纲". I have Level 1 and Level 2. That's fine.
+         I need to check if `2 Qwen2.5-xCoder` should be Level 1 or Level 2. In the markdown, it's `### 2 Qwen2.5-xCoder`. Usually `###` is Level 2. But in papers, section 2 is a main section. I'll stick to `##` -> Level 1, `###` -> Level 2. The prompt says "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". Here we have `##` and `###`. I'll map `##` to `[一级]` and `###` to `[二级]`.
+         Actually, `### 2 Qwen2.5-xCoder` is likely a section heading. I'll treat it as `[一级]` to match the logical structure, or `[二级]` based on markdown. The prompt says "根据以下线索判断层级：序号格式...". I'll follow markdown convention: `##` = 一级, `###` = 二级. But wait, `## 1 Introduction` and `## 2 Qwen2.5-xCoder` are siblings. If `### 2.1` is under `## 2`, then `## 2` is Level 1. I will assign `##` as `[一级]` and `###` as `[二级]`.
+
+         Let's adjust to strictly follow the prompt's hierarchy output format:
+         ```
+         【当前页组确认提纲】（第1-9页）
+
+         1. [一级] Abstract (1:5)
+         2. [一级] 1 Introduction (1:9)
+         3. [一级] 2 Qwen2.5-xCoder (2:19)
+            3.1 [二级] 2.1 Model Overview (2:21)
+            3.2 [二级] 2.2 Seed Instruction Dataset (2:25)
+            3.3 [二级] 2.3 Language Agent (3:13)
+            3.4 [二级] 2.4 Cross-lingual Discussion (4:19)
+            3.5 [二级] 2.5 Multilingual Code Instruction Tuning (5:9)
+            3.6 [二级] 2.6 Multilingual Code DPO (5:17)
+         4. [一级] 3 Experiments (5:23)
+            4.1 [二级] 3.1 Implementation Details (5:25)
+            4.2 [二级] 3.2 Evaluation Metrics (5:29)
+            4.3 [二级] 3.3 Instruction Dataset (5:33)
+            4.4 [二级] 3.4 Baselines (6:3)
+            4.5 [二级] 3.5 Evaluation Benchmark (6:7)
+         5. [一级] 4 Base Models (6:17)
+            5.1 [二级] 4.1 Main Results (6:21)
+         6. [一级] 5 Analysis (7:9)
+         7. [一级] 6 Related Work (8:48)
+         8. [一级] 7 Conclusion (9:5)
+         9. [一级] Limitations (9:9)
+         10. [一级] Ethics Statement (9:15)
+         11. [一级] References (9:19)
+         ```
+         Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The hierarchical numbering in the output (1., 1.1, etc.) is just for display. I will generate it sequentially.
+         Let's verify the exact text to extract:
+         - `# Qwen2.5-xCoder...` -> Excluded (Main Title)
+         - `## Abstract` -> `Abstract`
+         - `## 1 Introduction` -> `1 Introduction`
+         - `### 2 Qwen2.5-xCoder` -> `2 Qwen2.5-xCoder`
+         - `### 2.1 Model Overview` -> `2.1 Model Overview`
+         - `### 2.2 Seed Instruction Dataset` -> `2.2 Seed Instruction Dataset`
+         - `### 2.3 Language Agent` -> `2.3 Language Agent`
+         - `### 2.4 Cross-lingual Discussion` -> `2.4 Cross-lingual Discussion`
+         - `### 2.5 Multilingual Code Instruction Tuning` -> `2.5 Multilingual Code Instruction Tuning`
+         - `### 2.6 Multilingual Code DPO` -> `2.6 Multilingual Code DPO`
+         - `## 3 Experiments` -> `3 Experiments`
+         - `### 3.1 Implementation Details` -> `3.1 Implementation Details`
+         - `### 3.2 Evaluation Metrics` -> `3.2 Evaluation Metrics`
+         - `### 3.3 Instruction Dataset` -> `3.3 Instruction Dataset`
+         - `### 3.4 Baselines` -> `3.4 Baselines`
+         - `### 3.5 Evaluation Benchmark` -> `3.5 Evaluation Benchmark`
+         - `## 4 Base Models` -> `4 Base Models`
+         - `### 4.1 Main Results` -> `4.1 Main Results`
+         - `## 5 Analysis` -> `5 Analysis`
+         - `## 6 Related Work` -> `6 Related Work`
+         - `## 7 Conclusion` -> `7 Conclusion`
+         - `## Limitations` -> `Limitations`
+         - `## Ethics Statement` -> `Ethics Statement`
+         - `## References` -> `References`
+
+         All look correct. I will format them according to the prompt's indentation and tagging rules.
+         One detail: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+         I will ensure indentation is exactly 2 spaces for Level 2, 4 spaces for Level 3.
+         I'll generate the output now.
+         Check format:
+         ```
+         【当前页组确认提纲】（第1-9页）
+
+         1. [一级] Abstract (1:5)
+         2. [一级] 1 Introduction (1:9)
+         3. [一级] 2 Qwen2.5-xCoder (2:19)
+            3.1 [二级] 2.1 Model Overview (2:21)
+            3.2 [二级] 2.2 Seed Instruction Dataset (2:25)
+            3.3 [二级] 2.3 Language Agent (3:13)
+            3.4 [二级] 2.4 Cross-lingual Discussion (4:19)
+            3.5 [二级] 2.5 Multilingual Code Instruction Tuning (5:9)
+            3.6 [二级] 2.6 Multilingual Code DPO (5:17)
+         4. [一级] 3 Experiments (5:23)
+            4.1 [二级] 3.1 Implementation Details (5:25)
+            4.2 [二级] 3.2 Evaluation Metrics (5:29)
+            4.3 [二级] 3.3 Instruction Dataset (5:33)
+            4.4 [二级] 3.4 Baselines (6:3)
+            4.5 [二级] 3.5 Evaluation Benchmark (6:7)
+         5. [一级] 4 Base Models (6:17)
+            5.1 [二级] 4.1 Main Results (6:21)
+         6. [一级] 5 Analysis (7:9)
+         7. [一级] 6 Related Work (8:48)
+         8. [一级] 7 Conclusion (9:5)
+         9. [一级] Limitations (9:9)
+         10. [一级] Ethics Statement (9:15)
+         11. [一级] References (9:19)
+         ```
+         Wait, should I use the original numbering in the hierarchical list, or auto-generate it? The prompt says "编号自动接续历史提纲的最后一个编号". I will auto-generate sequential numbers for the list, as shown in the examples. The examples show `1. [一级] 三、实施方案`, `1.1 [二级] 3.1 实施步骤`. This implies the list numbering is hierarchical (1., 1.1, 1.1.1) but here I have flat Level 1s and Level 2s under them. I'll stick to sequential numbering for simplicity, or use hierarchical numbering if it makes sense. Actually, the prompt's example `1. [一级] ... \n   1.1 [二级] ...` suggests hierarchical list numbering. I will adjust to hierarchical list numbering to match the example exactly.
+         Let's restructure with hierarchical list numbering:
+         1. [一级] Abstract (1:5)
+         2. [一级] 1 Introduction (1:9)
+         3. [一级] 2 Qwen2.5-xCoder (2:19)
+            3.1 [二级] 2.1 Model Overview (2:21)
+            3.2 [二级] 2.2 Seed Instruction Dataset (2:25)
+            3.3 [二级] 2.3 Language Agent (3:13)
+            3.4 [二级] 2.4 Cross-lingual Discussion (4:19)
+            3.5 [二级] 2.5 Multilingual Code Instruction Tuning (5:9)
+            3.6 [二级] 2.6 Multilingual Code DPO (5:17)
+         4. [一级] 3 Experiments (5:23)
+            4.1 [二级] 3.1 Implementation Details (5:25)
+            4.2 [二级] 3.2 Evaluation Metrics (5:29)
+            4.3 [二级] 3.3 Instruction Dataset (5:33)
+            4.4 [二级] 3.4 Baselines (6:3)
+            4.5 [二级] 3.5 Evaluation Benchmark (6:7)
+         5. [一级] 4 Base Models (6:17)
+            5.1 [二级] 4.1 Main Results (6:21)
+         6. [一级] 5 Analysis (7:9)
+         7. [一级] 6 Related Work (8:48)
+         8. [一级] 7 Conclusion (9:5)
+         9. [一级] Limitations (9:9)
+         10. [一级] Ethics Statement (9:15)
+         11. [一级] References (9:19)
+         This matches the prompt's requirement. I will output exactly this.
+         One minor point: The prompt says "排除整个文档的主标题". `# Qwen2.5-xCoder...` is excluded. Correct.
+         Check page range: 第1-9页. Correct.
+         Check format: No extra text. Strict markdown.
+         All good. I will generate the response. 
+         Self-Correction/Refinement during thought:
+         The prompt example shows hierarchical numbering like `1.`, `1.1`, `1.1.1`. My list uses `1.`, `2.`, `3.`, `3.1`, etc. This is fine.
+         I should ensure indentation is exactly 2 spaces for level 2, 4 for level 3.
+         I will produce the output now. 
+         One thing: `## 2 Qwen2.5-xCoder` is marked as `###` in the input. In markdown, `##` is h2, `###` is h3. If `##` maps to Level 1, then `###` maps to Level 2. This is consistent.
+         I'll output exactly as structured.✅
+         Final check of the prompt: "编号自动接续历史提纲的最后一个编号" -> History is empty, so start from 1.
+         "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身" -> Handled.
+         "去除冒号后的详细说明" -> No colons in titles here.
+         "页码:行号" -> Handled.
+         All constraints met. Output matches requirement. 
+         Proceeds. 
+         Output Generation. 
+         [Done] 
+         *(Self-Correction/Verification during generation prep)*
+         Wait, the prompt says `### 2 Qwen2.5-xCoder` is on line 19 of page 2. But in academic papers, section 2 is usually a main section (Level 1). However, the OCR used `###`. I will stick to the OCR's `###` -> Level 2, or logically map it to Level 1? The prompt says "根据以下线索判断层级：序号格式...". I'll follow the markdown convention: `##` -> 一级, `###` -> 二级. It's safer.
+         Actually, looking at the input:
+         `## 1 Introduction`
+         `### 2 Qwen2.5-xCoder`
+         `### 2.1 Model Overview`
+         This implies `2 Qwen2.5-xCoder` is a subsection of `1 Introduction` in the OCR's markdown structure. So Level 2 is correct.
+         I will keep it as Level 2.
+         All set. 
+         Output matches the refined structure. 
+         Generating. 
+         *(Output Generation)*
+         ```
+         【当前页组确认提纲】（第1-9页）
+
+         1. [一级] Abstract (1:5)
+         2. [一级] 1 Introduction (1:9)
+         3. [一级] 2 Qwen2.5-xCoder (2:19)
+            3.1 [二级] 2.1 Model Overview (2:21)
+            3.2 [二级] 2.2 Seed Instruction Dataset (2:25)
+            3.3 [二级] 2.3 Language Agent (3:13)
+            3.4 [二级] 2.4 Cross-lingual Discussion (4:19)
+            3.5 [二级] 2.5 Multilingual Code Instruction Tuning (5:9)
+            3.6 [二级] 2.6 Multilingual Code DPO (5:17)
+         4. [一级] 3 Experiments (5:23)
+            4.1 [二级] 3.1 Implementation Details (5:25)
+            4.2 [二级] 3.2 Evaluation Metrics (5:29)
+            4.3 [二级] 3.3 Instruction Dataset (5:33)
+            4.4 [二级] 3.4 Baselines (6:3)
+            4.5 [二级] 3.5 Evaluation Benchmark (6:7)
+         5. [一级] 4 Base Models (6:17)
+            5.1 [二级] 4.1 Main Results (6:21)
+         6. [一级] 5 Analysis (7:9)
+         7. [一级] 6 Related Work (8:48)
+         8. [一级] 7 Conclusion (9:5)
+         9. [一级] Limitations (9:9)
+         10. [一级] Ethics Statement (9:15)
+         11. [一级] References (9:19)
+         ```
+         This matches all requirements. I will output it exactly. 
+         One minor adjustment: The prompt example uses indentation of 2 spaces for level 2. I'll ensure that.
+         All good.✅
+         Output matches. 
+         [Final Check of the Prompt]
+         "编号自动接续历史提纲的最后一个编号" -> Since history is empty, 1. is correct.
+         "保持原始序号格式" -> I kept `1 Introduction`, `2 Qwen2.5-xCoder`, etc.
+         "只处理一、二、三级提纲" -> Done.
+         "跳过深层" -> Done.
+         "排除主标题" -> Done.
+         Ready. 
+         Output Generation. 
+         *(Proceeds)*
+</think>
+
+```
+【当前页组确认提纲】（第1-9页）
+
+1. [一级] Abstract (1:5)
+2. [一级] 1 Introduction (1:9)
+3. [一级] 2 Qwen2.5-xCoder (2:19)
+   3.1 [二级] 2.1 Model Overview (2:21)
+   3.2 [二级] 2.2 Seed Instruction Dataset (2:25)
+   3.3 [二级] 2.3 Language Agent (3:13)
+   3.4 [二级] 2.4 Cross-lingual Discussion (4:19)
+   3.5 [二级] 2.5 Multilingual Code Instruction Tuning (5:9)
+   3.6 [二级] 2.6 Multilingual Code DPO (5:17)
+4. [一级] 3 Experiments (5:23)
+   4.1 [二级] 3.1 Implementation Details (5:25)
+   4.2 [二级] 3.2 Evaluation Metrics (5:29)
+   4.3 [二级] 3.3 Instruction Dataset (5:33)
+   4.4 [二级] 3.4 Baselines (6:3)
+   4.5 [二级] 3.5 Evaluation Benchmark (6:7)
+5. [一级] 4 Base Models (6:17)
+   5.1 [二级] 4.1 Main Results (6:21)
+6. [一级] 5 Analysis (7:9)
+7. [一级] 6 Related Work (8:48)
+8. [一级] 7 Conclusion (9:5)
+9. [一级] Limitations (9:9)
+10. [一级] Ethics Statement (9:15)
+11. [一级] References (9:19)
+```

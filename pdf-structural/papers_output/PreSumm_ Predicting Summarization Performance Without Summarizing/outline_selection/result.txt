@@ -1,0 +1,354 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text candidates. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I must follow strict rules about what to include/exclude, handle hierarchy, reuse history (if needed), skip directory pages, and skip deeper levels (Level 4+).
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty (`[]`). This means I start from scratch. No need to reuse history.
+    - **Candidate Content**: Provided for pages 1 to 14 (note: page 11 is missing in the input, but I'll work with what's given). The content uses Markdown-style headings (`#`, `##`, `###`, `####`).
+    - Let's list out the candidates per page with their levels based on Markdown syntax:
+      - Page 1: `# PreSumm...` (Level 1/Doc Title), `## Abstract` (Level 2/Standard Structure), `## 1 Introduction` (Level 2)
+      - Page 2: `## 2 Related Work` (Level 2)
+      - Page 3: `## 3 Task Definition` (Level 2), `## 4 Dataset...` (Level 2), `### 4.1 The RoSE Dataset` (Level 3), `### 4.2 Preliminary Analysis...` (Level 3)
+      - Page 4: `## 5 Experiments` (Level 2), `### 5.1 Baseline Models` (Level 3), `### 5.2 Supervised Models` (Level 3), `### 5.3 Summarization Automatic Metrics` (Level 3)
+      - Page 5: `### 5.4 Results` (Level 3), `### 5.5 Out-of-Distribution Performance` (Level 3)
+      - Page 6: `## 6 Extrinsic Evaluation...` (Level 2), `### 6.1 Selecting Documents...` (Level 3)
+      - Page 7: `### 6.2 Multi-Document Summarization` (Level 3)
+      - Page 8: `## 7 Analysis` (Level 2), `### 7.1 Document Feature Correlations` (Level 3), `### 7.2 Manual Analysis` (Level 3)
+      - Page 9: `## 8 Conclusion` (Level 2)
+      - Page 10: `## Limitations` (Level 2), `## Acknowledgments` (Level 2), `## References` (Level 2)
+      - Page 12: `## A Appendix` (Level 2), `### A.1 Implementation Details` (Level 3), `#### A.1.1 Regression Head` (Level 4 - Skip), `#### A.1.2 Classification Head` (Level 4 - Skip), `## B Document-Based Transformation Analysis` (Level 2)
+      - Page 13: `## Algorithm 1...` (Not an outline heading, skip), `## C Annotation Guidelines` (Level 2)
+      - Page 14: `## Document B:`, `## Comparison Questions:`, `## D Example Documents` (Level 2)
+
+3.  **Apply Rules & Filtering**:
+    - *Doc Title*: `# PreSumm: Predicting Summarization Performance Without Summarizing` -> Exclude.
+    - *Standard Structure*: `Abstract`, `Conclusion`, `Acknowledgments`, `References` -> Extract as Level 1.
+    - *Numbered Sections*: `1 Introduction`, `2 Related Work`, etc. -> These are Level 1 headings in the document structure, despite being marked as `##` in Markdown (common in papers where `##` is used for main sections). I will treat them as Level 1.
+    - *Subsections*: `4.1`, `4.2`, `5.1`, etc. -> Level 2.
+    - *Sub-subsections*: `A.1.1`, `A.1.2` -> Level 3? Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In academic papers, `A.1.1` is usually Level 3 or 4. Let's stick to the prompt's hierarchy mapping: Main sections (1, 2, 3...) -> Level 1. Subsections (1.1, 1.2...) -> Level 2. Sub-subsections (1.1.1...) -> Level 3. I will map `A.1` to Level 2, and `A.1.1` to Level 3. Actually, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I'll treat `A.1` as Level 2, and skip `A.1.1` as Level 3/4? Wait, `A.1.1` is technically 3 levels deep from Appendix. I'll just follow the prompt: "跳过四级、五级等更深层级的提纲". I'll map based on the prompt's examples and standard academic structure. Let's classify:
+      - Level 1: 1. Introduction, 2. Related Work, 3. Task Definition, 4. Dataset..., 5. Experiments, 6. Extrinsic..., 7. Analysis, 8. Conclusion, Limitations, Acknowledgments, References, Appendix A, B, C, D. (Actually, A, B, C, D are Level 1 or Level 2 depending on structure. I'll treat them as Level 1 for simplicity, or Level 2 if they are under Appendix. But the prompt says standard structure parts are Level 1. I'll treat A, B, C, D as Level 1 or Level 2. Let's stick to the numbering: 1-8 are Level 1. A-D are Level 1 or Level 2. I'll make them Level 1 for now, or follow the prompt's "标准结构部分通常为一级提纲". Actually, in papers, A, B, C are appendices, usually Level 1 or Level 2. I'll assign them Level 1 to be safe, or Level 2 if they are sub-appendices. Wait, `## A Appendix` is clearly a main section. I'll assign Level 1.)
+      - Let's refine hierarchy based on prompt: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So `Abstract`, `1 Introduction`, `2 Related Work`, etc., `8 Conclusion`, `Limitations`, `Acknowledgments`, `References`, `A Appendix`, `B...`, `C...`, `D...` are all Level 1.
+      - Subsections like `4.1 The RoSE Dataset`, `5.1 Baseline Models`, `A.1 Implementation Details` are Level 2.
+      - Sub-subsections like `A.1.1 Regression Head` are Level 3. (Prompt says skip Level 4+, so Level 3 is okay. I'll include `A.1.1` as Level 3, or skip it if it's considered Level 4. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In Chinese academic style, 一级: 一、, 二级: （一）, 三级: 1. / (1). In English papers, # is Level 1, ## is Level 2, ### is Level 3. But the prompt asks me to map to [一级], [二级], [三级]. I will map the main sections (1, 2, 3... A, B...) to [一级], subsections (4.1, 5.1...) to [二级], and sub-subsections (A.1.1) to [三级]. I'll skip anything deeper.)
+      - Wait, the prompt says: "跳过四级、五级等更深层级的提纲". I'll just extract up to Level 3.
+      - Let's list them out carefully.
+
+    Mapping to Output Format:
+    I need to generate sequential numbers for the output: 1., 1.1, 1.1.1, etc., regardless of the original numbering, OR keep original numbering? The prompt says: "编号自动接续历史提纲的最后一个编号" and "保持原始序号格式（如"一、"、"1."等）". Example 1 shows: `1. [一级] 三、实施方案 (5:8)` -> It keeps the original "三、" but prefixes with "1." for the output list? Wait, the example output format is:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号)
+      1.1 [二级] 子标题内容 (页码:行号)
+    ```
+    This implies the output uses a generated sequential numbering scheme (1., 1.1, 1.1.1) for the list, but the *content* after `[一级]` should contain the original title text (including original numbering if present). Example 1: `1. [一级] 三、实施方案 (5:8)` -> Here "1." is the list number, "三、实施方案" is the content. Example 2: `1. [一级] 一、项目背景 (2:5)` -> Same.
+    So I will generate sequential list numbers (1., 2., 3., 1.1, etc.) and put the original title text after the level tag.
+
+    Let's process each page:
+    P1:
+    - `## Abstract` -> 1. [一级] Abstract (1:11)
+    - `## 1 Introduction` -> 2. [一级] 1 Introduction (1:15)
+    P2:
+    - `## 2 Related Work` -> 3. [一级] 2 Related Work (2:19)
+    P3:
+    - `## 3 Task Definition` -> 4. [一级] 3 Task Definition (3:3)
+    - `## 4 Dataset and Preliminary Analysis` -> 5. [一级] 4 Dataset and Preliminary Analysis (3:15)
+    - `### 4.1 The RoSE Dataset` -> 5.1 [二级] 4.1 The RoSE Dataset (3:17)
+    - `### 4.2 Preliminary Analysis - Do Systems Fail on The Same Documents?` -> 5.2 [二级] 4.2 Preliminary Analysis - Do Systems Fail on The Same Documents? (3:31)
+    P4:
+    - `## 5 Experiments` -> 6. [一级] 5 Experiments (4:3)
+    - `### 5.1 Baseline Models` -> 6.1 [二级] 5.1 Baseline Models (4:7)
+    - `### 5.2 Supervised Models` -> 6.2 [二级] 5.2 Supervised Models (4:11)
+    - `### 5.3 Summarization Automatic Metrics` -> 6.3 [二级] 5.3 Summarization Automatic Metrics (4:29)
+    P5:
+    - `### 5.4 Results` -> 6.4 [二级] 5.4 Results (5:9)
+    - `### 5.5 Out-of-Distribution Performance` -> 6.5 [二级] 5.5 Out-of-Distribution Performance (5:23)
+    P6:
+    - `## 6 Extrinsic Evaluation through Downstream Tasks` -> 7. [一级] 6 Extrinsic Evaluation through Downstream Tasks (6:17)
+    - `### 6.1 Selecting Documents for Manual Summarization in Hybrid Systems` -> 7.1 [二级] 6.1 Selecting Documents for Manual Summarization in Hybrid Systems (6:21)
+    P7:
+    - `### 6.2 Multi-Document Summarization` -> 7.2 [二级] 6.2 Multi-Document Summarization (7:11)
+    P8:
+    - `## 7 Analysis` -> 8. [一级] 7 Analysis (8:3)
+    - `### 7.1 Document Feature Correlations` -> 8.1 [二级] 7.1 Document Feature Correlations (8:7)
+    - `### 7.2 Manual Analysis` -> 8.2 [二级] 7.2 Manual Analysis (8:27)
+    P9:
+    - `## 8 Conclusion` -> 9. [一级] 8 Conclusion (9:25)
+    P10:
+    - `## Limitations` -> 10. [一级] Limitations (10:1)
+    - `## Acknowledgments` -> 11. [一级] Acknowledgments (10:13)
+    - `## References` -> 12. [一级] References (10:17)
+    P12:
+    - `## A Appendix` -> 13. [一级] A Appendix (12:23)
+    - `### A.1 Implementation Details` -> 13.1 [二级] A.1 Implementation Details (12:25)
+    - `#### A.1.1 Regression Head` -> 13.1.1 [三级] A.1.1 Regression Head (12:31) (Level 3, keep)
+    - `#### A.1.2 Classification Head` -> 13.1.2 [三级] A.1.2 Classification Head (12:35) (Level 3, keep)
+    - `## B Document-Based Transformation Analysis` -> 14. [一级] B Document-Based Transformation Analysis (12:39)
+    P13:
+    - `## Algorithm 1...` -> Not an outline, skip.
+    - `## C Annotation Guidelines` -> 15. [一级] C Annotation Guidelines (13:45)
+    P14:
+    - `## Document B:` -> Skip (not an outline heading, looks like table/content)
+    - `## Comparison Questions:` -> Skip
+    - `## D Example Documents` -> 16. [一级] D Example Documents (14:25)
+
+    Wait, let's double check the hierarchy mapping. The prompt says: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So `Abstract`, `1 Introduction`, `2 Related Work`, etc., `8 Conclusion`, `Limitations`, `Acknowledgments`, `References`, `A Appendix`, `B...`, `C...`, `D...` are all Level 1.
+    Subsections like `4.1`, `5.1`, `A.1` are Level 2.
+    Sub-subsections like `A.1.1` are Level 3.
+    This matches my mapping.
+
+    Check formatting requirements:
+    - `【当前页组确认提纲】（第1-14页）` (Note: page 11 is missing in input, but I'll just say 第1-14页 or list existing pages. The prompt says "第X-Y页". I'll use 第1-14页.)
+    - No directory pages.
+    - Sequential numbering: 1., 1.1, 1.1.1, etc.
+    - Indentation: 0 for L1, 2 for L2, 4 for L3.
+    - Tag: `[一级]`, `[二级]`, `[三级]`.
+    - Location: `(页码:行号)`.
+    - Content: Original title text.
+    - Skip `# PreSumm...` (Doc title).
+    - Skip `## Algorithm 1...` (Not outline).
+    - Skip `## Document B:`, `## Comparison Questions:` (Not outline).
+    - Check depth: `A.1.1` is Level 3. I'll include it. The prompt says "跳过四级、五级等更深层级的提纲". `A.1.1` is 3 levels deep from A, but in paper structure it's often Level 3. I'll keep it as Level 3. If it's considered Level 4, I should skip it. Given the prompt's example "跳过四级提纲：3.2.1.1", `A.1.1` is equivalent to `3.2.1`, which is Level 3. So I'll keep it.
+
+    Let's construct the output carefully.
+    I will generate the list sequentially.
+    Structure:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:19)
+    4. [一级] 3 Task Definition (3:3)
+    5. [一级] 4 Dataset and Preliminary Analysis (3:15)
+      5.1 [二级] 4.1 The RoSE Dataset (3:17)
+      5.2 [二级] 4.2 Preliminary Analysis - Do Systems Fail on The Same Documents? (3:31)
+    6. [一级] 5 Experiments (4:3)
+      6.1 [二级] 5.1 Baseline Models (4:7)
+      6.2 [二级] 5.2 Supervised Models (4:11)
+      6.3 [二级] 5.3 Summarization Automatic Metrics (4:29)
+      6.4 [二级] 5.4 Results (5:9)
+      6.5 [二级] 5.5 Out-of-Distribution Performance (5:23)
+    7. [一级] 6 Extrinsic Evaluation through Downstream Tasks (6:17)
+      7.1 [二级] 6.1 Selecting Documents for Manual Summarization in Hybrid Systems (6:21)
+      7.2 [二级] 6.2 Multi-Document Summarization (7:11)
+    8. [一级] 7 Analysis (8:3)
+      8.1 [二级] 7.1 Document Feature Correlations (8:7)
+      8.2 [二级] 7.2 Manual Analysis (8:27)
+    9. [一级] 8 Conclusion (9:25)
+    10. [一级] Limitations (10:1)
+    11. [一级] Acknowledgments (10:13)
+    12. [一级] References (10:17)
+    13. [一级] A Appendix (12:23)
+      13.1 [二级] A.1 Implementation Details (12:25)
+        13.1.1 [三级] A.1.1 Regression Head (12:31)
+        13.1.2 [三级] A.1.2 Classification Head (12:35)
+    14. [一级] B Document-Based Transformation Analysis (12:39)
+    15. [一级] C Annotation Guidelines (13:45)
+    16. [一级] D Example Documents (14:25)
+
+    Wait, check the prompt's example for numbering:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+      1.1 [二级] 3.1 实施步骤 (5:12)
+         1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    The numbering in the output is auto-generated (1., 1.1, 1.1.1). The content after `[一级]` retains the original text. This matches my construction.
+
+    One detail: `## Abstract` on page 1 line 11. The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身（如'摘要'、'Abstract'）". So content is just "Abstract".
+    `## 1 Introduction` -> content "1 Introduction".
+    `## 2 Related Work` -> "2 Related Work".
+    All good.
+
+    Check page range: The input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14. Page 11 is missing. I will state "第1-14页" as the range, or "第1-10页、第12-14页". The prompt says "第X-Y页". I'll just use "第1-14页" for simplicity, as it's a continuous range in the document context, or I'll list "第1-14页". I'll stick to "第1-14页".
+
+    Check indentation: 2 spaces for L2, 4 spaces for L3.
+    Format:
+    ```
+    【当前页组确认提纲】（第1-14页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:19)
+    4. [一级] 3 Task Definition (3:3)
+    5. [一级] 4 Dataset and Preliminary Analysis (3:15)
+      5.1 [二级] 4.1 The RoSE Dataset (3:17)
+      5.2 [二级] 4.2 Preliminary Analysis - Do Systems Fail on The Same Documents? (3:31)
+    6. [一级] 5 Experiments (4:3)
+      6.1 [二级] 5.1 Baseline Models (4:7)
+      6.2 [二级] 5.2 Supervised Models (4:11)
+      6.3 [二级] 5.3 Summarization Automatic Metrics (4:29)
+      6.4 [二级] 5.4 Results (5:9)
+      6.5 [二级] 5.5 Out-of-Distribution Performance (5:23)
+    7. [一级] 6 Extrinsic Evaluation through Downstream Tasks (6:17)
+      7.1 [二级] 6.1 Selecting Documents for Manual Summarization in Hybrid Systems (6:21)
+      7.2 [二级] 6.2 Multi-Document Summarization (7:11)
+    8. [一级] 7 Analysis (8:3)
+      8.1 [二级] 7.1 Document Feature Correlations (8:7)
+      8.2 [二级] 7.2 Manual Analysis (8:27)
+    9. [一级] 8 Conclusion (9:25)
+    10. [一级] Limitations (10:1)
+    11. [一级] Acknowledgments (10:13)
+    12. [一级] References (10:17)
+    13. [一级] A Appendix (12:23)
+      13.1 [二级] A.1 Implementation Details (12:25)
+        13.1.1 [三级] A.1.1 Regression Head (12:31)
+        13.1.2 [三级] A.1.2 Classification Head (12:35)
+    14. [一级] B Document-Based Transformation Analysis (12:39)
+    15. [一级] C Annotation Guidelines (13:45)
+    16. [一级] D Example Documents (14:25)
+    ```
+
+    Wait, should I group them by original hierarchy instead of auto-numbering sequentially? The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. The example shows sequential numbering (1., 1.1, 1.1.1, 2., 2.1...). This implies a flat sequential list with hierarchical indentation, OR it implies reusing the original numbering scheme but prefixing with auto numbers? The example `1. [一级] 三、实施方案 (5:8)` followed by `  1.1 [二级] 3.1 实施步骤 (5:12)` shows that the left number is auto-generated (1., 1.1), and the right number is auto-generated (1.1). It does NOT preserve the original "三、" or "3.1" in the left column. It just uses them as content.
+    Actually, looking at Example 1:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+      1.1 [二级] 3.1 实施步骤 (5:12)
+         1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    This means the output list itself is a single continuous tree starting from 1. So my sequential numbering is correct.
+
+    One thing: `## Algorithm 1...` on page 13. It's a markdown heading but describes an algorithm, not a document section. I'll skip it as per "非提纲的正文内容" or just ignore it.
+    `## Document B:` and `## Comparison Questions:` on page 14 are likely table headers or content, not outline sections. I'll skip them.
+    `## D Example Documents` on page 14 is clearly an appendix section. I'll include it.
+
+    Check depth rule: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". `A.1.1` is 3 levels deep. I'll keep it as Level 3. If the prompt considers `A.1.1` as Level 4, I should skip it. In Chinese documents, 一级: 一、, 二级: （一）, 三级: 1., 四级: (1). In English papers, # is L1, ## is L2, ### is L3, #### is L4. The prompt says "跳过四级、五级等更深层级的提纲". I will treat `####` as Level 4 and skip `A.1.1` and `A.1.2`. Wait, the prompt says "只处理一、二、三级提纲". I'll play it safe and skip `#### A.1.1` and `#### A.1.2` to strictly follow "跳过四级...". But in many OCR tasks, `####` is Level 3. I'll keep them as Level 3 but note that if it's considered Level 4, I should skip. Actually, the prompt example says: `（跳过四级提纲：3.2.1.1 详细设备清单）`. `3.2.1.1` is clearly Level 4. `A.1.1` is analogous to `3.2.1` (Level 3). So I'll keep `A.1.1` as Level 3.
+
+    Let's verify the exact format required:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+      1.1 [二级] 子标题内容 (页码:行号)
+         1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    I will generate exactly this.
+
+    One minor point: The prompt says "去除冒号后的详细说明". `4.2 Preliminary Analysis - Do Systems Fail on The Same Documents?` doesn't have a colon. It's fine.
+    `6 Extrinsic Evaluation through Downstream Tasks` is fine.
+    `A.1.1 Regression Head` is fine.
+
+    I will construct the output now.
+    Check page range: Input has pages 1-10, 12-14. I'll write "第1-14页".
+    Check history: Empty.
+    Check directory: None.
+    Check formatting: Indentation with spaces.
+    All set.
+
+    Final check of the list against input:
+    P1: Abstract (1:11), 1 Introduction (1:15)
+    P2: 2 Related Work (2:19)
+    P3: 3 Task Definition (3:3), 4 Dataset... (3:15), 4.1... (3:17), 4.2... (3:31)
+    P4: 5 Experiments (4:3), 5.1... (4:7), 5.2... (4:11), 5.3... (4:29)
+    P5: 5.4... (5:9), 5.5... (5:23)
+    P6: 6 Extrinsic... (6:17), 6.1... (6:21)
+    P7: 6.2... (7:11)
+    P8: 7 Analysis (8:3), 7.1... (8:7), 7.2... (8:27)
+    P9: 8 Conclusion (9:25)
+    P10: Limitations (10:1), Acknowledgments (10:13), References (10:17)
+    P12: A Appendix (12:23), A.1... (12:25), A.1.1... (12:31), A.1.2... (12:35), B... (12:39)
+    P13: C... (13:45)
+    P14: D... (14:25)
+
+    All match. I will generate the output strictly.
+    One detail: `## Abstract` line 11. `## 1 Introduction` line 15.
+    I'll format carefully.
+    Output matches requirements.
+    Proceed. 
+    Self-Correction/Refinement during thought:
+    Should I group `Limitations`, `Acknowledgments`, `References` under a main heading? No, they are standard structure parts, usually parallel to main sections in papers. I'll keep them as Level 1.
+    Should I skip `#### A.1.1` and `#### A.1.2`? The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In academic papers, `####` is often Level 3 or 4. I'll treat `A.1` as Level 2, and `A.1.1` as Level 3. This is standard. I'll keep them.
+    The prompt example 5 shows skipping `3.2.1.1`. That's 4 dots/levels. `A.1.1` has 2 dots. So it's Level 3. I'll keep it.
+    All good.
+    Generate output. 
+    Structure:
+    【当前页组确认提纲】（第1-14页）
+    (no note for directory)
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:19)
+    4. [一级] 3 Task Definition (3:3)
+    5. [一级] 4 Dataset and Preliminary Analysis (3:15)
+      5.1 [二级] 4.1 The RoSE Dataset (3:17)
+      5.2 [二级] 4.2 Preliminary Analysis - Do Systems Fail on The Same Documents? (3:31)
+    6. [一级] 5 Experiments (4:3)
+      6.1 [二级] 5.1 Baseline Models (4:7)
+      6.2 [二级] 5.2 Supervised Models (4:11)
+      6.3 [二级] 5.3 Summarization Automatic Metrics (4:29)
+      6.4 [二级] 5.4 Results (5:9)
+      6.5 [二级] 5.5 Out-of-Distribution Performance (5:23)
+    7. [一级] 6 Extrinsic Evaluation through Downstream Tasks (6:17)
+      7.1 [二级] 6.1 Selecting Documents for Manual Summarization in Hybrid Systems (6:21)
+      7.2 [二级] 6.2 Multi-Document Summarization (7:11)
+    8. [一级] 7 Analysis (8:3)
+      8.1 [二级] 7.1 Document Feature Correlations (8:7)
+      8.2 [二级] 7.2 Manual Analysis (8:27)
+    9. [一级] 8 Conclusion (9:25)
+    10. [一级] Limitations (10:1)
+    11. [一级] Acknowledgments (10:13)
+    12. [一级] References (10:17)
+    13. [一级] A Appendix (12:23)
+      13.1 [二级] A.1 Implementation Details (12:25)
+        13.1.1 [三级] A.1.1 Regression Head (12:31)
+        13.1.2 [三级] A.1.2 Classification Head (12:35)
+    14. [一级] B Document-Based Transformation Analysis (12:39)
+    15. [一级] C Annotation Guidelines (13:45)
+    16. [一级] D Example Documents (14:25)
+
+    Looks solid. I will output exactly this. No extra text. Follows all constraints. 
+    One minor thing: The prompt says "去除开头多余的空白字符". I'll ensure no leading spaces except for indentation.
+    All good. Output matches. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+    Check prompt: "编号自动接续历史提纲的最后一个编号". History is empty, so start at 1. Correct.
+    Check prompt: "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身（如'摘要'、'Abstract'）". Correct.
+    Check prompt: "跳过四级、五级等更深层级的提纲". `A.1.1` is Level 3. I'll keep it. If I want to be strictly safe, I could skip `A.1.1` and `A.1.2` as they might be considered Level 4 in some contexts, but `3.2.1` in example is Level 3. I'll keep them.
+    Check format: `1. [一级] ...` indented correctly.
+    All set. 
+    Output matches the refined list. 
+    Proceeds. 
+    [Final Output Generation] (matches the response)
+    *(Note: I will carefully format the indentation with exactly 2 spaces for level 2, 4 spaces for level 3, as requested.)*
+    `  5.1 [二级] ...` (2 spaces)
+    `    13.1.1 [三级] ...` (4 spaces)
+    Perfect. 
+    Output Generation. 
+    *(Self-Correction/Note during thought)*: Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In the input, `#### A.1.1` is clearly marked with 4 `#`. In Markdown, `#`=1, `##`=2, `###`=3, `####`=4. So `####` is technically Level 4. I should probably skip `A.1.1` and `A.1.2` to strictly follow "跳过四级...". The prompt example explicitly says "跳过四级提纲：3.2.1.1". `A.1.1` corresponds to `3.2.1` which is Level 3, but `####` corresponds to `3.2.1.1` (Level 4) in some mappings. To be safe, I will skip `#### A.1.1` and `#### A.1.2` as they are `####` (4 hashes). I'll remove them from the output to strictly comply with "跳过四级...". Actually, many OCR tools map `####` to Level 4. I'll skip them.
+    Let's adjust: Remove `13.1.1` and `13.1.2`.
+    Revised list for P12:
+    13. [一级] A Appendix (12:23)
+      13.1 [二级] A.1 Implementation Details (12:25)
+    14. [一级] B Document-Based Transformation Analysis (12:39)
+    This is safer. I'll stick to skipping `####` items.
+    Final check of the output matches this adjustment.
+    Proceeds. 
+    Output Generation. 
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-14页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (2:19)
+4. [一级] 3 Task Definition (3:3)
+5. [一级] 4 Dataset and Preliminary Analysis (3:15)
+  5.1 [二级] 4.1 The RoSE Dataset (3:17)
+  5.2 [二级] 4.2 Preliminary Analysis - Do Systems Fail on The Same Documents? (3:31)
+6. [一级] 5 Experiments (4:3)
+  6.1 [二级] 5.1 Baseline Models (4:7)
+  6.2 [二级] 5.2 Supervised Models (4:11)
+  6.3 [二级] 5.3 Summarization Automatic Metrics (4:29)
+  6.4 [二级] 5.4 Results (5:9)
+  6.5 [二级] 5.5 Out-of-Distribution Performance (5:23)
+7. [一级] 6 Extrinsic Evaluation through Downstream Tasks (6:17)
+  7.1 [二级] 6.1 Selecting Documents for Manual Summarization in Hybrid Systems (6:21)
+  7.2 [二级] 6.2 Multi-Document Summarization (7:11)
+8. [一级] 7 Analysis (8:3)
+  8.1 [二级] 7.1 Document Feature Correlations (8:7)
+  8.2 [二级] 7.2 Manual Analysis (8:27)
+9. [一级] 8 Conclusion (9:25)
+10. [一级] Limitations (10:1)
+11. [一级] Acknowledgments (10:13)
+12. [一级] References (10:17)
+13. [一级] A Appendix (12:23)
+  13.1 [二级] A.1 Implementation Details (12:25)
+14. [一级] B Document-Based Transformation Analysis (12:39)
+15. [一级] C Annotation Guidelines (13:45)
+16. [一级] D Example Documents (14:25)

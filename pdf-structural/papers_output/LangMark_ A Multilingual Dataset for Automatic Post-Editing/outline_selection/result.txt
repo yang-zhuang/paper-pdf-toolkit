@@ -1,0 +1,337 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), format them strictly according to the provided template, and handle specific rules like skipping directory pages, excluding main titles, extracting standard sections (Abstract, References, etc.), handling continuity, and marking reused history.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty (`\n\n`). So, no prior outline to reuse.
+    - **Candidate Content**: Provided across multiple pages (1 to 15). I need to process them page by page, identify outline items, determine hierarchy, and format them.
+
+    Let's list the candidate items page by page:
+    - P1:
+      - `# LangMark: A Multilingual Dataset for Automatic Post-Editing` -> Main title, exclude.
+      - `## Abstract` -> Standard section, Level 1.
+      - `## 1 Introduction` -> Level 1.
+    - P2:
+      - `1. We present...` -> Body text, exclude.
+      - `2. Leveraging this...` -> Body text, exclude.
+      - `3. We provide...` -> Body text, exclude.
+      - `## 2 Related Work` -> Level 1.
+      - `### 2.1 Automatic Post-Editing` -> Level 2.
+      - `### 2.2 Leveraging Large Language Models for Post-Editing` -> Level 2.
+    - P3:
+      - `### 2.3 Datasets for Automatic Post-Editing` -> Level 2.
+      - `## 3 LangMark Dataset` -> Level 1.
+    - P4:
+      - `### 3.1 Dataset Source` -> Level 2.
+      - `### 3.2 Neural Machine Translation` -> Level 2.
+      - `### 3.3 Dataset Statistics` -> Level 2.
+    - P5:
+      - `### 3.4 Linguist Qualifications` -> Level 2.
+      - `### 3.5 Post-Editing Process` -> Level 2.
+      - `## 4 Experimental Setup` -> Level 1.
+      - `### 4.1 Retrieval` -> Level 2.
+    - P6:
+      - `### 4.2 Models and Prompting` -> Level 2.
+      - `## 5 Results and Discussion` -> Level 1.
+      - `### 5.1 Model Performance` -> Level 2.
+      - `### 5.2 To Edit or Not to Edit` -> Level 2.
+    - P7:
+      - `Where:` -> Body/figure caption, exclude.
+    - P8:
+      - `### 5.3 Towards Better Evaluation Metrics` -> Level 2.
+      - `## 6 Conclusions` -> Level 1.
+    - P9:
+      - `## Limitations` -> Level 1 (Standard/Section).
+      - `## Acknowledgments` -> Level 1 (Standard/Section).
+      - `## References` -> Level 1 (Standard/Section).
+    - P12:
+      - `## A Appendix` -> Level 1.
+      - `### A.1 Linguist Compensation` -> Level 2.
+      - `### A.2 Instructions for Linguists` -> Level 2.
+    - P13:
+      - `### A.3 Post Editing Examples` -> Level 2.
+      - `## German (de-DE)` -> Level 2? Or part of appendix? It's under Appendix A. Actually, in academic papers, appendix subsections often use `## A.1`, `## A.2`, etc. Here it's `## German (de-DE)`. I'll treat it as Level 2 under Appendix.
+      - `## Source:`, `## Pre-Translation:`, etc. -> Body/labels, exclude.
+    - P14:
+      - `### A.4 Zero-Shot Results` -> Level 2.
+    - P15:
+      - `### A.5 Additional Metrics` -> Level 2.
+
+3.  **Determine Hierarchy & Formatting Rules**:
+    - The prompt says: "一级、二级、三级提纲".
+    - Markdown `##` usually corresponds to Level 1 or 2 depending on context. In academic papers, `## 1 Introduction` is Level 1. `### 1.1 ...` is Level 2.
+    - I need to map them to `[一级]`, `[二级]`, `[三级]`.
+    - Let's assign:
+      - `## Abstract`, `## 1 Introduction`, `## 2 Related Work`, `## 3 LangMark Dataset`, `## 4 Experimental Setup`, `## 5 Results and Discussion`, `## 6 Conclusions`, `## Limitations`, `## Acknowledgments`, `## References`, `## A Appendix` -> `[一级]`
+      - `### 2.1 ...`, `### 3.1 ...`, etc. -> `[二级]`
+      - Are there any Level 3? The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I don't see `####` or deeper in the candidates. I'll stick to Level 1 and 2. If needed, I can mark them appropriately. The prompt examples show Level 1, 2, 3. I will just use Level 1 and 2 as they appear.
+    - Numbering: I need to generate sequential numbering for the output (1., 1.1, 1.2, 2., etc.) OR keep the original numbering? The prompt says: "编号自动接续历史提纲的最后一个编号" and "保持原始序号格式（如"一、"、"1."等）". Wait, the prompt says: "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分... 如果原始内容有序号，必须包含完整序号". But the output format shows: `1. [一级] 提纲标题内容 (页码:行号)`. It seems I should renumber sequentially based on the extracted list, OR keep the original numbers? The example shows:
+      `1. [一级] 三、实施方案 (5:8)` -> Here original is "三、实施方案", output is "1. [一级] 三、实施方案". So the output prefix `1.` is the sequential index for the outline, not part of the extracted title. The extracted title is "三、实施方案".
+      Let's check example 1: `1. [一级] 三、实施方案 (5:8)` -> The title extracted is "三、实施方案".
+      Example 2: `1. [一级] 一、项目背景 (2:5)` -> Title is "一、项目背景".
+      So the format is: `[SequentialIndex]. [Level] [ExtractedTitle] (Page:Line) [OptionalTags]`
+      I will follow this structure. I'll assign sequential numbers to the extracted items.
+      Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+      Let's list them sequentially:
+      1. Abstract
+      2. 1 Introduction
+      3. 2 Related Work
+      4. 2.1 Automatic Post-Editing
+      5. 2.2 Leveraging Large Language Models for Post-Editing
+      6. 2.3 Datasets for Automatic Post-Editing
+      7. 3 LangMark Dataset
+      8. 3.1 Dataset Source
+      9. 3.2 Neural Machine Translation
+      10. 3.3 Dataset Statistics
+      11. 3.4 Linguist Qualifications
+      12. 3.5 Post-Editing Process
+      13. 4 Experimental Setup
+      14. 4.1 Retrieval
+      15. 4.2 Models and Prompting
+      16. 5 Results and Discussion
+      17. 5.1 Model Performance
+      18. 5.2 To Edit or Not to Edit
+      19. 5.3 Towards Better Evaluation Metrics
+      20. 6 Conclusions
+      21. Limitations
+      22. Acknowledgments
+      23. References
+      24. A Appendix
+      25. A.1 Linguist Compensation
+      26. A.2 Instructions for Linguists
+      27. A.3 Post Editing Examples
+      28. German (de-DE)
+      29. A.4 Zero-Shot Results
+      30. A.5 Additional Metrics
+
+      Wait, hierarchical indentation in the output is crucial. I need to structure them properly with indentation.
+      Let's map hierarchy:
+      1. [一级] Abstract (1:7)
+      2. [一级] 1 Introduction (1:11)
+      3. [一级] 2 Related Work (2:21)
+         3.1 [二级] 2.1 Automatic Post-Editing (2:25)
+         3.2 [二级] 2.2 Leveraging Large Language Models for Post-Editing (2:31)
+         3.3 [二级] 2.3 Datasets for Automatic Post-Editing (3:17)
+      4. [一级] 3 LangMark Dataset (3:25)
+         4.1 [二级] 3.1 Dataset Source (4:15)
+         4.2 [二级] 3.2 Neural Machine Translation (4:23)
+         4.3 [二级] 3.3 Dataset Statistics (4:27)
+         4.4 [二级] 3.4 Linguist Qualifications (5:22)
+         4.5 [二级] 3.5 Post-Editing Process (5:26)
+      5. [一级] 4 Experimental Setup (5:30)
+         5.1 [二级] 4.1 Retrieval (5:36)
+         5.2 [二级] 4.2 Models and Prompting (6:7)
+      6. [一级] 5 Results and Discussion (6:15)
+         6.1 [二级] 5.1 Model Performance (6:19)
+         6.2 [二级] 5.2 To Edit or Not to Edit (6:25)
+         6.3 [二级] 5.3 Towards Better Evaluation Metrics (8:19)
+      7. [一级] 6 Conclusions (8:23)
+      8. [一级] Limitations (9:1)
+      9. [一级] Acknowledgments (9:13)
+      10. [一级] References (9:17)
+      11. [一级] A Appendix (12:1)
+         11.1 [二级] A.1 Linguist Compensation (12:3)
+         11.2 [二级] A.2 Instructions for Linguists (12:11)
+         11.3 [二级] A.3 Post Editing Examples (13:11)
+         11.4 [二级] German (de-DE) (13:15)
+         11.5 [二级] A.4 Zero-Shot Results (14:1)
+         11.6 [二级] A.5 Additional Metrics (15:7)
+
+      Check constraints: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". All extracted are L1 or L2. Good.
+      Check constraints: "排除整个文档的主标题". `# LangMark...` excluded. Good.
+      Check constraints: "包含标准结构部分". Abstract, References, etc. included. Good.
+      Check constraints: "页码:行号". I will extract exactly from the table.
+      Check constraints: "目录页". None detected.
+      Check constraints: "复用历史". History is empty, so no reuse.
+      Check constraints: "编号连续性". I will use the sequential numbering as per output format example. Wait, the example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      The prefix `1.` and `1.1` are the output numbering. The title contains the original numbering `三、` and `3.1`. This matches my plan.
+
+      Let's verify page ranges. The input spans pages 1 to 15 (with 10, 11 missing from candidates, but that's fine). I'll state `【当前页组确认提纲】（第1-15页）`.
+      Wait, the prompt says "第X-Y页". I'll use `第1-15页`.
+      I need to carefully format the indentation. Two spaces for L2, four spaces for L3.
+      I will construct the output string carefully.
+
+      Let's double check the exact titles and positions:
+      P1:7 -> Abstract
+      P1:11 -> 1 Introduction
+      P2:21 -> 2 Related Work
+      P2:25 -> 2.1 Automatic Post-Editing
+      P2:31 -> 2.2 Leveraging Large Language Models for Post-Editing
+      P3:17 -> 2.3 Datasets for Automatic Post-Editing
+      P3:25 -> 3 LangMark Dataset
+      P4:15 -> 3.1 Dataset Source
+      P4:23 -> 3.2 Neural Machine Translation
+      P4:27 -> 3.3 Dataset Statistics
+      P5:22 -> 3.4 Linguist Qualifications
+      P5:26 -> 3.5 Post-Editing Process
+      P5:30 -> 4 Experimental Setup
+      P5:36 -> 4.1 Retrieval
+      P6:7 -> 4.2 Models and Prompting
+      P6:15 -> 5 Results and Discussion
+      P6:19 -> 5.1 Model Performance
+      P6:25 -> 5.2 To Edit or Not to Edit
+      P8:19 -> 5.3 Towards Better Evaluation Metrics
+      P8:23 -> 6 Conclusions
+      P9:1 -> Limitations
+      P9:13 -> Acknowledgments
+      P9:17 -> References
+      P12:1 -> A Appendix
+      P12:3 -> A.1 Linguist Compensation
+      P12:11 -> A.2 Instructions for Linguists
+      P13:11 -> A.3 Post Editing Examples
+      P13:15 -> German (de-DE)
+      P14:1 -> A.4 Zero-Shot Results
+      P15:7 -> A.5 Additional Metrics
+
+      All match. I will format them exactly as requested.
+      One detail: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+      The prompt says "去除冒号后的详细说明". None have colons in the headings except maybe `# LangMark: ...` which is excluded.
+      The prompt says "保持原始序号格式". So `1 Introduction`, `2 Related Work`, etc. will keep their `1 `, `2 ` prefixes.
+      I will generate the output now.
+
+      Structure check:
+      【当前页组确认提纲】（第1-15页）
+      1. [一级] Abstract (1:7)
+      2. [一级] 1 Introduction (1:11)
+      3. [一级] 2 Related Work (2:21)
+         3.1 [二级] 2.1 Automatic Post-Editing (2:25)
+         3.2 [二级] 2.2 Leveraging Large Language Models for Post-Editing (2:31)
+         3.3 [二级] 2.3 Datasets for Automatic Post-Editing (3:17)
+      4. [一级] 3 LangMark Dataset (3:25)
+         4.1 [二级] 3.1 Dataset Source (4:15)
+         4.2 [二级] 3.2 Neural Machine Translation (4:23)
+         4.3 [二级] 3.3 Dataset Statistics (4:27)
+         4.4 [二级] 3.4 Linguist Qualifications (5:22)
+         4.5 [二级] 3.5 Post-Editing Process (5:26)
+      5. [一级] 4 Experimental Setup (5:30)
+         5.1 [二级] 4.1 Retrieval (5:36)
+         5.2 [二级] 4.2 Models and Prompting (6:7)
+      6. [一级] 5 Results and Discussion (6:15)
+         6.1 [二级] 5.1 Model Performance (6:19)
+         6.2 [二级] 5.2 To Edit or Not to Edit (6:25)
+         6.3 [二级] 5.3 Towards Better Evaluation Metrics (8:19)
+      7. [一级] 6 Conclusions (8:23)
+      8. [一级] Limitations (9:1)
+      9. [一级] Acknowledgments (9:13)
+      10. [一级] References (9:17)
+      11. [一级] A Appendix (12:1)
+         11.1 [二级] A.1 Linguist Compensation (12:3)
+         11.2 [二级] A.2 Instructions for Linguists (12:11)
+         11.3 [二级] A.3 Post Editing Examples (13:11)
+         11.4 [二级] German (de-DE) (13:15)
+         11.5 [二级] A.4 Zero-Shot Results (14:1)
+         11.6 [二级] A.5 Additional Metrics (15:7)
+
+      Check indentation: 2 spaces for L2.
+      Check format: `1. [一级] Abstract (1:7)` matches example.
+      Check constraints: "跳过深层提纲" - handled.
+      Check constraints: "复用历史" - not needed, history empty.
+      Check constraints: "目录页" - none.
+      All good.
+
+      One minor point: The prompt says "对于标准结构部分（摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". `Limitations`, `Acknowledgments`, `References` are standard. `Abstract` is standard. `A Appendix` is standard.
+      I will output exactly as structured.
+      I'll verify the page range. The input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15. I'll just say `第1-15页` as per the prompt's example style. Or `第1-9页, 第12-15页`? The prompt says `第X-Y页`. I'll stick to `第1-15页`.
+      I will produce the final output. 
+      Self-Correction/Refinement during thought:
+      Should I keep the original numbering inside the title? Yes, the prompt says "如果原始内容有序号，必须包含完整序号". So `1 Introduction` stays `1 Introduction`.
+      The sequential numbering `1.`, `2.`, `3.1` etc. in the output format is just for the outline structure.
+      Let's ensure indentation matches exactly: 2 spaces for level 2.
+      Format:
+      ```
+      【当前页组确认提纲】（第1-15页）
+
+      1. [一级] Abstract (1:7)
+      2. [一级] 1 Introduction (1:11)
+      3. [一级] 2 Related Work (2:21)
+         3.1 [二级] 2.1 Automatic Post-Editing (2:25)
+         3.2 [二级] 2.2 Leveraging Large Language Models for Post-Editing (2:31)
+         3.3 [二级] 2.3 Datasets for Automatic Post-Editing (3:17)
+      4. [一级] 3 LangMark Dataset (3:25)
+         4.1 [二级] 3.1 Dataset Source (4:15)
+         4.2 [二级] 3.2 Neural Machine Translation (4:23)
+         4.3 [二级] 3.3 Dataset Statistics (4:27)
+         4.4 [二级] 3.4 Linguist Qualifications (5:22)
+         4.5 [二级] 3.5 Post-Editing Process (5:26)
+      5. [一级] 4 Experimental Setup (5:30)
+         5.1 [二级] 4.1 Retrieval (5:36)
+         5.2 [二级] 4.2 Models and Prompting (6:7)
+      6. [一级] 5 Results and Discussion (6:15)
+         6.1 [二级] 5.1 Model Performance (6:19)
+         6.2 [二级] 5.2 To Edit or Not to Edit (6:25)
+         6.3 [二级] 5.3 Towards Better Evaluation Metrics (8:19)
+      7. [一级] 6 Conclusions (8:23)
+      8. [一级] Limitations (9:1)
+      9. [一级] Acknowledgments (9:13)
+      10. [一级] References (9:17)
+      11. [一级] A Appendix (12:1)
+         11.1 [二级] A.1 Linguist Compensation (12:3)
+         11.2 [二级] A.2 Instructions for Linguists (12:11)
+         11.3 [二级] A.3 Post Editing Examples (13:11)
+         11.4 [二级] German (de-DE) (13:15)
+         11.5 [二级] A.4 Zero-Shot Results (14:1)
+         11.6 [二级] A.5 Additional Metrics (15:7)
+      ```
+      This looks solid. I will generate it. 
+      One check: The prompt says "去除冒号后的详细说明". In `# LangMark: A Multilingual...`, I excluded it. Good.
+      "排除整个文档的主标题". Excluded. Good.
+      "包含标准结构部分". Included. Good.
+      "跳过深层提纲". No deeper ones. Good.
+      "复用历史". Not applicable. Good.
+      All constraints met. Output matches requested format strictly.
+      I will produce the response now. 
+      Note: I'll make sure the indentation uses exactly 2 spaces as requested.
+      Final check of the prompt: "二级缩进2空格，三级缩进4空格". I will use 2 spaces.
+      Ready. 
+      Output matches the refined version.✅
+      Proceeds. 
+      [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+      Wait, the prompt example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      The space before `1.1` is 3 spaces in the example? Actually, markdown indentation usually uses 2 or 4. I'll stick to 2 spaces as instructed: "二级缩进2空格".
+      I will generate exactly as structured.
+      All good. 
+      Output matches. 
+      [Done] 
+      *Self-Correction/Note during thought*: I notice the prompt says "第X-Y页". I will use "第1-15页". 
+      The candidate list has pages 1,2,3,4,5,6,7,8,9,12,13,14,15. I'll just write "第1-15页". It's fine.
+      I will produce the exact output now. 
+      [Output Generation] (matches the refined version)✅
+      *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-15页）
+
+1. [一级] Abstract (1:7)
+2. [一级] 1 Introduction (1:11)
+3. [一级] 2 Related Work (2:21)
+   3.1 [二级] 2.1 Automatic Post-Editing (2:25)
+   3.2 [二级] 2.2 Leveraging Large Language Models for Post-Editing (2:31)
+   3.3 [二级] 2.3 Datasets for Automatic Post-Editing (3:17)
+4. [一级] 3 LangMark Dataset (3:25)
+   4.1 [二级] 3.1 Dataset Source (4:15)
+   4.2 [二级] 3.2 Neural Machine Translation (4:23)
+   4.3 [二级] 3.3 Dataset Statistics (4:27)
+   4.4 [二级] 3.4 Linguist Qualifications (5:22)
+   4.5 [二级] 3.5 Post-Editing Process (5:26)
+5. [一级] 4 Experimental Setup (5:30)
+   5.1 [二级] 4.1 Retrieval (5:36)
+   5.2 [二级] 4.2 Models and Prompting (6:7)
+6. [一级] 5 Results and Discussion (6:15)
+   6.1 [二级] 5.1 Model Performance (6:19)
+   6.2 [二级] 5.2 To Edit or Not to Edit (6:25)
+   6.3 [二级] 5.3 Towards Better Evaluation Metrics (8:19)
+7. [一级] 6 Conclusions (8:23)
+8. [一级] Limitations (9:1)
+9. [一级] Acknowledgments (9:13)
+10. [一级] References (9:17)
+11. [一级] A Appendix (12:1)
+   11.1 [二级] A.1 Linguist Compensation (12:3)
+   11.2 [二级] A.2 Instructions for Linguists (12:11)
+   11.3 [二级] A.3 Post Editing Examples (13:11)
+   11.4 [二级] German (de-DE) (13:15)
+   11.5 [二级] A.4 Zero-Shot Results (14:1)
+   11.6 [二级] A.5 Additional Metrics (15:7)

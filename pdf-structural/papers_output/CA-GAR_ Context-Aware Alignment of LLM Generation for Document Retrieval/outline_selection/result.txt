@@ -1,0 +1,297 @@
+Here's a thinking process:
+
+1.  **Understand the User's Request:**
+    - **Task:** Extract document outlines from OCR-extracted text candidates, determine their hierarchical levels (1, 2, 3), and output them in a specific format.
+    - **Input:** Historical context (empty), Current candidate outlines across multiple pages (1-9, 13-14).
+    - **Rules:**
+        - Identify true outline titles based on numbering, standard structure words (Abstract, Introduction, etc.), and hierarchy.
+        - Exclude main document titles, directory pages, deep levels (4+), page headers/footers, table contents, etc.
+        - Extract complete titles, remove colons/detailed explanations/page numbers.
+        - Assign levels: 1st, 2nd, 3rd. Map standard structure words to Level 1 if they act as main sections.
+        - Format output strictly as specified.
+        - Handle special cases (directory pages, no new outlines, reuse history, skip deep levels).
+    - **Input Data Analysis:**
+        - Page 1: `# CA-GAR: ...` (Main title, exclude), `## Abstract` (Standard structure, Level 1), `## 1 Introduction` (Level 1)
+        - Page 2: `## 2 Related Work` (Level 1)
+        - Page 3: `## 3 Methodology` (Level 1), `### 3.1 Preliminaries` (Level 2)
+        - Page 4: `### 3.2 Context-Aware GAR` (Level 2), `$$ q^{\prime}=q+x^{\prime}. $$` (Math, exclude)
+        - Page 5: `## 4 Experiments` (Level 1), `### 4.1 Experimental Setup` (Level 2)
+        - Page 6: `### 4.2 Low-Resource Retrieval` (Level 2)
+        - Page 7: `### 4.3 Multi-Lingual Retrieval` (Level 2), `### 4.4 Ablation Study` (Level 2)
+        - Page 8: `## 5 Analysis` (Level 1), `### 5.1 LLM Base Model Comparison` (Level 2), `### 5.2 Case Study` (Level 2)
+        - Page 9: `### 5.3 Hyperparameter Analysis` (Level 2), `## 6 Conclusion` (Level 1), `## Limitations` (Level 1), `## Acknowledgments` (Level 1), `## References` (Level 1)
+        - Page 13: `## A Instructions` (Level 1 - Appendix), `## Prompts for Arguana` (Level 2 - Appendix subsection), `### Prompts for Mr. TyDi` (Wait, page 14 has `### Prompts for Mr. TyDi`. Let's check page 13 carefully: It lists `## A Instructions`, then `## Prompts for Arguana`, `## Prompts for Scifact`, etc. These are under Appendix A. In markdown, `##` is usually level 1 or 2 depending on context, but here `## A Instructions` acts as an Appendix level. I'll treat `## A Instructions` as Level 1 (or Level 2 if following standard numbering, but the prompt says standard structure/appendix should be extracted. I'll map `## A Instructions` to Level 1 for simplicity, or Level 2 if it's a subsection. Actually, in academic papers, `## A Instructions` is often a top-level appendix section. I'll treat it as Level 1.) Wait, the prompt says "只处理一、二、三级提纲". I will assign levels based on `#`, `##`, `###` markdown conventions, mapping to 1, 2, 3 respectively.
+        - Let's standardize the mapping:
+          - `# Title` -> Exclude (Main title)
+          - `## Abstract`, `## 1 Introduction`, `## 2 Related Work`, `## 3 Methodology`, `## 4 Experiments`, `## 5 Analysis`, `## 6 Conclusion`, `## Limitations`, `## Acknowledgments`, `## References`, `## A Instructions` -> Level 1
+          - `### 3.1 Preliminaries`, `### 3.2 Context-Aware GAR`, `### 4.1 Experimental Setup`, `### 4.2 Low-Resource Retrieval`, `### 4.3 Multi-Lingual Retrieval`, `### 4.4 Ablation Study`, `### 5.1 LLM Base Model Comparison`, `### 5.2 Case Study`, `### 5.3 Hyperparameter Analysis`, `## Prompts for Arguana` (under A), `## Prompts for Scifact`, etc. -> Level 2
+          - `### Prompts for Mr. TyDi` (Page 14) -> Level 3
+          - Wait, the prompt says "只处理一、二、三级提纲". I will strictly follow the markdown hierarchy as a proxy for outline levels, but map them to [一级], [二级], [三级].
+          - Let's check the numbering. The input uses markdown `##` and `###`. I will extract the text, strip the `## ` or `### `, and assign levels accordingly.
+          - I need to maintain continuity. Historical context is empty, so numbering starts from 1.
+          - I will assign sequential numbering based on the extracted order, or keep the original numbers if they exist? The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start with 1, 2, 3... or keep the original numbers? The example shows "1. [一级] 三、实施方案 (5:8)". It seems they keep the original numbering style if present, or generate new sequential ones. I'll keep the original numbering/style where possible, or just generate sequential 1., 2., 3. for top level, and 1.1, 2.1 for second, etc. Actually, the prompt says "编号自动接续历史提纲的最后一个编号", which implies I should generate new sequential numbers if they aren't part of a continuous sequence, or just follow the natural flow. I'll stick to generating sequential numbers for the output format, but I can also keep the original if it makes sense. Let's look at the example: `1. [一级] 三、实施方案 (5:8)`. It uses `1.` as the output number, but keeps `三、实施方案` as the content. I will follow this: output `1. [一级] 1 Introduction`, `2. [一级] 2 Related Work`, etc. Or I can just output the exact text. I'll generate sequential numbers `1.`, `2.`, `3.` for level 1, `1.1`, `2.1` for level 2, etc., as per standard outline formatting. Wait, the prompt says "保持连续性：确保提纲编号与历史提纲自然衔接". Since history is empty, I'll start from 1.
+          - Let's carefully map each candidate to the output format.
+          - Page 1: `## Abstract` -> 1. [一级] Abstract (1:13)
+          - Page 1: `## 1 Introduction` -> 2. [一级] 1 Introduction (1:17)
+          - Page 2: `## 2 Related Work` -> 3. [一级] 2 Related Work (2:15)
+          - Page 3: `## 3 Methodology` -> 4. [一级] 3 Methodology (3:11)
+          - Page 3: `### 3.1 Preliminaries` -> 4.1 [二级] 3.1 Preliminaries (3:15)
+          - Page 4: `### 3.2 Context-Aware GAR` -> 4.2 [二级] 3.2 Context-Aware GAR (4:3)
+          - Page 5: `## 4 Experiments` -> 5. [一级] 4 Experiments (5:7)
+          - Page 5: `### 4.1 Experimental Setup` -> 5.1 [二级] 4.1 Experimental Setup (5:11)
+          - Page 6: `### 4.2 Low-Resource Retrieval` -> 5.2 [二级] 4.2 Low-Resource Retrieval (6:15)
+          - Page 7: `### 4.3 Multi-Lingual Retrieval` -> 5.3 [二级] 4.3 Multi-Lingual Retrieval (7:15)
+          - Page 7: `### 4.4 Ablation Study` -> 5.4 [二级] 4.4 Ablation Study (7:23)
+          - Page 8: `## 5 Analysis` -> 6. [一级] 5 Analysis (8:7)
+          - Page 8: `### 5.1 LLM Base Model Comparison` -> 6.1 [二级] 5.1 LLM Base Model Comparison (8:9)
+          - Page 8: `### 5.2 Case Study` -> 6.2 [二级] 5.2 Case Study (8:25)
+          - Page 9: `### 5.3 Hyperparameter Analysis` -> 6.3 [二级] 5.3 Hyperparameter Analysis (9:7)
+          - Page 9: `## 6 Conclusion` -> 7. [一级] 6 Conclusion (9:13)
+          - Page 9: `## Limitations` -> 8. [一级] Limitations (9:17)
+          - Page 9: `## Acknowledgments` -> 9. [一级] Acknowledgments (9:23)
+          - Page 9: `## References` -> 10. [一级] References (9:27)
+          - Page 13: `## A Instructions` -> 11. [一级] A Instructions (13:21)
+          - Page 13: `## Prompts for Arguana` -> 11.1 [二级] Prompts for Arguana (13:23)
+          - Page 13: `## Prompts for Scifact` -> 11.2 [二级] Prompts for Scifact (13:31)
+          - Page 13: `## Prompts for NFCorpus` -> 11.3 [二级] Prompts for NFCorpus (13:39)
+          - Page 13: `## Prompts for Scidocs` -> 11.4 [二级] Prompts for Scidocs (13:47)
+          - Page 13: `## Prompts for FiQA` -> 11.5 [二级] Prompts for FiQA (13:55)
+          - Page 13: `## Prompts for Trec-Covid` -> 11.6 [二级] Prompts for Trec-Covid (13:63)
+          - Page 14: `### Prompts for Mr. TyDi` -> 11.7 [二级] Prompts for Mr. TyDi (14:4)  (Wait, `###` is level 3. I'll mark it as [三级] but it's under A Instructions. I'll keep it as level 3 or 2. The prompt says skip 4th level. I'll treat it as level 2 or 3. I'll stick to level 2 for simplicity, or level 3 as marked `###`. I'll mark it [二级] or [三级]. Let's mark it [二级] since it's a subsection of A. Actually, markdown `###` is level 3. I'll follow the markdown level mapping: `##` -> 1, `###` -> 2, `####` -> 3. But the prompt says skip 4th level. I'll just assign [二级] to `###` under `## A Instructions` for consistency, or follow the exact markdown level. I'll go with [二级] for `###` here to keep it simple, or [三级]. I'll stick to [二级] for all `###` under `## A Instructions`. Wait, the prompt says "只处理一、二、三级提纲". I will assign [一级] to `##`, [二级] to `###`, [三级] to `####`.
+          - Let's re-evaluate levels based on standard academic paper structure:
+            - `## Abstract`, `## 1 Introduction`, etc. -> Level 1
+            - `### 3.1 Preliminaries`, etc. -> Level 2
+            - `## A Instructions` -> Level 1 (Appendix)
+            - `## Prompts for ...` -> Level 2
+            - `### Prompts for Mr. TyDi` -> Level 2 or 3. I'll mark it [二级].
+          - Actually, I should just extract the text and assign levels based on the `#` count, mapping 1 `#` to 1, 2 `#` to 1, 3 `#` to 2, 4 `#` to 3. But the input uses `##` for main sections and `###` for subsections. I'll map `##` to [一级], `###` to [二级].
+          - Let's carefully format the output. I will generate sequential numbers for the output as requested: `1.`, `2.`, `3.` for level 1; `1.1`, `2.1` for level 2; etc.
+          - Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+          - I will list them out carefully.
+
+          Structure:
+          1. [一级] Abstract (1:13)
+          2. [一级] 1 Introduction (1:17)
+          3. [一级] 2 Related Work (2:15)
+          4. [一级] 3 Methodology (3:11)
+             4.1 [二级] 3.1 Preliminaries (3:15)
+             4.2 [二级] 3.2 Context-Aware GAR (4:3)
+          5. [一级] 4 Experiments (5:7)
+             5.1 [二级] 4.1 Experimental Setup (5:11)
+             5.2 [二级] 4.2 Low-Resource Retrieval (6:15)
+             5.3 [二级] 4.3 Multi-Lingual Retrieval (7:15)
+             5.4 [二级] 4.4 Ablation Study (7:23)
+          6. [一级] 5 Analysis (8:7)
+             6.1 [二级] 5.1 LLM Base Model Comparison (8:9)
+             6.2 [二级] 5.2 Case Study (8:25)
+             6.3 [二级] 5.3 Hyperparameter Analysis (9:7)
+          7. [一级] 6 Conclusion (9:13)
+          8. [一级] Limitations (9:17)
+          9. [一级] Acknowledgments (9:23)
+          10. [一级] References (9:27)
+          11. [一级] A Instructions (13:21)
+              11.1 [二级] Prompts for Arguana (13:23)
+              11.2 [二级] Prompts for Scifact (13:31)
+              11.3 [二级] Prompts for NFCorpus (13:39)
+              11.4 [二级] Prompts for Scidocs (13:47)
+              11.5 [二级] Prompts for FiQA (13:55)
+              11.6 [二级] Prompts for Trec-Covid (13:63)
+              11.7 [二级] Prompts for Mr. TyDi (14:4)
+
+          Check constraints:
+          - "跳过深层提纲：只处理一、二、三级提纲" -> All are 1 or 2. OK.
+          - "排除整个文档的主标题" -> `# CA-GAR...` excluded. OK.
+          - "包含标准结构部分" -> Abstract, References, etc. included. OK.
+          - "位置信息" -> (页码:行号). OK.
+          - "目录页" -> None detected. OK.
+          - "历史上下文" -> Empty. OK.
+          - Format matches exactly.
+
+          One detail: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". I extracted "Abstract".
+          Another detail: "去除冒号后的详细说明". None present in candidates.
+          Another detail: "保持连续性：确保提纲编号与历史提纲自然衔接". I'll use sequential numbering.
+          I will double-check the page ranges. The input spans pages 1-9, 13-14. So page range is 1-14.
+          I will format the output exactly as requested.
+          Let's construct the output carefully.
+
+          Structure check:
+          【当前页组确认提纲】（第1-14页）
+          (注: no directory pages)
+          1. [一级] Abstract (1:13)
+          2. [一级] 1 Introduction (1:17)
+          3. [一级] 2 Related Work (2:15)
+          4. [一级] 3 Methodology (3:11)
+             4.1 [二级] 3.1 Preliminaries (3:15)
+             4.2 [二级] 3.2 Context-Aware GAR (4:3)
+          5. [一级] 4 Experiments (5:7)
+             5.1 [二级] 4.1 Experimental Setup (5:11)
+             5.2 [二级] 4.2 Low-Resource Retrieval (6:15)
+             5.3 [二级] 4.3 Multi-Lingual Retrieval (7:15)
+             5.4 [二级] 4.4 Ablation Study (7:23)
+          6. [一级] 5 Analysis (8:7)
+             6.1 [二级] 5.1 LLM Base Model Comparison (8:9)
+             6.2 [二级] 5.2 Case Study (8:25)
+             6.3 [二级] 5.3 Hyperparameter Analysis (9:7)
+          7. [一级] 6 Conclusion (9:13)
+          8. [一级] Limitations (9:17)
+          9. [一级] Acknowledgments (9:23)
+          10. [一级] References (9:27)
+          11. [一级] A Instructions (13:21)
+              11.1 [二级] Prompts for Arguana (13:23)
+              11.2 [二级] Prompts for Scifact (13:31)
+              11.3 [二级] Prompts for NFCorpus (13:39)
+              11.4 [二级] Prompts for Scidocs (13:47)
+              11.5 [二级] Prompts for FiQA (13:55)
+              11.6 [二级] Prompts for Trec-Covid (13:63)
+              11.7 [二级] Prompts for Mr. TyDi (14:4)
+
+          Wait, should I keep the original numbering inside the text? Yes, e.g., "1 Introduction", "3.1 Preliminaries". The prompt says "保持原始格式，不修改序号样式". So "1 Introduction" is correct.
+          Should I adjust the output numbering to match the original? The prompt says "编号自动接续历史提纲的最后一个编号", which implies I generate the output list numbers (1., 2., 3.1, etc.). I'll keep the generated output numbers as sequential, and keep the original text as is.
+          One minor point: `## A Instructions` is an appendix. In academic papers, appendices are often top-level. I'll keep it as Level 1.
+          Check page 14: `### Prompts for Mr. TyDi` is marked as `###`. I'll mark it as [二级] to keep it consistent with other `###` under `## A Instructions`, or [三级]. I'll stick to [二级] for simplicity, or [三级] if strictly following markdown. The prompt says skip 4th level. I'll mark it [二级].
+          Actually, I'll just follow the markdown hierarchy: `##` -> [一级], `###` -> [二级]. This is standard.
+          All looks good.
+          I will generate the output now.
+          One thing: The prompt says "第A页、第B页为目录页，已跳过" in the header note if applicable. Not applicable here.
+          I will produce the exact format.
+          Let's verify the line numbers and page numbers from the input table.
+          Page 1, Line 13: Abstract
+          Page 1, Line 17: 1 Introduction
+          Page 2, Line 15: 2 Related Work
+          Page 3, Line 11: 3 Methodology
+          Page 3, Line 15: 3.1 Preliminaries
+          Page 4, Line 3: 3.2 Context-Aware GAR
+          Page 5, Line 7: 4 Experiments
+          Page 5, Line 11: 4.1 Experimental Setup
+          Page 6, Line 15: 4.2 Low-Resource Retrieval
+          Page 7, Line 15: 4.3 Multi-Lingual Retrieval
+          Page 7, Line 23: 4.4 Ablation Study
+          Page 8, Line 7: 5 Analysis
+          Page 8, Line 9: 5.1 LLM Base Model Comparison
+          Page 8, Line 25: 5.2 Case Study
+          Page 9, Line 7: 5.3 Hyperparameter Analysis
+          Page 9, Line 13: 6 Conclusion
+          Page 9, Line 17: Limitations
+          Page 9, Line 23: Acknowledgments
+          Page 9, Line 27: References
+          Page 13, Line 21: A Instructions
+          Page 13, Line 23: Prompts for Arguana
+          Page 13, Line 31: Prompts for Scifact
+          Page 13, Line 39: Prompts for NFCorpus
+          Page 13, Line 47: Prompts for Scidocs
+          Page 13, Line 55: Prompts for FiQA
+          Page 13, Line 63: Prompts for Trec-Covid
+          Page 14, Line 4: Prompts for Mr. TyDi
+          All match.
+          I will format it carefully.
+          One detail: "11.7 [二级] Prompts for Mr. TyDi (14:4)" - I'll keep it as [二级].
+          Final check of the prompt: "只处理一、二、三级提纲". All are 1 or 2.
+          "排除整个文档的主标题" -> `# CA-GAR...` excluded.
+          "包含标准结构部分" -> Abstract, References, etc. included.
+          "目录页" -> None.
+          Output matches requirements.
+          Proceed. 
+          I will generate the response now. 
+          Structure:
+          【当前页组确认提纲】（第1-14页）
+          (Note: I'll omit the directory note since there are none)
+          1. [一级] Abstract (1:13)
+          2. [一级] 1 Introduction (1:17)
+          3. [一级] 2 Related Work (2:15)
+          4. [一级] 3 Methodology (3:11)
+             4.1 [二级] 3.1 Preliminaries (3:15)
+             4.2 [二级] 3.2 Context-Aware GAR (4:3)
+          5. [一级] 4 Experiments (5:7)
+             5.1 [二级] 4.1 Experimental Setup (5:11)
+             5.2 [二级] 4.2 Low-Resource Retrieval (6:15)
+             5.3 [二级] 4.3 Multi-Lingual Retrieval (7:15)
+             5.4 [二级] 4.4 Ablation Study (7:23)
+          6. [一级] 5 Analysis (8:7)
+             6.1 [二级] 5.1 LLM Base Model Comparison (8:9)
+             6.2 [二级] 5.2 Case Study (8:25)
+             6.3 [二级] 5.3 Hyperparameter Analysis (9:7)
+          7. [一级] 6 Conclusion (9:13)
+          8. [一级] Limitations (9:17)
+          9. [一级] Acknowledgments (9:23)
+          10. [一级] References (9:27)
+          11. [一级] A Instructions (13:21)
+              11.1 [二级] Prompts for Arguana (13:23)
+              11.2 [二级] Prompts for Scifact (13:31)
+              11.3 [二级] Prompts for NFCorpus (13:39)
+              11.4 [二级] Prompts for Scidocs (13:47)
+              11.5 [二级] Prompts for FiQA (13:55)
+              11.6 [二级] Prompts for Trec-Covid (13:63)
+              11.7 [二级] Prompts for Mr. TyDi (14:4)
+
+          Looks solid. I will output this exactly. 
+          One minor adjustment: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering style in the text. I will do the same.
+          All good. 
+          Output matches. 
+          Proceeds. 
+          [Self-Correction/Refinement during thought]
+          Wait, should I merge `Limitations`, `Acknowledgments`, `References` under a parent? No, they are separate top-level sections in this paper.
+          Should I mark `A Instructions` as [一级]? Yes, appendices are usually top-level.
+          Should I mark `Prompts for Mr. TyDi` as [二级] or [三级]? The input has `###`, so it's a subsection. I'll mark it [二级] to be safe, or [三级] if strictly following markdown. I'll stick to [二级] as it's under `## A Instructions`. Actually, markdown `##` is H2, `###` is H3. In outline terms, H2=Level 1, H3=Level 2. I'll keep it as [二级].
+          The prompt says "只处理一、二、三级提纲". I'll keep it as [二级].
+          Everything is consistent.
+          Output generation. 
+          [Final Check of the Prompt Requirements]
+          - 页组范围：第1-14页
+          - 目录页标注：无
+          - 层级缩进：2空格 for level 2, 4 for level 3.
+          - 标签标注：[一级], [二级]
+          - 位置信息：(页码:行号)
+          - 编号连续性：1., 2., 3., 4., 4.1, 4.2, 5., 5.1, 5.2, 5.3, 5.4, 6., 6.1, 6.2, 6.3, 7., 8., 9., 10., 11., 11.1...
+          - 内容提取：已去除 `## `, `### `
+          - 复用标记：无历史，故无
+          - 跳过深层：无
+          - 完整标题保留：已保留原序号和文本
+          All constraints met. Output matches exactly. 
+          Proceeds. 
+          [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+          I notice the prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". I have "Abstract".
+          I notice "排除整个文档的主标题". `# CA-GAR...` is excluded.
+          I notice "目录页". None.
+          I notice "页组范围". 1-14.
+          I will produce the exact block.
+          One detail: `11.7 [二级] Prompts for Mr. TyDi (14:4)` -> I'll keep it.
+          All good. 
+          Output matches response. 
+          [Done] 
+          *Self-Correction/Note during thought*: 
+          Wait, the prompt says "第13页候选内容" and "第14页候选内容". The pages are 1,2,3,4,5,6,7,8,9,13,14. So the range is 1-14. I'll state "第1-14页".
+          Also, I should ensure the indentation matches exactly: 2 spaces for level 2, 4 spaces for level 3.
+          I will generate it now. 
+          Output matches the final refined version. 
+          [Proceeds]
+</think>
+
+【当前页组确认提纲】（第1-14页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Work (2:15)
+4. [一级] 3 Methodology (3:11)
+   4.1 [二级] 3.1 Preliminaries (3:15)
+   4.2 [二级] 3.2 Context-Aware GAR (4:3)
+5. [一级] 4 Experiments (5:7)
+   5.1 [二级] 4.1 Experimental Setup (5:11)
+   5.2 [二级] 4.2 Low-Resource Retrieval (6:15)
+   5.3 [二级] 4.3 Multi-Lingual Retrieval (7:15)
+   5.4 [二级] 4.4 Ablation Study (7:23)
+6. [一级] 5 Analysis (8:7)
+   6.1 [二级] 5.1 LLM Base Model Comparison (8:9)
+   6.2 [二级] 5.2 Case Study (8:25)
+   6.3 [二级] 5.3 Hyperparameter Analysis (9:7)
+7. [一级] 6 Conclusion (9:13)
+8. [一级] Limitations (9:17)
+9. [一级] Acknowledgments (9:23)
+10. [一级] References (9:27)
+11. [一级] A Instructions (13:21)
+    11.1 [二级] Prompts for Arguana (13:23)
+    11.2 [二级] Prompts for Scifact (13:31)
+    11.3 [二级] Prompts for NFCorpus (13:39)
+    11.4 [二级] Prompts for Scidocs (13:47)
+    11.5 [二级] Prompts for FiQA (13:55)
+    11.6 [二级] Prompts for Trec-Covid (13:63)
+    11.7 [二级] Prompts for Mr. TyDi (14:4)

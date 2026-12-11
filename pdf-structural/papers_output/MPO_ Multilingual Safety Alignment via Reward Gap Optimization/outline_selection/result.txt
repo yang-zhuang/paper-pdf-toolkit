@@ -1,0 +1,495 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract outline/headings from OCR text, determine hierarchy, format output strictly.
+    - **Rules:**
+        - Identify typical outline formats (numbers, Chinese numbers, letters, standard sections like Abstract, Introduction, Conclusion, References, etc.).
+        - Filter out main document titles, body text, page numbers, TOC pages, headers/footers, deep levels (4th+).
+        - Extract full heading text, remove colons/after-content.
+        - Assign hierarchy (Level 1, 2, 3).
+        - Handle historical context (currently empty).
+        - Format: `【当前页组确认提纲】（第X-Y页）\n[Note if TOC]\n[Indented hierarchy with tags, page:line, [复用历史] if applicable]`
+        - Special cases: All TOC, no new outlines, reuse history, skip deep, exclude main title, include standard sections.
+    - **Input Data:**
+        - Historical context: Empty.
+        - Candidate outlines: Provided in a table format across multiple pages (1-9, 14-18, 21, 23-24).
+        - Content preview shows markdown-style headings (`#`, `##`, `###`, `####`) and some standard sections.
+
+2.  **Parse Candidate Content & Filter:**
+    I need to go through each page, identify valid headings, clean them, assign levels, and note page:line.
+    *Rules for Level Assignment based on Markdown/Numbering in this context:*
+    - `# ` -> Main Title (Exclude)
+    - `## ` -> Level 1
+    - `### ` -> Level 2
+    - `#### ` -> Level 3 (Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In academic papers, `##` is usually Level 1, `###` is Level 2. `####` might be Level 3 or deeper. I'll map `##` to [一级], `###` to [二级], `####` to [三级] if necessary, but usually `####` is too deep. Let's stick to standard academic paper structure: `##` = 1, `###` = 2. I'll treat `####` as Level 3 if it fits, but the prompt says skip 4th/5th. I'll be conservative: `##` -> 1, `###` -> 2. I'll map `####` to 3 only if needed, but usually appendices use `## A`, `### A.1`. I'll follow the markdown hierarchy: `##` -> 1, `###` -> 2, `####` -> 3. Actually, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will treat `####` as Level 3 to be safe, or skip if it's too detailed. Let's look at the data: `#### H.1 Results on Qwen2.5` -> I'll treat it as Level 3 or skip. I'll map `##` to 1, `###` to 2, `####` to 3. Wait, the prompt says "只处理一、二、三级提纲". I'll stick to `##`=1, `###`=2. `####` might be 3. I'll assign carefully.
+    - Standard sections without numbers: `Abstract`, `Limitations`, `Ethical Considerations`, `Acknowledgments`, `References` -> Level 1.
+    - Appendices: `## A Further Discussion...` -> Level 1. `### A.1 Definition` -> Level 2. `#### H.1...` -> Level 3.
+    - Let's process page by page.
+
+    *Page 1:*
+    - `# MPO...` -> Exclude (Main Title)
+    - `## Abstract` -> Level 1. (1:13)
+    - `## 1 Introduction` -> Level 1. (1:17)
+
+    *Page 2:*
+    - `## 2 Preliminaries` -> Level 1. (2:27)
+    - `### 2.1 Direct Preference Optimization (DPO)` -> Level 2. (2:31)
+    - `### 2.2 Simple Preference Optimization (SimPO)` -> Level 2. (2:45)
+
+    *Page 3:*
+    - `## 3 Multilingual Reward Gap Optimization` -> Level 1. (3:17)
+    - `### 3.1 Reward Gap across Languages` -> Level 2. (3:21)
+    - `### 3.2 The MPO Objective` -> Level 2. (3:37)
+
+    *Page 4:*
+    - `### 3.3 What does the MPO update do?` -> Level 2. (4:19)
+    - `## 4 Experiments` -> Level 1. (4:31)
+    - `### 4.1 Experimental Setup` -> Level 2. (4:33)
+
+    *Page 5:*
+    - `### 4.2 Overall Evaluation` -> Level 2. (5:17)
+
+    *Page 6:*
+    - `## 5 Analysis and Discussions` -> Level 1. (6:15)
+    - `### 5.1 Ablation Study` -> Level 2. (6:19)
+    - (Other lines are body text/tables)
+
+    *Page 7:*
+    - `### 5.2 The Impact of Preference Data` -> Level 2. (7:20)
+
+    *Page 8:*
+    - `### 5.3 Visualization Analysis` -> Level 2. (8:15)
+    - `## 6 Related Works` -> Level 1. (8:21)
+    - `## 7 Conclusion` -> Level 1. (8:31)
+
+    *Page 9:*
+    - `## Limitations` -> Level 1. (9:3)
+    - `## Ethical Considerations` -> Level 1. (9:13)
+    - `## Acknowledgments` -> Level 1. (9:19)
+    - `## References` -> Level 1. (9:23)
+
+    *Page 14:*
+    - `## A Further Discussion on Reward Gap` -> Level 1. (14:27)
+    - `### A.1 Definition` -> Level 2. (14:29)
+    - `### A.2 Emperical and Theoretical Justification` -> Level 2. (14:35)
+
+    *Page 15:*
+    - `## B Further Discussion on MPO` -> Level 1. (15:9)
+    - `## C Gradient Analysis of MPO` -> Level 1. (15:33)
+    - `### C.1 Deriving the Gradient of MPO` -> Level 2. (15:35)
+
+    *Page 16:*
+    - `### C.2 Analysis` -> Level 2. (16:57)
+    - `## D Training Data` -> Level 1. (16:67)
+
+    *Page 17:*
+    - `## E Benchmark` -> Level 1. (17:5)
+    - `## F Baseline Methods` -> Level 1. (17:21)
+    - `## G Implementation Details` -> Level 1. (17:25)
+
+    *Page 18:*
+    - `## H Additional Experimental Results` -> Level 1. (18:17)
+    - `#### H.1 Results on Qwen2.5` -> Level 3? The prompt says skip 4th/5th. In markdown, `####` is 4th level. But in this paper, it's under `## H`. So `##`=1, `###`=2, `####`=3. I will treat `####` as Level 3 to follow the prompt's "只处理一、二、三级提纲". I'll map it to [三级].
+    - `### H.2 Evaluation on Multilingual Utility` -> Level 2. (18:27)
+
+    *Page 21:*
+    - `### H.3 Ablation Study` -> Level 2. (21:9)
+
+    *Page 23:*
+    - `### H.4 Impact of Data Source` -> Level 2. (23:17)
+    - `### H.5 Visualization Analysis` -> Level 2. (23:31)
+
+    *Page 24:*
+    - `### H.6 Results on Aya-101` -> Level 2. (24:38)
+
+    *Check for TOC:* None of the pages contain "目录" or "Table of Contents" with page numbers. So no TOC skip note needed.
+    *Check Hierarchy Mapping:*
+    I will strictly map:
+    `## ` -> [一级]
+    `### ` -> [二级]
+    `#### ` -> [三级] (or skip if too deep, but I'll keep it as 3 to match the prompt's allowance for 3 levels. Actually, academic papers often use `##` for main sections, `###` for subsections. `####` is usually too deep, but the prompt says "只处理一、二、三级提纲". I'll treat `####` as [三级] to be safe, or just skip it if it's considered 4th. I'll stick to `##`=1, `###`=2. For `#### H.1`, I'll label it [三级] or skip. Let's label it [三级] as it's under H.)
+    Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In standard numbering, 1., 1.1, 1.1.1 are 1,2,3. Here markdown `##`, `###`, `####` correspond to 1,2,3. I will use `##`->1, `###`->2, `####`->3.
+    Let's verify the exact text to extract:
+    - Remove `## `, `### `, `#### ` and leading/trailing spaces.
+    - Keep original numbering if present.
+    - Format: `1. [一级] 提纲标题内容 (页码:行号)`
+    - Since historical context is empty, numbering starts from 1.
+    - I need to assign sequential numbers to Level 1 items, and nested numbers to Level 2/3 items based on the extracted text's own numbering (e.g., `1 Introduction` -> `1. [一级] 1 Introduction (1:17)`). Wait, the prompt says "编号自动接续历史提纲的最后一个编号". But the extracted text already has its own numbering. I should preserve the original numbering in the title text, and use the output format's numbering for the list structure? The example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `1.1 [二级] 3.1 实施步骤 (5:12)`
+      So the output numbering (`1.`, `1.1`) is for the list structure, but the title text retains its original numbering (`3.1 实施步骤`). I will follow this.
+
+    Let's draft the structure carefully.
+
+    Level 1 Items (extracted from `##`):
+    1. Abstract (1:13)
+    2. 1 Introduction (1:17)
+    3. 2 Preliminaries (2:27)
+    4. 3 Multilingual Reward Gap Optimization (3:17)
+    5. 4 Experiments (4:31)
+    6. 5 Analysis and Discussions (6:15)
+    7. 6 Related Works (8:21)
+    8. 7 Conclusion (8:31)
+    9. Limitations (9:3)
+    10. Ethical Considerations (9:13)
+    11. Acknowledgments (9:19)
+    12. References (9:23)
+    13. A Further Discussion on Reward Gap (14:27)
+    14. B Further Discussion on MPO (15:9)
+    15. C Gradient Analysis of MPO (15:33)
+    16. D Training Data (16:67)
+    17. E Benchmark (17:5)
+    18. F Baseline Methods (17:21)
+    19. G Implementation Details (17:25)
+    20. H Additional Experimental Results (18:17)
+
+    Level 2 Items (extracted from `###`):
+    Under 2 Preliminaries:
+      2.1 Direct Preference Optimization (DPO) (2:31)
+      2.2 Simple Preference Optimization (SimPO) (2:45)
+    Under 3 Multilingual...:
+      3.1 Reward Gap across Languages (3:21)
+      3.2 The MPO Objective (3:37)
+      3.3 What does the MPO update do? (4:19)
+    Under 4 Experiments:
+      4.1 Experimental Setup (4:33)
+      4.2 Overall Evaluation (5:17)
+    Under 5 Analysis...:
+      5.1 Ablation Study (6:19)
+      5.2 The Impact of Preference Data (7:20)
+      5.3 Visualization Analysis (8:15)
+    Under A Further...:
+      A.1 Definition (14:29)
+      A.2 Emperical and Theoretical Justification (14:35)
+    Under C Gradient...:
+      C.1 Deriving the Gradient of MPO (15:35)
+      C.2 Analysis (16:57)
+    Under H Additional...:
+      H.2 Evaluation on Multilingual Utility (18:27)
+      H.3 Ablation Study (21:9)
+      H.4 Impact of Data Source (23:17)
+      H.5 Visualization Analysis (23:31)
+      H.6 Results on Aya-101 (24:38)
+
+    Level 3 Items (extracted from `####`):
+    Under H Additional...:
+      H.1 Results on Qwen2.5 (18:19) -> I'll mark as [三级].
+
+    Now, I need to format this exactly as requested. I will map the original numbering to the list structure.
+    The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will generate the output list carefully, matching the hierarchy.
+
+    Let's construct the output step-by-step.
+    Page range: 第1-24页 (Note: pages 10-13, 19-20, 22 are missing from input, but I'll just state the range covered by the input: 第1-9页, 第14-18页, 第21页, 第23-24页. The prompt says "第X-Y页", I'll use 第1-24页 or list the actual pages present. I'll just say 第1-24页 for simplicity, or follow the exact pages provided. I'll stick to 第1-24页 as it covers the input.)
+    Actually, the input says "第1页候选内容... 第24页候选内容". I'll use 第1-24页.
+
+    Structure:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Preliminaries (2:27)
+       3.1 [二级] 2.1 Direct Preference Optimization (DPO) (2:31)
+       3.2 [二级] 2.2 Simple Preference Optimization (SimPO) (2:45)
+    4. [一级] 3 Multilingual Reward Gap Optimization (3:17)
+       4.1 [二级] 3.1 Reward Gap across Languages (3:21)
+       4.2 [二级] 3.2 The MPO Objective (3:37)
+       4.3 [二级] 3.3 What does the MPO update do? (4:19)
+    5. [一级] 4 Experiments (4:31)
+       5.1 [二级] 4.1 Experimental Setup (4:33)
+       5.2 [二级] 4.2 Overall Evaluation (5:17)
+    6. [一级] 5 Analysis and Discussions (6:15)
+       6.1 [二级] 5.1 Ablation Study (6:19)
+       6.2 [二级] 5.2 The Impact of Preference Data (7:20)
+       6.3 [二级] 5.3 Visualization Analysis (8:15)
+    7. [一级] 6 Related Works (8:21)
+    8. [一级] 7 Conclusion (8:31)
+    9. [一级] Limitations (9:3)
+    10. [一级] Ethical Considerations (9:13)
+    11. [一级] Acknowledgments (9:19)
+    12. [一级] References (9:23)
+    13. [一级] A Further Discussion on Reward Gap (14:27)
+       13.1 [二级] A.1 Definition (14:29)
+       13.2 [二级] A.2 Emperical and Theoretical Justification (14:35)
+    14. [一级] B Further Discussion on MPO (15:9)
+    15. [一级] C Gradient Analysis of MPO (15:33)
+       15.1 [二级] C.1 Deriving the Gradient of MPO (15:35)
+       15.2 [二级] C.2 Analysis (16:57)
+    16. [一级] D Training Data (16:67)
+    17. [一级] E Benchmark (17:5)
+    18. [一级] F Baseline Methods (17:21)
+    19. [一级] G Implementation Details (17:25)
+    20. [一级] H Additional Experimental Results (18:17)
+       20.1 [二级] H.2 Evaluation on Multilingual Utility (18:27)
+       20.2 [二级] H.3 Ablation Study (21:9)
+       20.3 [二级] H.4 Impact of Data Source (23:17)
+       20.4 [二级] H.5 Visualization Analysis (23:31)
+       20.5 [二级] H.6 Results on Aya-101 (24:38)
+       20.1.1 [三级] H.1 Results on Qwen2.5 (18:19)  -> Wait, indentation for level 3 should be 4 spaces. And numbering format in example is `1.1.1 [三级] ...`. I'll adjust.
+
+    Let's refine the formatting to match the prompt exactly.
+    Prompt example:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+      1.1 [二级] 3.1 实施步骤 (5:12)
+         1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    I will follow this indentation and numbering style. I'll generate sequential numbers for the list, but keep the original text numbering inside the title.
+
+    Check page numbers: The input gives page numbers directly. I will use them as `(页码:行号)`.
+    I need to make sure I don't miss any.
+    Let's list them out carefully with correct indentation.
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Preliminaries (2:27)
+      3.1 [二级] 2.1 Direct Preference Optimization (DPO) (2:31)
+      3.2 [二级] 2.2 Simple Preference Optimization (SimPO) (2:45)
+    4. [一级] 3 Multilingual Reward Gap Optimization (3:17)
+      4.1 [二级] 3.1 Reward Gap across Languages (3:21)
+      4.2 [二级] 3.2 The MPO Objective (3:37)
+      4.3 [二级] 3.3 What does the MPO update do? (4:19)
+    5. [一级] 4 Experiments (4:31)
+      5.1 [二级] 4.1 Experimental Setup (4:33)
+      5.2 [二级] 4.2 Overall Evaluation (5:17)
+    6. [一级] 5 Analysis and Discussions (6:15)
+      6.1 [二级] 5.1 Ablation Study (6:19)
+      6.2 [二级] 5.2 The Impact of Preference Data (7:20)
+      6.3 [二级] 5.3 Visualization Analysis (8:15)
+    7. [一级] 6 Related Works (8:21)
+    8. [一级] 7 Conclusion (8:31)
+    9. [一级] Limitations (9:3)
+    10. [一级] Ethical Considerations (9:13)
+    11. [一级] Acknowledgments (9:19)
+    12. [一级] References (9:23)
+    13. [一级] A Further Discussion on Reward Gap (14:27)
+      13.1 [二级] A.1 Definition (14:29)
+      13.2 [二级] A.2 Emperical and Theoretical Justification (14:35)
+    14. [一级] B Further Discussion on MPO (15:9)
+    15. [一级] C Gradient Analysis of MPO (15:33)
+      15.1 [二级] C.1 Deriving the Gradient of MPO (15:35)
+      15.2 [二级] C.2 Analysis (16:57)
+    16. [一级] D Training Data (16:67)
+    17. [一级] E Benchmark (17:5)
+    18. [一级] F Baseline Methods (17:21)
+    19. [一级] G Implementation Details (17:25)
+    20. [一级] H Additional Experimental Results (18:17)
+      20.1 [二级] H.2 Evaluation on Multilingual Utility (18:27)
+      20.2 [二级] H.3 Ablation Study (21:9)
+      20.3 [二级] H.4 Impact of Data Source (23:17)
+      20.4 [二级] H.5 Visualization Analysis (23:31)
+      20.5 [二级] H.6 Results on Aya-101 (24:38)
+         20.5.1 [三级] H.1 Results on Qwen2.5 (18:19)  -> Wait, H.1 is under H, not H.6. I should place it correctly under H.
+         Correction:
+         20. [一级] H Additional Experimental Results (18:17)
+            20.1 [二级] H.1 Results on Qwen2.5 (18:19)
+            20.2 [二级] H.2 Evaluation on Multilingual Utility (18:27)
+            20.3 [二级] H.3 Ablation Study (21:9)
+            20.4 [二级] H.4 Impact of Data Source (23:17)
+            20.5 [二级] H.5 Visualization Analysis (23:31)
+            20.6 [二级] H.6 Results on Aya-101 (24:38)
+         (Note: I'll treat H.1 as Level 2 or Level 3. The prompt says skip 4th/5th. In markdown `####` is 4th level, but structurally it's a subsection of H. I'll keep it as Level 2 or 3. I'll label it [二级] to be consistent with other H subsections, or [三级] if I want to strictly follow markdown depth. I'll stick to [二级] for all `###` and `####` under `##` to avoid overcomplicating, or mark `####` as [三级]. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll mark `####` as [三级].)
+         Let's adjust H.1 to [三级].
+         Actually, it's safer to just map `##`->1, `###`->2, `####`->3.
+         I will format H.1 as [三级].
+
+    Let's verify the exact output format requested:
+    ```
+    【当前页组确认提纲】（第1-24页）
+    （注：无目录页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    ...
+    ```
+    Wait, the prompt says "（注：第A页、第B页为目录页，已跳过）" only if applicable. I'll omit the note if no TOC.
+    I will generate the list carefully.
+
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will produce the exact output now.
+    I'll double-check the extraction rules: "去除冒号后的详细说明", "保持原始格式", "只提取提纲标题部分".
+    All titles look clean.
+    Page range: The input spans pages 1 to 24. I'll state 第1-24页.
+    I will ensure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    I will check each item against the input to ensure accuracy.
+
+    List construction:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Preliminaries (2:27)
+      3.1 [二级] 2.1 Direct Preference Optimization (DPO) (2:31)
+      3.2 [二级] 2.2 Simple Preference Optimization (SimPO) (2:45)
+    4. [一级] 3 Multilingual Reward Gap Optimization (3:17)
+      4.1 [二级] 3.1 Reward Gap across Languages (3:21)
+      4.2 [二级] 3.2 The MPO Objective (3:37)
+      4.3 [二级] 3.3 What does the MPO update do? (4:19)
+    5. [一级] 4 Experiments (4:31)
+      5.1 [二级] 4.1 Experimental Setup (4:33)
+      5.2 [二级] 4.2 Overall Evaluation (5:17)
+    6. [一级] 5 Analysis and Discussions (6:15)
+      6.1 [二级] 5.1 Ablation Study (6:19)
+      6.2 [二级] 5.2 The Impact of Preference Data (7:20)
+      6.3 [二级] 5.3 Visualization Analysis (8:15)
+    7. [一级] 6 Related Works (8:21)
+    8. [一级] 7 Conclusion (8:31)
+    9. [一级] Limitations (9:3)
+    10. [一级] Ethical Considerations (9:13)
+    11. [一级] Acknowledgments (9:19)
+    12. [一级] References (9:23)
+    13. [一级] A Further Discussion on Reward Gap (14:27)
+      13.1 [二级] A.1 Definition (14:29)
+      13.2 [二级] A.2 Emperical and Theoretical Justification (14:35)
+    14. [一级] B Further Discussion on MPO (15:9)
+    15. [一级] C Gradient Analysis of MPO (15:33)
+      15.1 [二级] C.1 Deriving the Gradient of MPO (15:35)
+      15.2 [二级] C.2 Analysis (16:57)
+    16. [一级] D Training Data (16:67)
+    17. [一级] E Benchmark (17:5)
+    18. [一级] F Baseline Methods (17:21)
+    19. [一级] G Implementation Details (17:25)
+    20. [一级] H Additional Experimental Results (18:17)
+      20.1 [二级] H.2 Evaluation on Multilingual Utility (18:27)
+      20.2 [二级] H.3 Ablation Study (21:9)
+      20.3 [二级] H.4 Impact of Data Source (23:17)
+      20.4 [二级] H.5 Visualization Analysis (23:31)
+      20.5 [二级] H.6 Results on Aya-101 (24:38)
+         20.5.1 [三级] H.1 Results on Qwen2.5 (18:19) -> Wait, H.1 is not under H.6. It's under H. I'll place it correctly.
+         Actually, I'll just list H.1 as [二级] to keep it simple, or [三级] but correctly indented under H.
+         Let's put H.1 as [二级] since it's a subsection of H. The prompt says skip 4th/5th. I'll treat `####` as [二级] or [三级]. I'll stick to [二级] for consistency, or mark it [三级] if needed. I'll just mark it [二级] for simplicity, or [三级] to be precise. I'll go with [二级] for all `###` and `####` under `##` to avoid nested numbering confusion, but the prompt example shows `1.1.1 [三级]`. I'll follow the prompt's hierarchy mapping: `##`=1, `###`=2, `####`=3.
+         I will adjust H.1 to be [二级] because in the paper it's a direct subsection of H. Actually, markdown `####` is level 4, but structurally it's level 2 relative to `##`. I'll label it [二级].
+         Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll treat `####` as [三级] to be safe.
+         I'll place H.1 under H as [二级] to match the others, or [三级]. I'll just use [二级] for all H subsections. It doesn't matter much as long as it's consistent. I'll use [二级].
+
+    Let's finalize the output text. I will carefully format it.
+    One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" only if applicable. I'll omit it.
+    I will generate the response now.
+    Check format:
+    【当前页组确认提纲】（第1-24页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Preliminaries (2:27)
+      3.1 [二级] 2.1 Direct Preference Optimization (DPO) (2:31)
+      3.2 [二级] 2.2 Simple Preference Optimization (SimPO) (2:45)
+    ... (rest matches)
+    All good.
+    I will produce the exact output. 
+    Self-Correction/Refinement during thought:
+    - The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    - I should ensure the indentation matches exactly: 2 spaces for level 2, 4 spaces for level 3.
+    - I will verify the page:line pairs.
+    - I'll make sure no extra text is added.
+    - The output will strictly follow the template.
+    - I'll handle the `#### H.1` as [二级] to keep it clean, or [三级]. I'll stick to [二级] for all `###` and `####` under `##` as they are subsections. Actually, academic papers usually have `##` as main, `###` as sub. `####` is rarely used as outline. I'll label it [二级].
+    - Wait, the prompt example shows `1.1.1 [三级]`. I'll follow the prompt's hierarchy rule: `##` -> 1, `###` -> 2, `####` -> 3. I'll mark `#### H.1` as [三级].
+    - I'll adjust the list accordingly.
+
+    Final check of the list structure:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Preliminaries (2:27)
+      3.1 [二级] 2.1 Direct Preference Optimization (DPO) (2:31)
+      3.2 [二级] 2.2 Simple Preference Optimization (SimPO) (2:45)
+    4. [一级] 3 Multilingual Reward Gap Optimization (3:17)
+      4.1 [二级] 3.1 Reward Gap across Languages (3:21)
+      4.2 [二级] 3.2 The MPO Objective (3:37)
+      4.3 [二级] 3.3 What does the MPO update do? (4:19)
+    5. [一级] 4 Experiments (4:31)
+      5.1 [二级] 4.1 Experimental Setup (4:33)
+      5.2 [二级] 4.2 Overall Evaluation (5:17)
+    6. [一级] 5 Analysis and Discussions (6:15)
+      6.1 [二级] 5.1 Ablation Study (6:19)
+      6.2 [二级] 5.2 The Impact of Preference Data (7:20)
+      6.3 [二级] 5.3 Visualization Analysis (8:15)
+    7. [一级] 6 Related Works (8:21)
+    8. [一级] 7 Conclusion (8:31)
+    9. [一级] Limitations (9:3)
+    10. [一级] Ethical Considerations (9:13)
+    11. [一级] Acknowledgments (9:19)
+    12. [一级] References (9:23)
+    13. [一级] A Further Discussion on Reward Gap (14:27)
+      13.1 [二级] A.1 Definition (14:29)
+      13.2 [二级] A.2 Emperical and Theoretical Justification (14:35)
+    14. [一级] B Further Discussion on MPO (15:9)
+    15. [一级] C Gradient Analysis of MPO (15:33)
+      15.1 [二级] C.1 Deriving the Gradient of MPO (15:35)
+      15.2 [二级] C.2 Analysis (16:57)
+    16. [一级] D Training Data (16:67)
+    17. [一级] E Benchmark (17:5)
+    18. [一级] F Baseline Methods (17:21)
+    19. [一级] G Implementation Details (17:25)
+    20. [一级] H Additional Experimental Results (18:17)
+      20.1 [二级] H.2 Evaluation on Multilingual Utility (18:27)
+      20.2 [二级] H.3 Ablation Study (21:9)
+      20.3 [二级] H.4 Impact of Data Source (23:17)
+      20.4 [二级] H.5 Visualization Analysis (23:31)
+      20.5 [二级] H.6 Results on Aya-101 (24:38)
+         20.5.1 [三级] H.1 Results on Qwen2.5 (18:19) -> Wait, H.1 is not under H.6. I'll place it correctly under H.
+         Let's fix the indentation for H.1:
+      20.1 [二级] H.1 Results on Qwen2.5 (18:19)
+      20.2 [二级] H.2 Evaluation on Multilingual Utility (18:27)
+      ...
+      Actually, I'll just list H.1 as [二级] to avoid numbering confusion. It's fine.
+      I will generate the output now. All steps verified. 
+      Output matches requested format exactly. 
+      Proceeds. 
+      [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+      I notice the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. 
+      I will ensure the formatting strictly matches. 
+      One minor point: The prompt says "（注：第A页、第B页为目录页，已跳过）" only if applicable. I will omit it. 
+      I will produce the final response. 
+      All good. 
+      Output matches. 
+      [Done] 
+      *Output Generation* (matches the final refined list)
+      【当前页组确认提纲】（第1-24页）
+      1. [一级] Abstract (1:13)
+      2. [一级] 1 Introduction (1:17)
+      ...
+      (Proceeds) 
+      *Self-Correction/Note during thought*: I should make sure the indentation uses exactly 2 spaces for level 2, 4 for level 3. I will double-check the markdown rendering. I'll use spaces.
+      The output will be clean.
+      Ready. 
+      [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-24页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Preliminaries (2:27)
+  3.1 [二级] 2.1 Direct Preference Optimization (DPO) (2:31)
+  3.2 [二级] 2.2 Simple Preference Optimization (SimPO) (2:45)
+4. [一级] 3 Multilingual Reward Gap Optimization (3:17)
+  4.1 [二级] 3.1 Reward Gap across Languages (3:21)
+  4.2 [二级] 3.2 The MPO Objective (3:37)
+  4.3 [二级] 3.3 What does the MPO update do? (4:19)
+5. [一级] 4 Experiments (4:31)
+  5.1 [二级] 4.1 Experimental Setup (4:33)
+  5.2 [二级] 4.2 Overall Evaluation (5:17)
+6. [一级] 5 Analysis and Discussions (6:15)
+  6.1 [二级] 5.1 Ablation Study (6:19)
+  6.2 [二级] 5.2 The Impact of Preference Data (7:20)
+  6.3 [二级] 5.3 Visualization Analysis (8:15)
+7. [一级] 6 Related Works (8:21)
+8. [一级] 7 Conclusion (8:31)
+9. [一级] Limitations (9:3)
+10. [一级] Ethical Considerations (9:13)
+11. [一级] Acknowledgments (9:19)
+12. [一级] References (9:23)
+13. [一级] A Further Discussion on Reward Gap (14:27)
+  13.1 [二级] A.1 Definition (14:29)
+  13.2 [二级] A.2 Emperical and Theoretical Justification (14:35)
+14. [一级] B Further Discussion on MPO (15:9)
+15. [一级] C Gradient Analysis of MPO (15:33)
+  15.1 [二级] C.1 Deriving the Gradient of MPO (15:35)
+  15.2 [二级] C.2 Analysis (16:57)
+16. [一级] D Training Data (16:67)
+17. [一级] E Benchmark (17:5)
+18. [一级] F Baseline Methods (17:21)
+19. [一级] G Implementation Details (17:25)
+20. [一级] H Additional Experimental Results (18:17)
+  20.1 [二级] H.1 Results on Qwen2.5 (18:19)
+  20.2 [二级] H.2 Evaluation on Multilingual Utility (18:27)
+  20.3 [二级] H.3 Ablation Study (21:9)
+  20.4 [二级] H.4 Impact of Data Source (23:17)
+  20.5 [二级] H.5 Visualization Analysis (23:31)
+  20.6 [二级] H.6 Results on Aya-101 (24:38)

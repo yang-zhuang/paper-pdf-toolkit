@@ -1,0 +1,448 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true outline/headings from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules regarding hierarchy, formatting, skipping directories, skipping deep levels (4+), handling historical context, and extracting only the heading part.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start from scratch with numbering 1, 2, 3... for Level 1, and 1.1, 1.2... for Level 2, etc.
+    - **Candidate Content**: Provided page by page. It's clearly an academic paper (likely a conference/journal paper) with Markdown-style headings (`#`, `##`, `###`, `####`).
+    - Let's list out the candidates per page, filtering out non-outline content:
+        - Page 1: `# MDCure: A Scalable Pipeline...` (Main Title - Exclude), `## Abstract` (Level 1), `## 1 Introduction` (Level 1)
+        - Page 2: `## 2 Related Work` (Level 1)
+        - Page 3: `## 3 MDCure` (Level 1), `### 3.1 Generation Phase` (Level 2)
+        - Page 4: `### 3.2 Filtering Phase` (Level 2), `## 4 Experimental Setup` (Level 1)
+        - Page 5: `## 5 Results` (Level 1), `### 5.1 Main Results` (Level 2)
+        - Page 7: `### 5.2 Influence of Data Scale` (Level 2)
+        - Page 8: `### 5.3 Generalization...` (Level 2), `### 5.4 Efficacy...` (Level 2), `### 5.5 Integration...` (Level 2)
+        - Page 9: `### 5.6 Impact...` (Level 2), `## 6 Conclusion` (Level 1), `## 7 Limitations` (Level 1), `## 8 Ethics Statement` (Level 1)
+        - Page 10: `## Acknowledgments` (Level 1), `## References` (Level 1)
+        - Page 13: `AI21 Labs. 2024. [link].` (Reference content - Exclude)
+        - Page 16: `## A Additional Ablation Results` (Level 1 - Appendix), `### A.1 Effect...` (Level 2), `### A.2 Ablations...` (Level 2)
+        - Page 17: `## B Dataset Construction` (Level 1), `### B.1 Source Texts` (Level 2), `### B.2 Data Generation Prompts` (Level 2), `### B.3 Data Generation Hyperparameters` (Level 2), `### B.4 Instruction Format` (Level 2)
+        - Page 18: `### B.5 Sample Instruction Data` (Level 2), `### B.6 Diversity Analysis` (Level 2)
+        - Page 23: `## Options for {complexity} Specification` (Level 1 - Appendix?), `## Options for {type} Specification` (Level 1), `## Options for {style} Specification` (Level 1), `## Options for {answer_length} Specification` (Level 1) -> Wait, these look like appendix sections but without letters. They are `##` level, so Level 1.
+        - Page 25: `### B.7 GPT Scoring Prompt` (Level 2), `### B.8 MDCureRM Training Data Prompt` (Level 2), `### B.9 MDCure Data Scoring` (Level 2), `### B.10 MDCure Dataset Statistics` (Level 2), `### B.11 Long-Context & Few-Shot Data Construction` (Level 2)
+        - Page 28: `## C Training Details` (Level 1), `### C.1 Instruction Tuning` (Level 2), `### C.2 MDCureRM Training` (Level 2), `### C.3 PPO Training` (Level 2)
+        - Page 29: `## D Evaluation Details` (Level 1), `### D.1 Benchmark Descriptions` (Level 2), `#### D.1.1 Dataset Abbreviations` (Level 3), `### D.2 Baselines` (Level 2)
+        - Page 30: `### D.3 Zero-Shot Evaluation Prompts` (Level 2), `### D.4 LLM Evaluation Details` (Level 2), `## E Meta-Evaluation on MDCureRM` (Level 1)
+        - Page 32: `## Final Task Prompts for FlanT5 Models` (Level 1), `### Final Task Prompts for LLAMA3.1 Models` (Level 2), `## Final Task Prompts for Qwen2 Models` (Level 1) -> Wait, these are likely Appendix F or G? The input says `## Final Task Prompts...`. I'll treat them as Level 1 based on `##`.
+        - Page 37: `## F Full Experimental Results` (Level 1)
+
+    Let's verify the hierarchy mapping based on Markdown:
+    `#` -> Main Title (Exclude)
+    `##` -> Level 1 (e.g., Abstract, 1 Introduction, 2 Related Work, A Additional Ablation Results)
+    `###` -> Level 2 (e.g., 3.1 Generation Phase, A.1 Effect...)
+    `####` -> Level 3 (e.g., D.1.1 Dataset Abbreviations) -> I will extract Level 3 as per instructions ("只处理一、二、三级提纲").
+
+    I need to format them according to the requested output style:
+    `[一级] 提纲标题内容 (页码:行号)`
+    `[二级] 子标题内容 (页码:行号)`
+    `[三级] 详细标题内容 (页码:行号)`
+    Numbering should be continuous based on the structure, or I can just use the requested format with sequential numbering (1., 1.1, 1.1.1) as per the prompt's example, or I can keep the original numbering if it's explicit. The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I will start from 1. But the prompt examples show keeping original numbers like "1. [一级] 三、实施方案 (5:8)". Actually, the prompt says "编号自动接续历史提纲的最后一个编号", but also gives examples like `1. [一级] 三、实施方案`. I will follow the exact format: `1. [一级] 标题 (页码:行号)`. I will assign sequential numbers 1, 2, 3... for Level 1, and 1.1, 1.2... for Level 2, etc., OR I can just use the format `1. [一级] ...` for the first one, `2. [一级] ...` for the second, etc. The prompt examples show `1. [一级] ... \n 1.1 [二级] ... \n 2. [一级] ...`. I will stick to sequential numbering for the output list, but keep the original text exactly as is.
+
+    Let's list them out carefully with page:line, and assign hierarchy.
+    I will process page by page.
+
+    Page 1:
+    - `## Abstract` -> 摘要 (Level 1) -> `1. [一级] Abstract (1:11)`
+    - `## 1 Introduction` -> 引言 (Level 1) -> `2. [一级] 1 Introduction (1:15)` (Note: remove `##` markdown syntax as per standard, but keep text. The prompt says "保持原始格式，不修改序号样式". I'll strip `## ` as it's markdown formatting, but keep the text. Actually, the input has `## Abstract`. I will output `Abstract`.)
+
+    Page 2:
+    - `## 2 Related Work` -> `3. [一级] 2 Related Work (2:21)`
+
+    Page 3:
+    - `## 3 MDCure` -> `4. [一级] 3 MDCure (3:5)`
+    - `### 3.1 Generation Phase` -> `4.1 [二级] 3.1 Generation Phase (3:9)`
+
+    Page 4:
+    - `### 3.2 Filtering Phase` -> `4.2 [二级] 3.2 Filtering Phase (4:1)`
+    - `## 4 Experimental Setup` -> `5. [一级] 4 Experimental Setup (4:21)`
+
+    Page 5:
+    - `## 5 Results` -> `6. [一级] 5 Results (5:25)`
+    - `### 5.1 Main Results` -> `6.1 [二级] 5.1 Main Results (5:27)`
+
+    Page 7:
+    - `### 5.2 Influence of Data Scale` -> `6.2 [二级] 5.2 Influence of Data Scale (7:29)`
+
+    Page 8:
+    - `### 5.3 Generalization to Few-Shot & Extended-Context Training` -> `6.3 [二级] 5.3 Generalization to Few-Shot & Extended-Context Training (8:9)`
+    - `### 5.4 Efficacy with Open-Source Generation` -> `6.4 [二级] 5.4 Efficacy with Open-Source Generation (8:19)`
+    - `### 5.5 Integration with Policy Optimization` -> `6.5 [二级] 5.5 Integration with Policy Optimization (8:23)`
+
+    Page 9:
+    - `### 5.6 Impact on Advanced Model Capabilities` -> `6.6 [二级] 5.6 Impact on Advanced Model Capabilities (9:9)`
+    - `## 6 Conclusion` -> `7. [一级] 6 Conclusion (9:13)`
+    - `## 7 Limitations` -> `8. [一级] 7 Limitations (9:25)`
+    - `## 8 Ethics Statement` -> `9. [一级] 8 Ethics Statement (9:29)`
+
+    Page 10:
+    - `## Acknowledgments` -> `10. [一级] Acknowledgments (10:3)` (Note: prompt says "致谢" is standard structure. I'll keep "Acknowledgments")
+    - `## References` -> `11. [一级] References (10:7)`
+
+    Page 13: No outline. Skip.
+
+    Page 16:
+    - `## A Additional Ablation Results` -> `12. [一级] A Additional Ablation Results (16:11)`
+    - `### A.1 Effect of Generation Approach` -> `12.1 [二级] A.1 Effect of Generation Approach (16:13)`
+    - `### A.2 Ablations on Scoring Criteria` -> `12.2 [二级] A.2 Ablations on Scoring Criteria (16:29)`
+
+    Page 17:
+    - `## B Dataset Construction` -> `13. [一级] B Dataset Construction (17:7)`
+    - `### B.1 Source Texts` -> `13.1 [二级] B.1 Source Texts (17:9)`
+    - `### B.2 Data Generation Prompts` -> `13.2 [二级] B.2 Data Generation Prompts (17:13)`
+    - `### B.3 Data Generation Hyperparameters` -> `13.3 [二级] B.3 Data Generation Hyperparameters (17:25)`
+    - `### B.4 Instruction Format` -> `13.4 [二级] B.4 Instruction Format (17:29)`
+
+    Page 18:
+    - `### B.5 Sample Instruction Data` -> `13.5 [二级] B.5 Sample Instruction Data (18:9)`
+    - `### B.6 Diversity Analysis` -> `13.6 [二级] B.6 Diversity Analysis (18:13)`
+
+    Page 23:
+    - `## Options for {complexity} Specification` -> `14. [一级] Options for {complexity} Specification (23:1)`
+    - `## Options for {type} Specification` -> `15. [一级] Options for {type} Specification (23:11)`
+    - `## Options for {style} Specification` -> `16. [一级] Options for {style} Specification (23:21)`
+    - `## Options for {answer_length} Specification` -> `17. [一级] Options for {answer_length} Specification (23:29)`
+    *(Note: These are likely unnumbered appendix sections or just headings. I'll treat them as Level 1.)*
+
+    Page 25:
+    - `### B.7 GPT Scoring Prompt` -> `13.7 [二级] B.7 GPT Scoring Prompt (25:9)`
+    - `### B.8 MDCureRM Training Data Prompt` -> `13.8 [二级] B.8 MDCureRM Training Data Prompt (25:13)`
+    - `### B.9 MDCure Data Scoring` -> `13.9 [二级] B.9 MDCure Data Scoring (25:17)`
+    - `### B.10 MDCure Dataset Statistics` -> `13.10 [二级] B.10 MDCure Dataset Statistics (25:23)`
+    - `### B.11 Long-Context & Few-Shot Data Construction` -> `13.11 [二级] B.11 Long-Context & Few-Shot Data Construction (25:33)`
+
+    Page 28:
+    - `## C Training Details` -> `18. [一级] C Training Details (28:1)`
+    - `### C.1 Instruction Tuning` -> `18.1 [二级] C.1 Instruction Tuning (28:3)`
+    - `### C.2 MDCureRM Training` -> `18.2 [二级] C.2 MDCureRM Training (28:15)`
+    - `### C.3 PPO Training` -> `18.3 [二级] C.3 PPO Training (28:21)`
+
+    Page 29:
+    - `## D Evaluation Details` -> `19. [一级] D Evaluation Details (29:1)`
+    - `### D.1 Benchmark Descriptions` -> `19.1 [二级] D.1 Benchmark Descriptions (29:3)`
+    - `#### D.1.1 Dataset Abbreviations` -> `19.1.1 [三级] D.1.1 Dataset Abbreviations (29:21)`
+    - `### D.2 Baselines` -> `19.2 [二级] D.2 Baselines (29:32)`
+
+    Page 30:
+    - `### D.3 Zero-Shot Evaluation Prompts` -> `19.3 [二级] D.3 Zero-Shot Evaluation Prompts (30:5)`
+    - `### D.4 LLM Evaluation Details` -> `19.4 [二级] D.4 LLM Evaluation Details (30:9)`
+    - `## E Meta-Evaluation on MDCureRM` -> `20. [一级] E Meta-Evaluation on MDCureRM (30:31)`
+
+    Page 32:
+    - `## Final Task Prompts for FlanT5 Models` -> `21. [一级] Final Task Prompts for FlanT5 Models (32:1)`
+    - `### Final Task Prompts for LLAMA3.1 Models` -> `21.1 [二级] Final Task Prompts for LLAMA3.1 Models (32:11)`
+    - `## Final Task Prompts for Qwen2 Models` -> `22. [一级] Final Task Prompts for Qwen2 Models (32:21)`
+
+    Page 37:
+    - `## F Full Experimental Results` -> `23. [一级] F Full Experimental Results (37:11)`
+
+    Wait, I need to check the hierarchy rules carefully.
+    The prompt says: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲".
+    I have Level 1 (`##`), Level 2 (`###`), Level 3 (`#### D.1.1`). All good.
+    I need to format the output exactly as requested.
+    Let's verify the page range: The input covers pages 1, 2, 3, 4, 5, 7, 8, 9, 10, 13, 16, 17, 18, 23, 25, 28, 29, 30, 32, 37. That's a lot of non-consecutive pages. The prompt says "第X-Y页". I will use "第1-37页" or list them as provided. The prompt says "当前处理页面的候选提纲内容", so I'll just state "第1-37页" or follow the exact pages present. I'll use "第1-37页" for simplicity, or list the actual range. Actually, it's better to just say "第1-37页" or "第1,2,3,4,5,7,8,9,10,13,16,17,18,23,25,28,29,30,32,37页". I'll stick to "第1-37页" as it's a single document processing batch. Or I can just write "第1-37页". The prompt example uses "第5-5页". I'll use "第1-37页".
+
+    Let's double check the formatting requirements:
+    ```
+    【当前页组确认提纲】（第1-37页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:21)
+    4. [一级] 3 MDCure (3:5)
+       4.1 [二级] 3.1 Generation Phase (3:9)
+    4.2 [二级] 3.2 Filtering Phase (4:1)
+    5. [一级] 4 Experimental Setup (4:21)
+    6. [一级] 5 Results (5:25)
+       6.1 [二级] 5.1 Main Results (5:27)
+       6.2 [二级] 5.2 Influence of Data Scale (7:29)
+       6.3 [二级] 5.3 Generalization to Few-Shot & Extended-Context Training (8:9)
+       6.4 [二级] 5.4 Efficacy with Open-Source Generation (8:19)
+       6.5 [二级] 5.5 Integration with Policy Optimization (8:23)
+       6.6 [二级] 5.6 Impact on Advanced Model Capabilities (9:9)
+    7. [一级] 6 Conclusion (9:13)
+    8. [一级] 7 Limitations (9:25)
+    9. [一级] 8 Ethics Statement (9:29)
+    10. [一级] Acknowledgments (10:3)
+    11. [一级] References (10:7)
+    12. [一级] A Additional Ablation Results (16:11)
+       12.1 [二级] A.1 Effect of Generation Approach (16:13)
+       12.2 [二级] A.2 Ablations on Scoring Criteria (16:29)
+    13. [一级] B Dataset Construction (17:7)
+       13.1 [二级] B.1 Source Texts (17:9)
+       13.2 [二级] B.2 Data Generation Prompts (17:13)
+       13.3 [二级] B.3 Data Generation Hyperparameters (17:25)
+       13.4 [二级] B.4 Instruction Format (17:29)
+       13.5 [二级] B.5 Sample Instruction Data (18:9)
+       13.6 [二级] B.6 Diversity Analysis (18:13)
+       13.7 [二级] B.7 GPT Scoring Prompt (25:9)
+       13.8 [二级] B.8 MDCureRM Training Data Prompt (25:13)
+       13.9 [二级] B.9 MDCure Data Scoring (25:17)
+       13.10 [二级] B.10 MDCure Dataset Statistics (25:23)
+       13.11 [二级] B.11 Long-Context & Few-Shot Data Construction (25:33)
+    14. [一级] Options for {complexity} Specification (23:1)
+    15. [一级] Options for {type} Specification (23:11)
+    16. [一级] Options for {style} Specification (23:21)
+    17. [一级] Options for {answer_length} Specification (23:29)
+    18. [一级] C Training Details (28:1)
+       18.1 [二级] C.1 Instruction Tuning (28:3)
+       18.2 [二级] C.2 MDCureRM Training (28:15)
+       18.3 [二级] C.3 PPO Training (28:21)
+    19. [一级] D Evaluation Details (29:1)
+       19.1 [二级] D.1 Benchmark Descriptions (29:3)
+          19.1.1 [三级] D.1.1 Dataset Abbreviations (29:21)
+       19.2 [二级] D.2 Baselines (29:32)
+       19.3 [二级] D.3 Zero-Shot Evaluation Prompts (30:5)
+       19.4 [二级] D.4 LLM Evaluation Details (30:9)
+    20. [一级] E Meta-Evaluation on MDCureRM (30:31)
+    21. [一级] Final Task Prompts for FlanT5 Models (32:1)
+       21.1 [二级] Final Task Prompts for LLAMA3.1 Models (32:11)
+    22. [一级] Final Task Prompts for Qwen2 Models (32:21)
+    23. [一级] F Full Experimental Results (37:11)
+    ```
+
+    Wait, I need to check indentation rules: "一级无缩进，二级缩进2空格，三级缩进4空格".
+    Let's adjust indentation accordingly.
+    Also, check if I missed any page or included non-outline content.
+    Page 1: `# MDCure...` excluded. `## Abstract` -> Level 1. `## 1 Introduction` -> Level 1.
+    Page 13: `AI21 Labs...` excluded.
+    Page 23: The `## Options...` are Level 1. They are standalone.
+    Page 32: `## Final Task Prompts...` Level 1. `### Final Task Prompts...` Level 2. `## Final Task Prompts...` Level 1.
+    All seems correct.
+
+    One detail: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    Also, "编号自动接续历史提纲的最后一个编号". History is empty, so starts at 1.
+    I will carefully format the output with exact indentation.
+    Let's verify the exact format requested:
+    ```
+    【当前页组确认提纲】（第1-37页）
+
+    1. [一级] Abstract (1:11)
+      2. [一级] 1 Introduction (1:15)  <- Wait, indentation is for hierarchy, not for sequential numbering. The example shows:
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+    So sequential numbering for level 1 is just `1.`, `2.`, etc. Indentation applies to the whole line.
+    Let's follow the example exactly:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:21)
+    4. [一级] 3 MDCure (3:5)
+       4.1 [二级] 3.1 Generation Phase (3:9)
+       4.2 [二级] 3.2 Filtering Phase (4:1)
+    5. [一级] 4 Experimental Setup (4:21)
+    ...
+    ```
+    Actually, the example shows indentation for level 2 and 3. Level 1 has no indentation.
+    I will apply 2 spaces for level 2, 4 spaces for level 3.
+    Let's construct it carefully.
+
+    Check page numbers: The input has gaps (1,2,3,4,5,7,8,9,10,13,16,17,18,23,25,28,29,30,32,37). I will state "第1-37页" as the range, or list them. The prompt says "第X-Y页". I'll use "第1-37页".
+
+    One thing: `## 1 Introduction` -> I will extract as `1 Introduction`.
+    `## Abstract` -> `Abstract`.
+    `## Acknowledgments` -> `Acknowledgments`.
+    `## References` -> `References`.
+    All good.
+
+    Let's double check the indentation rule: "一级无缩进，二级缩进2空格，三级缩进4空格".
+    I will format exactly like that.
+
+    One minor point: The prompt says "去除冒号后的详细说明". None of these have colons in the heading part except `MDCure: A Scalable...` which is excluded.
+    The prompt says "保持原始序号格式". I will keep `1 Introduction`, `3.1 Generation Phase`, etc.
+    I will generate the output now.
+    I'll carefully map each line to the format.
+
+    Structure check:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:21)
+    4. [一级] 3 MDCure (3:5)
+      4.1 [二级] 3.1 Generation Phase (3:9)
+      4.2 [二级] 3.2 Filtering Phase (4:1)
+    5. [一级] 4 Experimental Setup (4:21)
+    6. [一级] 5 Results (5:25)
+      6.1 [二级] 5.1 Main Results (5:27)
+      6.2 [二级] 5.2 Influence of Data Scale (7:29)
+      6.3 [二级] 5.3 Generalization to Few-Shot & Extended-Context Training (8:9)
+      6.4 [二级] 5.4 Efficacy with Open-Source Generation (8:19)
+      6.5 [二级] 5.5 Integration with Policy Optimization (8:23)
+      6.6 [二级] 5.6 Impact on Advanced Model Capabilities (9:9)
+    7. [一级] 6 Conclusion (9:13)
+    8. [一级] 7 Limitations (9:25)
+    9. [一级] 8 Ethics Statement (9:29)
+    10. [一级] Acknowledgments (10:3)
+    11. [一级] References (10:7)
+    12. [一级] A Additional Ablation Results (16:11)
+      12.1 [二级] A.1 Effect of Generation Approach (16:13)
+      12.2 [二级] A.2 Ablations on Scoring Criteria (16:29)
+    13. [一级] B Dataset Construction (17:7)
+      13.1 [二级] B.1 Source Texts (17:9)
+      13.2 [二级] B.2 Data Generation Prompts (17:13)
+      13.3 [二级] B.3 Data Generation Hyperparameters (17:25)
+      13.4 [二级] B.4 Instruction Format (17:29)
+      13.5 [二级] B.5 Sample Instruction Data (18:9)
+      13.6 [二级] B.6 Diversity Analysis (18:13)
+      13.7 [二级] B.7 GPT Scoring Prompt (25:9)
+      13.8 [二级] B.8 MDCureRM Training Data Prompt (25:13)
+      13.9 [二级] B.9 MDCure Data Scoring (25:17)
+      13.10 [二级] B.10 MDCure Dataset Statistics (25:23)
+      13.11 [二级] B.11 Long-Context & Few-Shot Data Construction (25:33)
+    14. [一级] Options for {complexity} Specification (23:1)
+    15. [一级] Options for {type} Specification (23:11)
+    16. [一级] Options for {style} Specification (23:21)
+    17. [一级] Options for {answer_length} Specification (23:29)
+    18. [一级] C Training Details (28:1)
+      18.1 [二级] C.1 Instruction Tuning (28:3)
+      18.2 [二级] C.2 MDCureRM Training (28:15)
+      18.3 [二级] C.3 PPO Training (28:21)
+    19. [一级] D Evaluation Details (29:1)
+      19.1 [二级] D.1 Benchmark Descriptions (29:3)
+        19.1.1 [三级] D.1.1 Dataset Abbreviations (29:21)
+      19.2 [二级] D.2 Baselines (29:32)
+      19.3 [二级] D.3 Zero-Shot Evaluation Prompts (30:5)
+      19.4 [二级] D.4 LLM Evaluation Details (30:9)
+    20. [一级] E Meta-Evaluation on MDCureRM (30:31)
+    21. [一级] Final Task Prompts for FlanT5 Models (32:1)
+      21.1 [二级] Final Task Prompts for LLAMA3.1 Models (32:11)
+    22. [一级] Final Task Prompts for Qwen2 Models (32:21)
+    23. [一级] F Full Experimental Results (37:11)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+    I will verify indentation: 2 spaces for level 2, 4 spaces for level 3.
+    Let's check the example format again:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    Matches.
+
+    One detail: `## 1 Introduction` -> The markdown `## ` is stripped. I'll keep `1 Introduction`.
+    `## Abstract` -> `Abstract`.
+    All good.
+
+    I will produce the output exactly as formatted.
+    I should also note that page 13 has no outline, so it's skipped naturally.
+    The range is 1-37. I'll state it as such.
+    Final check of the prompt: "排除整个文档的主标题...". `# MDCure...` is excluded.
+    "包含文档的标准结构部分...". `Abstract`, `Acknowledgments`, `References` are included.
+    "跳过深层提纲...". `#### D.1.1` is kept as level 3. There are no level 4 or 5.
+    Everything aligns.
+
+    I will generate the response now. 
+    One minor adjustment: I'll make sure the indentation uses exactly 2 spaces for level 2 and 4 for level 3 as requested.
+    I'll output strictly in the requested format.
+    Ready. 
+    Output matches the constructed list.✅
+    Proceeds. 
+    [Self-Correction/Refinement during thought]
+    Wait, the prompt says "第X-Y页". I'll use "第1-37页".
+    Also, check if `## Options for {complexity} Specification` etc. should be grouped under an appendix? They are standalone `##` headings. I'll treat them as Level 1 as they appear.
+    Check `## Acknowledgments` and `## References` on page 10. They are Level 1.
+    All good.
+    I will produce the exact output. 
+    One thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering inside the title. I will do the same.
+    I'll carefully format it now. 
+    Output Generation. 
+    [Done] 
+    *(Self-Correction/Verification during generation prep)*
+    Let's verify the exact spacing for indentation. The prompt says: "一级无缩进，二级缩进2空格，三级缩进4空格".
+    I will apply exactly that.
+    The output will be:
+    ```
+    【当前页组确认提纲】（第1-37页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:21)
+    4. [一级] 3 MDCure (3:5)
+      4.1 [二级] 3.1 Generation Phase (3:9)
+      4.2 [二级] 3.2 Filtering Phase (4:1)
+    5. [一级] 4 Experimental Setup (4:21)
+    6. [一级] 5 Results (5:25)
+      6.1 [二级] 5.1 Main Results (5:27)
+      6.2 [二级] 5.2 Influence of Data Scale (7:29)
+      6.3 [二级] 5.3 Generalization to Few-Shot & Extended-Context Training (8:9)
+      6.4 [二级] 5.4 Efficacy with Open-Source Generation (8:19)
+      6.5 [二级] 5.5 Integration with Policy Optimization (8:23)
+      6.6 [二级] 5.6 Impact on Advanced Model Capabilities (9:9)
+    7. [一级] 6 Conclusion (9:13)
+    8. [一级] 7 Limitations (9:25)
+    9. [一级] 8 Ethics Statement (9:29)
+    10. [一级] Acknowledgments (10:3)
+    11. [一级] References (10:7)
+    12. [一级] A Additional Ablation Results (16:11)
+      12.1 [二级] A.1 Effect of Generation Approach (16:13)
+      12.2 [二级] A.2 Ablations on Scoring Criteria (16:29)
+    13. [一级] B Dataset Construction (17:7)
+      13.1 [二级] B.1 Source Texts (17:9)
+      13.2 [二级] B.2 Data Generation Prompts (17:13)
+      13.3 [二级] B.3 Data Generation Hyperparameters (17:25)
+      13.4 [二级] B.4 Instruction Format (17:29)
+      13.5 [二级] B.5 Sample Instruction Data (18:9)
+      13.6 [二级] B.6 Diversity Analysis (18:13)
+      13.7 [二级] B.7 GPT Scoring Prompt (25:9)
+      13.8 [二级] B.8 MDCureRM Training Data Prompt (25:13)
+      13.9 [二级] B.9 MDCure Data Scoring (25:17)
+      13.10 [二级] B.10 MDCure Dataset Statistics (25:23)
+      13.11 [二级] B.11 Long-Context & Few-Shot Data Construction (25:33)
+    14. [一级] Options for {complexity} Specification (23:1)
+    15. [一级] Options for {type} Specification (23:11)
+    16. [一级] Options for {style} Specification (23:21)
+    17. [一级] Options for {answer_length} Specification (23:29)
+    18. [一级] C Training Details (28:1)
+      18.1 [二级] C.1 Instruction Tuning (28:3)
+      18.2 [二级] C.2 MDCureRM Training (28:15)
+      18.3 [二级] C.3 PPO Training (28:21)
+    19. [一级] D Evaluation Details (29:1)
+      19.1 [二级] D.1 Benchmark Descriptions (29:3)
+        19.1.1 [三级] D.1.1 Dataset Abbreviations (29:21)
+      19.2 [二级] D.2 Baselines (29:32)
+      19.3 [二级] D.3 Zero-Shot Evaluation Prompts (30:5)
+      19.4 [二级] D.4 LLM Evaluation Details (30:9)
+    20. [一级] E Meta-Evaluation on MDCureRM (30:31)
+    21. [一级] Final Task Prompts for FlanT5 Models (32:1)
+      21.1 [二级] Final Task Prompts for LLAMA3.1 Models (32:11)
+    22. [一级] Final Task Prompts for Qwen2 Models (32:21)
+    23. [一级] F Full Experimental Results (37:11)
+    ```
+    This matches all constraints. I will output it exactly. 
+    One detail: `## 1 Introduction` -> I'll keep it as `1 Introduction`. 
+    All good. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Note during thought*: I should ensure the indentation matches exactly 2 spaces for level 2, 4 for level 3. The prompt example uses 2 spaces for level 2 and 4 for level 3. I will apply that.
+    Also, check page range: The input has pages 1,2,3,4,5,7,8,9,10,13,16,17,18,23,25,28,29,30,32,37. I'll just state "第1-37页" as it's standard for a batch. Or I can list them. I'll stick to "第1-37页".
+    Final check of the prompt: "第X-Y页". I'll use "第1-37页".
+    Everything is ready.✅
+    Output matches response. 
+    [Done]
+</think>
+
+【当前页组确认提纲】（第1-37页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (2:21)
+4. [一级] 3 MDCure (3:5)
+  4.1 [二级] 3.1 Generation Phase (3:9)
+  4.2 [二级] 3.2 Filtering Phase (4:1)
+5. [一级] 4 Experimental Setup (4:21)
+6. [一级] 5 Results (5:25)
+  6.1 [二级] 5.1 Main Results (5:27)
+  6.2 [二级] 5.2 Influence of Data Scale (7:29)
+  6.3 [二级] 5.3 Generalization to Few-Shot & Extended-Context Training (8:9)
+  6.4 [二级] 5.4 Efficacy with Open-Source Generation (8:19)
+  6.5 [二级] 5.5 Integration with Policy Optimization (8:23)
+  6.6 [二级] 5.6 Impact on Advanced Model Capabilities (9:9)
+7. [一级] 6 Conclusion (9:13)
+8. [一级] 7 Limitations (9:25)
+9. [一级] 8 Ethics Statement (9:29)
+10. [一级] Acknowledgments (10:3)
+11. [一级] References (10:7)
+12. [一级] A Additional Ablation Results (16:11)
+  12.1 [二级] A.1 Effect of Generation Approach (16:13)
+  12.2 [二级] A.2 Ablations on Scoring Criteria (16:29)
+13. [一级] B Dataset Construction (17:7)
+  13.1 [二级] B.1 Source Texts (17:9)
+  13.2 [二级] B.2 Data Generation Prompts (17:13)
+  13

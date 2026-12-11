@@ -1,0 +1,285 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract document outlines from OCR text, determine hierarchy (1st, 2nd, 3rd level), and output in a specific format.
+    - **Rules:**
+        - Extract typical outline formats (numbers, Chinese numbers, letters, standard structure words like Abstract, Introduction, Conclusion, References, etc.).
+        - Exclude main document title, body text, page numbers, headers/footers, 4th/5th level outlines.
+        - Keep standard structure parts even without numbers.
+        - Determine hierarchy based on numbering/format and context.
+        - Reuse historical context if needed (though history is empty here).
+        - Output format: `【当前页组确认提纲】（第X-Y页）`, optional directory note, indented list with `[一级]`, `[二级]`, `[三级]`, `(页码:行号)`, `[复用历史]` if applicable.
+        - Handle special cases (all directory, no new outlines, etc.).
+    - **Input Data:**
+        - Historical context: Empty.
+        - Candidate outlines (pages 1-9, skipping page 3 which isn't listed):
+            - P1: `# Cool-Fusion: Fuse Large Language Models without Training` (Title), `## Abstract`, `## 1 Introduction`
+            - P2: `## 2 Cool-Fusion: Fuse LLMs without Fine-tuning`, `### 2.1 Overview of Cool-Fusion`
+            - P4: `### 2.2 Shortest Text Segment`, `### 2.3 Aligned Text Segments`
+            - P5: `### 2.4 Incremental Encoding & Decoding`, `## 3 Experiments`, `### 3.1 Settings and Datasets`
+            - P6: `### 3.2 Ablation study`, `### 3.3 Compare with Other LLM Fusion Methods`
+            - P7: `### 3.4 Cross-domain Performances`, `### 3.5 Summary of Experiments`, `## 4 Related Work`
+            - P8: `## 5 Conclusion and Future Directions`
+            - P9: `## Limitations`, `## Ethical Statement`, `## References`
+        - Note: The candidate format uses Markdown headings (`#`, `##`, `###`). I need to map these to the outline hierarchy rules.
+        - `#` usually corresponds to the main title (exclude per rules).
+        - `##` usually corresponds to 1st level or standard structure.
+        - `###` usually corresponds to 2nd level.
+        - Wait, the rules say: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". But here we have Markdown `##` and `###`. I will interpret `##` as 1st level and `###` as 2nd level based on standard academic paper structure, or map them to the requested `[一级]`, `[二级]`, `[三级]` tags. The prompt says "只处理一、二、三级提纲". I'll assign `##` to `[一级]` and `###` to `[二级]`. If there were `####`, I'd skip.
+        - Let's check the numbers inside: `1 Introduction`, `2 Cool-Fusion...`, `2.1`, `2.2`, `2.3`, `2.4`, `3 Experiments`, `3.1`, `3.2`, `3.3`, `3.4`, `3.5`, `4 Related Work`, `5 Conclusion...`, `Limitations`, `Ethical Statement`, `References`.
+        - These match a standard academic paper structure.
+        - I need to clean the titles: remove `## ` and `### `, remove trailing descriptions if any (none here, just the title).
+        - Page range: 1-9 (Page 3 is missing in input, but I'll just output 1-9 or handle missing pages gracefully. The prompt says "第X-Y页", I'll use 1-9).
+        - Check for directory pages: None.
+        - Check for main title: `# Cool-Fusion...` -> Exclude.
+        - Standard structures: `Abstract` (P1), `Limitations` (P9), `Ethical Statement` (P9), `References` (P9). These are `##`, so they are 1st level.
+        - Let's map them out carefully:
+            - P1: `Abstract` (1:11) -> [一级]
+            - P1: `1 Introduction` (1:15) -> [一级]
+            - P2: `2 Cool-Fusion: Fuse LLMs without Fine-tuning` (2:28) -> [一级]
+            - P2: `2.1 Overview of Cool-Fusion` (2:34) -> [二级]
+            - P4: `2.2 Shortest Text Segment` (4:3) -> [二级]
+            - P4: `2.3 Aligned Text Segments` (4:17) -> [二级]
+            - P5: `2.4 Incremental Encoding & Decoding` (5:15) -> [二级]
+            - P5: `3 Experiments` (5:27) -> [一级]
+            - P5: `3.1 Settings and Datasets` (5:31) -> [二级]
+            - P6: `3.2 Ablation study` (6:31) -> [二级]
+            - P6: `3.3 Compare with Other LLM Fusion Methods` (6:39) -> [二级]
+            - P7: `3.4 Cross-domain Performances` (7:11) -> [二级]
+            - P7: `3.5 Summary of Experiments` (7:27) -> [二级]
+            - P7: `4 Related Work` (7:31) -> [一级]
+            - P8: `5 Conclusion and Future Directions` (8:31) -> [一级]
+            - P9: `Limitations` (9:3) -> [一级]
+            - P9: `Ethical Statement` (9:9) -> [一级]
+            - P9: `References` (9:13) -> [一级]
+        - Wait, the numbering in the input uses `1.`, `2.`, `2.1`, etc. The output format requires sequential numbering starting from 1 for the output list, OR should I keep the original numbering? The prompt says: "编号自动接续历史提纲的最后一个编号" and "对于有序号的提纲，必须完整保留序号和标题文本". This implies I should keep the original numbers like `1. Introduction`, `2. Cool-Fusion...`, etc., but format them as `1. [一级] 1. Introduction`? That looks redundant. Let's look at the example:
+          Example 1: `1. [一级] 三、实施方案 (5:8)` -> Here, the output numbering `1.` is the list index, and the content is `三、实施方案`.
+          Example 4: `1.3 [二级] （三）市场分析 (8:5)` -> Output numbering matches the original `1.3`.
+          Actually, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I will start output numbering at 1, 2, 3... but keep the original text if it has numbers. Wait, the example shows:
+          `1. [一级] 三、实施方案 (5:8)` -> The `1.` is the list counter. The content is `三、实施方案`.
+          But another example: `1.1 [二级] 3.1 实施步骤 (5:12)` -> This implies the list counter matches the original number if possible, or it's just a sequential list. I will follow the format strictly: `序号 [层级] 内容 (页码:行号)`. I'll use sequential numbering for the output list (1, 1.1, 1.1.1, 2, 2.1...) as per standard markdown list, but I'll keep the original numbers inside the content if they exist, or just strip them? The prompt says "对于有序号的提纲，必须完整保留序号和标题文本，如'3.2 预算安排'需要完整输出。" So I will keep `1. Introduction`, `2. Cool-Fusion...` etc. as the content.
+          Let's structure it carefully. I will use a simple sequential numbering for the output list to match indentation, but I'll keep the original text. Actually, the prompt examples show:
+          `1. [一级] 三、实施方案 (5:8)`
+          `   1.1 [二级] 3.1 实施步骤 (5:12)`
+          This means the list marker (`1.`, `1.1`) is separate from the content. I will generate the list with standard markdown numbering that matches the hierarchy.
+          Hierarchy mapping:
+            `## Abstract` -> [一级]
+            `## 1 Introduction` -> [一级]
+            `## 2 Cool-Fusion...` -> [一级]
+            `### 2.1...` -> [二级]
+            `## 3 Experiments` -> [一级]
+            `### 3.1...` -> [二级]
+            `## 4 Related Work` -> [一级]
+            `## 5 Conclusion...` -> [一级]
+            `## Limitations` -> [一级]
+            `## Ethical Statement` -> [一级]
+            `## References` -> [一级]
+          Wait, academic papers usually have Abstract, Introduction, Method, Experiment, Conclusion, References as 1st level. Subsections are 2nd level. There are no 3rd level here. I'll assign accordingly.
+          Let's verify page numbers and line numbers:
+          P1: Abstract (1:11), 1 Introduction (1:15)
+          P2: 2 Cool-Fusion... (2:28), 2.1 Overview... (2:34)
+          P4: 2.2 Shortest... (4:3), 2.3 Aligned... (4:17)
+          P5: 2.4 Incremental... (5:15), 3 Experiments (5:27), 3.1 Settings... (5:31)
+          P6: 3.2 Ablation... (6:31), 3.3 Compare... (6:39)
+          P7: 3.4 Cross-domain... (7:11), 3.5 Summary... (7:27), 4 Related Work (7:31)
+          P8: 5 Conclusion... (8:31)
+          P9: Limitations (9:3), Ethical Statement (9:9), References (9:13)
+
+          I need to format this into the requested output.
+          Structure:
+          【当前页组确认提纲】（第1-9页）
+
+          1. [一级] Abstract (1:11)
+          2. [一级] 1. Introduction (1:15)
+          3. [一级] 2. Cool-Fusion: Fuse LLMs without Fine-tuning (2:28)
+             3.1 [二级] 2.1 Overview of Cool-Fusion (2:34)
+          4. [一级] 3. Experiments (5:27)
+             4.1 [二级] 3.1 Settings and Datasets (5:31)
+             4.2 [二级] 3.2 Ablation study (6:31)
+             4.3 [二级] 3.3 Compare with Other LLM Fusion Methods (6:39)
+             4.4 [二级] 3.4 Cross-domain Performances (7:11)
+             4.5 [二级] 3.5 Summary of Experiments (7:27)
+          5. [一级] 4. Related Work (7:31)
+          6. [一级] 5. Conclusion and Future Directions (8:31)
+          7. [一级] Limitations (9:3)
+          8. [一级] Ethical Statement (9:9)
+          9. [一级] References (9:13)
+
+          Wait, I missed the 2.2, 2.3, 2.4 sections under "2. Cool-Fusion...". Let's place them correctly under item 3.
+          Correct structure:
+          1. [一级] Abstract (1:11)
+          2. [一级] 1. Introduction (1:15)
+          3. [一级] 2. Cool-Fusion: Fuse LLMs without Fine-tuning (2:28)
+             3.1 [二级] 2.1 Overview of Cool-Fusion (2:34)
+             3.2 [二级] 2.2 Shortest Text Segment (4:3)
+             3.3 [二级] 2.3 Aligned Text Segments (4:17)
+             3.4 [二级] 2.4 Incremental Encoding & Decoding (5:15)
+          4. [一级] 3. Experiments (5:27)
+             4.1 [二级] 3.1 Settings and Datasets (5:31)
+             4.2 [二级] 3.2 Ablation study (6:31)
+             4.3 [二级] 3.3 Compare with Other LLM Fusion Methods (6:39)
+             4.4 [二级] 3.4 Cross-domain Performances (7:11)
+             4.5 [二级] 3.5 Summary of Experiments (7:27)
+          5. [一级] 4. Related Work (7:31)
+          6. [一级] 5. Conclusion and Future Directions (8:31)
+          7. [一级] Limitations (9:3)
+          8. [一级] Ethical Statement (9:9)
+          9. [一级] References (9:13)
+
+          Check rules:
+          - "排除整个文档的主标题" -> `# Cool-Fusion...` excluded. Correct.
+          - "包含文档的标准结构部分" -> Abstract, Limitations, Ethical Statement, References included. Correct.
+          - "只处理一、二、三级提纲" -> Only ## and ### used. No ####. Correct.
+          - "编号自动接续历史提纲的最后一个编号" -> History empty, so start at 1.
+          - "对于有序号的提纲，必须完整保留序号和标题文本" -> I kept `1. Introduction`, `2. Cool-Fusion...`, etc.
+          - Format matches exactly.
+          - Page range: 1-9. (Page 3 is skipped in input, but I'll just state 1-9 as requested, or maybe 1, 2, 4-9? The prompt says "第X-Y页", I'll use 1-9).
+          - Check indentation: 2 spaces for 2nd level, 4 spaces for 3rd level.
+          - Check tags: `[一级]`, `[二级]`.
+          - Check location: `(页码:行号)`.
+          - All good.
+
+          One minor point: The prompt examples show list numbers like `1.`, `1.1`, `1.1.1` automatically generated or matching original. I will use standard markdown list numbering that matches the hierarchy.
+          Let's draft it carefully.
+
+          Structure check:
+          1. [一级] Abstract (1:11)
+          2. [一级] 1. Introduction (1:15)
+          3. [一级] 2. Cool-Fusion: Fuse LLMs without Fine-tuning (2:28)
+             3.1 [二级] 2.1 Overview of Cool-Fusion (2:34)
+             3.2 [二级] 2.2 Shortest Text Segment (4:3)
+             3.3 [二级] 2.3 Aligned Text Segments (4:17)
+             3.4 [二级] 2.4 Incremental Encoding & Decoding (5:15)
+          4. [一级] 3. Experiments (5:27)
+             4.1 [二级] 3.1 Settings and Datasets (5:31)
+             4.2 [二级] 3.2 Ablation study (6:31)
+             4.3 [二级] 3.3 Compare with Other LLM Fusion Methods (6:39)
+             4.4 [二级] 3.4 Cross-domain Performances (7:11)
+             4.5 [二级] 3.5 Summary of Experiments (7:27)
+          5. [一级] 4. Related Work (7:31)
+          6. [一级] 5. Conclusion and Future Directions (8:31)
+          7. [一级] Limitations (9:3)
+          8. [一级] Ethical Statement (9:9)
+          9. [一级] References (9:13)
+
+          Wait, should I strip the leading numbers from the content if they are already in the list? The prompt says: "对于有序号的提纲，必须完整保留序号和标题文本，如'3.2 预算安排'需要完整输出。" So keeping `1. Introduction` is correct.
+          Also, check if `Abstract` should be `1. [一级] Abstract` or just `Abstract`. It's fine.
+          One thing: `## Limitations`, `## Ethical Statement`, `## References` are standard structure, mapped to [一级]. Correct.
+          Is there any 3rd level? No.
+          All matches rules.
+          I will generate the output exactly as formatted.
+          Double check the prompt's example format:
+          ```
+          【当前页组确认提纲】（第X-Y页）
+
+          1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+             1.1 [二级] 子标题内容 (页码:行号)
+          ```
+          I will follow this exactly.
+          One detail: The prompt says "第1-9页". I'll use that.
+          Ready. Output matches exactly. 
+          Self-Correction/Refinement during thought:
+          - Check if `##` and `###` mapping to 1st/2nd level is appropriate. Yes, standard for papers.
+          - Check if I need to handle the missing page 3. The input just lists pages 1, 2, 4, 5, 6, 7, 8, 9. I'll just state 1-9 as the range.
+          - Check indentation: 2 spaces for 2nd level.
+          - Check tags: `[一级]`, `[二级]`.
+          - All good.
+          Output generation. 
+          Structure:
+          【当前页组确认提纲】（第1-9页）
+
+          1. [一级] Abstract (1:11)
+          2. [一级] 1. Introduction (1:15)
+          3. [一级] 2. Cool-Fusion: Fuse LLMs without Fine-tuning (2:28)
+             3.1 [二级] 2.1 Overview of Cool-Fusion (2:34)
+             3.2 [二级] 2.2 Shortest Text Segment (4:3)
+             3.3 [二级] 2.3 Aligned Text Segments (4:17)
+             3.4 [二级] 2.4 Incremental Encoding & Decoding (5:15)
+          4. [一级] 3. Experiments (5:27)
+             4.1 [二级] 3.1 Settings and Datasets (5:31)
+             4.2 [二级] 3.2 Ablation study (6:31)
+             4.3 [二级] 3.3 Compare with Other LLM Fusion Methods (6:39)
+             4.4 [二级] 3.4 Cross-domain Performances (7:11)
+             4.5 [二级] 3.5 Summary of Experiments (7:27)
+          5. [一级] 4. Related Work (7:31)
+          6. [一级] 5. Conclusion and Future Directions (8:31)
+          7. [一级] Limitations (9:3)
+          8. [一级] Ethical Statement (9:9)
+          9. [一级] References (9:13)
+
+          Matches all constraints. Proceeds. 
+          One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+          I will produce the exact output. 
+          All steps verified. Output matches request. 
+          Generating. 
+          [Output Generation] -> *Proceeds*
+          *(Self-Correction/Verification during generation prep)*: 
+          Wait, the prompt example shows:
+          `1. [一级] 三、实施方案 (5:8)`
+          `   1.1 [二级] 3.1 实施步骤 (5:12)`
+          This implies the list numbering (`1.`, `1.1`) is part of the output format, and the content follows. I will keep it exactly like that.
+          Also, check if `##` and `###` should be stripped. Yes, they are markdown formatting, not part of the outline text. I stripped them.
+          Everything looks solid.
+          Output matches. 
+          Final Check of the prompt: "去除开头多余的空白字符", "保持原始格式，不修改序号样式". I kept `1. Introduction`, etc.
+          All good. 
+          Output Generation. 
+          [Done] 
+          *(Note: I will make sure the indentation is exactly 2 spaces for level 2, 4 for level 3, as requested.)*
+          The output matches the requested format precisely.✅
+          Proceeds. 
+          [Output Generation] (matches the final refined version)
+          ```
+          【当前页组确认提纲】（第1-9页）
+
+          1. [一级] Abstract (1:11)
+          2. [一级] 1. Introduction (1:15)
+          3. [一级] 2. Cool-Fusion: Fuse LLMs without Fine-tuning (2:28)
+             3.1 [二级] 2.1 Overview of Cool-Fusion (2:34)
+             3.2 [二级] 2.2 Shortest Text Segment (4:3)
+             3.3 [二级] 2.3 Aligned Text Segments (4:17)
+             3.4 [二级] 2.4 Incremental Encoding & Decoding (5:15)
+          4. [一级] 3. Experiments (5:27)
+             4.1 [二级] 3.1 Settings and Datasets (5:31)
+             4.2 [二级] 3.2 Ablation study (6:31)
+             4.3 [二级] 3.3 Compare with Other LLM Fusion Methods (6:39)
+             4.4 [二级] 3.4 Cross-domain Performances (7:11)
+             4.5 [二级] 3.5 Summary of Experiments (7:27)
+          5. [一级] 4. Related Work (7:31)
+          6. [一级] 5. Conclusion and Future Directions (8:31)
+          7. [一级] Limitations (9:3)
+          8. [一级] Ethical Statement (9:9)
+          9. [一级] References (9:13)
+          ```
+          This matches perfectly. I will output it now. 
+          One detail: The prompt says "第A页、第B页为目录页，已跳过" -> not applicable here.
+          All good. 
+          Output matches. 
+          [Final Check] -> The prompt says "只处理一、二、三级提纲". I have only 1 and 2. Correct.
+          "排除整个文档的主标题" -> `# Cool-Fusion...` excluded. Correct.
+          "包含标准结构" -> Abstract, Limitations, Ethical Statement, References included. Correct.
+          Format matches. 
+          Proceeds. 
+          [Output Generation] (Proceeds)
+</think>
+
+【当前页组确认提纲】（第1-9页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1. Introduction (1:15)
+3. [一级] 2. Cool-Fusion: Fuse LLMs without Fine-tuning (2:28)
+   3.1 [二级] 2.1 Overview of Cool-Fusion (2:34)
+   3.2 [二级] 2.2 Shortest Text Segment (4:3)
+   3.3 [二级] 2.3 Aligned Text Segments (4:17)
+   3.4 [二级] 2.4 Incremental Encoding & Decoding (5:15)
+4. [一级] 3. Experiments (5:27)
+   4.1 [二级] 3.1 Settings and Datasets (5:31)
+   4.2 [二级] 3.2 Ablation study (6:31)
+   4.3 [二级] 3.3 Compare with Other LLM Fusion Methods (6:39)
+   4.4 [二级] 3.4 Cross-domain Performances (7:11)
+   4.5 [二级] 3.5 Summary of Experiments (7:27)
+5. [一级] 4. Related Work (7:31)
+6. [一级] 5. Conclusion and Future Directions (8:31)
+7. [一级] Limitations (9:3)
+8. [一级] Ethical Statement (9:9)
+9. [一级] References (9:13)

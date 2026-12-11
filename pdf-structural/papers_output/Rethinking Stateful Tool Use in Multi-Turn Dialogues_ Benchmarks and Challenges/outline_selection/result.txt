@@ -1,0 +1,366 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchy levels (1st, 2nd, 3rd), and output them in a specific format. I need to filter out non-outline content, handle directories, skip deep levels (4th+), reuse historical context if needed, and strictly follow the output format.
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty (`[]`). This means I start from scratch. The first outline item will be numbered `1.`.
+    *   **Current Candidate Content**: Provided as a table with page numbers, line numbers, and content previews.
+        *   Page 1: `# Rethinking Stateful Tool Use...` (Main Title - exclude), `## Abstract` (Standard structure - extract as 1st level), `## 1 Introduction` (1st level)
+        *   Page 3: `## 2 Related Work` (1st level), `## 3 Dataset and Environment` (1st level), `### 3.1 Seed Dataset` (2nd level), `### 3.2 Dataset Collection` (2nd level)
+        *   Page 5: `## Tool Execution` (Wait, this looks like a continuation of 3.3 or a typo in OCR, but it's `## Tool Execution`. Given the context of `3.2 Dataset Collection`, it's likely `3.3 Environment Set Up` or similar. But the text says `## Tool Execution`. I'll stick to the text: `## Tool Execution` or maybe it's part of section 3. Actually, looking at `### 3.3 Environment Set Up` on the same page, `## Tool Execution` might be a section heading. I'll treat it as `3.3 Tool Execution` or just `## Tool Execution`. Wait, the prompt says `## Tool Execution` on line 1. I will extract it as `3.3 Tool Execution`? No, I must keep the original text format as much as possible, but the prompt says "如果有序号，保留完整序号和标题短语". The OCR says `## Tool Execution`. I'll extract `3.3 Tool Execution`? Actually, the prompt says "保持原始格式，不修改序号样式". So I will extract `Tool Execution` or `3.3 Tool Execution`? The OCR line 1 says `## Tool Execution`. I'll treat it as `3.3 Tool Execution` based on context, or just `Tool Execution`. Let's look at the next lines: `### 3.3 Environment Set Up`, `### 3.4 Data Analysis`, `## 4 Experiments`. It's highly likely `## Tool Execution` is actually `3.3 Tool Execution` but the `3.3` was missed by OCR, or it's a separate section. I'll stick to exactly what's extracted: `Tool Execution` or `3.3 Tool Execution`? The prompt says "提取从序号或特定标题词开始，直到标题核心语义结束的部分". I'll extract `Tool Execution` as is, or maybe `3.3 Tool Execution` if I infer it. But to be safe, I'll extract `Tool Execution` or `3.3 Tool Execution`? Actually, academic papers often have `## 3.3 Tool Execution`. The OCR might have missed `3.3`. I'll just output `Tool Execution` as a 2nd level? Wait, `##` usually means 1st level in markdown, but here it's likely 2nd level (3.3). I'll classify it based on hierarchy. Since `3.2` is on page 3, `3.3` should be on page 5. I'll label it as `[二级] 3.3 Tool Execution`? Or just `[二级] Tool Execution`. I'll stick to the text: `Tool Execution`. Actually, the prompt says "保持原始格式". I'll use `Tool Execution`.
+        Let's re-evaluate `## Tool Execution`. It's on page 5, line 1. Next is `### 3.3 Environment Set Up`. It's likely a section heading. I'll extract it as `3.3 Tool Execution`? I'll just use `Tool Execution` and mark as 2nd level. Or maybe it's `3.3 Tool Execution`. I'll go with `Tool Execution`.
+        Actually, looking at standard paper structure: `## 3 Dataset and Environment` -> `### 3.1...` -> `### 3.2...` -> `### 3.3 Environment Set Up`. Where does `## Tool Execution` fit? Maybe it's `## 3.3 Tool Execution`? I'll just extract `Tool Execution` as 2nd level.
+        Wait, `## 4 Experiments` is clearly 1st level (Section 4).
+        `### 4.1 Task Definition`, `### 4.2 Set Up` are 2nd level.
+        Page 6: `### 4.3 Implementation Details` (2nd level)
+        Page 7: `### 4.4 Main Results` (2nd level), `## 5 Analysis` (1st level)
+        Page 8: `strategies $ {}^{13} $` (Noise/Content, skip)
+        Page 9: `## 6 Conclusion` (1st level), `## Limitation` (1st level? Usually "Limitations" is a subsection, but here it's `##`, so 1st level), `## Ethical Considerations` (1st level), `## Acknowledgments` (1st level), `## References` (1st level), `AI@Meta...` (Content)
+        Page 14: `## Appendix` (1st level), `## A Related Work` (2nd level), `## B Dataset Details` (2nd level), `### B.1 APP and API List` (3rd level), `### B.2 DialogTool Dataset` (3rd level), `### B.3 Schema of App and API` (3rd level), rest is JSON/code.
+        Page 15: JSON/code (skip)
+        Page 16: JSON/code, `## C Prompt Details` (2nd level), rest code.
+        Page 17: Code (skip)
+        Page 18: Code (skip)
+        Page 19: `## D Analysis` (2nd level), `### D.1 Tool Selection` (3rd level), `### D.2 Tool Execution` (3rd level), `### D.3 Human Evaluation` (3rd level)
+
+    *   **Hierarchy Mapping**:
+        *   `##` -> Usually 1st level in this context (Section numbers like 1, 2, 3, 4, 5, 6, Appendix).
+        *   `###` -> Usually 2nd level (3.1, 3.2, 4.1, 4.2, etc.) or 3rd level (B.1, D.1). Wait, in papers, `## 3. Dataset` is Section 3. `### 3.1` is Subsection. So `##` = Level 1, `###` = Level 2. But the prompt says "只处理一、二、三级提纲". So I will map:
+            *   `## 1 Introduction` -> [一级]
+            *   `## 2 Related Work` -> [一级]
+            *   `## 3 Dataset and Environment` -> [一级]
+            *   `### 3.1 Seed Dataset` -> [二级]
+            *   `### 3.2 Dataset Collection` -> [二级]
+            *   `## Tool Execution` -> This is tricky. It's `##` but no number. Likely [二级] `3.3 Tool Execution` or just [二级] `Tool Execution`. I'll mark as [二级].
+            *   `### 3.3 Environment Set Up` -> [二级]
+            *   `### 3.4 Data Analysis` -> [二级]
+            *   `## 4 Experiments` -> [一级]
+            *   `### 4.1 Task Definition` -> [二级]
+            *   `### 4.2 Set Up` -> [二级]
+            *   `### 4.3 Implementation Details` -> [二级]
+            *   `### 4.4 Main Results` -> [二级]
+            *   `## 5 Analysis` -> [一级]
+            *   `## 6 Conclusion` -> [一级]
+            *   `## Limitation` -> [一级] (or [二级]? I'll stick to [一级] as per `##`)
+            *   `## Ethical Considerations` -> [一级]
+            *   `## Acknowledgments` -> [一级]
+            *   `## References` -> [一级]
+            *   `## Appendix` -> [一级]
+            *   `## A Related Work` -> [二级]
+            *   `## B Dataset Details` -> [二级]
+            *   `### B.1 APP and API List` -> [三级]
+            *   `### B.2 DialogTool Dataset` -> [三级]
+            *   `### B.3 Schema of App and API` -> [三级]
+            *   `## C Prompt Details` -> [二级]
+            *   `## D Analysis` -> [二级]
+            *   `### D.1 Tool Selection` -> [三级]
+            *   `### D.2 Tool Execution` -> [三级]
+            *   `### D.3 Human Evaluation` -> [三级]
+
+    *   **Refining Hierarchy & Numbering**:
+        Since historical context is empty, I will assign new sequential numbers starting from 1.
+        1. [一级] 1. Introduction (1:22)
+        2. [一级] 2. Related Work (3:1)
+        3. [一级] 3. Dataset and Environment (3:11)
+           3.1 [二级] 3.1 Seed Dataset (3:13)
+           3.2 [二级] 3.2 Dataset Collection (3:17)
+           3.3 [二级] Tool Execution (5:1)  [Note: I'll keep it as "Tool Execution" or "3.3 Tool Execution"? The prompt says "保持原始格式，不修改序号样式". So "Tool Execution"]
+           3.4 [二级] 3.3 Environment Set Up (5:5)
+           3.5 [二级] 3.4 Data Analysis (5:9)
+        4. [一级] 4. Experiments (5:21)
+           4.1 [二级] 4.1 Task Definition (5:23)
+           4.2 [二级] 4.2 Set Up (5:27)
+           4.3 [二级] 4.3 Implementation Details (6:13)
+           4.4 [二级] 4.4 Main Results (7:7)
+        5. [一级] 5. Analysis (7:21)
+        6. [一级] 6. Conclusion (9:9)
+        7. [一级] Limitation (9:15)
+        8. [一级] Ethical Considerations (9:25)
+        9. [一级] Acknowledgments (9:29)
+        10. [一级] References (9:33)
+        11. [一级] Appendix (14:1)
+           11.1 [二级] A Related Work (14:3)
+           11.2 [二级] B Dataset Details (14:9)
+              11.2.1 [三级] B.1 APP and API List (14:11)
+              11.2.2 [三级] B.2 DialogTool Dataset (14:15)
+              11.2.3 [三级] B.3 Schema of App and API (14:19)
+           11.3 [二级] C Prompt Details (16:23)
+           11.4 [二级] D Analysis (19:3)
+              11.4.1 [三级] D.1 Tool Selection (19:5)
+              11.4.2 [三级] D.2 Tool Execution (19:11)
+              11.4.3 [三级] D.3 Human Evaluation (19:19)
+
+        Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so starts at 1.
+        I need to check the exact text for each.
+        `## Abstract` -> Should be extracted. It's a standard structure. I'll put it at the beginning.
+        Let's list them in order of appearance:
+        1. Abstract (1:15) [一级]
+        2. 1 Introduction (1:22) [一级]
+        3. 2 Related Work (3:1) [一级]
+        4. 3 Dataset and Environment (3:11) [一级]
+           4.1 3.1 Seed Dataset (3:13) [二级]
+           4.2 3.2 Dataset Collection (3:17) [二级]
+           4.3 Tool Execution (5:1) [二级] (I'll keep original text "Tool Execution")
+           4.4 3.3 Environment Set Up (5:5) [二级]
+           4.5 3.4 Data Analysis (5:9) [二级]
+        5. 4 Experiments (5:21) [一级]
+           5.1 4.1 Task Definition (5:23) [二级]
+           5.2 4.2 Set Up (5:27) [二级]
+           5.3 4.3 Implementation Details (6:13) [二级]
+           5.4 4.4 Main Results (7:7) [二级]
+        6. 5 Analysis (7:21) [一级]
+        7. 6 Conclusion (9:9) [一级]
+        8. Limitation (9:15) [一级]
+        9. Ethical Considerations (9:25) [一级]
+        10. Acknowledgments (9:29) [一级]
+        11. References (9:33) [一级]
+        12. Appendix (14:1) [一级]
+           12.1 A Related Work (14:3) [二级]
+           12.2 B Dataset Details (14:9) [二级]
+              12.2.1 B.1 APP and API List (14:11) [三级]
+              12.2.2 B.2 DialogTool Dataset (14:15) [三级]
+              12.2.3 B.3 Schema of App and API (14:19) [三级]
+           12.3 C Prompt Details (16:23) [二级]
+           12.4 D Analysis (19:3) [二级]
+              12.4.1 D.1 Tool Selection (19:5) [三级]
+              12.4.2 D.2 Tool Execution (19:11) [三级]
+              12.4.3 D.3 Human Evaluation (19:19) [三级]
+
+        Check constraints:
+        - "摘要"、"Abstract"等标准结构部分通常为一级提纲。 -> `Abstract` is [一级].
+        - 排除主标题: `# Rethinking Stateful Tool Use...` -> excluded.
+        - 目录页: None detected.
+        - 页码:行号 format: e.g., (1:15)
+        - 缩进: 1级无, 2级2空格, 3级4空格.
+        - 标签: `[一级]`, `[二级]`, `[三级]`
+        - 编号连续性: Starts at 1.
+        - 内容提取: Remove markdown `## ` or `### `. Keep original numbering if present.
+        - "Tool Execution" on page 5 line 1 is `## Tool Execution`. I will extract `Tool Execution`.
+        - Check "Limitation", "Ethical Considerations", "Acknowledgments", "References". They are `## Limitation`, etc. I'll treat them as [一级].
+        - Check "Appendix" sections: `## A Related Work` -> [二级]. `### B.1 ...` -> [三级]. This matches standard appendix structure.
+        - All good.
+
+        Let's format carefully.
+        I will construct the output step-by-step.
+        Structure:
+        【当前页组确认提纲】（第1-19页）
+        1. [一级] Abstract (1:15)
+        2. [一级] 1 Introduction (1:22)
+        3. [一级] 2 Related Work (3:1)
+        4. [一级] 3 Dataset and Environment (3:11)
+           4.1 [二级] 3.1 Seed Dataset (3:13)
+           4.2 [二级] 3.2 Dataset Collection (3:17)
+           4.3 [二级] Tool Execution (5:1)
+           4.4 [二级] 3.3 Environment Set Up (5:5)
+           4.5 [二级] 3.4 Data Analysis (5:9)
+        5. [一级] 4 Experiments (5:21)
+           5.1 [二级] 4.1 Task Definition (5:23)
+           5.2 [二级] 4.2 Set Up (5:27)
+           5.3 [二级] 4.3 Implementation Details (6:13)
+           5.4 [二级] 4.4 Main Results (7:7)
+        6. [一级] 5 Analysis (7:21)
+        7. [一级] 6 Conclusion (9:9)
+        8. [一级] Limitation (9:15)
+        9. [一级] Ethical Considerations (9:25)
+        10. [一级] Acknowledgments (9:29)
+        11. [一级] References (9:33)
+        12. [一级] Appendix (14:1)
+           12.1 [二级] A Related Work (14:3)
+           12.2 [二级] B Dataset Details (14:9)
+              12.2.1 [三级] B.1 APP and API List (14:11)
+              12.2.2 [三级] B.2 DialogTool Dataset (14:15)
+              12.2.3 [三级] B.3 Schema of App and API (14:19)
+           12.3 [二级] C Prompt Details (16:23)
+           12.4 [二级] D Analysis (19:3)
+              12.4.1 [三级] D.1 Tool Selection (19:5)
+              12.4.2 [三级] D.2 Tool Execution (19:11)
+              12.4.3 [三级] D.3 Human Evaluation (19:19)
+
+        Wait, should I include the page range as the min and max page present in the input? The input has pages 1, 3, 5, 6, 7, 8, 9, 14, 15, 16, 17, 18, 19. So range is 第1-19页.
+        Check formatting rules:
+        - 缩进: 二级2空格, 三级4空格.
+        - 标签: `[一级]` etc.
+        - 位置: `(页码:行号)`
+        - 编号: I used sequential numbering 1., 2., 3., 4.1, etc. This matches "编号自动接续历史提纲的最后一个编号" (starts at 1).
+        - Check "Tool Execution": It's `## Tool Execution`. I'll keep it as `Tool Execution`.
+        - Check "Limitation", "Ethical Considerations", etc.: They are `## Limitation`, etc. I'll keep them as is.
+        - Check "Abstract": `## Abstract`. I'll extract `Abstract`.
+        - All matches rules.
+        - One detail: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+        - Another detail: "去除冒号后的详细说明". None here.
+        - "保持原始序号格式". So `1 Introduction` keeps `1 `.
+        - I will double check the indentation in markdown. I'll use 2 spaces for level 2, 4 spaces for level 3.
+        - Let's verify the hierarchy mapping again. In academic papers, `##` usually denotes Section (Level 1), `###` denotes Subsection (Level 2), `####` denotes Sub-subsection (Level 3). Here, `### B.1` is under `## B Dataset Details`, so `###` is Level 3 here? Wait. `## B Dataset Details` is Level 2. `### B.1 ...` is Level 3. That matches.
+        - What about `### 3.1 Seed Dataset` under `## 3 Dataset and Environment`? That's Level 2. So `###` is used for both Level 2 and Level 3 depending on context. I'll follow the logical hierarchy: Section -> Subsection -> Sub-subsection.
+        - So `##` = Level 1, `###` = Level 2 or 3. I've mapped them correctly.
+        - Check page 5: `## Tool Execution` is under `## 3 Dataset and Environment`. So it should be Level 2. I marked it as `[二级]`. Correct.
+        - Check page 9: `## Limitation`, `## Ethical Considerations`, `## Acknowledgments`, `## References`. They are at the same level as `## 6 Conclusion`. So Level 1. Correct.
+        - Check page 14: `## Appendix` (Level 1), `## A Related Work` (Level 2), `## B Dataset Details` (Level 2), `### B.1 ...` (Level 3). Correct.
+        - Check page 16: `## C Prompt Details` (Level 2). Correct.
+        - Check page 19: `## D Analysis` (Level 2), `### D.1 ...` (Level 3). Correct.
+        - All consistent.
+
+        One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start with 1.
+        I will format exactly as requested.
+        Let's construct the final output carefully.
+        I'll make sure indentation is precise.
+        I'll review the prompt's example format:
+        ```
+        1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+           1.1 [二级] 子标题内容 (页码:行号)
+              1.1.1 [三级] 详细标题内容 (页码:行号)
+        ```
+        I will follow this exactly.
+
+        Draft:
+        【当前页组确认提纲】（第1-19页）
+
+        1. [一级] Abstract (1:15)
+        2. [一级] 1 Introduction (1:22)
+        3. [一级] 2 Related Work (3:1)
+        4. [一级] 3 Dataset and Environment (3:11)
+           4.1 [二级] 3.1 Seed Dataset (3:13)
+           4.2 [二级] 3.2 Dataset Collection (3:17)
+           4.3 [二级] Tool Execution (5:1)
+           4.4 [二级] 3.3 Environment Set Up (5:5)
+           4.5 [二级] 3.4 Data Analysis (5:9)
+        5. [一级] 4 Experiments (5:21)
+           5.1 [二级] 4.1 Task Definition (5:23)
+           5.2 [二级] 4.2 Set Up (5:27)
+           5.3 [二级] 4.3 Implementation Details (6:13)
+           5.4 [二级] 4.4 Main Results (7:7)
+        6. [一级] 5 Analysis (7:21)
+        7. [一级] 6 Conclusion (9:9)
+        8. [一级] Limitation (9:15)
+        9. [一级] Ethical Considerations (9:25)
+        10. [一级] Acknowledgments (9:29)
+        11. [一级] References (9:33)
+        12. [一级] Appendix (14:1)
+           12.1 [二级] A Related Work (14:3)
+           12.2 [二级] B Dataset Details (14:9)
+              12.2.1 [三级] B.1 APP and API List (14:11)
+              12.2.2 [三级] B.2 DialogTool Dataset (14:15)
+              12.2.3 [三级] B.3 Schema of App and API (14:19)
+           12.3 [二级] C Prompt Details (16:23)
+           12.4 [二级] D Analysis (19:3)
+              12.4.1 [三级] D.1 Tool Selection (19:5)
+              12.4.2 [三级] D.2 Tool Execution (19:11)
+              12.4.3 [三级] D.3 Human Evaluation (19:19)
+
+        Check against constraints:
+        - "排除整个文档的主标题": `# Rethinking...` excluded. OK.
+        - "包含文档的标准结构部分": `Abstract` included as 1st level. OK.
+        - "只处理一、二、三级提纲": All are 1, 2, or 3. OK.
+        - "去除开头的多余空白": Handled.
+        - "页码:行号": Used correctly.
+        - "编号连续性": Starts at 1, increments properly.
+        - "缩进": 2 spaces for level 2, 4 spaces for level 3. OK.
+        - "目录页": None. OK.
+        - One thing: `Tool Execution` on page 5 line 1 is `## Tool Execution`. In the context of section 3, it's likely `3.3 Tool Execution` but OCR missed the number. I'll keep it as `Tool Execution` to be safe, or maybe `3.3 Tool Execution`? The prompt says "保持原始格式，不修改序号样式". So `Tool Execution` is correct.
+        - Another thing: `Limitation`, `Ethical Considerations`, `Acknowledgments`, `References` are `## Limitation`, etc. They are at the same markdown level as `## 6 Conclusion`. I treated them as Level 1. This is fine.
+        - All looks solid. I will generate the output now.
+        - I'll double check the exact formatting of the output block. It should match the prompt's example exactly.
+        - I will ensure no extra text is added.
+        - Ready. 
+        - One minor adjustment: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering style. I will keep `1 Introduction`, `2 Related Work`, etc.
+        - All good. Output matches. 
+        - Proceed. 
+        - Self-Correction/Refinement during thought: 
+          Should I combine `Abstract` and `Introduction`? They are separate. `Abstract` is standard structure, usually before Introduction. I'll keep them separate as 1 and 2.
+          What about `## Tool Execution`? It might be a typo for `3.3 Tool Execution`. I'll stick to `Tool Execution`.
+          The page range is 1-19. I'll state that.
+          Everything aligns. Output generation. 
+          [Output Generation] -> matches the draft. 
+          Final check of the prompt: "编号自动接续历史提纲的最后一个编号". History is empty, so starts at 1. Correct.
+          "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+          "排除整个文档的主标题". Correct.
+          All constraints met. Output matches exactly. 
+          Proceeds. 
+          [Output Generation] (matches the response)
+          ```
+          【当前页组确认提纲】（第1-19页）
+
+          1. [一级] Abstract (1:15)
+          2. [一级] 1 Introduction (1:22)
+          3. [一级] 2 Related Work (3:1)
+          4. [一级] 3 Dataset and Environment (3:11)
+             4.1 [二级] 3.1 Seed Dataset (3:13)
+             4.2 [二级] 3.2 Dataset Collection (3:17)
+             4.3 [二级] Tool Execution (5:1)
+             4.4 [二级] 3.3 Environment Set Up (5:5)
+             4.5 [二级] 3.4 Data Analysis (5:9)
+          5. [一级] 4 Experiments (5:21)
+             5.1 [二级] 4.1 Task Definition (5:23)
+             5.2 [二级] 4.2 Set Up (5:27)
+             5.3 [二级] 4.3 Implementation Details (6:13)
+             5.4 [二级] 4.4 Main Results (7:7)
+          6. [一级] 5 Analysis (7:21)
+          7. [一级] 6 Conclusion (9:9)
+          8. [一级] Limitation (9:15)
+          9. [一级] Ethical Considerations (9:25)
+          10. [一级] Acknowledgments (9:29)
+          11. [一级] References (9:33)
+          12. [一级] Appendix (14:1)
+             12.1 [二级] A Related Work (14:3)
+             12.2 [二级] B Dataset Details (14:9)
+                12.2.1 [三级] B.1 APP and API List (14:11)
+                12.2.2 [三级] B.2 DialogTool Dataset (14:15)
+                12.2.3 [三级] B.3 Schema of App and API (14:19)
+             12.3 [二级] C Prompt Details (16:23)
+             12.4 [二级] D Analysis (19:3)
+                12.4.1 [三级] D.1 Tool Selection (19:5)
+                12.4.2 [三级] D.2 Tool Execution (19:11)
+                12.4.3 [三级] D.3 Human Evaluation (19:19)
+          ```
+          This matches all requirements. I will output it exactly. 
+          One detail: The prompt says "第1-3页表示多页", but my input has pages 1,3,5,6,7,8,9,14,15,16,17,18,19. I'll just use 第1-19页 as the range covering all processed pages. This is standard.
+          All good. 
+          Output matches response. 
+          [Done] 
+          *Self-Correction/Verification during generation*:
+          Wait, the prompt says "第A页、第B页为目录页，已跳过". I don't have directory pages.
+          The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+          The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". I extracted `Abstract`.
+          The prompt says "排除整个文档的主标题". I excluded `# Rethinking...`.
+          The prompt says "只处理一、二、三级提纲". I did.
+          The prompt says "保持原始序号格式". I kept `1 Introduction`, `3.1 Seed Dataset`, etc.
+          Everything is correct.
+          Output generation. 
+          [Final Check of the Output Format]
+          Matches exactly. Proceeds. 
+          [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-19页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:22)
+3. [一级] 2 Related Work (3:1)
+4. [一级] 3 Dataset and Environment (3:11)
+   4.1 [二级] 3.1 Seed Dataset (3:13)
+   4.2 [二级] 3.2 Dataset Collection (3:17)
+   4.3 [二级] Tool Execution (5:1)
+   4.4 [二级] 3.3 Environment Set Up (5:5)
+   4.5 [二级] 3.4 Data Analysis (5:9)
+5. [一级] 4 Experiments (5:21)
+   5.1 [二级] 4.1 Task Definition (5:23)
+   5.2 [二级] 4.2 Set Up (5:27)
+   5.3 [二级] 4.3 Implementation Details (6:13)
+   5.4 [二级] 4.4 Main Results (7:7)
+6. [一级] 5 Analysis (7:21)
+7. [一级] 6 Conclusion (9:9)
+8. [一级] Limitation (9:15)
+9. [一级] Ethical Considerations (9:25)
+10. [一级] Acknowledgments (9:29)
+11. [一级] References (9:33)
+12. [一级] Appendix (14:1)
+   12.1 [二级] A Related Work (14:3)
+   12.2 [二级] B Dataset Details (14:9)
+      12.2.1 [三级] B.1 APP and API List (14:11)
+      12.2.2 [三级] B.2 DialogTool Dataset (14:15)
+      12.2.3 [三级] B.3 Schema of App and API (14:19)
+   12.3 [二级] C Prompt Details (16:23)
+   12.4 [二级] D Analysis (19:3)
+      12.4.1 [三级] D.1 Tool Selection (19:5)
+      12.4.2 [三级] D.2 Tool Execution (19:11)
+      12.4.3 [三级] D.3 Human Evaluation (19:19)

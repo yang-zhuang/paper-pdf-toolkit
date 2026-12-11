@@ -1,0 +1,39 @@
+Simultaneous machine translation (SiMT) (Gu et al., 2017) is a critical technique for enabling seamless cross-linguistic communication in real-time scenarios, such as international conferences. Unlike offline machine translation (OMT), where English: Avalanche at Washington state ski resort kills 1, traps 5 Chinese: 华盛顿州滑雪胜地发生雪崩, 造成1人死亡, 5人被困 Fixed policy (read 4 words per step by Conversational SimulMT) Avalanche at Washington state 华盛顿州的雪崩 ski resort kills 1, 在滑雪度假胜地造成1人死亡, traps 5人被困 BLEU: 42.03 Adaptive policy (use our EAST method) Avalanche at Washington state ski resort 华盛顿州滑雪场发生雪崩 kills 1, traps 5 造成1人死亡, 5人被困 BLEU: 72.04
+
+
+
+<div style="text-align: center;">Figure 1: Examples of fixed policy and adaptive policy. The fixed policy (Conversational SimulMT) reads a predetermined number of words per step, leading to translation errors due to incomplete semantic understanding (e.g., prematurely translating "Avalanche at Washington state" as "华盛顿州的雪崩"). In contrast, EAST uses an adaptive policy and recognizes the incompleteness of the semantic context and continues reading more words until "ski resort", resulting in the correct translation.</div>
+
+
+the entire source sentence is available before translation begins, SiMT systems start translating before receiving the complete input, achieving a balance between translation quality and latency.
+
+Large language models (LLMs) have achieved significant advances in OMT, demonstrating impressive capacity when translating full sentences in offline settings (Xu et al., 2024a,b; Ye et al., 2025). However, their application to SiMT remains underexplored and faces several significant challenges. First, most existing SiMT models (Zhao et al., 2023; Guo et al., 2024b; Raffel et al., 2024) are typically trained on OMT data due to the scarcity of SiMT-specific datasets. This training setup does not align well with the demands of SiMT, which hinders the model's ability to learn how to translate effectively with incomplete input (Wang et al., 2023b; Sakai et al., 2024). Second, many SiMT approaches focus on optimizing prompt structures to simulate SiMT for LLMs (Wang et al., 2023a; Koshkin et al., 2024a,b; Guo et al., 2024b; Agostinelli et al., 2024; Cheng et al., 2024), as shown in Figure 2(a), which requires recomputing the key-value (KV) cache as the prompt
+<div style="text-align: center;"><img src="imgs/img_in_image_box_266_134_938_328.jpg" alt="Image" width="56%" /></div>
+
+
+<div style="text-align: center;">(a) Previous LLM SiMT with R/W policy, e.g., wait-3:  $ p(y_{t-2}|\mathbf{x}_{\leq t}, \mathbf{y}_{\leq t-3}) $, where KV cache needs to re-calculate as t increments.</div>
+
+
+<div style="text-align: center;"><img src="imgs/img_in_image_box_234_373_965_590.jpg" alt="Image" width="61%" /></div>
+
+
+<div style="text-align: center;">(b) The inference process of EAST in auto-regressive manner  $ p(\mathbf{c}_{t}^{y}|\mathbf{c}_{1}^{x},\mathbf{c}_{1}^{y},...,\mathbf{c}_{t}^{x}) $, where  $ \mathbf{c}_{t}^{z} $ is the t-th chunk of source or target.</div>
+
+
+<div style="text-align: center;">Figure 2: Comparison between existing LLM-based SiMT methods and our EAST. (a) Existing LLM-based SiMT typically reuses the sequence organization  $ \mathbf{x}_{\leq t} $,  $ \mathbf{y}_{\leq t'} $, leading the prompt to generate new target tokens always changing. (b) Our inference follows the nature of auto-regressive decoding without recalculating the KV cache. For simplicity, we use  $ \langle |eor| \rangle $ and  $ \langle |eow| \rangle $ to represent the special tokens without hurting readability.</div>
+
+
+changes continuously with the update of the source and target. This recomputation significantly increases the computational cost and inference latency, limiting the efficiency of SiMT systems (Raffel et al., 2024). Lastly, LLMs-based methods typically employs fixed policies (Wang et al., 2023a; Agostinelli et al., 2024; Sakai et al., 2024; Wang et al., 2024; Raffel et al., 2024), such as the wait-k, for their simplicity. However, these methods fail to adaptively adjust its read/write actions based on sentence structure and context, leading to suboptimal translation quality, as shown in Figure 1.
+
+In this paper, we introduce EAST, an Efficient and Adaptive Simultaneous machine Translation method with LLMs, which aims to achieve high-quality SiMT as efficiently as offline translation. Specifically, we first leverage the instruction-following capability of LLMs to generate the SiMT data (Sakai et al., 2024) with different latency levels (low, medium, and high). Two SiMT datasets are constructed for supervised fine-tuning (SFT), including the German-English dataset SiMT-DeEn-660K and the multilingual dataset SiMT-Multi90K. We structure the SFT data by alternating between the source and target segments of the generated SiMT data and introducing two special tokens (<|end-of-read|> and <|end-of-write|>) as explicit read-write signals. By performing SFT on this structured data on the LLMs, it can learn to effectively determine when to read more source input and when to generate the translation. A two-stage fine-tuning process is conducted to enhance its multilingual translation capabilities, with full-weight fine-tuning on the SiMT-De-En-660K dataset, followed by LoRA (Hu et al., 2022) fine-tuning on a combination of the SiMT-Multi-90K and Off-Multi-120K datasets. During inference, EAST employs an adaptive read-write policy that aligns with its SFT recipe. The model predicts token-by-token and then dynamically switches between read and write actions based on whether the predicted token is a read or write signal. Due to the auto-regressiveness of our token input/output (I/O) sequence, where new source input and target translations are incrementally appended, EAST can efficiently reuse the KV cache without modifying historical sequence. This significantly reduces computational costs and inference latency, improving the overall efficiency of SiMT. A comparison to highlight the main difference between the previous LLM SiMT and ours is shown in Figure 2. Experimental results show that EAST achieves high-quality SiMT across eight translation directions and near-offline decoding speeds, without compromising offline translation performance, and generalizes well to document-level SiMT.
+
+
+Our contributions are summarized as follows:
+
+• We construct two novel latency-aware datasets, including a German-English dataset (SiMT-De-En-660K) and a multilingual dataset (SiMT-Multi-90K), where latency-awareness is often neglected in SiMT studies.
+
+• We propose a novel LLM-based adaptive read/write policy which achieves high-quality SiMT as efficiently as offline model. To the best of our knowledge, this is the first efficient and adaptive LLM-based SiMT method.
+
+• Experimental results on multilingual and document-level test sets demonstrate the effectiveness of our method, where document-level evaluation is particularly underexplored in prior work.
+
+• Our findings reveal that only 10K SiMT examples may be sufficient to achieve commendable translation quality, offering valuable insights for future research.

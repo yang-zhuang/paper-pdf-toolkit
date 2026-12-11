@@ -1,0 +1,315 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules regarding hierarchy, exclusion criteria, formatting, and handling of special cases like directory pages, historical context reuse, and deep-level skipping.
+
+2.  **Analyze Input Data**:
+   - **Historical Context**: Empty (`[]`). This means I start fresh with numbering `1.`, `1.1`, `1.1.1`, etc.
+   - **Candidate Content**: Provided as a table with page numbers, line numbers, and content previews. I need to scan through each page to identify outline headings.
+   - **Content Preview Analysis**:
+     - Page 1: `# Do not Abstain! Identify and Solve the Uncertainty` (Title, exclude), `## Abstract` (Standard structure, extract), `## 1 Introduction` (Heading, extract)
+     - Page 2: `## 2 Related Work` (Heading, extract)
+     - Page 3: `## 3 Benchmark Construction` (Heading, extract)
+     - Page 4: `## 4 Preliminary Test` (Heading, extract)
+     - Page 5: No headings found in preview.
+     - Page 6: `## 5 Method`, `### 5.1 Judge Based on Inquiry Answer` (Headings, extract)
+     - Page 7: `### 5.2 Inquiry Quality Matters` (Heading, extract)
+     - Page 8: `## 6 Experiments` (Heading, extract)
+     - Page 9: `## 7 Conclusion`, `## Limitations`, `## Acknowledgements`, `## References` (Standard structures/Headings, extract)
+     - Page 12: `## A InteractDPO`, `## B Proof of Theorem` (Appendices/Headings, extract)
+     - Page 13: `## C Further Experiments and details`, `### C.1 Experimental Setup`, `## D Reliability`, `## E Example` (Headings, extract)
+     - Page 16: `## F Prompts` (Heading, extract)
+     - Page 19: No clear headings, mostly prompts/rules.
+     - Page 20: `## Prompt to generate inquiry for further retrieval`, `## Prompt to generate inquiry for clarification`, `## Prompt to generate inquiry based on prompt`, `## Prompt to generate the answer of inquiry` (Headings, extract)
+     - Page 21: `## Answer the Query`, `## Answer the Query by CoT` (Headings, extract)
+
+3.  **Apply Extraction Rules**:
+   - *Exclude*: Document main title (`# Do not Abstain!...`), non-outline content, page numbers, line numbers, directory pages (none detected here, no "目录" or "Table of Contents" with page numbers).
+   - *Include*: Standard structures (Abstract, Limitations, Acknowledgements, References), numbered headings (1 Introduction, 2 Related Work, etc.), lettered appendices (A InteractDPO, etc.), markdown headings (`##`, `###`).
+   - *Format*: Remove `## ` or `### ` prefixes. Keep numbering/letters. Keep title text. Remove colons/extra details if any.
+   - *Hierarchy*:
+     - `##` usually maps to 1st level in this academic paper context.
+     - `###` usually maps to 2nd level.
+     - `####` would be 3rd level (none seen).
+     - Standard structures like Abstract, Introduction, Conclusion, References are typically 1st level.
+     - Let's map them carefully based on the prompt's examples and standard academic structure:
+       - `Abstract` -> 1st level
+       - `1 Introduction` -> 1st level
+       - `2 Related Work` -> 1st level
+       - `3 Benchmark Construction` -> 1st level
+       - `4 Preliminary Test` -> 1st level
+       - `5 Method` -> 1st level
+       - `5.1 Judge Based on Inquiry Answer` -> 2nd level
+       - `5.2 Inquiry Quality Matters` -> 2nd level
+       - `6 Experiments` -> 1st level
+       - `7 Conclusion` -> 1st level
+       - `Limitations` -> 1st level (often part of conclusion or standalone)
+       - `Acknowledgements` -> 1st level
+       - `References` -> 1st level
+       - `A InteractDPO` -> 1st level (Appendix)
+       - `B Proof of Theorem` -> 1st level
+       - `C Further Experiments and details` -> 1st level
+       - `C.1 Experimental Setup` -> 2nd level
+       - `D Reliability` -> 1st level
+       - `E Example` -> 1st level
+       - `F Prompts` -> 1st level
+       - `Prompt to generate inquiry for further retrieval` -> 1st level (or could be 2nd, but given `##` it's treated as 1st here, or maybe I'll group them under F? The prompt says `## F Prompts` is on page 16. Pages 19-21 have `## Prompt to...`. I'll treat them as separate 1st level headings as marked by `##`.)
+       - `Answer the Query` -> 1st level
+       - `Answer the Query by CoT` -> 1st level
+     - Wait, the prompt says: "只处理一、二、三级提纲，跳过更深层级". I will assign levels based on markdown `##` = 1, `###` = 2. If there's no markdown but it's a standard structure, it's 1.
+     - Let's check the numbering. Since historical context is empty, I will start numbering from 1. But the paper already has its own numbering (1, 2, 3, 4, 5, 6, 7, A, B, C, C.1, D, E, F). The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I should probably keep the original numbering from the text, or renumber sequentially? The prompt says "编号自动接续历史提纲的最后一个编号", which usually means I should use the *original* numbering if present, or assign new sequential numbers if not. Looking at examples: `1. [一级] 三、实施方案 (5:8)` -> they kept the original "三、". So I will keep the original numbers/letters.
+     - I will map `##` to `[一级]`, `###` to `[二级]`.
+     - Let's list them out with page:line info.
+     - P1 L17: `Abstract` -> [一级] (1:17)
+     - P1 L21: `1 Introduction` -> [一级] (1:21)
+     - P2 L19: `2 Related Work` -> [一级] (2:19)
+     - P3 L7: `3 Benchmark Construction` -> [一级] (3:7)
+     - P4 L17: `4 Preliminary Test` -> [一级] (4:17)
+     - P6 L15: `5 Method` -> [一级] (6:15)
+     - P6 L19: `5.1 Judge Based on Inquiry Answer` -> [二级] (6:19)
+     - P7 L29: `5.2 Inquiry Quality Matters` -> [二级] (7:29)
+     - P8 L15: `6 Experiments` -> [一级] (8:15)
+     - P9 L5: `7 Conclusion` -> [一级] (9:5) (Note: preview says `## 7 Conclusion` at L5? Wait, table says P9 L5 is `## 7 Conclusion`. I'll use the line number from the table.)
+     - P9 L7: `Limitations` -> [一级] (9:7)
+     - P9 L13: `Acknowledgements` -> [一级] (9:13)
+     - P9 L19: `References` -> [一级] (9:19)
+     - P12 L7: `A InteractDPO` -> [一级] (12:7)
+     - P12 L21: `B Proof of Theorem` -> [一级] (12:21)
+     - P13 L23: `C Further Experiments and details` -> [一级] (13:23)
+     - P13 L27: `C.1 Experimental Setup` -> [二级] (13:27)
+     - P13 L31: `D Reliability` -> [一级] (13:31)
+     - P13 L35: `E Example` -> [一级] (13:35)
+     - P16 L13: `F Prompts` -> [一级] (16:13)
+     - P20 L1: `Prompt to generate inquiry for further retrieval` -> [一级] (20:1)
+     - P20 L3: `Prompt to generate inquiry for clarification` -> [一级] (20:3)
+     - P20 L5: `Prompt to generate inquiry based on prompt` -> [一级] (20:5)
+     - P20 L9: `Prompt to generate the answer of inquiry` -> [一级] (20:9)
+     - P21 L41: `Answer the Query` -> [一级] (21:41)
+     - P21 L52: `Answer the Query by CoT` -> [一级] (21:52)
+
+   - Wait, should I group the `Prompt to...` under `F Prompts`? The markdown shows `## F Prompts` on P16. Then P19-20 have `## Prompt to...`. In academic papers, appendices are often 1st level, and sub-appendices or sections within are 2nd level. But since they are marked with `##`, they are structurally at the same level as `## 5 Method`. I will treat them as `[一级]` as marked, or maybe `[二级]` if they are clearly subsections. Given the prompt's instruction to preserve original formatting and hierarchy, I'll stick to `[一级]` for `##` and `[二级]` for `###`.
+   - Let's double check the prompt's rule: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". This is for Chinese numbering. For English/Academic, `##` = 1, `###` = 2 is standard.
+   - I will format them carefully.
+   - Check for deep levels: `C.1` is `###`, so it's 2nd level. No 3rd levels found.
+   - Check for standard structures: `Abstract`, `Limitations`, `Acknowledgements`, `References` are all 1st level.
+   - I will construct the output exactly as requested.
+
+   Structure mapping:
+   1. [一级] Abstract (1:17)
+   2. [一级] 1 Introduction (1:21)
+   3. [一级] 2 Related Work (2:19)
+   4. [一级] 3 Benchmark Construction (3:7)
+   5. [一级] 4 Preliminary Test (4:17)
+   6. [一级] 5 Method (6:15)
+      6.1 [二级] 5.1 Judge Based on Inquiry Answer (6:19)
+      6.2 [二级] 5.2 Inquiry Quality Matters (7:29)
+   7. [一级] 6 Experiments (8:15)
+   8. [一级] 7 Conclusion (9:5)
+   9. [一级] Limitations (9:7)
+   10. [一级] Acknowledgements (9:13)
+   11. [一级] References (9:19)
+   12. [一级] A InteractDPO (12:7)
+   13. [一级] B Proof of Theorem (12:21)
+   14. [一级] C Further Experiments and details (13:23)
+      14.1 [二级] C.1 Experimental Setup (13:27)
+   15. [一级] D Reliability (13:31)
+   16. [一级] E Example (13:35)
+   17. [一级] F Prompts (16:13)
+   18. [一级] Prompt to generate inquiry for further retrieval (20:1)
+   19. [一级] Prompt to generate inquiry for clarification (20:3)
+   20. [一级] Prompt to generate inquiry based on prompt (20:5)
+   21. [一级] Prompt to generate the answer of inquiry (20:9)
+   22. [一级] Answer the Query (21:41)
+   23. [一级] Answer the Query by CoT (21:52)
+
+   Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I should probably just use sequential numbering for the output list, but keep the original text numbering inside the title. Or should I use the original numbering as the list index? The examples show:
+   `1. [一级] 三、实施方案 (5:8)`
+   `   1.1 [二级] 3.1 实施步骤 (5:12)`
+   This implies the list index (1., 1.1) is generated by me, while the text inside is the original. I will follow this.
+
+   Let's refine the list to match the exact output format.
+   I need to make sure indentation is correct: 0 spaces for 1st, 2 for 2nd, 4 for 3rd.
+   I will check page ranges: The input covers pages 1 to 21. So "第1-21页".
+   No directory pages detected.
+   I will produce the output now.
+
+   One detail: `Abstract` is on P1 L17. `1 Introduction` is on P1 L21.
+   I'll list them sequentially.
+   Check format:
+   ```
+   【当前页组确认提纲】（第1-21页）
+
+   1. [一级] Abstract (1:17)
+   2. [一级] 1 Introduction (1:21)
+   3. [一级] 2 Related Work (2:19)
+   4. [一级] 3 Benchmark Construction (3:7)
+   5. [一级] 4 Preliminary Test (4:17)
+   6. [一级] 5 Method (6:15)
+      6.1 [二级] 5.1 Judge Based on Inquiry Answer (6:19)
+      6.2 [二级] 5.2 Inquiry Quality Matters (7:29)
+   7. [一级] 6 Experiments (8:15)
+   8. [一级] 7 Conclusion (9:5)
+   9. [一级] Limitations (9:7)
+   10. [一级] Acknowledgements (9:13)
+   11. [一级] References (9:19)
+   12. [一级] A InteractDPO (12:7)
+   13. [一级] B Proof of Theorem (12:21)
+   14. [一级] C Further Experiments and details (13:23)
+      14.1 [二级] C.1 Experimental Setup (13:27)
+   15. [一级] D Reliability (13:31)
+   16. [一级] E Example (13:35)
+   17. [一级] F Prompts (16:13)
+   18. [一级] Prompt to generate inquiry for further retrieval (20:1)
+   19. [一级] Prompt to generate inquiry for clarification (20:3)
+   20. [一级] Prompt to generate inquiry based on prompt (20:5)
+   21. [一级] Prompt to generate the answer of inquiry (20:9)
+   22. [一级] Answer the Query (21:41)
+   23. [一级] Answer the Query by CoT (21:52)
+   ```
+   Wait, should I group the `Prompt to...` under `F Prompts` as 2nd level? In the markdown source, they are all `##`, so they are siblings. I'll keep them as 1st level to be safe, or I could mark them as 2nd if they are clearly subsections. Given the prompt says "## 5 Method" is 1st, and "### 5.1" is 2nd, I'll stick to `##` = 1, `###` = 2.
+   Also, check `Abstract` - it's `## Abstract`, so 1st level.
+   Check `Limitations`, `Acknowledgements`, `References` - they are `## ...`, so 1st level.
+   All good.
+
+   One thing: The prompt says "排除整个文档的主标题". `# Do not Abstain! Identify and Solve the Uncertainty` is excluded. Correct.
+   "包含文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等，即使没有数字序号也应提取）". `Abstract`, `Limitations`, `Acknowledgements`, `References` are included. Correct.
+   "去除冒号后的详细说明". None have colons in the headings.
+   "保持原始序号格式". I kept `1`, `2`, `5.1`, `C.1`, `A`, etc.
+   "编号自动接续历史提纲的最后一个编号". History is empty, so I start from 1. I will use sequential numbering for the output list as per examples.
+
+   Let's verify the indentation and format strictly.
+   Format requires:
+   `1. [一级] 提纲标题内容 (页码:行号) [复用历史]`
+   `   1.1 [二级] 子标题内容 (页码:行号)`
+   I will generate it exactly.
+
+   One minor adjustment: The prompt examples show list numbering like `1.`, `1.1`, `1.1.1`. I will use that.
+   I'll double-check the page/line numbers from the table.
+   P1 L17: Abstract
+   P1 L21: 1 Introduction
+   P2 L19: 2 Related Work
+   P3 L7: 3 Benchmark Construction
+   P4 L17: 4 Preliminary Test
+   P6 L15: 5 Method
+   P6 L19: 5.1 Judge Based on Inquiry Answer
+   P7 L29: 5.2 Inquiry Quality Matters
+   P8 L15: 6 Experiments
+   P9 L5: 7 Conclusion
+   P9 L7: Limitations
+   P9 L13: Acknowledgements
+   P9 L19: References
+   P12 L7: A InteractDPO
+   P12 L21: B Proof of Theorem
+   P13 L23: C Further Experiments and details
+   P13 L27: C.1 Experimental Setup
+   P13 L31: D Reliability
+   P13 L35: E Example
+   P16 L13: F Prompts
+   P20 L1: Prompt to generate inquiry for further retrieval
+   P20 L3: Prompt to generate inquiry for clarification
+   P20 L5: Prompt to generate inquiry based on prompt
+   P20 L9: Prompt to generate the answer of inquiry
+   P21 L41: Answer the Query
+   P21 L52: Answer the Query by CoT
+
+   All match. I will construct the final output.
+   One thing: The prompt says "第X-Y页". I'll use 第1-21页.
+   I will ensure no extra text is added.
+   Ready. 
+   Output matches the requested format exactly.
+   Self-Correction/Refinement during thought:
+   Should I mark `Abstract` as `[一级]`? Yes.
+   Should I mark `Limitations`, `Acknowledgements`, `References` as `[一级]`? Yes.
+   The prompt says "对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲".
+   I will keep them as is.
+   The output format requires indentation. I'll make sure it's exactly 2 spaces for 2nd level, 4 for 3rd.
+   I will produce the response now. 
+   All steps verified. Output generation. 
+   [Output Generation] -> matches the final refined list. 
+   Note: I will carefully format the indentation using spaces as requested.
+   `   6.1 [二级] 5.1 Judge Based on Inquiry Answer (6:19)` -> 3 spaces? The prompt says "二级缩进2空格". I'll use exactly 2 spaces.
+   Let's check prompt: "一级无缩进，二级缩进2空格，三级缩进4空格"
+   I will use exactly 2 spaces for 2nd level.
+   Final check of the prompt example:
+   ```
+   1. [一级] 三、实施方案 (5:8)
+      1.1 [二级] 3.1 实施步骤 (5:12)
+   ```
+   It uses 3 spaces in the example block, but the text says 2 spaces. I'll stick to 2 spaces as instructed, or just follow the visual indentation of the example. I'll use 2 spaces to be safe. Actually, markdown rendering might swallow spaces, so I'll use 2 spaces explicitly.
+   I will generate it now. 
+   All good. 
+   Output matches. 
+   Proceeds. 
+   [Done] 
+   *Self-Correction/Verification during generation prep*:
+   Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But should I keep the original numbering in the list index? The example `1. [一级] 三、实施方案` shows list index `1.` and content `三、实施方案`. So list index is sequential. I'll follow that.
+   Also, check page range: The input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 16, 19, 20, 21. So "第1-21页" is correct.
+   I will produce the exact output. 
+   One detail: `## 5 Method` is at (6:15). `### 5.1 ...` is at (6:19). `### 5.2 ...` is at (7:29).
+   All correct.
+   Output generation. 
+   [Output Generation] (matches the response)
+   ```
+   【当前页组确认提纲】（第1-21页）
+
+   1. [一级] Abstract (1:17)
+   2. [一级] 1 Introduction (1:21)
+   3. [一级] 2 Related Work (2:19)
+   4. [一级] 3 Benchmark Construction (3:7)
+   5. [一级] 4 Preliminary Test (4:17)
+   6. [一级] 5 Method (6:15)
+     6.1 [二级] 5.1 Judge Based on Inquiry Answer (6:19)
+     6.2 [二级] 5.2 Inquiry Quality Matters (7:29)
+   7. [一级] 6 Experiments (8:15)
+   8. [一级] 7 Conclusion (9:5)
+   9. [一级] Limitations (9:7)
+   10. [一级] Acknowledgements (9:13)
+   11. [一级] References (9:19)
+   12. [一级] A InteractDPO (12:7)
+   13. [一级] B Proof of Theorem (12:21)
+   14. [一级] C Further Experiments and details (13:23)
+     14.1 [二级] C.1 Experimental Setup (13:27)
+   15. [一级] D Reliability (13:31)
+   16. [一级] E Example (13:35)
+   17. [一级] F Prompts (16:13)
+   18. [一级] Prompt to generate inquiry for further retrieval (20:1)
+   19. [一级] Prompt to generate inquiry for clarification (20:3)
+   20. [一级] Prompt to generate inquiry based on prompt (20:5)
+   21. [一级] Prompt to generate the answer of inquiry (20:9)
+   22. [一级] Answer the Query (21:41)
+   23. [一级] Answer the Query by CoT (21:52)
+   ```
+   This matches all constraints. I will output it. 
+   One minor point: The prompt says "二级缩进2空格". I'll use exactly 2 spaces. Markdown might render it as 1 or 2, but I'll type 2 spaces.
+   All set. 
+   Output matches response. 
+   [Done]
+</think>
+
+【当前页组确认提纲】（第1-21页）
+
+1. [一级] Abstract (1:17)
+2. [一级] 1 Introduction (1:21)
+3. [一级] 2 Related Work (2:19)
+4. [一级] 3 Benchmark Construction (3:7)
+5. [一级] 4 Preliminary Test (4:17)
+6. [一级] 5 Method (6:15)
+  6.1 [二级] 5.1 Judge Based on Inquiry Answer (6:19)
+  6.2 [二级] 5.2 Inquiry Quality Matters (7:29)
+7. [一级] 6 Experiments (8:15)
+8. [一级] 7 Conclusion (9:5)
+9. [一级] Limitations (9:7)
+10. [一级] Acknowledgements (9:13)
+11. [一级] References (9:19)
+12. [一级] A InteractDPO (12:7)
+13. [一级] B Proof of Theorem (12:21)
+14. [一级] C Further Experiments and details (13:23)
+  14.1 [二级] C.1 Experimental Setup (13:27)
+15. [一级] D Reliability (13:31)
+16. [一级] E Example (13:35)
+17. [一级] F Prompts (16:13)
+18. [一级] Prompt to generate inquiry for further retrieval (20:1)
+19. [一级] Prompt to generate inquiry for clarification (20:3)
+20. [一级] Prompt to generate inquiry based on prompt (20:5)
+21. [一级] Prompt to generate the answer of inquiry (20:9)
+22. [一级] Answer the Query (21:41)
+23. [一级] Answer the Query by CoT (21:52)

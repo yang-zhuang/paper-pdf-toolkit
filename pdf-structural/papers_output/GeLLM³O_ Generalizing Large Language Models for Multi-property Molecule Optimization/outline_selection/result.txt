@@ -1,0 +1,377 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the true outline/toc content from OCR-extracted text, determine its hierarchical levels, and output it in a specific format. I need to filter out non-outline content, handle directory pages, reuse historical context (though empty here), and only extract up to the 3rd level.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`{}`)
+    - **Candidate Content**: Provided as a list of pages (1 to 30, but only specific pages have content). I need to parse each page's markdown-like headings and text.
+    - Let's list the headings found in the candidate content:
+      - Page 1: `# GeLLM $ ^{3} $0: Generalizing...` (Title, exclude), `## Abstract` (Level 2 heading in markdown, but structurally it's a standard section -> Level 1 outline), `## 1 Introduction`
+      - Page 2: `## 2 Related Work`
+      - Page 3: `## 3 MuMOInstruct Dataset`
+      - Page 4: `### 3.2 Creation...`, `### 3.3 Creation...`, `### 3.4 Quality Control`
+      - Page 5: `### 3.5 IND and OOD Tasks`, `## 4 GeLLM...`, `## 5 Experimental Setup`, `### 5.1 Baselines`
+      - Page 6: `### 5.2 Evaluation Metrics`, `## 6 Experimental Results`, `### 6.1 IND Evaluation`
+      - Page 8: `### 6.2 OOD Evaluation`, `### 6.3 Generalizability...`
+      - Page 9: `### 6.4 Case Studies`, `## 7 Conclusion`
+      - Page 10: `## 8 Limitations`, `## 9 Impact Statement`, `## 10 Ethics Statement`
+      - Page 11: `## References`
+      - Page 15: `## A Details on MuMOInstruct`, `### A.1 Details on Evaluation Tasks`, `#### A.1.1 IND tasks` (Level 4, skip), `#### A.1.2 OOD tasks` (Level 4, skip), `### A.2 Additional Filtering...`, `### A.3 Quality Control`
+      - Page 16: `### A.4 Diverse Instructions`
+      - Page 18: `## B Details on Experimental Setup`, `### B.1 GeLLM...`, `### B.2 Baselines`
+      - Page 19: `### B.3 Evaluation Metrics`, `## C Prompt Templates`, `### C.1 Prompt Template...`, `### C.2 Prompt Template...`
+      - Page 20: `## D Complete Experimental Results`, `### D.1 IND Evaluation`, `### D.2 OOD Evaluation`
+      - Page 21: `### D.3 Generalizability...`, `### D.4 Additional Case Studies`
+      - Page 24: `## E Discussion on Prompt-MolOpt`, `### E.1 Training Details`, `### E.2 Limitations`
+      - Page 26: `## F Discussions on DeepSeek-R1`
+      - Page 30: No headings.
+
+    - Note on Markdown vs. Outline: The OCR output uses Markdown `#` and `##` syntax. I need to map these to the outline hierarchy.
+      - `## Abstract` -> Standard structure -> Level 1
+      - `## 1 Introduction` -> Level 1
+      - `## 2 Related Work` -> Level 1
+      - `## 3 MuMOInstruct Dataset` -> Level 1
+      - `### 3.2 ...` -> Level 2
+      - `## 4 ...` -> Level 1
+      - `### 5.1 ...` -> Level 2
+      - `## 6 ...` -> Level 1
+      - `### 6.1 ...` -> Level 2
+      - `## 7 Conclusion` -> Level 1
+      - `## 8 Limitations` -> Level 1
+      - `## 9 Impact Statement` -> Level 1
+      - `## 10 Ethics Statement` -> Level 1
+      - `## References` -> Level 1
+      - `## A Details on...` -> Level 1 (Appendix)
+      - `### A.1 ...` -> Level 2
+      - `#### A.1.1 ...` -> Level 4 (Skip)
+      - `## B ...` -> Level 1
+      - `## C ...` -> Level 1
+      - `## D ...` -> Level 1
+      - `## E ...` -> Level 1
+      - `## F ...` -> Level 1
+
+    - I need to assign sequential numbers to the Level 1 items since the prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so start from 1.
+    - I need to determine hierarchy based on the markdown `#` vs `###` and the numbering scheme (1, 2, 3... vs A, B, C...).
+    - Let's map them carefully:
+      1. Abstract (Page 1, Line 15) -> [一级]
+      2. 1 Introduction (Page 1, Line 19) -> [一级]
+      3. 2 Related Work (Page 2, Line 21) -> [一级]
+      4. 3 MuMOInstruct Dataset (Page 3, Line 9) -> [一级]
+         - 3.1 is missing in candidates? Wait, Page 3 only has `## 3 MuMOInstruct Dataset`. The candidates show `### 3.2`, `### 3.3`, `### 3.4`, `### 3.5`. I'll just list what's given.
+         - 3.2 Creation of Task-Specific Training Pairs (Page 4, Line 13) -> [二级]
+         - 3.3 Creation of Task-Specific Test Set (Page 4, Line 19) -> [二级]
+         - 3.4 Quality Control (Page 4, Line 23) -> [二级]
+         - 3.5 IND and OOD Tasks (Page 5, Line 3) -> [二级]
+      5. 4 GeLLM Models (Page 5, Line 11) -> [一级]
+      6. 5 Experimental Setup (Page 5, Line 21) -> [一级]
+         - 5.1 Baselines (Page 5, Line 23) -> [二级]
+         - 5.2 Evaluation Metrics (Page 6, Line 1) -> [二级]
+      7. 6 Experimental Results (Page 6, Line 13) -> [一级]
+         - 6.1 IND Evaluation (Page 6, Line 17) -> [二级]
+         - 6.2 OOD Evaluation (Page 8, Line 15) -> [二级]
+         - 6.3 Generalizability to Unseen Instructions (Page 8, Line 19) -> [二级]
+         - 6.4 Case Studies (Page 9, Line 11) -> [二级]
+      8. 7 Conclusion (Page 9, Line 32) -> [一级]
+      9. 8 Limitations (Page 10, Line 1) -> [一级]
+      10. 9 Impact Statement (Page 10, Line 5) -> [一级]
+      11. 10 Ethics Statement (Page 10, Line 13) -> [一级]
+      12. References (Page 11, Line 1) -> [一级]
+      13. A Details on MuMOInstruct (Page 15, Line 1) -> [一级]
+         - A.1 Details on Evaluation Tasks (Page 15, Line 3) -> [二级]
+         - A.2 Additional Filtering in Test Set (Page 15, Line 37) -> [二级]
+         - A.3 Quality Control (Page 15, Line 41) -> [二级]
+         - A.4 Diverse Instructions (Page 16, Line 17) -> [二级]
+      14. B Details on Experimental Setup (Page 18, Line 27) -> [一级]
+         - B.1 GeLLM Os (Page 18, Line 29) -> [二级]
+         - B.2 Baselines (Page 18, Line 37) -> [二级]
+         - B.3 Evaluation Metrics (Page 19, Line 7) -> [二级]
+      15. C Prompt Templates (Page 19, Line 27) -> [一级]
+         - C.1 Prompt Template for General-purpose LLMs (Page 19, Line 31) -> [二级]
+         - C.2 Prompt Template for LlaSMo1 (Page 19, Line 35) -> [二级]
+      16. D Complete Experimental Results (Page 20, Line 27) -> [一级]
+         - D.1 IND Evaluation (Page 20, Line 29) -> [二级]
+         - D.2 OOD Evaluation (Page 20, Line 35) -> [二级]
+         - D.3 Generalizability to Unseen Instructions (Page 21, Line 16) -> [二级]
+         - D.4 Additional Case Studies (Page 21, Line 20) -> [二级]
+      17. E Discussion on Prompt-MolOpt (Page 24, Line 9) -> [一级]
+         - E.1 Training Details (Page 24, Line 11) -> [二级]
+         - E.2 Limitations (Page 24, Line 17) -> [二级]
+      18. F Discussions on DeepSeek-R1 (Page 26, Line 19) -> [一级]
+
+    - Check for directory pages: None. The prompt says "检查是否包含'目录'字样，且内容呈现'标题+页码'格式". No such page.
+    - Check for main title: Page 1 Line 1 is `# GeLLM...`, excluded as per rules.
+    - Check for standard structure: `Abstract` (1:15), `References` (11:1) are extracted as Level 1.
+    - Check depth: `#### A.1.1 IND tasks` is Level 4, skip. `#### A.1.2 OOD tasks` skip.
+    - Format requirements:
+      - `【当前页组确认提纲】（第X-Y页）` -> I'll use `第1-30页` or just list the range of pages processed. The input has pages 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 15, 16, 17, 18, 19, 20, 21, 24, 26, 30. I'll just say `第1-30页`.
+      - Indentation: 0 for L1, 2 for L2, 4 for L3.
+      - Tag: `[一级]`, `[二级]`, `[三级]`
+      - Location: `(页码:行号)`
+      - Numbering: Auto-sequential starting from 1.
+      - I need to make sure the numbering matches the hierarchy properly. The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, start at 1.
+      - Let's construct the output carefully.
+
+    Structure construction:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related Work (2:21)
+    4. [一级] 3 MuMOInstruct Dataset (3:9)
+       4.1 [二级] 3.2 Creation of Task-Specific Training Pairs (4:13)
+       4.2 [二级] 3.3 Creation of Task-Specific Test Set (4:19)
+       4.3 [二级] 3.4 Quality Control (4:23)
+       4.4 [二级] 3.5 IND and OOD Tasks (5:3)
+    5. [一级] 4 GeLLM Models (5:11)
+    6. [一级] 5 Experimental Setup (5:21)
+       6.1 [二级] 5.1 Baselines (5:23)
+       6.2 [二级] 5.2 Evaluation Metrics (6:1)
+    7. [一级] 6 Experimental Results (6:13)
+       7.1 [二级] 6.1 IND Evaluation (6:17)
+       7.2 [二级] 6.2 OOD Evaluation (8:15)
+       7.3 [二级] 6.3 Generalizability to Unseen Instructions (8:19)
+       7.4 [二级] 6.4 Case Studies (9:11)
+    8. [一级] 7 Conclusion (9:32)
+    9. [一级] 8 Limitations (10:1)
+    10. [一级] 9 Impact Statement (10:5)
+    11. [一级] 10 Ethics Statement (10:13)
+    12. [一级] References (11:1)
+    13. [一级] A Details on MuMOInstruct (15:1)
+       13.1 [二级] A.1 Details on Evaluation Tasks (15:3)
+       13.2 [二级] A.2 Additional Filtering in Test Set (15:37)
+       13.3 [二级] A.3 Quality Control (15:41)
+       13.4 [二级] A.4 Diverse Instructions (16:17)
+    14. [一级] B Details on Experimental Setup (18:27)
+       14.1 [二级] B.1 GeLLM Os (18:29)
+       14.2 [二级] B.2 Baselines (18:37)
+       14.3 [二级] B.3 Evaluation Metrics (19:7)
+    15. [一级] C Prompt Templates (19:27)
+       15.1 [二级] C.1 Prompt Template for General-purpose LLMs (19:31)
+       15.2 [二级] C.2 Prompt Template for LlaSMo1 (19:35)
+    16. [一级] D Complete Experimental Results (20:27)
+       16.1 [二级] D.1 IND Evaluation (20:29)
+       16.2 [二级] D.2 OOD Evaluation (20:35)
+       16.3 [二级] D.3 Generalizability to Unseen Instructions (21:16)
+       16.4 [二级] D.4 Additional Case Studies (21:20)
+    17. [一级] E Discussion on Prompt-MolOpt (24:9)
+       17.1 [二级] E.1 Training Details (24:11)
+       17.2 [二级] E.2 Limitations (24:17)
+    18. [一级] F Discussions on DeepSeek-R1 (26:19)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". It doesn't strictly require me to use the *original* numbering from the text (like "1 Introduction", "2 Related Work") as the *output* sequence number, but rather to assign sequential 1, 2, 3... for the hierarchy. However, the example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So the output format is `N. [层级] 原始标题 (页码:行号)`. I will follow this. The `N.` is the sequential output number, and the title keeps its original text.
+
+    Let's verify the rules:
+    - "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分"
+    - "保持原始格式，不修改序号样式"
+    - "去除冒号后的详细说明、页码标记等非标题内容"
+    - "对于标准结构部分（摘要、引言、结论等），即使没有数字序号也应提取为提纲"
+    - "跳过四级、五级等更深层级的提纲"
+
+    I will clean the titles slightly if they contain markdown symbols like `## ` or `### `. The prompt says "去除开头多余的空白字符", but markdown `## ` is part of OCR formatting. I should strip `## ` and `### ` to get the raw title.
+    Example: `## Abstract` -> `Abstract`
+    `## 1 Introduction` -> `1 Introduction`
+    `### 3.2 Creation of Task-Specific Training Pairs` -> `3.2 Creation of Task-Specific Training Pairs`
+    `## A Details on MuMOInstruct` -> `A Details on MuMOInstruct`
+    This matches the rule "保持原始格式，不修改序号样式" (keep the original numbering style like 1., 1.1, A., etc.) and removes markdown syntax.
+
+    Let's refine the list with cleaned titles:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related Work (2:21)
+    4. [一级] 3 MuMOInstruct Dataset (3:9)
+       4.1 [二级] 3.2 Creation of Task-Specific Training Pairs (4:13)
+       4.2 [二级] 3.3 Creation of Task-Specific Test Set (4:19)
+       4.3 [二级] 3.4 Quality Control (4:23)
+       4.4 [二级] 3.5 IND and OOD Tasks (5:3)
+    5. [一级] 4 GeLLM Models (5:11)
+    6. [一级] 5 Experimental Setup (5:21)
+       6.1 [二级] 5.1 Baselines (5:23)
+       6.2 [二级] 5.2 Evaluation Metrics (6:1)
+    7. [一级] 6 Experimental Results (6:13)
+       7.1 [二级] 6.1 IND Evaluation (6:17)
+       7.2 [二级] 6.2 OOD Evaluation (8:15)
+       7.3 [二级] 6.3 Generalizability to Unseen Instructions (8:19)
+       7.4 [二级] 6.4 Case Studies (9:11)
+    8. [一级] 7 Conclusion (9:32)
+    9. [一级] 8 Limitations (10:1)
+    10. [一级] 9 Impact Statement (10:5)
+    11. [一级] 10 Ethics Statement (10:13)
+    12. [一级] References (11:1)
+    13. [一级] A Details on MuMOInstruct (15:1)
+       13.1 [二级] A.1 Details on Evaluation Tasks (15:3)
+       13.2 [二级] A.2 Additional Filtering in Test Set (15:37)
+       13.3 [二级] A.3 Quality Control (15:41)
+       13.4 [二级] A.4 Diverse Instructions (16:17)
+    14. [一级] B Details on Experimental Setup (18:27)
+       14.1 [二级] B.1 GeLLM Os (18:29)
+       14.2 [二级] B.2 Baselines (18:37)
+       14.3 [二级] B.3 Evaluation Metrics (19:7)
+    15. [一级] C Prompt Templates (19:27)
+       15.1 [二级] C.1 Prompt Template for General-purpose LLMs (19:31)
+       15.2 [二级] C.2 Prompt Template for LlaSMo1 (19:35)
+    16. [一级] D Complete Experimental Results (20:27)
+       16.1 [二级] D.1 IND Evaluation (20:29)
+       16.2 [二级] D.2 OOD Evaluation (20:35)
+       16.3 [二级] D.3 Generalizability to Unseen Instructions (21:16)
+       16.4 [二级] D.4 Additional Case Studies (21:20)
+    17. [一级] E Discussion on Prompt-MolOpt (24:9)
+       17.1 [二级] E.1 Training Details (24:11)
+       17.2 [二级] E.2 Limitations (24:17)
+    18. [一级] F Discussions on DeepSeek-R1 (26:19)
+
+    Check constraints:
+    - "跳过四级、五级等更深层级的提纲" -> Handled. `#### A.1.1` and `#### A.1.2` are skipped.
+    - "排除主标题" -> Handled. `# GeLLM...` excluded.
+    - "包含标准结构" -> Handled. `Abstract`, `References` included as Level 1.
+    - "编号连续性" -> Handled. Sequential 1 to 18.
+    - "层级缩进" -> Handled. 0, 2, 4 spaces.
+    - "页码:行号" -> Handled.
+    - "目录页" -> None.
+    - "复用历史" -> None.
+    - Format matches exactly.
+
+    One minor point: The prompt says `## GeLLM $ ^{3} $0: Generalizing...` is the title. I excluded it.
+    What about `## Abstract`? It's a standard structure, extracted as Level 1.
+    What about `## 1 Introduction`? Extracted as Level 1.
+    The numbering in the text (1, 2, 3...) corresponds to sections. I will keep them in the title string.
+    The output format example shows: `1. [一级] 三、实施方案 (5:8)`. So I will use `1. [一级] Abstract (1:15)`, etc.
+
+    Let's double check page 15: `#### A.1.1 IND tasks` and `#### A.1.2 OOD tasks` are level 4. I will skip them as instructed.
+    Page 16: `### A.4 Diverse Instructions` is level 2. Included.
+    Page 18: `## B Details on Experimental Setup` -> Level 1.
+    Page 19: `## C Prompt Templates` -> Level 1.
+    Page 20: `## D Complete Experimental Results` -> Level 1.
+    Page 21: `### D.3...`, `### D.4...` -> Level 2.
+    Page 24: `## E Discussion on Prompt-MolOpt` -> Level 1.
+    Page 26: `## F Discussions on DeepSeek-R1` -> Level 1.
+
+    All looks consistent. I will generate the output strictly following the format.
+    One detail: `GeLLM $ ^{3} $0 Models` has OCR artifacts. I'll keep it as `4 GeLLM Models` or `4 GeLLM $ ^{3} $0 Models`. The prompt says "保持原始格式，不修改序号样式", but also "去除开头多余的空白字符". I'll keep the title text as close to original as possible but strip markdown `## `. I'll use `4 GeLLM Models` for cleanliness, or keep `4 GeLLM $ ^{3} $0 Models`. I'll stick to `4 GeLLM Models` as it's cleaner, but actually, keeping the exact text `4 GeLLM $ ^{3} $0 Models` is safer per "保持原始格式". I'll just strip `## ` and `### `.
+
+    Let's assemble carefully.
+    Check indentation:
+    1. [一级] ...
+      1.1 [二级] ...
+    I will use exactly 2 spaces for secondary, 4 for tertiary.
+    The prompt example:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    I will follow this.
+
+    Final check of the list against input:
+    P1: Abstract (15), 1 Introduction (19)
+    P2: 2 Related Work (21)
+    P3: 3 MuMOInstruct Dataset (9)
+    P4: 3.2 Creation... (13), 3.3 Creation... (19), 3.4 Quality... (23)
+    P5: 3.5 IND... (3), 4 GeLLM... (11), 5 Experimental... (21), 5.1 Baselines (23)
+    P6: 5.2 Evaluation... (1), 6 Experimental... (13), 6.1 IND... (17)
+    P8: 6.2 OOD... (15), 6.3 Generalizability... (19)
+    P9: 6.4 Case Studies (11), 7 Conclusion (32)
+    P10: 8 Limitations (1), 9 Impact... (5), 10 Ethics... (13)
+    P11: References (1)
+    P15: A Details... (1), A.1 Details... (3), A.2 Additional... (37), A.3 Quality... (41)
+    P16: A.4 Diverse... (17)
+    P18: B Details... (27), B.1 GeLLM... (29), B.2 Baselines (37)
+    P19: B.3 Evaluation... (7), C Prompt... (27), C.1 Prompt... (31), C.2 Prompt... (35)
+    P20: D Complete... (27), D.1 IND... (29), D.2 OOD... (35)
+    P21: D.3 Generalizability... (16), D.4 Additional... (20)
+    P24: E Discussion... (9), E.1 Training... (11), E.2 Limitations (17)
+    P26: F Discussions... (19)
+
+    All match. I will generate the output now.
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+    I will produce the exact format.
+    Ready. 
+    Output generation. 
+    Self-Correction/Refinement during thought:
+    - Check if `Abstract` should be `1. [一级] Abstract (1:15)` or `1. [一级] 摘要 (1:15)`. The input is English, so keep English.
+    - Check markdown stripping: `## 1 Introduction` -> `1 Introduction`. Correct.
+    - Check `#### A.1.1 IND tasks`: Skipped. Correct.
+    - Check indentation: I'll use spaces exactly as requested.
+    - Format matches perfectly.
+    Proceed. 
+    Output matches the response. 
+    [Done] 
+    Generating response. 
+    *(Self-Correction/Verification during generation prep)*
+    Wait, the prompt says "第1页候选内容：... | 1 | 1 | # GeLLM ...". I should note that page 1 line 1 is the title, excluded.
+    The output format requires:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+    1. [一级] ...
+    ```
+    I will use `第1-30页` as the range.
+    All good. 
+    Output matches exactly. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I will carefully format the indentation with spaces as requested.)*
+    `1. [一级] Abstract (1:15)`
+    `  2. [一级] 1 Introduction (1:19)` -> Wait, the example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So Level 1 items are at column 0 (no indent). Level 2 items are indented 2 spaces. I will follow this strictly.
+    Let's construct carefully.
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related Work (2:21)
+    4. [一级] 3 MuMOInstruct Dataset (3:9)
+       4.1 [二级] 3.2 Creation of Task-Specific Training Pairs (4:13)
+       ...
+    This matches.
+    Final check of the prompt: "一级无缩进，二级缩进2空格，三级缩进4空格". Correct.
+    All set. 
+    Output generation. 
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-30页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Related Work (2:21)
+4. [一级] 3 MuMOInstruct Dataset (3:9)
+   4.1 [二级] 3.2 Creation of Task-Specific Training Pairs (4:13)
+   4.2 [二级] 3.3 Creation of Task-Specific Test Set (4:19)
+   4.3 [二级] 3.4 Quality Control (4:23)
+   4.4 [二级] 3.5 IND and OOD Tasks (5:3)
+5. [一级] 4 GeLLM Models (5:11)
+6. [一级] 5 Experimental Setup (5:21)
+   6.1 [二级] 5.1 Baselines (5:23)
+   6.2 [二级] 5.2 Evaluation Metrics (6:1)
+7. [一级] 6 Experimental Results (6:13)
+   7.1 [二级] 6.1 IND Evaluation (6:17)
+   7.2 [二级] 6.2 OOD Evaluation (8:15)
+   7.3 [二级] 6.3 Generalizability to Unseen Instructions (8:19)
+   7.4 [二级] 6.4 Case Studies (9:11)
+8. [一级] 7 Conclusion (9:32)
+9. [一级] 8 Limitations (10:1)
+10. [一级] 9 Impact Statement (10:5)
+11. [一级] 10 Ethics Statement (10:13)
+12. [一级] References (11:1)
+13. [一级] A Details on MuMOInstruct (15:1)
+   13.1 [二级] A.1 Details on Evaluation Tasks (15:3)
+   13.2 [二级] A.2 Additional Filtering in Test Set (15:37)
+   13.3 [二级] A.3 Quality Control (15:41)
+   13.4 [二级] A.4 Diverse Instructions (16:17)
+14. [一级] B Details on Experimental Setup (18:27)
+   14.1 [二级] B.1 GeLLM Os (18:29)
+   14.2 [二级] B.2 Baselines (18:37)
+   14.3 [二级] B.3 Evaluation Metrics (19:7)
+15. [一级] C Prompt Templates (19:27)
+   15.1 [二级] C.1 Prompt Template for General-purpose LLMs (19:31)
+   15.2 [二级] C.2 Prompt Template for LlaSMo1 (19:35)
+16. [一级] D Complete Experimental Results (20:27)
+   16.1 [二级] D.1 IND Evaluation (20:29)
+   16.2 [二级] D.2 OOD Evaluation (20:35)
+   16.3 [二级] D.3 Generalizability to Unseen Instructions (21:16)
+   16.4 [二级] D.4 Additional Case Studies (21:20)
+17. [一级] E Discussion on Prompt-MolOpt (24:9)
+   17.1 [二级] E.1 Training Details (24:11)
+   17.2 [二级] E.2 Limitations (24:17)
+18. [一级] F Discussions on DeepSeek-R1 (26:19)

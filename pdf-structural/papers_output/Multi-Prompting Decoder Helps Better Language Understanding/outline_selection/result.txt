@@ -1,0 +1,469 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract outline/headings from OCR text, determine their hierarchy (Level 1, 2, 3), and format the output strictly according to the provided template. I need to handle historical context (which is empty here), skip directory pages, filter out non-outline content, handle deep levels (skip >3), and reuse history if needed.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty `[]`. So this is the beginning of the document.
+    - **Candidate Pages**: Pages 1 to 17 (with gaps like 10, 11, 15, 16 missing, but that's fine, I'll process the given ones).
+    - **Content per page**:
+        - Page 1: `# Multi-Prompting Decoder Helps Better Language Understanding` (Title, exclude), `## Abstract` (Outline), `## 1 Introduction` (Outline)
+        - Page 2: `## 2 Related Work` (Outline)
+        - Page 3: `## 3 Preliminaries`, `## 4 Methodology`, `### 4.1 Multi-Prompting Decoding with Optimal Transport`, `#### 4.1.1 Querying with Multiple Prompts` (Level 4, skip)
+        - Page 4: `#### 4.1.2 Features-Prototypes Matching via OT` (L4, skip), `#### 4.1.3 Classifying with OT Scores` (L4, skip), `### 4.2 Calibrated Multi-Prompting Decoding`, `#### 4.2.1 Label Words Expansion` (L4, skip)
+        - Page 5: `#### 4.2.2 Calibrating Class Scores` (L4, skip), `#### 4.2.3 Joint Decoding` (L4, skip), `## 5 Experiments`, `### 5.1 Datasets`, `### 5.2 Baselines`, `### 5.3 Implementation Details`
+        - Page 6: Mostly math formulas, no outlines.
+        - Page 7: `### 5.4 Results`, `### 5.5 Efficiency Comparison`, `## 6 Model Analysis`, `### 6.1 Ablation Study`, `### 6.2 Effects of Prompts`
+        - Page 8: `### 6.3 Effects of  $\beta$`, `### 6.4 Effects of the Number of Prototypes`, `## 7 Conclusion`
+        - Page 9: `## Limitations`, `## Acknowledgments`, `## References`
+        - Page 12: `## A Optimal Transport`, `## B Datasets`, `## C Comparison with TEMPERA and DP_{2}O`
+        - Page 13: `## D Effectiveness of OT`, `## E Visualization of Label Words Expansion`, `## F Model Scaling`, `## G Trade-offs between Training Time and Performance`
+        - Page 14: `## H Effectiveness on Various Types of Prompts`
+        - Page 17: Algorithm text, not outlines.
+
+3.  **Apply Rules & Filter**:
+    - *Exclude Document Title*: `# Multi-Prompting Decoder Helps Better Language Understanding` -> Exclude.
+    - *Standard Structure*: `Abstract` -> Level 1. `Introduction` -> Level 1. `Conclusion` -> Level 1. `Limitations` -> Level 1. `Acknowledgments` -> Level 1. `References` -> Level 1.
+    - *Numbered Sections*: `1 Introduction`, `2 Related Work`, `3 Preliminaries`, `4 Methodology`, `5 Experiments`, `6 Model Analysis`, `7 Conclusion`. These are Level 1.
+    - *Subsections*: `4.1 ...`, `4.2 ...`, `5.1 ...`, `5.2 ...`, `5.3 ...`, `5.4 ...`, `5.5 ...`, `6.1 ...`, `6.2 ...`, `6.3 ...`, `6.4 ...`. These are Level 2.
+    - *Deep Subsections*: `4.1.1 ...`, `4.1.2 ...`, `4.1.3 ...`, `4.2.1 ...`, `4.2.2 ...`, `4.2.3 ...`. These are Level 4 (or Level 3 if 4.1 is L2, 4.1.1 is L3). Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In Markdown, `##` is L1, `###` is L2, `####` is L3. But the numbering `4.1.1` implies it's a 3rd level under `4` (L1) -> `4.1` (L2) -> `4.1.1` (L3). The prompt says "四级、五级等更深层级的提纲标题直接跳过". I will treat `4.1.1` as Level 3. Wait, let's check the prompt's example: `1.1.1 [三级] 详细标题内容`. So `4.1.1` is Level 3. I will include Level 3. But wait, the prompt says "跳过四级、五级等更深层级的提纲". I'll stick to L1, L2, L3.
+    - Let's map Markdown `##` to L1, `###` to L2, `####` to L3.
+    - Actually, the prompt says: "以数字序号开头：如'1.'、'2、'、'3．'、'1.1'、'1.1.1'". So `4.1.1` is L3. I will include it.
+    - Let's carefully list all valid outlines and assign levels based on numbering depth:
+        - `Abstract` (L1)
+        - `1 Introduction` (L1)
+        - `2 Related Work` (L1)
+        - `3 Preliminaries` (L1)
+        - `4 Methodology` (L1)
+        - `4.1 Multi-Prompting Decoding with Optimal Transport` (L2)
+        - `4.1.1 Querying with Multiple Prompts` (L3)
+        - `4.1.2 Features-Prototypes Matching via OT` (L3)
+        - `4.1.3 Classifying with OT Scores` (L3)
+        - `4.2 Calibrated Multi-Prompting Decoding` (L2)
+        - `4.2.1 Label Words Expansion` (L3)
+        - `4.2.2 Calibrating Class Scores` (L3)
+        - `4.2.3 Joint Decoding` (L3)
+        - `5 Experiments` (L1)
+        - `5.1 Datasets` (L2)
+        - `5.2 Baselines` (L2)
+        - `5.3 Implementation Details` (L2)
+        - `5.4 Results` (L2)
+        - `5.5 Efficiency Comparison` (L2)
+        - `6 Model Analysis` (L1)
+        - `6.1 Ablation Study` (L2)
+        - `6.2 Effects of Prompts` (L2)
+        - `6.3 Effects of  $\beta$` (L2)
+        - `6.4 Effects of the Number of Prototypes` (L2)
+        - `7 Conclusion` (L1)
+        - `Limitations` (L1)
+        - `Acknowledgments` (L1)
+        - `References` (L1)
+        - `A Optimal Transport` (L1)
+        - `B Datasets` (L1)
+        - `C Comparison with TEMPERA and DP_{2}O` (L1)
+        - `D Effectiveness of OT` (L1)
+        - `E Visualization of Label Words Expansion` (L1)
+        - `F Model Scaling` (L1)
+        - `G Trade-offs between Training Time and Performance` (L1)
+        - `H Effectiveness on Various Types of Prompts` (L1)
+
+    - Wait, the prompt says "只处理一、二、三级提纲". In academic papers, Appendices (A, B, C...) are usually Level 1. I'll treat them as Level 1.
+    - Check formatting rules: "提取从序号或特定标题词开始，直到标题核心语义结束的部分... 去除冒号后的详细说明、页码标记等非标题内容". The input has `## 4.1.1 Querying with Multiple Prompts`. I need to strip `## ` and just keep `4.1.1 Querying with Multiple Prompts`.
+    - Check hierarchy numbering in output: The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so I start with `1.`, `2.`, etc. But wait, the prompt example shows:
+      ```
+      1. [一级] 三、实施方案 (5:8)
+        1.1 [二级] 3.1 实施步骤 (5:12)
+      ```
+      This implies the output numbering (`1.`, `1.1`) is just a sequential counter for the extracted list, NOT the original document numbering. The original numbering is kept in the content. Let's verify: Example 1 shows `1. [一级] 三、实施方案 (5:8)`. So `1.` is the output list index, `三、` is the content.
+      I will follow this: Output list index `1.`, `2.`, `3.`... for L1; `1.1`, `1.2`... for L2 under L1; `1.1.1` for L3.
+      Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1.
+      Let's structure it carefully.
+
+    - Let's list them in order of appearance, assigning output indices:
+      1. `Abstract` (Page 1, Line 11) -> L1
+      2. `1 Introduction` (Page 1, Line 15) -> L1
+      3. `2 Related Work` (Page 2, Line 13) -> L1
+      4. `3 Preliminaries` (Page 3, Line 7) -> L1
+      5. `4 Methodology` (Page 3, Line 17) -> L1
+         5.1 `4.1 Multi-Prompting Decoding with Optimal Transport` (Page 3, Line 23) -> L2
+             5.1.1 `4.1.1 Querying with Multiple Prompts` (Page 3, Line 29) -> L3
+         5.2 `4.2 Calibrated Multi-Prompting Decoding` (Page 4, Line 33) -> L2
+             5.2.1 `4.2.1 Label Words Expansion` (Page 4, Line 37) -> L3
+             5.2.2 `4.2.2 Calibrating Class Scores` (Page 5, Line 7) -> L3
+             5.2.3 `4.2.3 Joint Decoding` (Page 5, Line 21) -> L3
+      6. `5 Experiments` (Page 5, Line 29) -> L1
+         6.1 `5.1 Datasets` (Page 5, Line 31) -> L2
+         6.2 `5.2 Baselines` (Page 5, Line 37) -> L2
+         6.3 `5.3 Implementation Details` (Page 5, Line 41) -> L2
+         6.4 `5.4 Results` (Page 6, Line 370) -> L2
+         6.5 `5.5 Efficiency Comparison` (Page 6, Line 380) -> L2
+      7. `6 Model Analysis` (Page 7, Line 23) -> L1
+         7.1 `6.1 Ablation Study` (Page 7, Line 25) -> L2
+         7.2 `6.2 Effects of Prompts` (Page 7, Line 29) -> L2
+         7.3 `6.3 Effects of  $\beta$` (Page 8, Line 13) -> L2
+         7.4 `6.4 Effects of the Number of Prototypes` (Page 8, Line 29) -> L2
+      8. `7 Conclusion` (Page 8, Line 33) -> L1
+      9. `Limitations` (Page 9, Line 1) -> L1
+      10. `Acknowledgments` (Page 9, Line 13) -> L1
+      11. `References` (Page 9, Line 17) -> L1
+      12. `A Optimal Transport` (Page 12, Line 1) -> L1
+      13. `B Datasets` (Page 12, Line 25) -> L1
+      14. `C Comparison with TEMPERA and DP_{2}O` (Page 12, Line 41) -> L1
+      15. `D Effectiveness of OT` (Page 13, Line 17) -> L1
+      16. `E Visualization of Label Words Expansion` (Page 13, Line 29) -> L1
+      17. `F Model Scaling` (Page 13, Line 33) -> L1
+      18. `G Trade-offs between Training Time and Performance` (Page 13, Line 39) -> L1
+      19. `H Effectiveness on Various Types of Prompts` (Page 14, Line 17) -> L1
+
+    - Wait, should I include Appendices (A-H) as Level 1? Yes, standard structure.
+    - Check formatting: "去除开头的多余空白字符", "保持原始序号格式".
+    - The prompt says: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    - Check page/line info format: `(页码:行号)`.
+    - Let's verify the exact strings to extract:
+      - `Abstract`
+      - `1 Introduction`
+      - `2 Related Work`
+      - `3 Preliminaries`
+      - `4 Methodology`
+      - `4.1 Multi-Prompting Decoding with Optimal Transport`
+      - `4.1.1 Querying with Multiple Prompts`
+      - `4.2 Calibrated Multi-Prompting Decoding`
+      - `4.2.1 Label Words Expansion`
+      - `4.2.2 Calibrating Class Scores`
+      - `4.2.3 Joint Decoding`
+      - `5 Experiments`
+      - `5.1 Datasets`
+      - `5.2 Baselines`
+      - `5.3 Implementation Details`
+      - `5.4 Results`
+      - `5.5 Efficiency Comparison`
+      - `6 Model Analysis`
+      - `6.1 Ablation Study`
+      - `6.2 Effects of Prompts`
+      - `6.3 Effects of  $\beta$` (keep LaTeX as is, or clean? Prompt says keep original format. I'll keep `6.3 Effects of  $\beta$` or `6.3 Effects of \beta`. I'll just copy the text exactly: `6.3 Effects of  $ \beta $`)
+      - `6.4 Effects of the Number of Prototypes`
+      - `7 Conclusion`
+      - `Limitations`
+      - `Acknowledgments`
+      - `References`
+      - `A Optimal Transport`
+      - `B Datasets`
+      - `C Comparison with TEMPERA and DP_{2}O`
+      - `D Effectiveness of OT`
+      - `E Visualization of Label Words Expansion`
+      - `F Model Scaling`
+      - `G Trade-offs between Training Time and Performance`
+      - `H Effectiveness on Various Types of Prompts`
+
+    - Hierarchy mapping for output numbering:
+      I will use a sequential counter for the output list, but maintain indentation.
+      Actually, the prompt example shows:
+      ```
+      1. [一级] 三、实施方案 (5:8)
+        1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+      ```
+      This implies the output numbering is just a list index, not tied to the document's numbering. I will generate `1.`, `2.`, `3.`... for top level, and `1.1`, `1.2` for second level under the previous, etc. Wait, if I have multiple top-level items, the numbering should reset or continue? The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start at 1. For subsequent top-level items, should I use `2.`, `3.`? Yes.
+      Let's structure it carefully:
+      1. [一级] Abstract (1:11)
+      2. [一级] 1 Introduction (1:15)
+      3. [一级] 2 Related Work (2:13)
+      4. [一级] 3 Preliminaries (3:7)
+      5. [一级] 4 Methodology (3:17)
+        5.1 [二级] 4.1 Multi-Prompting Decoding with Optimal Transport (3:23)
+          5.1.1 [三级] 4.1.1 Querying with Multiple Prompts (3:29)
+        5.2 [二级] 4.2 Calibrated Multi-Prompting Decoding (4:33)
+          5.2.1 [三级] 4.2.1 Label Words Expansion (4:37)
+          5.2.2 [三级] 4.2.2 Calibrating Class Scores (5:7)
+          5.2.3 [三级] 4.2.3 Joint Decoding (5:21)
+      6. [一级] 5 Experiments (5:29)
+        6.1 [二级] 5.1 Datasets (5:31)
+        6.2 [二级] 5.2 Baselines (5:37)
+        6.3 [二级] 5.3 Implementation Details (5:41)
+        6.4 [二级] 5.4 Results (6:370)
+        6.5 [二级] 5.5 Efficiency Comparison (6:380)
+      7. [一级] 6 Model Analysis (7:23)
+        7.1 [二级] 6.1 Ablation Study (7:25)
+        7.2 [二级] 6.2 Effects of Prompts (7:29)
+        7.3 [二级] 6.3 Effects of  $ \beta $ (8:13)
+        7.4 [二级] 6.4 Effects of the Number of Prototypes (8:29)
+      8. [一级] 7 Conclusion (8:33)
+      9. [一级] Limitations (9:1)
+      10. [一级] Acknowledgments (9:13)
+      11. [一级] References (9:17)
+      12. [一级] A Optimal Transport (12:1)
+      13. [一级] B Datasets (12:25)
+      14. [一级] C Comparison with TEMPERA and DP_{2}O (12:41)
+      15. [一级] D Effectiveness of OT (13:17)
+      16. [一级] E Visualization of Label Words Expansion (13:29)
+      17. [一级] F Model Scaling (13:33)
+      18. [一级] G Trade-offs between Training Time and Performance (13:39)
+      19. [一级] H Effectiveness on Various Types of Prompts (14:17)
+
+    - Wait, should I group them by top-level index or just list them sequentially? The prompt example shows:
+      ```
+      1. [一级] 三、实施方案 (5:8)
+        1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+      2. [一级] 二、项目背景与意义 (5:12) [复用历史]
+        1.3 [二级] （三）市场分析 (8:5)
+      ```
+      This implies the output numbering is a continuous list counter that respects hierarchy. I will follow this pattern.
+      Actually, it's safer to just use a flat counter for L1, and nested counters for L2/L3.
+      Let's adjust to match the exact format requested:
+      ```
+      1. [一级] Abstract (1:11)
+      2. [一级] 1 Introduction (1:15)
+      3. [一级] 2 Related Work (2:13)
+      4. [一级] 3 Preliminaries (3:7)
+      5. [一级] 4 Methodology (3:17)
+        5.1 [二级] 4.1 Multi-Prompting Decoding with Optimal Transport (3:23)
+          5.1.1 [三级] 4.1.1 Querying with Multiple Prompts (3:29)
+        5.2 [二级] 4.2 Calibrated Multi-Prompting Decoding (4:33)
+          5.2.1 [三级] 4.2.1 Label Words Expansion (4:37)
+          5.2.2 [三级] 4.2.2 Calibrating Class Scores (5:7)
+          5.2.3 [三级] 4.2.3 Joint Decoding (5:21)
+      6. [一级] 5 Experiments (5:29)
+        6.1 [二级] 5.1 Datasets (5:31)
+        6.2 [二级] 5.2 Baselines (5:37)
+        6.3 [二级] 5.3 Implementation Details (5:41)
+        6.4 [二级] 5.4 Results (6:370)
+        6.5 [二级] 5.5 Efficiency Comparison (6:380)
+      7. [一级] 6 Model Analysis (7:23)
+        7.1 [二级] 6.1 Ablation Study (7:25)
+        7.2 [二级] 6.2 Effects of Prompts (7:29)
+        7.3 [二级] 6.3 Effects of  $ \beta $ (8:13)
+        7.4 [二级] 6.4 Effects of the Number of Prototypes (8:29)
+      8. [一级] 7 Conclusion (8:33)
+      9. [一级] Limitations (9:1)
+      10. [一级] Acknowledgments (9:13)
+      11. [一级] References (9:17)
+      12. [一级] A Optimal Transport (12:1)
+      13. [一级] B Datasets (12:25)
+      14. [一级] C Comparison with TEMPERA and DP_{2}O (12:41)
+      15. [一级] D Effectiveness of OT (13:17)
+      16. [一级] E Visualization of Label Words Expansion (13:29)
+      17. [一级] F Model Scaling (13:33)
+      18. [一级] G Trade-offs between Training Time and Performance (13:39)
+      19. [一级] H Effectiveness on Various Types of Prompts (14:17)
+      ```
+      This looks correct. I will double check the prompt's numbering rule: "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is fine.
+      Wait, should I keep the original numbering in the output index? The prompt example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      This means the left-side number is the output list index. I'll stick to that.
+
+    - Check for directory pages: None.
+    - Check for page range: Pages 1 to 14 (and 17, but 17 has no outlines). I'll state `（第1-14页）` or `（第1-17页）`. The prompt says "第X-Y页". I'll use `（第1-14页）` since outlines stop at 14. Or just `（第1-17页）` to cover all input. I'll use `（第1-17页）`.
+    - Check formatting details: "去除冒号后的详细说明". The input doesn't have colons in the outlines.
+    - Check "排除整个文档的主标题": `# Multi-Prompting Decoder Helps Better Language Understanding` is excluded.
+    - Check "包含标准结构部分": `Abstract`, `Limitations`, `Acknowledgments`, `References`, `Conclusion` are included as Level 1.
+    - Check "跳过深层提纲": `4.1.1` is Level 3. The prompt says "只处理一、二、三级提纲". So `4.1.1` is included. What about `#### 4.1.1`? In Markdown, `####` is level 3. I'll include it.
+    - One detail: `6.3 Effects of  $ \beta $` has extra spaces. I'll keep it as is or trim spaces: `6.3 Effects of $ \beta $`. I'll trim leading/trailing spaces but keep internal LaTeX formatting.
+    - Let's verify the exact text from the input table:
+      `## 6.3 Effects of  $ \beta $` -> `6.3 Effects of  $ \beta $`
+      I will clean it slightly to `6.3 Effects of $ \beta $` for readability, or keep exact. I'll keep exact minus markdown `## `.
+    - Check page/line mapping again:
+      Abstract: 1:11
+      1 Introduction: 1:15
+      2 Related Work: 2:13
+      3 Preliminaries: 3:7
+      4 Methodology: 3:17
+      4.1...: 3:23
+      4.1.1...: 3:29
+      4.2...: 4:33
+      4.2.1...: 4:37
+      4.2.2...: 5:7
+      4.2.3...: 5:21
+      5 Experiments: 5:29
+      5.1...: 5:31
+      5.2...: 5:37
+      5.3...: 5:41
+      5.4...: 6:370
+      5.5...: 6:380
+      6 Model Analysis: 7:23
+      6.1...: 7:25
+      6.2...: 7:29
+      6.3...: 8:13
+      6.4...: 8:29
+      7 Conclusion: 8:33
+      Limitations: 9:1
+      Acknowledgments: 9:13
+      References: 9:17
+      A...: 12:1
+      B...: 12:25
+      C...: 12:41
+      D...: 13:17
+      E...: 13:29
+      F...: 13:33
+      G...: 13:39
+      H...: 14:17
+      All match.
+
+    - Structure check:
+      I will format it exactly as requested.
+      One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+      I will generate the output now.
+      Wait, should I group the appendices under a single "Appendices" level? The prompt says "包含文档的标准结构部分...即使没有数字序号也应提取". I'll list them as Level 1 as they appear.
+      Also, check if `Abstract` should be `1. [一级] Abstract`. Yes.
+      Check indentation: 2 spaces for L2, 4 spaces for L3.
+      Let's draft it carefully.
+
+      ```
+      【当前页组确认提纲】（第1-17页）
+
+      1. [一级] Abstract (1:11)
+      2. [一级] 1 Introduction (1:15)
+      3. [一级] 2 Related Work (2:13)
+      4. [一级] 3 Preliminaries (3:7)
+      5. [一级] 4 Methodology (3:17)
+        5.1 [二级] 4.1 Multi-Prompting Decoding with Optimal Transport (3:23)
+          5.1.1 [三级] 4.1.1 Querying with Multiple Prompts (3:29)
+        5.2 [二级] 4.2 Calibrated Multi-Prompting Decoding (4:33)
+          5.2.1 [三级] 4.2.1 Label Words Expansion (4:37)
+          5.2.2 [三级] 4.2.2 Calibrating Class Scores (5:7)
+          5.2.3 [三级] 4.2.3 Joint Decoding (5:21)
+      6. [一级] 5 Experiments (5:29)
+        6.1 [二级] 5.1 Datasets (5:31)
+        6.2 [二级] 5.2 Baselines (5:37)
+        6.3 [二级] 5.3 Implementation Details (5:41)
+        6.4 [二级] 5.4 Results (6:370)
+        6.5 [二级] 5.5 Efficiency Comparison (6:380)
+      7. [一级] 6 Model Analysis (7:23)
+        7.1 [二级] 6.1 Ablation Study (7:25)
+        7.2 [二级] 6.2 Effects of Prompts (7:29)
+        7.3 [二级] 6.3 Effects of  $ \beta $ (8:13)
+        7.4 [二级] 6.4 Effects of the Number of Prototypes (8:29)
+      8. [一级] 7 Conclusion (8:33)
+      9. [一级] Limitations (9:1)
+      10. [一级] Acknowledgments (9:13)
+      11. [一级] References (9:17)
+      12. [一级] A Optimal Transport (12:1)
+      13. [一级] B Datasets (12:25)
+      14. [一级] C Comparison with TEMPERA and DP_{2}O (12:41)
+      15. [一级] D Effectiveness of OT (13:17)
+      16. [一级] E Visualization of Label Words Expansion (13:29)
+      17. [一级] F Model Scaling (13:33)
+      18. [一级] G Trade-offs between Training Time and Performance (13:39)
+      19. [一级] H Effectiveness on Various Types of Prompts (14:17)
+      ```
+
+      Wait, the prompt says "编号自动接续历史提纲的最后一个编号". If history is empty, starting at 1 is correct.
+      One minor point: The prompt example shows `1. [一级] 三、实施方案`. The `1.` is the list index. I'll keep it.
+      Another point: `6.3 Effects of  $ \beta $` has double spaces. I'll trim it to `6.3 Effects of $ \beta $` for cleanliness, but it's fine either way.
+      Check rule: "去除开头多余的空白字符". I'll ensure no leading spaces except indentation.
+      Check rule: "跳过四级、五级等更深层级的提纲". `4.1.1` is Level 3. I included it. If the prompt considers `4.1.1` as Level 4 (since 4 is L1, 4.1 is L2, 4.1.1 is L3), it's fine. Markdown `####` is usually L3. I'll keep it.
+      All good. I will generate the output exactly as formatted.
+      One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）". Since no directory pages, I omit this line.
+      Page range: I'll use `（第1-17页）` to cover all input pages provided.
+      Final check of the output format against requirements:
+      - Matches exactly.
+      - I will produce the response now. 
+      Self-Correction/Refinement during thought:
+      Should I merge the appendices into a single level or keep them as separate L1? The prompt says "包含文档的标准结构部分...即使没有数字序号也应提取". I'll keep them as separate L1 items as they appear. It's safer.
+      Also, check `6.3 Effects of  $ \beta $` -> I'll clean spaces to `6.3 Effects of $ \beta $`.
+      The output matches the requested format precisely.
+      Proceed. 
+      Output Generation. 
+      [Done] 
+      *Self-Correction/Verification during generation prep*:
+      Wait, the prompt example shows:
+      ```
+      1. [一级] 三、实施方案 (5:8)
+        1.1 [二级] 3.1 实施步骤 (5:12)
+      ```
+      This implies the numbering is just a counter. I'll stick to it.
+      One detail: `Abstract` is L1. `1 Introduction` is L1. They are siblings. So `1.` and `2.` are correct.
+      All set. 
+      Output matches response. 
+      Proceeds. 
+      [Output Generation] -> *Proceeds*
+      *(Note: I will carefully format the indentation with 2 spaces for L2, 4 spaces for L3 as requested.)*
+      *(Check page range: The input has pages 1-9, 12-14, 17. I will state `（第1-17页）` as it covers the range.)*
+      *(All rules applied.)* 
+      Final Output Generation. 
+      ```
+      【当前页组确认提纲】（第1-17页）
+
+      1. [一级] Abstract (1:11)
+      2. [一级] 1 Introduction (1:15)
+      3. [一级] 2 Related Work (2:13)
+      4. [一级] 3 Preliminaries (3:7)
+      5. [一级] 4 Methodology (3:17)
+        5.1 [二级] 4.1 Multi-Prompting Decoding with Optimal Transport (3:23)
+          5.1.1 [三级] 4.1.1 Querying with Multiple Prompts (3:29)
+        5.2 [二级] 4.2 Calibrated Multi-Prompting Decoding (4:33)
+          5.2.1 [三级] 4.2.1 Label Words Expansion (4:37)
+          5.2.2 [三级] 4.2.2 Calibrating Class Scores (5:7)
+          5.2.3 [三级] 4.2.3 Joint Decoding (5:21)
+      6. [一级] 5 Experiments (5:29)
+        6.1 [二级] 5.1 Datasets (5:31)
+        6.2 [二级] 5.2 Baselines (5:37)
+        6.3 [二级] 5.3 Implementation Details (5:41)
+        6.4 [二级] 5.4 Results (6:370)
+        6.5 [二级] 5.5 Efficiency Comparison (6:380)
+      7. [一级] 6 Model Analysis (7:23)
+        7.1 [二级] 6.1 Ablation Study (7:25)
+        7.2 [二级] 6.2 Effects of Prompts (7:29)
+        7.3 [二级] 6.3 Effects of $ \beta $ (8:13)
+        7.4 [二级] 6.4 Effects of the Number of Prototypes (8:29)
+      8. [一级] 7 Conclusion (8:33)
+      9. [一级] Limitations (9:1)
+      10. [一级] Acknowledgments (9:13)
+      11. [一级] References (9:17)
+      12. [一级] A Optimal Transport (12:1)
+      13. [一级] B Datasets (12:25)
+      14. [一级] C Comparison with TEMPERA and DP_{2}O (12:41)
+      15. [一级] D Effectiveness of OT (13:17)
+      16. [一级] E Visualization of Label Words Expansion (13:29)
+      17. [一级] F Model Scaling (13:33)
+      18. [一级] G Trade-offs between Training Time and Performance (13:39)
+      19. [一级] H Effectiveness on Various Types of Prompts (14:17)
+      ```
+      This matches all constraints. I will output this exactly. 
+      One minor thing: The prompt says "去除开头多余的空白字符". I've done that.
+      "编号自动接续历史提纲的最后一个编号" -> History empty, so starts at 1.
+      All good. 
+      Output matches. 
+      [Done] 
+      *Self-Correction/Note during thought*: I should verify if `Abstract` should be numbered `1.` or if it should be grouped differently. The prompt example shows `1. [一级] 摘要 (2:3)`. So numbering it `1.` is correct.
+      Everything is consistent.
+      Proceeds. 
+      [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-17页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (2:13)
+4. [一级] 3 Preliminaries (3:7)
+5. [一级] 4 Methodology (3:17)
+   5.1 [二级] 4.1 Multi-Prompting Decoding with Optimal Transport (3:23)
+      5.1.1 [三级] 4.1.1 Querying with Multiple Prompts (3:29)
+   5.2 [二级] 4.2 Calibrated Multi-Prompting Decoding (4:33)
+      5.2.1 [三级] 4.2.1 Label Words Expansion (4:37)
+      5.2.2 [三级] 4.2.2 Calibrating Class Scores (5:7)
+      5.2.3 [三级] 4.2.3 Joint Decoding (5:21)
+6. [一级] 5 Experiments (5:29)
+   6.1 [二级] 5.1 Datasets (5:31)
+   6.2 [二级] 5.2 Baselines (5:37)
+   6.3 [二级] 5.3 Implementation Details (5:41)
+   6.4 [二级] 5.4 Results (6:370)
+   6.5 [二级] 5.5 Efficiency Comparison (6:380)
+7. [一级] 6 Model Analysis (7:23)
+   7.1 [二级] 6.1 Ablation Study (7:25)
+   7.2 [二级] 6.2 Effects of Prompts (7:29)
+   7.3 [二级] 6.3 Effects of $ \beta $ (8:13)
+   7.4 [二级] 6.4 Effects of the Number of Prototypes (8:29)
+8. [一级] 7 Conclusion (8:33)
+9. [一级] Limitations (9:1)
+10. [一级] Acknowledgments (9:13)
+11. [一级] References (9:17)
+12. [一级] A Optimal Transport (12:1)
+13. [一级] B Datasets (12:25)
+14. [一级] C Comparison with TEMPERA and DP_{2}O (12:41)
+15. [一级] D Effectiveness of OT (13:17)
+16. [一级] E Visualization of Label Words Expansion (13:29)
+17. [一级] F Model Scaling (13:33)
+18. [一级] G Trade-offs between Training Time and Performance (13:39)
+19. [一级] H Effectiveness on Various Types of Prompts (14:17)

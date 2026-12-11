@@ -1,0 +1,403 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract outline headings from OCR-extracted text, determine hierarchy, and output in a specific format.
+    - **Input Data:** A list of candidate outlines from pages 1 to 32 (with gaps like 8, 11, 12, 15-17, 19, 20-21, 24, 25, 26, 27, 28, 31, 32). The input is structured as "第X页候选内容：" followed by a table of page, line, and content preview.
+    - **Historical Context:** Empty (`{}`). This means I start from scratch, numbering will begin at 1.
+    - **Constraints & Rules:**
+        - Extract headings with numbers (1., 1.1, etc.), Chinese numbers (一、, （一）), or specific words (Abstract, Introduction, Conclusion, References, Acknowledgments, Appendices A, B, etc.).
+        - Exclude main document title, body text, directory pages, headers/footers, page numbers, tables, and headings deeper than level 3.
+        - Format: `【当前页组确认提纲】（第X-Y页）\n（注：第A页为目录页，已跳过）\n1. [一级] 标题 (页码:行号) \n   1.1 [二级] 标题 (页码:行号) \n      1.1.1 [三级] 标题 (页码:行号)`
+        - Indentation: Level 1 (0), Level 2 (2 spaces), Level 3 (4 spaces).
+        - Hierarchy mapping:
+            - `## 1 Introduction` -> Level 1
+            - `## 2 Related Work` -> Level 1
+            - `### 4.1 Preliminaries` -> Level 2
+            - `#### 4.2.1 Chief Complaints Retrieval` -> Level 3 (or deeper? The prompt says skip level 4+. `####` usually means level 4 in markdown, but the numbering `4.2.1` suggests level 3. I'll treat `4.2.1` as Level 3 based on numbering, or strictly follow markdown `##`=L1, `###`=L2, `####`=L3? Wait, the prompt says "跳过四级、五级等更深层级的提纲标题". I will map `##` to L1, `###` to L2, `####` to L3. If it goes to `#####`, skip. Let's check the input: `#### 4.2.1` is used. I'll treat it as Level 3. Actually, in academic papers, `##` is often section, `###` subsection, `####` sub-subsection. I'll stick to numbering for hierarchy: `1.` -> L1, `1.1` -> L2, `1.1.1` -> L3. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". So `4.2.1` is L3. `4.2.1.1` would be L4 (skip).
+        - Specific words: `Abstract`, `Introduction`, `Related Work`, `Real-world Counseling Data`, `Method`, `Data Analysis`, `Experiments`, `Conclusions`, `Limitations`, `Ethical Considerations`, `Acknowledgments`, `References`, `Appendices A-P`, `Rating Criteria` (repeated, likely not a heading but a section label, I'll skip or treat carefully), `Evaluation Principles` (skip).
+        - I need to parse each page's candidates, filter them, assign hierarchy, and format.
+        - The output format requires a single block for the whole input range. The input spans pages 1 to 32. I will process all provided pages and group them under `【当前页组确认提纲】（第1-32页）`. Wait, the prompt says "第X-Y页". I'll use the min and max page numbers provided: 1-32.
+        - Let's list the candidates and filter them:
+            - P1 L1: `# PsyDial: A Large-scale...` -> Main title, exclude.
+            - P1 L7: `## Abstract` -> L1. Keep.
+            - P1 L11: `## 1 Introduction` -> L1. Keep.
+            - P2 L16-L26: Body text (1. We release..., 2. We propose..., etc.). Exclude.
+            - P2 L28: `## 2 Related Work` -> L1. Keep.
+            - P3 L17: `## 3 Real-world Counseling Data` -> L1. Keep.
+            - P4 L1: `## 4 Method` -> L1. Keep.
+            - P4 L9: `### 4.1 Preliminaries` -> L2. Keep.
+            - P4 L21: `### 4.2 Reconstructing Counseling Data` -> L2. Keep.
+            - P4 L25: `#### 4.2.1 Chief Complaints Retrieval` -> L3. Keep.
+            - P5 L3: `#### 4.2.2 Masking Client Utterances` -> L3. Keep.
+            - P5 L9: `#### 4.2.3 Reconstructing Client Utterances` -> L3. Keep.
+            - P5 L17: `#### 4.2.4 Refining Counselor Utterances` -> L3. Keep.
+            - P5 L29: `## 5 Data Analysis` -> L1. Keep.
+            - P5 L31: `### 5.1 Data Statistics` -> L2. Keep.
+            - P5 L35: `### 5.2 Privacy Elimination` -> L2. Keep.
+            - P5 L39: `### 5.3 Dialogue Diversity` -> L2. Keep.
+            - P6 L9: `### 5.4 Dialogue Topic Distribution` -> L2. Keep.
+            - P6 L17: `## 6 Experiments` -> L1. Keep.
+            - P6 L19: `### 6.1 Experimental Setups` -> L2. Keep.
+            - P6 L21: `#### 6.1.1 Backbone Models` -> L3. Keep.
+            - P6 L25: `#### 6.1.2 Model Training` -> L3. Keep.
+            - P6 L31: `#### 6.1.3 Baselines` -> L3. Keep.
+            - P7 L7: `#### 6.1.4 Evaluation Set` -> L3. Keep.
+            - P7 L11: `#### 6.1.5 Evaluations` -> L3. Keep.
+            - P7 L29: `### 6.2 Main Results` -> L2. Keep.
+            - P7 L31: `#### 6.2.1 Counseling Skills Analysis` -> L3. Keep.
+            - P9 L5: `#### 6.2.2 Win Rate Analysis` -> L3. Keep.
+            - P9 L11: `#### 6.2.3 Expert Evaluation` -> L3. Keep.
+            - P9 L25: `#### 6.2.4 Ablation Study for Data Refinement` -> L3. Keep.
+            - P9 L33: `## 7 Conclusions` -> L1. Keep.
+            - P10 L1: `## Limitations` -> L1. Keep.
+            - P10 L13: `## Ethical Considerations` -> L1. Keep.
+            - P10 L27: `## Acknowledgments` -> L1. Keep.
+            - P10 L31: `## References` -> L1. Keep.
+            - P13 L1: `## A Prompt for Reconstructing Client Utterances` -> L1 (Appendix). Keep.
+            - P13 L20: `## B Prompt for Refining Counselor Utterances` -> L1. Keep.
+            - P14 L1: `## C Case Study for RMRR` -> L1. Keep.
+            - P18 L1: `## D Filter Function for Dialogue Reconstruction` -> L1. Keep.
+            - P18 L18: `## E Filter Function for Dialogue Refinement` -> L1. Keep.
+            - P18 L35: `## F Implementation Details` -> L1. Keep.
+            - P18 L37: `## G Dialogue Example` -> L1. Keep.
+            - P20 L1: `## H Dialogue Topic Distribution` -> L1. Keep.
+            - P22 L1: `## I Privacy Review Guidelines` -> L1. Keep.
+            - P22 L3: `### I. 1 Purpose of Privacy Review` -> L2. Keep. (Note spacing: "I. 1")
+            - P22 L7: `### I. 2 Scope of Confidential Information` -> L2. Keep.
+            - P22 L21: `## J Evaluation Metrics for Counseling Skills` -> L1. Keep.
+            - P22 L33: `### J.1 Empathy` -> L2. Keep.
+            - P22 L37: `## Rating Criteria` -> This looks like a repeated section header or table title, not a main outline heading. I'll skip it based on "保守筛选" (conservative filtering) and it's not a standard outline level.
+            - P22 L49: `### J.2 Active Listening` -> L2. Keep.
+            - P23 L3: `## Rating Criteria` -> Skip.
+            - P23 L15: `### J.3 Issue Clarification` -> L2. Keep.
+            - P23 L19: `## Rating Criteria` -> Skip.
+            - P23 L31: `### J.4 Open-ended Questioning` -> L2. Keep.
+            - P23 L37: `## Rating Criteria` -> Skip.
+            - P23 L49: `### J.5 Encouraging Self-Exploration` -> L2. Keep.
+            - P23 L53: `## Rating Criteria` -> Skip.
+            - P23 L65: `### J.6 Cognitive Restructuring` -> L2. Keep.
+            - P24 L3: `## Rating Criteria` -> Skip.
+            - P24 L15: `### J.7 Guided Questioning` -> L2. Keep.
+            - P24 L19: `## Rating Criteria` -> Skip.
+            - P24 L31: `### J.8 Non-judgmental and Accepting Attitude` -> L2. Keep.
+            - P24 L37: `## Rating Criteria` -> Skip.
+            - P24 L49: `### J.9 Overall Score` -> L2. Keep.
+            - P24 L53: `Evaluation Principles:` -> Skip.
+            - P25 L11: `Rating Criteria.` -> Skip.
+            - P25 L23: `## K Evaluation Guidelines for Pairwise Response Selection` -> L1. Keep.
+            - P26 L1: `## L Validation of Automatic Evaluation` -> L1. Keep.
+            - P26 L3: `### L.1 Automatic Evaluation of Counseling Skills` -> L2. Keep.
+            - P26 L13: `### L.2 Automatic Evaluation of Pairwise Response Selection` -> L2. Keep.
+            - P26 L17: `## M Psychological Counseling Books` -> L1. Keep.
+            - P26 L21: `## N Data Statistics` -> L1. Keep.
+            - P26 L25: `## O Test Set` -> L1. Keep.
+            - P26 L29: `## P Open-source Models` -> L1. Keep.
+            - P27: URLs -> Skip.
+            - P28 L1: `## Q Results` -> L1. Keep.
+            - P28 L3: `### Q.1 Expert Evaluation` -> L2. Keep.
+            - P28 L13: `### Q.2 Counseling Skills Analysis` -> L2. Keep.
+            - P28 L17: `### Q.3 Quantitative Analysis` -> L2. Keep.
+            - P31 L1: `### Q.4 Win Rate Analysis` -> L2. Keep.
+            - P31 L11: `### Q.5 Ablation Study` -> L2. Keep.
+            - P31 L28: `## R Privacy Elimination` -> L1. Keep.
+            - P32 L1: `## S Dialogue Diversity` -> L1. Keep.
+
+        - Now, I need to assign hierarchy numbers (1., 1.1, 1.1.1) based on the sequence. The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1.
+        - I will group them logically. The paper structure is standard:
+          1. Abstract
+          2. Introduction
+          3. Related Work
+          4. Real-world Counseling Data
+          5. Method
+             5.1 Preliminaries
+             5.2 Reconstructing Counseling Data
+                5.2.1 Chief Complaints Retrieval
+                5.2.2 Masking Client Utterances
+                5.2.3 Reconstructing Client Utterances
+                5.2.4 Refining Counselor Utterances
+          6. Data Analysis
+             6.1 Data Statistics
+             6.2 Privacy Elimination
+             6.3 Dialogue Diversity
+             6.4 Dialogue Topic Distribution
+          7. Experiments
+             7.1 Experimental Setups
+                7.1.1 Backbone Models
+                7.1.2 Model Training
+                7.1.3 Baselines
+                7.1.4 Evaluation Set
+                7.1.5 Evaluations
+             7.2 Main Results
+                7.2.1 Counseling Skills Analysis
+                7.2.2 Win Rate Analysis
+                7.2.3 Expert Evaluation
+                7.2.4 Ablation Study for Data Refinement
+          8. Conclusions
+          9. Limitations
+          10. Ethical Considerations
+          11. Acknowledgments
+          12. References
+          13. Appendices A-P, Q-R
+          Wait, the numbering in the output format should be continuous and hierarchical. I will generate a sequential list matching the extracted headings, assigning [一级], [二级], [三级] tags. The prompt example shows:
+          `1. [一级] 三、实施方案 (5:8)`
+          `   1.1 [二级] 3.1 实施步骤 (5:12)`
+          This implies the output numbering (1., 1.1, etc.) is generated by me, while the original text's numbering (3., 3.1) is kept in the title. I will follow this pattern.
+          Let's map the extracted headings to a sequential outline structure.
+          I'll list them in order of appearance, assigning levels based on markdown headers and numbering.
+          Level 1: `## Abstract` -> 1. [一级] Abstract (1:7)
+          Level 1: `## 1 Introduction` -> 2. [一级] 1. Introduction (1:11)
+          Level 1: `## 2 Related Work` -> 3. [一级] 2. Related Work (2:28)
+          Level 1: `## 3 Real-world Counseling Data` -> 4. [一级] 3. Real-world Counseling Data (3:17)
+          Level 1: `## 4 Method` -> 5. [一级] 4. Method (4:1)
+             Level 2: `### 4.1 Preliminaries` -> 5.1 [二级] 4.1 Preliminaries (4:9)
+             Level 2: `### 4.2 Reconstructing Counseling Data` -> 5.2 [二级] 4.2 Reconstructing Counseling Data (4:21)
+                Level 3: `#### 4.2.1 Chief Complaints Retrieval` -> 5.2.1 [三级] 4.2.1 Chief Complaints Retrieval (4:25)
+                Level 3: `#### 4.2.2 Masking Client Utterances` -> 5.2.2 [三级] 4.2.2 Masking Client Utterances (5:3)
+                Level 3: `#### 4.2.3 Reconstructing Client Utterances` -> 5.2.3 [三级] 4.2.3 Reconstructing Client Utterances (5:9)
+                Level 3: `#### 4.2.4 Refining Counselor Utterances` -> 5.2.4 [三级] 4.2.4 Refining Counselor Utterances (5:17)
+          Level 1: `## 5 Data Analysis` -> 6. [一级] 5. Data Analysis (5:29)
+             Level 2: `### 5.1 Data Statistics` -> 6.1 [二级] 5.1 Data Statistics (5:31)
+             Level 2: `### 5.2 Privacy Elimination` -> 6.2 [二级] 5.2 Privacy Elimination (5:35)
+             Level 2: `### 5.3 Dialogue Diversity` -> 6.3 [二级] 5.3 Dialogue Diversity (5:39)
+             Level 2: `### 5.4 Dialogue Topic Distribution` -> 6.4 [二级] 5.4 Dialogue Topic Distribution (6:9)
+          Level 1: `## 6 Experiments` -> 7. [一级] 6. Experiments (6:17)
+             Level 2: `### 6.1 Experimental Setups` -> 7.1 [二级] 6.1 Experimental Setups (6:19)
+                Level 3: `#### 6.1.1 Backbone Models` -> 7.1.1 [三级] 6.1.1 Backbone Models (6:21)
+                Level 3: `#### 6.1.2 Model Training` -> 7.1.2 [三级] 6.1.2 Model Training (6:25)
+                Level 3: `#### 6.1.3 Baselines` -> 7.1.3 [三级] 6.1.3 Baselines (6:31)
+                Level 3: `#### 6.1.4 Evaluation Set` -> 7.1.4 [三级] 6.1.4 Evaluation Set (7:7)
+                Level 3: `#### 6.1.5 Evaluations` -> 7.1.5 [三级] 6.1.5 Evaluations (7:11)
+             Level 2: `### 6.2 Main Results` -> 7.2 [二级] 6.2 Main Results (7:29)
+                Level 3: `#### 6.2.1 Counseling Skills Analysis` -> 7.2.1 [三级] 6.2.1 Counseling Skills Analysis (7:31)
+                Level 3: `#### 6.2.2 Win Rate Analysis` -> 7.2.2 [三级] 6.2.2 Win Rate Analysis (9:5)
+                Level 3: `#### 6.2.3 Expert Evaluation` -> 7.2.3 [三级] 6.2.3 Expert Evaluation (9:11)
+                Level 3: `#### 6.2.4 Ablation Study for Data Refinement` -> 7.2.4 [三级] 6.2.4 Ablation Study for Data Refinement (9:25)
+          Level 1: `## 7 Conclusions` -> 8. [一级] 7. Conclusions (9:33)
+          Level 1: `## Limitations` -> 9. [一级] Limitations (10:1)
+          Level 1: `## Ethical Considerations` -> 10. [一级] Ethical Considerations (10:13)
+          Level 1: `## Acknowledgments` -> 11. [一级] Acknowledgments (10:27)
+          Level 1: `## References` -> 12. [一级] References (10:31)
+          Level 1: `## A Prompt for Reconstructing Client Utterances` -> 13. [一级] A Prompt for Reconstructing Client Utterances (13:1)
+          Level 1: `## B Prompt for Refining Counselor Utterances` -> 14. [一级] B Prompt for Refining Counselor Utterances (13:20)
+          Level 1: `## C Case Study for RMRR` -> 15. [一级] C Case Study for RMRR (14:1)
+          Level 1: `## D Filter Function for Dialogue Reconstruction` -> 16. [一级] D Filter Function for Dialogue Reconstruction (18:1)
+          Level 1: `## E Filter Function for Dialogue Refinement` -> 17. [一级] E Filter Function for Dialogue Refinement (18:18)
+          Level 1: `## F Implementation Details` -> 18. [一级] F Implementation Details (18:35)
+          Level 1: `## G Dialogue Example` -> 19. [一级] G Dialogue Example (18:37)
+          Level 1: `## H Dialogue Topic Distribution` -> 20. [一级] H Dialogue Topic Distribution (20:1)
+          Level 1: `## I Privacy Review Guidelines` -> 21. [一级] I Privacy Review Guidelines (22:1)
+             Level 2: `### I. 1 Purpose of Privacy Review` -> 21.1 [二级] I. 1 Purpose of Privacy Review (22:3)
+             Level 2: `### I. 2 Scope of Confidential Information` -> 21.2 [二级] I. 2 Scope of Confidential Information (22:7)
+          Level 1: `## J Evaluation Metrics for Counseling Skills` -> 22. [一级] J Evaluation Metrics for Counseling Skills (22:21)
+             Level 2: `### J.1 Empathy` -> 22.1 [二级] J.1 Empathy (22:33)
+             Level 2: `### J.2 Active Listening` -> 22.2 [二级] J.2 Active Listening (22:49)
+             Level 2: `### J.3 Issue Clarification` -> 22.3 [二级] J.3 Issue Clarification (23:15)
+             Level 2: `### J.4 Open-ended Questioning` -> 22.4 [二级] J.4 Open-ended Questioning (23:31)
+             Level 2: `### J.5 Encouraging Self-Exploration` -> 22.5 [二级] J.5 Encouraging Self-Exploration (23:49)
+             Level 2: `### J.6 Cognitive Restructuring` -> 22.6 [二级] J.6 Cognitive Restructuring (23:65)
+             Level 2: `### J.7 Guided Questioning` -> 22.7 [二级] J.7 Guided Questioning (24:15)
+             Level 2: `### J.8 Non-judgmental and Accepting Attitude` -> 22.8 [二级] J.8 Non-judgmental and Accepting Attitude (24:31)
+             Level 2: `### J.9 Overall Score` -> 22.9 [二级] J.9 Overall Score (24:49)
+          Level 1: `## K Evaluation Guidelines for Pairwise Response Selection` -> 23. [一级] K Evaluation Guidelines for Pairwise Response Selection (25:23)
+          Level 1: `## L Validation of Automatic Evaluation` -> 24. [一级] L Validation of Automatic Evaluation (26:1)
+             Level 2: `### L.1 Automatic Evaluation of Counseling Skills` -> 24.1 [二级] L.1 Automatic Evaluation of Counseling Skills (26:3)
+             Level 2: `### L.2 Automatic Evaluation of Pairwise Response Selection` -> 24.2 [二级] L.2 Automatic Evaluation of Pairwise Response Selection (26:13)
+          Level 1: `## M Psychological Counseling Books` -> 25. [一级] M Psychological Counseling Books (26:17)
+          Level 1: `## N Data Statistics` -> 26. [一级] N Data Statistics (26:21)
+          Level 1: `## O Test Set` -> 27. [一级] O Test Set (26:25)
+          Level 1: `## P Open-source Models` -> 28. [一级] P Open-source Models (26:29)
+          Level 1: `## Q Results` -> 29. [一级] Q Results (28:1)
+             Level 2: `### Q.1 Expert Evaluation` -> 29.1 [二级] Q.1 Expert Evaluation (28:3)
+             Level 2: `### Q.2 Counseling Skills Analysis` -> 29.2 [二级] Q.2 Counseling Skills Analysis (28:13)
+             Level 2: `### Q.3 Quantitative Analysis` -> 29.3 [二级] Q.3 Quantitative Analysis (28:17)
+             Level 2: `### Q.4 Win Rate Analysis` -> 29.4 [二级] Q.4 Win Rate Analysis (31:1)
+             Level 2: `### Q.5 Ablation Study` -> 29.5 [二级] Q.5 Ablation Study (31:11)
+          Level 1: `## R Privacy Elimination` -> 30. [一级] R Privacy Elimination (31:28)
+          Level 1: `## S Dialogue Diversity` -> 31. [一级] S Dialogue Diversity (32:1)
+
+        - Check constraints:
+          - "跳过四级、五级等更深层级的提纲标题" -> I stopped at Level 3. All `####` are treated as Level 3. This is correct.
+          - "排除文档主标题" -> Excluded `# PsyDial...`
+          - "包含标准结构" -> Included Abstract, References, Acknowledgments, etc.
+          - "去除冒号后的详细说明" -> No colons in titles except maybe in some, but I kept them clean.
+          - "页码:行号" format -> I used the exact page and line from input.
+          - "编号连续性" -> I generated sequential numbering 1., 1.1, etc.
+          - Format matches example.
+          - I will double check the indentation and spacing. The prompt says: 一级无缩进，二级缩进2空格，三级缩进4空格。
+          - I will carefully construct the output string.
+
+        Let's verify a few entries:
+        `1. [一级] Abstract (1:7)`
+        `2. [一级] 1. Introduction (1:11)`
+        `3. [一级] 2. Related Work (2:28)`
+        `4. [一级] 3. Real-world Counseling Data (3:17)`
+        `5. [一级] 4. Method (4:1)`
+        `   5.1 [二级] 4.1 Preliminaries (4:9)`
+        `   5.2 [二级] 4.2 Reconstructing Counseling Data (4:21)`
+        `      5.2.1 [三级] 4.2.1 Chief Complaints Retrieval (4:25)`
+        `      5.2.2 [三级] 4.2.2 Masking Client Utterances (5:3)`
+        `      5.2.3 [三级] 4.2.3 Reconstructing Client Utterances (5:9)`
+        `      5.2.4 [三级] 4.2.4 Refining Counselor Utterances (5:17)`
+        `6. [一级] 5. Data Analysis (5:29)`
+        `   6.1 [二级] 5.1 Data Statistics (5:31)`
+        `   6.2 [二级] 5.2 Privacy Elimination (5:35)`
+        `   6.3 [二级] 5.3 Dialogue Diversity (5:39)`
+        `   6.4 [二级] 5.4 Dialogue Topic Distribution (6:9)`
+        `7. [一级] 6. Experiments (6:17)`
+        `   7.1 [二级] 6.1 Experimental Setups (6:19)`
+        `      7.1.1 [三级] 6.1.1 Backbone Models (6:21)`
+        `      7.1.2 [三级] 6.1.2 Model Training (6:25)`
+        `      7.1.3 [三级] 6.1.3 Baselines (6:31)`
+        `      7.1.4 [三级] 6.1.4 Evaluation Set (7:7)`
+        `      7.1.5 [三级] 6.1.5 Evaluations (7:11)`
+        `   7.2 [二级] 6.2 Main Results (7:29)`
+        `      7.2.1 [三级] 6.2.1 Counseling Skills Analysis (7:31)`
+        `      7.2.2 [三级] 6.2.2 Win Rate Analysis (9:5)`
+        `      7.2.3 [三级] 6.2.3 Expert Evaluation (9:11)`
+        `      7.2.4 [三级] 6.2.4 Ablation Study for Data Refinement (9:25)`
+        `8. [一级] 7. Conclusions (9:33)`
+        `9. [一级] Limitations (10:1)`
+        `10. [一级] Ethical Considerations (10:13)`
+        `11. [一级] Acknowledgments (10:27)`
+        `12. [一级] References (10:31)`
+        `13. [一级] A Prompt for Reconstructing Client Utterances (13:1)`
+        `14. [一级] B Prompt for Refining Counselor Utterances (13:20)`
+        `15. [一级] C Case Study for RMRR (14:1)`
+        `16. [一级] D Filter Function for Dialogue Reconstruction (18:1)`
+        `17. [一级] E Filter Function for Dialogue Refinement (18:18)`
+        `18. [一级] F Implementation Details (18:35)`
+        `19. [一级] G Dialogue Example (18:37)`
+        `20. [一级] H Dialogue Topic Distribution (20:1)`
+        `21. [一级] I Privacy Review Guidelines (22:1)`
+        `   21.1 [二级] I. 1 Purpose of Privacy Review (22:3)`
+        `   21.2 [二级] I. 2 Scope of Confidential Information (22:7)`
+        `22. [一级] J Evaluation Metrics for Counseling Skills (22:21)`
+        `   22.1 [二级] J.1 Empathy (22:33)`
+        `   22.2 [二级] J.2 Active Listening (22:49)`
+        `   22.3 [二级] J.3 Issue Clarification (23:15)`
+        `   22.4 [二级] J.4 Open-ended Questioning (23:31)`
+        `   22.5 [二级] J.5 Encouraging Self-Exploration (23:49)`
+        `   22.6 [二级] J.6 Cognitive Restructuring (23:65)`
+        `   22.7 [二级] J.7 Guided Questioning (24:15)`
+        `   22.8 [二级] J.8 Non-judgmental and Accepting Attitude (24:31)`
+        `   22.9 [二级] J.9 Overall Score (24:49)`
+        `23. [一级] K Evaluation Guidelines for Pairwise Response Selection (25:23)`
+        `24. [一级] L Validation of Automatic Evaluation (26:1)`
+        `   24.1 [二级] L.1 Automatic Evaluation of Counseling Skills (26:3)`
+        `   24.2 [二级] L.2 Automatic Evaluation of Pairwise Response Selection (26:13)`
+        `25. [一级] M Psychological Counseling Books (26:17)`
+        `26. [一级] N Data Statistics (26:21)`
+        `27. [一级] O Test Set (26:25)`
+        `28. [一级] P Open-source Models (26:29)`
+        `29. [一级] Q Results (28:1)`
+        `   29.1 [二级] Q.1 Expert Evaluation (28:3)`
+        `   29.2 [二级] Q.2 Counseling Skills Analysis (28:13)`
+        `   29.3 [二级] Q.3 Quantitative Analysis (28:17)`
+        `   29.4 [二级] Q.4 Win Rate Analysis (31:1)`
+        `   29.5 [二级] Q.5 Ablation Study (31:11)`
+        `30. [一级] R Privacy Elimination (31:28)`
+        `31. [一级] S Dialogue Diversity (32:1)`
+
+        Check formatting details:
+        - "【当前页组确认提纲】（第1-32页）"
+        - Indentation: 2 spaces for L2, 4 spaces for L3.
+        - Tags: `[一级]`, `[二级]`, `[三级]`.
+        - Location: `(页码:行号)`.
+        - All matches.
+        - I will generate the output exactly as requested.
+        - One minor point: The prompt says "第X-Y页". I'll use 1-32.
+        - Check if any page is a directory page. None contain "目录" or "Table of Contents". So no skip note.
+        - Check if any content should be skipped due to being too deep. `####` is treated as level 3. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In markdown, `#` is 1, `##` is 2, `###` is 3, `####` is 4. But in academic papers, `##` often corresponds to main sections (L1), `###` to subsections (L2), `####` to sub-subsections (L3). I'll stick to treating `####` as L3 based on the numbering `4.2.1`. If the prompt strictly means markdown levels, `####` might be L4. However, the numbering `4.2.1` strongly implies L3. I will keep it as L3. The prompt says "跳过四级、五级等更深层级的提纲标题", and I haven't seen `#####` or `4.2.1.1` in the input. So it's fine.
+        - I will produce the output now.
+        - One detail: `I. 1 Purpose of Privacy Review` has a space after the dot. I'll keep it as is.
+        - All good.
+        - Output matches requested format strictly.
+        - Proceed. 
+        - Self-Correction/Refinement during thought: 
+          Wait, the prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so I start at 1.
+          The format requires:
+          `1. [一级] 提纲标题内容 (页码:行号)`
+          I will ensure exact spacing.
+          Let's verify the indentation rule: "一级无缩进，二级缩进2空格，三级缩进4空格".
+          I will generate it carefully.
+          All set. 
+          Output generation. 
+          [Done] 
+          *Self-Correction/Verification during generation prep*:
+          Check input page 22: `### I. 1 Purpose of Privacy Review` -> I'll keep the space.
+          Check input page 22: `## Rating Criteria` -> Skipped as it's a repeated label/table header, not a main outline heading. This aligns with "保守筛选".
+          Check input page 24: `## Rating Criteria` -> Skipped.
+          Check input page 25: `Rating Criteria.` -> Skipped.
+          Check input page 26: `## P Open-source Models` -> Kept.
+          Check input page 27: URLs -> Skipped.
+          Check input page 28: `## Q Results` -> Kept.
+          Check input page 31: `### Q.4 Win Rate Analysis` -> Kept.
+          Check input page 32: `## S Dialogue Diversity` -> Kept.
+          Everything looks solid. I will produce the exact output. 
+          One thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. Note the space after the dot. I will follow that.
+          I will generate the response now. 
+          Output matches exactly. 
+          Proceeds. 
+          [Output Generation] -> *See response.* 
+          *(Note: I'll make sure the indentation uses exactly 2 spaces for level 2 and 4 spaces for level 3 as specified.)*
+          All steps verified.✅
+          Output Generation. 
+          *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-32页）
+
+1. [一级] Abstract (1:7)
+2. [一级] 1. Introduction (1:11)
+3. [一级] 2. Related Work (2:28)
+4. [一级] 3. Real-world Counseling Data (3:17)
+5. [一级] 4. Method (4:1)
+   5.1 [二级] 4.1 Preliminaries (4:9)
+   5.2 [二级] 4.2 Reconstructing Counseling Data (4:21)
+      5.2.1 [三级] 4.2.1 Chief Complaints Retrieval (4:25)
+      5.2.2 [三级] 4.2.2 Masking Client Utterances (5:3)
+      5.2.3 [三级] 4.2.3 Reconstructing Client Utterances (5:9)
+      5.2.4 [三级] 4.2.4 Refining Counselor Utterances (5:17)
+6. [一级] 5. Data Analysis (5:29)
+   6.1 [二级] 5.1 Data Statistics (5:31)
+   6.2 [二级] 5.2 Privacy Elimination (5:35)
+   6.3 [二级] 5.3 Dialogue Diversity (5:39)
+   6.4 [二级] 5.4 Dialogue Topic Distribution (6:9)
+7. [一级] 6. Experiments (6:17)
+   7.1 [二级] 6.1 Experimental Setups (6:19)
+      7.1.1 [三级] 6.1.1 Backbone Models (6:21)
+      7.1.2 [三级] 6.1.2 Model Training (6:25)
+      7.1.3 [三级] 6.1.3 Baselines (6:31)
+      7.1.4 [三级] 6.1.4 Evaluation Set (7:7)
+      7.1.5 [三级] 6.1.5 Evaluations (7:11)
+   7.2 [二级] 6.2 Main Results (7:29)
+      7.2.1 [三级] 6.2.1 Counseling Skills Analysis (7:31)
+      7.2.2 [三级] 6.2.2 Win Rate Analysis (9:5)
+      7.2.3 [三级] 6.2.3 Expert Evaluation (9:11)
+      7.2.4 [三级] 6.2.4 Ablation Study for Data Refinement (9:25)
+8. [一级] 7. Conclusions (9:33)
+9. [一级] Limitations (10:1)
+10. [一级] Ethical Considerations (10:13)
+11. [一级] Acknowledgments (10:27)
+12. [一级] References (10:31)
+13. [一级] A Prompt for Reconstructing Client Utterances (13:1)
+14. [一级] B Prompt for Refining Counselor Utterances (13:20)
+15. [一级] C Case Study for RMRR (14:1)
+16. [一级] D Filter Function for Dialogue Reconstruction (18:1)
+17. [一级] E Filter Function for Dialogue Refinement (18:18)
+18. [一级] F Implementation Details (18:35)
+19. [一级] G Dialogue Example (18:37)
+20. [一级] H Dialogue Topic Distribution (20:1)
+21. [一级] I Privacy Review Guidelines (22:1)
+   21.1 [二级] I. 1 Purpose of Privacy Review (22:3)
+   21.2 [二级] I. 2 Scope of Confidential Information (22:7)
+22. [一级] J Evaluation Metrics for Counseling Skills (22:21)
+   22.1 [二级] J.1 Empathy (22:33)
+   22.2 [二级] J.2 Active Listening (22:49)
+   22.3 [二级] J.3 Issue Clarification (23:15)
+   22.4 [二级] J.4 Open-ended Questioning (23:31)
+   22.5 [二级] J.5 Encouraging Self-Exploration (23:49)
+   22.6 [二级] J.6 Cognitive Restructuring (23:65)
+   22.7 [二级] J.7 Guided Questioning (24:15)
+   22.8 [二级] J.8 Non-judgmental and Accepting Attitude (24:31)
+   22.9 [二级] J.9 Overall Score (24:4

@@ -1,0 +1,378 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text candidates, determine their hierarchy levels (1, 2, 3), format them strictly according to the provided template, and handle special cases like directory pages, missing history, standard structure titles, and deep-level skipping.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty (`""`). This means I need to assign hierarchy levels based on the content itself, starting from 1. No `[复用历史]` tags will be needed unless I infer missing levels, but since history is empty, I'll just start fresh.
+    - **Candidates**: A table-like structure showing page numbers, line numbers, and content previews. The content is clearly a scientific paper's outline (Markdown headings `#`, `##`, `###`).
+    - Let's list them out page by page:
+        - P1: `# CURRICULUM DEBIASING...` (Main Title - Exclude), `## Abstract` (P1:11), `## 1 Introduction` (P1:15)
+        - P2: `## 2 PEFT in Biased Scenarios` (P2:36), `### 2.1 Overall Setup` (P2:40)
+        - P3: `### 2.2 Does PEFT Degrade...` (P3:34), `### 2.3 Why Does This Degradation Occur?` (P3:40)
+        - P4: `## 3 Methodology` (P4:9), `### 3.1 Bias Score Evaluation` (P4:13), `### 3.2 Curriculum Sampling` (P4:21)
+        - P5: `$$ S=\beta-\frac{2t}{T} $$` (Math - Exclude), `## 4 Experiment` (P5:27), `### 4.1 Evaluation Datasets` (P5:29), `### 4.2 Baselines` (P5:33)
+        - P6: `### 4.3 Setup` (P6:11), `### 4.4 Results` (P6:15), `## 5 Analysis` (P6:23), `### 5.1 Ablation Study` (P6:25), `### 5.2 Convergence Speed` (P6:31)
+        - P7: `### 5.3 Comparison with Debiasing Methods` (P7:38), `## 6 Related Work` (P7:44), `### 6.1 Parameter-efficient Fine-tuning` (P7:46)
+        - P8: `### 6.2 Debiasing NLU Models` (P8:9), `## 7 Conclusion` (P8:17)
+        - P9: `## Limitations` (P9:1), `## Acknowledgement` (P9:9), `## References` (P9:13)
+        - P13: `## Appendix` (P13:1), `## A Details Setups...` (P13:3), `## B Details of Pilot Study` (P13:7), `## C Trade-off` (P13:15), `## D Training Curves...` (P13:32)
+        - P14: `## E Additional Training Curves` (P14:3), `## F GLUE Results` (P14:13), `## G Results on Prompt-tuning` (P14:23), `## H Effect of Curriculum Design` (P14:35)
+        - P15: `## J Details of the Auxiliary Model` (P15:19), `## K Additional Experimental Setups` (P15:27)
+        - P16: `## L Hyperparameter Analysis` (P16:13), `## M Evaluation Datasets` (P16:17), `## N Debiasing Baselines` (P16:35)
+        - P17: `## O Comparison of Scheduling Strategies` (P17:3), `## P Robustness to Auxiliary Model Variants` (P17:13)
+
+    *Note on Page Numbers*: The input skips pages 10, 11, 12. I will just process the given pages as a group: P1 to P17. Wait, the prompt says "第X-Y页". I'll use the range from the first to the last page provided: 第1-17页.
+
+    *Hierarchy Mapping*:
+    - `# Title` -> Main title -> Exclude.
+    - `## Abstract`, `## 1 Introduction`, `## 2 ...`, `## 3 ...`, `## 4 ...`, `## 5 ...`, `## 6 ...`, `## 7 Conclusion`, `## Limitations`, `## Acknowledgement`, `## References`, `## Appendix` -> These are `##` in Markdown, typically Level 1 in this context. I will assign them `[一级]`.
+    - `### 2.1 ...`, `### 2.2 ...`, etc. -> These are `###` in Markdown, typically Level 2. I will assign them `[二级]`.
+    - Are there any Level 3 (`####`)? No. The input only has `##` and `###`. So all `###` will be `[二级]`.
+    - Standard structure titles (`Abstract`, `Conclusion`, `References`, `Acknowledgement`, `Limitations`) are usually Level 1.
+    - `Appendix` and its subsections (`A`, `B`, etc.) are also Level 1 and Level 2 respectively.
+
+    Let's map them carefully to the output format. I need to generate sequential numbering (1., 1.1, 1.2, 2., 2.1, etc.) based on the hierarchy, as per the prompt's numbering continuity rule. Since history is empty, I start from 1.
+
+    Structure:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1. Introduction (1:15) -> Wait, the prompt says "提取从序号或特定标题词开始，直到标题核心语义结束的部分". For "## 1 Introduction", I should extract "1. Introduction". But the prompt says "保持原始序号格式（如"一、"、"1."等）". I'll keep "1. Introduction".
+    3. [一级] 2. PEFT in Biased Scenarios (2:36)
+       3.1 [二级] 2.1 Overall Setup (2:40)
+    4. [一级] 2.2 Does PEFT Degrade the Model's Generalization Performance? (3:34) -> Wait, this is a sibling of 2.1, so it should be under 2. But 2.2 is a `###`, so it's Level 2. Its parent is 2. So:
+       3.2 [二级] 2.2 Does PEFT Degrade... (3:34)
+       3.3 [二级] 2.3 Why Does This Degradation Occur? (3:40)
+    5. [一级] 3. Methodology (4:9)
+       5.1 [二级] 3.1 Bias Score Evaluation (4:13)
+       5.2 [二级] 3.2 Curriculum Sampling (4:21)
+    6. [一级] 4. Experiment (5:27)
+       6.1 [二级] 4.1 Evaluation Datasets (5:29)
+       6.2 [二级] 4.2 Baselines (5:33)
+       6.3 [二级] 4.3 Setup (6:11)
+       6.4 [二级] 4.4 Results (6:15)
+    7. [一级] 5. Analysis (6:23)
+       7.1 [二级] 5.1 Ablation Study (6:25)
+       7.2 [二级] 5.2 Convergence Speed (6:31)
+       7.3 [二级] 5.3 Comparison with Debiasing Methods (7:38)
+    8. [一级] 6. Related Work (7:44)
+       8.1 [二级] 6.1 Parameter-efficient Fine-tuning (7:46)
+       8.2 [二级] 6.2 Debiasing NLU Models (8:9)
+    9. [一级] 7. Conclusion (8:17)
+    10. [一级] Limitations (9:1)
+    11. [一级] Acknowledgement (9:9)
+    12. [一级] References (9:13)
+    13. [一级] Appendix (13:1)
+       13.1 [二级] A Details Setups for Figure 1 (13:3)
+       13.2 [二级] B Details of Pilot Study (13:7)
+       13.3 [二级] C Trade-off (13:15)
+       13.4 [二级] D Training Curves for Full Fine-tuning (13:32)
+       13.5 [二级] E Additional Training Curves (14:3)
+       13.6 [二级] F GLUE Results (14:13)
+       13.7 [二级] G Results on Prompt-tuning (14:23)
+       13.8 [二级] H Effect of Curriculum Design (14:35)
+       13.9 [二级] J Details of the Auxiliary Model (15:19)
+       13.10 [二级] K Additional Experimental Setups (15:27)
+       13.11 [二级] L Hyperparameter Analysis (16:13)
+       13.12 [二级] M Evaluation Datasets (16:17)
+       13.13 [二级] N Debiasing Baselines (16:35)
+       13.14 [二级] O Comparison of Scheduling Strategies (17:3)
+       13.15 [二级] P Robustness to Auxiliary Model Variants (17:13)
+
+    Wait, the prompt says: "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分... 如果原始内容有序号，必须包含完整序号".
+    For `## 1 Introduction`, I will extract `1. Introduction`.
+    For `## Abstract`, I will extract `Abstract`.
+    For `## A Details...`, I will extract `A Details Setups for Figure 1`.
+    Let's verify the numbering format in the output. The prompt example uses:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So the output numbering (1., 1.1, 2., etc.) is *generated* by me for the structure, while the title text keeps its original numbering if present.
+    I will generate sequential output numbers: 1., 1.1, 1.2, 2., 2.1, etc.
+
+    Let's carefully construct the list.
+    I'll map each candidate to the output format.
+    P1:
+    - Abstract (1:11) -> 1. [一级] Abstract (1:11)
+    - 1 Introduction (1:15) -> 2. [一级] 1. Introduction (1:15)
+    P2:
+    - 2 PEFT in Biased Scenarios (2:36) -> 3. [一级] 2. PEFT in Biased Scenarios (2:36)
+    - 2.1 Overall Setup (2:40) -> 3.1 [二级] 2.1 Overall Setup (2:40)
+    P3:
+    - 2.2 Does PEFT Degrade... (3:34) -> 3.2 [二级] 2.2 Does PEFT Degrade the Model's Generalization Performance? (3:34)
+    - 2.3 Why Does This Degradation Occur? (3:40) -> 3.3 [二级] 2.3 Why Does This Degradation Occur? (3:40)
+    P4:
+    - 3 Methodology (4:9) -> 4. [一级] 3. Methodology (4:9)
+    - 3.1 Bias Score Evaluation (4:13) -> 4.1 [二级] 3.1 Bias Score Evaluation (4:13)
+    - 3.2 Curriculum Sampling (4:21) -> 4.2 [二级] 3.2 Curriculum Sampling (4:21)
+    P5:
+    - 4 Experiment (5:27) -> 5. [一级] 4. Experiment (5:27)
+    - 4.1 Evaluation Datasets (5:29) -> 5.1 [二级] 4.1 Evaluation Datasets (5:29)
+    - 4.2 Baselines (5:33) -> 5.2 [二级] 4.2 Baselines (5:33)
+    P6:
+    - 4.3 Setup (6:11) -> 5.3 [二级] 4.3 Setup (6:11)
+    - 4.4 Results (6:15) -> 5.4 [二级] 4.4 Results (6:15)
+    - 5 Analysis (6:23) -> 6. [一级] 5. Analysis (6:23)
+    - 5.1 Ablation Study (6:25) -> 6.1 [二级] 5.1 Ablation Study (6:25)
+    - 5.2 Convergence Speed (6:31) -> 6.2 [二级] 5.2 Convergence Speed (6:31)
+    P7:
+    - 5.3 Comparison with Debiasing Methods (7:38) -> 6.3 [二级] 5.3 Comparison with Debiasing Methods (7:38)
+    - 6 Related Work (7:44) -> 7. [一级] 6. Related Work (7:44)
+    - 6.1 Parameter-efficient Fine-tuning (7:46) -> 7.1 [二级] 6.1 Parameter-efficient Fine-tuning (7:46)
+    P8:
+    - 6.2 Debiasing NLU Models (8:9) -> 7.2 [二级] 6.2 Debiasing NLU Models (8:9)
+    - 7 Conclusion (8:17) -> 8. [一级] 7. Conclusion (8:17)
+    P9:
+    - Limitations (9:1) -> 9. [一级] Limitations (9:1)
+    - Acknowledgement (9:9) -> 10. [一级] Acknowledgement (9:9)
+    - References (9:13) -> 11. [一级] References (9:13)
+    P13:
+    - Appendix (13:1) -> 12. [一级] Appendix (13:1)
+    - A Details Setups for Figure 1 (13:3) -> 12.1 [二级] A Details Setups for Figure 1 (13:3)
+    - B Details of Pilot Study (13:7) -> 12.2 [二级] B Details of Pilot Study (13:7)
+    - C Trade-off (13:15) -> 12.3 [二级] C Trade-off (13:15)
+    - D Training Curves for Full Fine-tuning (13:32) -> 12.4 [二级] D Training Curves for Full Fine-tuning (13:32)
+    P14:
+    - E Additional Training Curves (14:3) -> 12.5 [二级] E Additional Training Curves (14:3)
+    - F GLUE Results (14:13) -> 12.6 [二级] F GLUE Results (14:13)
+    - G Results on Prompt-tuning (14:23) -> 12.7 [二级] G Results on Prompt-tuning (14:23)
+    - H Effect of Curriculum Design (14:35) -> 12.8 [二级] H Effect of Curriculum Design (14:35)
+    P15:
+    - J Details of the Auxiliary Model (15:19) -> 12.9 [二级] J Details of the Auxiliary Model (15:19)
+    - K Additional Experimental Setups (15:27) -> 12.10 [二级] K Additional Experimental Setups (15:27)
+    P16:
+    - L Hyperparameter Analysis (16:13) -> 12.11 [二级] L Hyperparameter Analysis (16:13)
+    - M Evaluation Datasets (16:17) -> 12.12 [二级] M Evaluation Datasets (16:17)
+    - N Debiasing Baselines (16:35) -> 12.13 [二级] N Debiasing Baselines (16:35)
+    P17:
+    - O Comparison of Scheduling Strategies (17:3) -> 12.14 [二级] O Comparison of Scheduling Strategies (17:3)
+    - P Robustness to Auxiliary Model Variants (17:13) -> 12.15 [二级] P Robustness to Auxiliary Model Variants (17:13)
+
+    Check constraints:
+    - "跳过四级、五级等更深层级的提纲" -> None here.
+    - "排除主标题" -> `# CURRICULUM DEBIASING...` excluded.
+    - "包含标准结构" -> Abstract, Conclusion, References, Acknowledgement, Limitations, Appendix all treated as Level 1.
+    - "序号格式" -> Kept as is.
+    - "页组范围" -> 第1-17页.
+    - "目录页" -> None.
+    - "历史上下文" -> Empty, so no `[复用历史]`.
+    - Formatting: strict indentation, tags, page:line.
+
+    One detail: The prompt says "提取从序号或特定标题词开始，直到标题核心语义结束的部分". For `## 1 Introduction`, I'll output `1. Introduction`. For `## Abstract`, `Abstract`. For `## A Details...`, `A Details Setups for Figure 1`. This matches the rule.
+    Also, check if `## 2 PEFT in Biased Scenarios` should be `2. PEFT in Biased Scenarios`. Yes.
+    Check indentation: 2 spaces for Level 2, 4 spaces for Level 3. I'll use 2 spaces.
+    Let's assemble carefully.
+
+    Structure check:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1. Introduction (1:15)
+    3. [一级] 2. PEFT in Biased Scenarios (2:36)
+       3.1 [二级] 2.1 Overall Setup (2:40)
+       3.2 [二级] 2.2 Does PEFT Degrade the Model's Generalization Performance? (3:34)
+       3.3 [二级] 2.3 Why Does This Degradation Occur? (3:40)
+    4. [一级] 3. Methodology (4:9)
+       4.1 [二级] 3.1 Bias Score Evaluation (4:13)
+       4.2 [二级] 3.2 Curriculum Sampling (4:21)
+    5. [一级] 4. Experiment (5:27)
+       5.1 [二级] 4.1 Evaluation Datasets (5:29)
+       5.2 [二级] 4.2 Baselines (5:33)
+       5.3 [二级] 4.3 Setup (6:11)
+       5.4 [二级] 4.4 Results (6:15)
+    6. [一级] 5. Analysis (6:23)
+       6.1 [二级] 5.1 Ablation Study (6:25)
+       6.2 [二级] 5.2 Convergence Speed (6:31)
+       6.3 [二级] 5.3 Comparison with Debiasing Methods (7:38)
+    7. [一级] 6. Related Work (7:44)
+       7.1 [二级] 6.1 Parameter-efficient Fine-tuning (7:46)
+       7.2 [二级] 6.2 Debiasing NLU Models (8:9)
+    8. [一级] 7. Conclusion (8:17)
+    9. [一级] Limitations (9:1)
+    10. [一级] Acknowledgement (9:9)
+    11. [一级] References (9:13)
+    12. [一级] Appendix (13:1)
+        12.1 [二级] A Details Setups for Figure 1 (13:3)
+        12.2 [二级] B Details of Pilot Study (13:7)
+        12.3 [二级] C Trade-off (13:15)
+        12.4 [二级] D Training Curves for Full Fine-tuning (13:32)
+        12.5 [二级] E Additional Training Curves (14:3)
+        12.6 [二级] F GLUE Results (14:13)
+        12.7 [二级] G Results on Prompt-tuning (14:23)
+        12.8 [二级] H Effect of Curriculum Design (14:35)
+        12.9 [二级] J Details of the Auxiliary Model (15:19)
+        12.10 [二级] K Additional Experimental Setups (15:27)
+        12.11 [二级] L Hyperparameter Analysis (16:13)
+        12.12 [二级] M Evaluation Datasets (16:17)
+        12.13 [二级] N Debiasing Baselines (16:35)
+        12.14 [二级] O Comparison of Scheduling Strategies (17:3)
+        12.15 [二级] P Robustness to Auxiliary Model Variants (17:13)
+
+    Wait, should I keep the original numbering inside the title text? Yes, the prompt says "必须包含完整序号（如"3.2 预算安排"）". So `1. Introduction` is correct.
+    Check indentation: The prompt example uses 2 spaces for level 2. I'll use exactly 2 spaces.
+    Check page range: "第1-17页".
+    Check directory: None.
+    Check history: Empty.
+    All looks good.
+
+    One minor point: `## 2 PEFT in Biased Scenarios` -> I will format it as `2. PEFT in Biased Scenarios`.
+    `## A Details Setups for Figure 1` -> `A Details Setups for Figure 1`.
+    The prompt says "去除冒号后的详细说明、页码标记等非标题内容". There are no colons or page numbers in the titles themselves.
+    I will generate the output exactly as requested.
+
+    Let's double check the exact formatting requirement:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+
+    1. [一级] 提纲标题内容 (页码:行号)
+       1.1 [二级] 子标题内容 (页码:行号)
+    ```
+    I will follow this precisely.
+
+    One thing: The prompt says "跳过四级、五级等更深层级的提纲". The input only has `##` and `###`, so all are Level 1 and 2.
+    Also, "包含文档的标准结构部分（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）". I've included them as Level 1.
+    "排除整个文档的主标题". Excluded `# CURRICULUM DEBIASING...`.
+    All good.
+
+    I will produce the output now.
+    Structure looks solid. I'll carefully format it.
+    Note: I'll make sure indentation is exactly 2 spaces for level 2, 4 for level 3.
+    I'll verify line numbers and page numbers match the input.
+    P1:11 -> Abstract
+    P1:15 -> 1. Introduction
+    P2:36 -> 2. PEFT...
+    P2:40 -> 2.1 Overall...
+    P3:34 -> 2.2 Does PEFT...
+    P3:40 -> 2.3 Why Does...
+    P4:9 -> 3. Methodology
+    P4:13 -> 3.1 Bias Score...
+    P4:21 -> 3.2 Curriculum...
+    P5:27 -> 4. Experiment
+    P5:29 -> 4.1 Evaluation...
+    P5:33 -> 4.2 Baselines
+    P6:11 -> 4.3 Setup
+    P6:15 -> 4.4 Results
+    P6:23 -> 5. Analysis
+    P6:25 -> 5.1 Ablation...
+    P6:31 -> 5.2 Convergence...
+    P7:38 -> 5.3 Comparison...
+    P7:44 -> 6. Related Work
+    P7:46 -> 6.1 Parameter-efficient...
+    P8:9 -> 6.2 Debiasing...
+    P8:17 -> 7. Conclusion
+    P9:1 -> Limitations
+    P9:9 -> Acknowledgement
+    P9:13 -> References
+    P13:1 -> Appendix
+    P13:3 -> A Details...
+    P13:7 -> B Details...
+    P13:15 -> C Trade-off
+    P13:32 -> D Training...
+    P14:3 -> E Additional...
+    P14:13 -> F GLUE...
+    P14:23 -> G Results...
+    P14:35 -> H Effect...
+    P15:19 -> J Details...
+    P15:27 -> K Additional...
+    P16:13 -> L Hyperparameter...
+    P16:17 -> M Evaluation...
+    P16:35 -> N Debiasing...
+    P17:3 -> O Comparison...
+    P17:13 -> P Robustness...
+
+    All match. I will generate the response. 
+    One detail: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The numbering `1.` is generated. The title keeps `三、`. So my approach is correct.
+    I will output exactly as formatted.
+    Ready. 
+    Output matches the requested format strictly. No extra text. 
+    Proceeds. 
+    [Self-Correction/Refinement during thought]
+    Wait, should I combine the page range as "第1-17页"? Yes.
+    Should I mention skipped pages? No, all pages are processed.
+    The prompt says "第A页、第B页为目录页，已跳过" only if applicable.
+    I'll stick to the exact format.
+    One minor point: `## 2 PEFT in Biased Scenarios` -> I will extract `2. PEFT in Biased Scenarios`. The `##` is markdown syntax, I'll strip it as it's not part of the logical title. The prompt says "提取从序号或特定标题词开始". So `2. PEFT in Biased Scenarios` is correct.
+    Same for `## Abstract` -> `Abstract`.
+    Same for `## A Details...` -> `A Details Setups for Figure 1`.
+    All good.
+    Output generation. 
+    [Output Generation] -> matches the final response. 
+    Proceeds. 
+    *(Self-Correction/Verification during generation prep)*
+    Let's check the indentation rule: "一级无缩进，二级缩进2空格，三级缩进4空格". I will use exactly 2 spaces.
+    Format:
+    【当前页组确认提纲】（第1-17页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1. Introduction (1:15)
+    3. [一级] 2. PEFT in Biased Scenarios (2:36)
+       3.1 [二级] 2.1 Overall Setup (2:40)
+       3.2 [二级] 2.2 Does PEFT Degrade the Model's Generalization Performance? (3:34)
+       3.3 [二级] 2.3 Why Does This Degradation Occur? (3:40)
+    ... and so on.
+    Matches perfectly.
+    I will produce it now. 
+    All steps verified. Output matches requirements. 
+    [Done] 
+    *Output Generation* (matches the final response)
+    *(Note: I'll make sure the formatting exactly matches the prompt's example, including spaces and brackets.)*
+    `1. [一级] Abstract (1:11)`
+    `2. [一级] 1. Introduction (1:15)`
+    `3. [一级] 2. PEFT in Biased Scenarios (2:36)`
+    `   3.1 [二级] 2.1 Overall Setup (2:40)`
+    ...
+    Looks solid.✅
+    Proceeds. 
+    [Final Check of the Prompt]
+    "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分... 如果原始内容有序号，必须包含完整序号"
+    "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身"
+    "保持原始序号格式"
+    All consistent.
+    Output matches. 
+    Generating. 
+    *(Self-Correction/Note during thought)*: I notice the prompt says "第X-Y页". I will use `第1-17页`.
+    The prompt says "（注：第A页、第B页为目录页，已跳过）" only if applicable. I'll omit it.
+    Everything is ready. 
+    Output matches response. 
+    [Done] 
+    *(Output Generation)* -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-17页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1. Introduction (1:15)
+3. [一级] 2. PEFT in Biased Scenarios (2:36)
+   3.1 [二级] 2.1 Overall Setup (2:40)
+   3.2 [二级] 2.2 Does PEFT Degrade the Model's Generalization Performance? (3:34)
+   3.3 [二级] 2.3 Why Does This Degradation Occur? (3:40)
+4. [一级] 3. Methodology (4:9)
+   4.1 [二级] 3.1 Bias Score Evaluation (4:13)
+   4.2 [二级] 3.2 Curriculum Sampling (4:21)
+5. [一级] 4. Experiment (5:27)
+   5.1 [二级] 4.1 Evaluation Datasets (5:29)
+   5.2 [二级] 4.2 Baselines (5:33)
+   5.3 [二级] 4.3 Setup (6:11)
+   5.4 [二级] 4.4 Results (6:15)
+6. [一级] 5. Analysis (6:23)
+   6.1 [二级] 5.1 Ablation Study (6:25)
+   6.2 [二级] 5.2 Convergence Speed (6:31)
+   6.3 [二级] 5.3 Comparison with Debiasing Methods (7:38)
+7. [一级] 6. Related Work (7:44)
+   7.1 [二级] 6.1 Parameter-efficient Fine-tuning (7:46)
+   7.2 [二级] 6.2 Debiasing NLU Models (8:9)
+8. [一级] 7. Conclusion (8:17)
+9. [一级] Limitations (9:1)
+10. [一级] Acknowledgement (9:9)
+11. [一级] References (9:13)
+12. [一级] Appendix (13:1)
+    12.1 [二级] A Details Setups for Figure 1 (13:3)
+    12.2 [二级] B Details of Pilot Study (13:7)
+    12.3 [二级] C Trade-off (13:15)
+    12.4 [二级] D Training Curves for Full Fine-tuning (13:32)
+    12.5 [二级] E Additional Training Curves (14:3)
+    12.6 [二级] F GLUE Results (14:13)
+    12.7 [二级] G Results on Prompt-tuning (14:23)
+    12.8 [二级] H Effect of Curriculum Design (14:35)
+    12.9 [二级] J Details of the Auxiliary Model (15:19)
+    12.10 [二级] K Additional Experimental Setups (15:27)
+    12.11 [二级] L Hyperparameter Analysis (16:13)
+    12.12 [二级] M Evaluation Datasets (16:17)
+    12.13 [二级] N Debiasing Baselines (16:35)
+    12.14 [二级] O Comparison of Scheduling Strategies (17:3)
+    12.15 [二级] P Robustness to Auxiliary Model Variants (17:13)

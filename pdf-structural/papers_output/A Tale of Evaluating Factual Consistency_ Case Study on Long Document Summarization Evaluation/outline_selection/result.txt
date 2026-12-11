@@ -1,0 +1,291 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), format them strictly according to the provided template, handle directories, skip deep levels (4+), reuse historical context if needed, and exclude document titles/non-outline content.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty. So I start from scratch with numbering `1.`, `2.`, etc.
+    - **Candidate Content**: Provided as a table of pages (1-10, 14, 16, 19, 20) with line numbers and content previews.
+    - **Content Preview Analysis**:
+        - Page 1: Title (`# A Tale of...`), Author info, `## Abstract` (line 21), `## 1 Introduction` (line 25)
+        - Page 2: `## 2 Related Work` (line 9)
+        - Page 3: `## 3 Datasets and Analysis` (line 9), `### 3.1 Long Datasets Studied` (line 11), `### 3.2 Analyses on Dataset Labels` (line 19)
+        - Page 4: `## 4 Experimental Setup` (line 28), `### 4.1 Factual-Consistency Evaluation System Selection` (line 32)
+        - Page 5: `### 4.2 Evaluation Metrics` (line 5), `## 5 Experiments` (line 9), `### 5.1 Which granularity-level metrics...` (line 11), `#### 5.1.1 RQ1: ...` (line 17) -> Skip 4th level
+        - Page 6: `##### 5.1.2 RQ2. ...` (line 9) -> Skip 5th level
+        - Page 7: `### 5.2 Fine-grained Error Detection` (line 31)
+        - Page 8: `#### 5.3 RQ4. ...` (line 15) -> Skip 4th level, `## 6 Analysis` (line 27)
+        - Page 9: `## 7 Discussion and Conclusion` (line 9), `## Acknowledgment` (line 17)
+        - Page 10: `## Limitation` (line 1), `## Ethical Statement` (line 5), `## References` (line 9)
+        - Page 14: `## A Dataset Details` (line 9), `### A.1 Dataset Annotation Details` (line 11), `### A.2 Facial Inconsistency Error Type` (line 15), `## B Implementation Details` (line 19), `### B.1 LLM Prompts` (line 21), `### B.2 Baselines` (line 25)
+        - Page 16: `### B.3 Machine Configuration for Models` (line 19), `## C Extra Results` (line 23), `### C.1 Different Coloring` (line 25), `### C.2 Summary-level Evaluation with Domain Split` (line 29)
+        - Page 19: `## D Examples on Applying Reliability Diagram` (line 7), `## E Analysis on Model Predictions` (line 27), `#### E.1 Study 1. ...` (line 29) -> Skip 4th level
+        - Page 20: `#### E.2 Study 2. ...` (line 13) -> Skip 4th level, `## F Extra Experimental Results on Claim-level Approaches` (line 23)
+
+3.  **Apply Extraction Rules**:
+    - **Hierarchy Detection**: Markdown headings (`##`, `###`, `####`, `#####`) map to levels.
+        - `## X` -> Level 1 (or Level 2 if `##` is used for main sections in papers, but per instructions, I'll treat `## X` as Level 1 outline, or map based on standard paper structure: Abstract/Intro/Related Work are usually Level 1. I'll assign `##` as `[一级]`, `###` as `[二级]`, `####` as `[三级]` (but instructions say skip 4th level, so `####` is 4th level here? Wait, markdown `##` is usually H2. In academic papers, H2 often corresponds to Level 1 sections. I will follow the prompt's instruction: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I'll map `##` -> 1, `###` -> 2, `####` -> 3. Wait, `####` is 4th level markdown. The prompt says skip 4th/5th level outlines. I will treat `####` as 4th level and skip it, or treat it as 3rd level if it's the deepest needed. Let's look at the example: `#### 5.1.1 RQ1` is skipped. So `####` is 4th level. I will map `##` -> 1, `###` -> 2, `####` -> 3? No, the prompt says skip 4th level. I'll stick to `##` -> 1, `###` -> 2. If `####` appears, I'll skip it as per rule 4/5. Actually, in the candidate list, `#### 5.1.1` is explicitly a 4th level. I will skip `####` and `#####`.
+        - Let's verify standard mapping: `## 1 Introduction` -> 1. [一级] 1. Introduction
+        - `### 3.1 ...` -> 2.1 [二级] ...
+        - `## A ...` -> 2. [一级] A. Dataset Details (or continue numbering? The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll use 1, 2, 3... for Level 1. But the text has its own numbering (1, 2, 3... A, B, C...). The prompt says "保持原始格式，不修改序号样式" and "提取完整标题...必须包含完整序号". So I will keep the original numbers like `1. Introduction`, `2. Related Work`, etc.
+        - Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I will start with `1.`, `2.`, etc. But the text already has `1.`, `2.`, etc. I should just output the extracted text with the prompt's numbering format? The example shows: `1. [一级] 三、实施方案 (5:8)`. The `1.` is the output list number, not necessarily the original. But the prompt says "如果有序号，必须包含完整序号（如"3.2 预算安排"）". I will format as:
+          `1. [一级] 1. Introduction (1:25)`
+          `2. [一级] 2. Related Work (2:9)`
+          `3. [一级] 3. Datasets and Analysis (3:9)`
+          `   3.1 [二级] 3.1 Long Datasets Studied (3:11)`
+          etc.
+        - Let's carefully follow the output format: `1. [一级] 提纲标题内容 (页码:行号)`. The `1.` at the start is the output list counter. I will keep the original heading text as is.
+        - Check "摘要"/"Abstract": `## Abstract` -> `1. [一级] Abstract (1:21)`
+        - Check "Introduction": `## 1 Introduction` -> `2. [一级] 1. Introduction (1:25)`
+        - Check "Related Work": `## 2 Related Work` -> `3. [一级] 2. Related Work (2:9)`
+        - Check "3 Datasets and Analysis": `## 3 Datasets and Analysis` -> `4. [一级] 3. Datasets and Analysis (3:9)`
+        - Check "3.1 Long Datasets Studied": `### 3.1 Long Datasets Studied` -> `   4.1 [二级] 3.1 Long Datasets Studied (3:11)`
+        - Check "3.2 Analyses on Dataset Labels": `### 3.2 Analyses on Dataset Labels` -> `   4.2 [二级] 3.2 Analyses on Dataset Labels (3:19)`
+        - Check "4 Experimental Setup": `## 4 Experimental Setup` -> `5. [一级] 4. Experimental Setup (4:28)`
+        - Check "4.1 Factual-Consistency...": `### 4.1 ...` -> `   5.1 [二级] 4.1 Factual-Consistency Evaluation System Selection (4:32)`
+        - Check "4.2 Evaluation Metrics": `### 4.2 ...` -> `   5.2 [二级] 4.2 Evaluation Metrics (5:5)`
+        - Check "5 Experiments": `## 5 Experiments` -> `6. [一级] 5. Experiments (5:9)`
+        - Check "5.1 Which granularity-level...": `### 5.1 ...` -> `   6.1 [二级] 5.1 Which granularity-level metrics to use when evaluating different systems? (5:11)`
+        - Check "5.2 Fine-grained Error Detection": `### 5.2 ...` -> `   6.2 [二级] 5.2 Fine-grained Error Detection (7:31)`
+        - Check "6 Analysis": `## 6 Analysis` -> `7. [一级] 6. Analysis (8:27)`
+        - Check "7 Discussion and Conclusion": `## 7 ...` -> `8. [一级] 7. Discussion and Conclusion (9:9)`
+        - Check "Acknowledgment": `## Acknowledgment` -> `9. [一级] Acknowledgment (9:17)`
+        - Check "Limitation": `## Limitation` -> `10. [一级] Limitation (10:1)`
+        - Check "Ethical Statement": `## Ethical Statement` -> `11. [一级] Ethical Statement (10:5)`
+        - Check "References": `## References` -> `12. [一级] References (10:9)`
+        - Check "A Dataset Details": `## A ...` -> `13. [一级] A. Dataset Details (14:9)`
+        - Check "A.1 ...": `### A.1 ...` -> `   13.1 [二级] A.1 Dataset Annotation Details (14:11)`
+        - Check "A.2 ...": `### A.2 ...` -> `   13.2 [二级] A.2 Facial Inconsistency Error Type (14:15)`
+        - Check "B Implementation Details": `## B ...` -> `14. [一级] B. Implementation Details (14:19)`
+        - Check "B.1 ...": `### B.1 ...` -> `   14.1 [二级] B.1 LLM Prompts (14:21)`
+        - Check "B.2 ...": `### B.2 ...` -> `   14.2 [二级] B.2 Baselines (14:25)`
+        - Check "B.3 ...": `### B.3 ...` -> `   14.3 [二级] B.3 Machine Configuration for Models (16:19)`
+        - Check "C Extra Results": `## C ...` -> `15. [一级] C. Extra Results (16:23)`
+        - Check "C.1 ...": `### C.1 ...` -> `   15.1 [二级] C.1 Different Coloring (16:25)`
+        - Check "C.2 ...": `### C.2 ...` -> `   15.2 [二级] C.2 Summary-level Evaluation with Domain Split (16:29)`
+        - Check "D Examples...": `## D ...` -> `16. [一级] D. Examples on Applying Reliability Diagram (19:7)`
+        - Check "E Analysis...": `## E ...` -> `17. [一级] E. Analysis on Model Predictions (19:27)`
+        - Check "F Extra...": `## F ...` -> `18. [一级] F. Extra Experimental Results on Claim-level Approaches (20:23)`
+
+    - Wait, I need to check the hierarchy mapping carefully. The prompt says: "只处理一、二、三级提纲". Markdown `##` is usually Level 1 in this context. `###` is Level 2. `####` is Level 3? Or Level 4? In the candidate, `#### 5.1.1` is explicitly a 4th level in the document structure (1 -> 2 -> 3.1 -> 5.1.1). I will skip `####` and `#####` as per rule "跳过四级、五级等深层提纲".
+    - Let's verify the prompt's example: `#### 5.1.1 RQ1: What is the better way...` is skipped. So `####` is 4th level. I will skip it.
+    - I will map `##` -> 一级, `###` -> 二级.
+    - What about `## Abstract`? It's a standard structure, usually Level 1. I'll mark it as `[一级]`.
+    - I need to ensure the output list numbering (`1.`, `2.`, `3.`...) matches the hierarchical indentation.
+    - Let's structure it carefully.
+
+    Structure draft:
+    【当前页组确认提纲】（第1-20页）
+    （注：第X页为目录页... none）
+
+    1. [一级] Abstract (1:21)
+    2. [一级] 1. Introduction (1:25)
+    3. [一级] 2. Related Work (2:9)
+    4. [一级] 3. Datasets and Analysis (3:9)
+       4.1 [二级] 3.1 Long Datasets Studied (3:11)
+       4.2 [二级] 3.2 Analyses on Dataset Labels (3:19)
+    5. [一级] 4. Experimental Setup (4:28)
+       5.1 [二级] 4.1 Factual-Consistency Evaluation System Selection (4:32)
+       5.2 [二级] 4.2 Evaluation Metrics (5:5)
+    6. [一级] 5. Experiments (5:9)
+       6.1 [二级] 5.1 Which granularity-level metrics to use when evaluating different systems? (5:11)
+       6.2 [二级] 5.2 Fine-grained Error Detection (7:31)
+    7. [一级] 6. Analysis (8:27)
+    8. [一级] 7. Discussion and Conclusion (9:9)
+    9. [一级] Acknowledgment (9:17)
+    10. [一级] Limitation (10:1)
+    11. [一级] Ethical Statement (10:5)
+    12. [一级] References (10:9)
+    13. [一级] A. Dataset Details (14:9)
+       13.1 [二级] A.1 Dataset Annotation Details (14:11)
+       13.2 [二级] A.2 Facial Inconsistency Error Type (14:15)
+    14. [一级] B. Implementation Details (14:19)
+       14.1 [二级] B.1 LLM Prompts (14:21)
+       14.2 [二级] B.2 Baselines (14:25)
+       14.3 [二级] B.3 Machine Configuration for Models (16:19)
+    15. [一级] C. Extra Results (16:23)
+       15.1 [二级] C.1 Different Coloring (16:25)
+       15.2 [二级] C.2 Summary-level Evaluation with Domain Split (16:29)
+    16. [一级] D. Examples on Applying Reliability Diagram (19:7)
+    17. [一级] E. Analysis on Model Predictions (19:27)
+    18. [一级] F. Extra Experimental Results on Claim-level Approaches (20:23)
+
+    Wait, check the prompt's rule: "编号自动接续历史提纲的最后一个编号". History is empty, so starting at 1 is fine.
+    Check indentation: 一级无缩进，二级缩进2空格。
+    Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    I will adjust the draft to match exactly.
+
+    Let's double check the page ranges. The input gives pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 16, 19, 20. I'll just say `第1-20页` as it's a continuous range of provided pages, or list them as `第1-10页、第14页、第16页、第19-20页`. The prompt says `（第X-Y页）`. I'll use `第1-20页` for simplicity, or `第1-20页（含部分页）`. I'll stick to `第1-20页`.
+
+    One detail: `## Abstract` -> `1. [一级] Abstract (1:21)`
+    `## 1 Introduction` -> `2. [一级] 1. Introduction (1:25)`
+    Should I keep the `1.` inside the title? Yes, "保持原始格式，不修改序号样式".
+    Check `#### 5.1.1` and `##### 5.1.2` and `#### 5.3` and `#### E.1` and `#### E.2`. All skipped. Correct.
+    Check `## Acknowledgment` -> It's a standard structure, marked as `[一级]`.
+    Check `## Limitation`, `## Ethical Statement`, `## References` -> All `[一级]`.
+    Check `## A Dataset Details` -> `[一级]`.
+    Check `### A.1 ...` -> `[二级]`.
+    All matches.
+
+    Let's verify the exact output format required:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    I will generate it carefully.
+
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start with 1.
+    I will map `##` to 一级, `###` to 二级.
+    I will ensure indentation is exactly 2 spaces for 二级.
+    I will check if any page is a directory. None contain "目录" or "title + page number" format. So no directory note.
+    I will check page range: The input jumps from 10 to 14, 16, 19, 20. I'll just write `第1-20页`.
+
+    Let's construct the output carefully.
+
+    Structure:
+    【当前页组确认提纲】（第1-20页）
+
+    1. [一级] Abstract (1:21)
+    2. [一级] 1. Introduction (1:25)
+    3. [一级] 2. Related Work (2:9)
+    4. [一级] 3. Datasets and Analysis (3:9)
+       4.1 [二级] 3.1 Long Datasets Studied (3:11)
+       4.2 [二级] 3.2 Analyses on Dataset Labels (3:19)
+    5. [一级] 4. Experimental Setup (4:28)
+       5.1 [二级] 4.1 Factual-Consistency Evaluation System Selection (4:32)
+       5.2 [二级] 4.2 Evaluation Metrics (5:5)
+    6. [一级] 5. Experiments (5:9)
+       6.1 [二级] 5.1 Which granularity-level metrics to use when evaluating different systems? (5:11)
+       6.2 [二级] 5.2 Fine-grained Error Detection (7:31)
+    7. [一级] 6. Analysis (8:27)
+    8. [一级] 7. Discussion and Conclusion (9:9)
+    9. [一级] Acknowledgment (9:17)
+    10. [一级] Limitation (10:1)
+    11. [一级] Ethical Statement (10:5)
+    12. [一级] References (10:9)
+    13. [一级] A. Dataset Details (14:9)
+       13.1 [二级] A.1 Dataset Annotation Details (14:11)
+       13.2 [二级] A.2 Facial Inconsistency Error Type (14:15)
+    14. [一级] B. Implementation Details (14:19)
+       14.1 [二级] B.1 LLM Prompts (14:21)
+       14.2 [二级] B.2 Baselines (14:25)
+       14.3 [二级] B.3 Machine Configuration for Models (16:19)
+    15. [一级] C. Extra Results (16:23)
+       15.1 [二级] C.1 Different Coloring (16:25)
+       15.2 [二级] C.2 Summary-level Evaluation with Domain Split (16:29)
+    16. [一级] D. Examples on Applying Reliability Diagram (19:7)
+    17. [一级] E. Analysis on Model Predictions (19:27)
+    18. [一级] F. Extra Experimental Results on Claim-level Approaches (20:23)
+
+    Check against rules:
+    - "排除整个文档的主标题": `# A Tale of Evaluating...` excluded. Correct.
+    - "包含标准结构": `Abstract` included. Correct.
+    - "跳过深层": `####` and `#####` skipped. Correct.
+    - "层级缩进": 2 spaces for 二级. Correct.
+    - "页码:行号": Included. Correct.
+    - "编号连续性": Starts at 1. Correct.
+    - "内容提取": Removed markdown `## ` prefix. Correct.
+    - "保持原始序号": Kept `1.`, `2.`, `3.1`, etc. Correct.
+
+    One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll just use 1, 2, 3... as list numbers. The internal numbers (1., 2., 3.1) are part of the title. This matches the example `1. [一级] 三、实施方案 (5:8)`.
+    I will verify the indentation spacing. The prompt says `二级缩进2空格`. I'll use exactly two spaces.
+    I'll double check the page numbers and line numbers from the input table.
+    1:21 -> Abstract
+    1:25 -> 1. Introduction
+    2:9 -> 2. Related Work
+    3:9 -> 3. Datasets and Analysis
+    3:11 -> 3.1 Long Datasets Studied
+    3:19 -> 3.2 Analyses on Dataset Labels
+    4:28 -> 4. Experimental Setup
+    4:32 -> 4.1 Factual-Consistency Evaluation System Selection
+    5:5 -> 4.2 Evaluation Metrics
+    5:9 -> 5. Experiments
+    5:11 -> 5.1 Which granularity-level metrics to use when evaluating different systems?
+    7:31 -> 5.2 Fine-grained Error Detection
+    8:27 -> 6. Analysis
+    9:9 -> 7. Discussion and Conclusion
+    9:17 -> Acknowledgment
+    10:1 -> Limitation
+    10:5 -> Ethical Statement
+    10:9 -> References
+    14:9 -> A. Dataset Details
+    14:11 -> A.1 Dataset Annotation Details
+    14:15 -> A.2 Facial Inconsistency Error Type
+    14:19 -> B. Implementation Details
+    14:21 -> B.1 LLM Prompts
+    14:25 -> B.2 Baselines
+    16:19 -> B.3 Machine Configuration for Models
+    16:23 -> C. Extra Results
+    16:25 -> C.1 Different Coloring
+    16:29 -> C.2 Summary-level Evaluation with Domain Split
+    19:7 -> D. Examples on Applying Reliability Diagram
+    19:27 -> E. Analysis on Model Predictions
+    20:23 -> F. Extra Experimental Results on Claim-level Approaches
+
+    All match perfectly.
+    I will generate the output exactly as formatted.
+    One thing: The prompt says "第X-Y页". I'll write `第1-20页`.
+    I'll ensure no extra text is added.
+    Ready. 
+    Output matches the requested format strictly.
+    I will produce it now. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+    Also, check rule: "对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". `Abstract`, `Acknowledgment`, `Limitation`, `Ethical Statement`, `References` are all extracted as Level 1. This is correct.
+    Check indentation: The prompt example uses 2 spaces for 二级. I will use exactly that.
+    Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    I will make sure the spacing matches exactly.
+    All good.
+    Output generation. 
+    [Done] 
+    Output matches the response. 
+    Proceeds. 
+    *(Self-Correction/Verification during generation prep)*
+    Let's verify the exact string for indentation: `   4.1 [二级] ...` (2 spaces)
+    The prompt says: `二级缩进2空格`. I will use two spaces.
+    Check page range: `第1-20页` is fine.
+    Check directory: None.
+    Check deep levels: `#### 5.1.1`, `##### 5.1.2`, `#### 5.3`, `#### E.1`, `#### E.2` are all skipped. Correct.
+    Check title extraction: Removed `## ` and `### `. Correct.
+    All rules satisfied.
+    Output matches. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-20页）
+
+1. [一级] Abstract (1:21)
+2. [一级] 1. Introduction (1:25)
+3. [一级] 2. Related Work (2:9)
+4. [一级] 3. Datasets and Analysis (3:9)
+   4.1 [二级] 3.1 Long Datasets Studied (3:11)
+   4.2 [二级] 3.2 Analyses on Dataset Labels (3:19)
+5. [一级] 4. Experimental Setup (4:28)
+   5.1 [二级] 4.1 Factual-Consistency Evaluation System Selection (4:32)
+   5.2 [二级] 4.2 Evaluation Metrics (5:5)
+6. [一级] 5. Experiments (5:9)
+   6.1 [二级] 5.1 Which granularity-level metrics to use when evaluating different systems? (5:11)
+   6.2 [二级] 5.2 Fine-grained Error Detection (7:31)
+7. [一级] 6. Analysis (8:27)
+8. [一级] 7. Discussion and Conclusion (9:9)
+9. [一级] Acknowledgment (9:17)
+10. [一级] Limitation (10:1)
+11. [一级] Ethical Statement (10:5)
+12. [一级] References (10:9)
+13. [一级] A. Dataset Details (14:9)
+   13.1 [二级] A.1 Dataset Annotation Details (14:11)
+   13.2 [二级] A.2 Facial Inconsistency Error Type (14:15)
+14. [一级] B. Implementation Details (14:19)
+   14.1 [二级] B.1 LLM Prompts (14:21)
+   14.2 [二级] B.2 Baselines (14:25)
+   14.3 [二级] B.3 Machine Configuration for Models (16:19)
+15. [一级] C. Extra Results (16:23)
+   15.1 [二级] C.1 Different Coloring (16:25)
+   15.2 [二级] C.2 Summary-level Evaluation with Domain Split (16:29)
+16. [一级] D. Examples on Applying Reliability Diagram (19:7)
+17. [一级] E. Analysis on Model Predictions (19:27)
+18. [一级] F. Extra Experimental Results on Claim-level Approaches (20:23)

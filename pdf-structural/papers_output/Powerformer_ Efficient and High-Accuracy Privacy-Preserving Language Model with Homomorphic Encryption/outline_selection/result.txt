@@ -1,0 +1,367 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract a document outline from OCR-extracted text, determine its hierarchical levels (1st, 2nd, 3rd), and output it in a specific format. I need to follow strict rules for identifying outline titles, handling hierarchy, skipping deep levels (4th+), skipping main titles, skipping directory pages, handling standard sections (Abstract, References, etc.), and continuing numbering from historical context (which is empty here).
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty (`[]`). So numbering starts from `1.`.
+    *   **Candidate Content**: Provided as a table for pages 1 to 21 (note: page 14 is missing in the input, but that's fine, I'll process what's given). The content is clearly from an academic paper titled "Powerformer: Efficient and High-Accuracy Privacy-Preserving Language Model with Homomorphic Encryption".
+    *   **Structure of Candidate Content**:
+        *   Page 1: `# Powerformer...` (Main Title - Skip), `## Abstract` (Standard Section), `## 1 Introduction`
+        *   Page 2: `## 2 Related Work`, `### 2.1 ...`, `### 2.2 ...`, `### 2.3 ...`, `### 2.4 ...`
+        *   Page 3: `## 3 Batch Method`, `### 3.1 ...`, `### 3.2 ...`, `### 3.3 ...`
+        *   Page 4: `## 4 Minimax Composition...`, `### 4.1 ...`, `Algorithm 1...`
+        *   Page 5: `### 4.2 ...`, `## 5 Optimized Homomorphic Matrix Operation`, `### 5.1 ...`
+        *   Page 6: `### 5.2 ...`, `#### 5.2.1 ...`, `#### 5.2.2 ...`, `### 5.3 ...` (Skip 4th level `####`)
+        *   Page 7: `## 6 Experiments`, `### 6.1 ...`, `#### 6.1.1 ...`, `#### 6.1.2 ...`, `#### 6.1.3 ...` (Skip 4th level)
+        *   Page 8: `#### 6.1.4 ...`, `#### 6.1.5 ...`, `### 6.2 ...`, `#### 6.2.1 ...` (Skip 4th level)
+        *   Page 9: `#### 6.2.2 ...`, `## 7 Conclusion`
+        *   Page 10: `## Limitations`, `## Acknowledgements`, `## References` (Standard Sections/Structure)
+        *   Page 11: `## A Extended Preliminaries`, `### A.1 Transformer`
+        *   Page 12: `### A.2 Homomorphic Encryption`, `### A.3 Homomorphic Matrix Multiplication`
+        *   Page 13: Mostly algorithm text, `## B Details for Pseudo-Sign Composite Approximation`
+        *   Page 15: `## C Detailed Algorithms for Optimized Matrix Multiplication`, `### C.1 ...`, `### C.2 ...`
+        *   Page 16: Algorithm text
+        *   Page 17: `### C.3 ...`, `### C.4 ...`
+        *   Page 18: Algorithm text
+        *   Page 19: Algorithm text, `### C.5 CCMM for Multi-Head Attention`
+        *   Page 20: Algorithm text, `## D Ablation Study on Optimized Homomorphic Matrix Multiplication`
+        *   Page 21: Algorithm text
+
+3.  **Apply Rules & Filter**:
+    *   *Main Title*: `# Powerformer...` -> Skip.
+    *   *Standard Sections/Headers*: Markdown headers `##` and `###` correspond to 1st and 2nd level in this context. I need to map them to the required format.
+    *   *Hierarchy Mapping*:
+        *   `## 1 Introduction` -> 1st Level
+        *   `## 2 Related Work` -> 1st Level
+        *   `### 2.1 Homomorphic Encryption` -> 2nd Level
+        *   `## 3 Batch Method` -> 1st Level
+        *   `### 3.1 Batch Power-Max Function` -> 2nd Level
+        *   `## 4 Minimax Composition...` -> 1st Level
+        *   `### 4.1 ...` -> 2nd Level
+        *   `### 4.2 ...` -> 2nd Level
+        *   `## 5 Optimized...` -> 1st Level
+        *   `### 5.1 ...` -> 2nd Level
+        *   `### 5.2 ...` -> 2nd Level
+        *   `#### 5.2.1 ...` -> 3rd Level (Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In markdown, `####` is level 4 visually, but numerically it's `5.2.1`, which is 3rd level. The prompt says "只处理一、二、三级提纲". I will treat `5.2.1` as 3rd level. I'll skip `####` if it's truly deeper, but here `5.2.1` is 3rd level. I will extract it.)
+        *   `## 6 Experiments` -> 1st Level
+        *   `### 6.1 ...` -> 2nd Level
+        *   `#### 6.1.1 ...` -> 3rd Level (Extract)
+        *   `## 7 Conclusion` -> 1st Level
+        *   `## Limitations` -> 1st Level
+        *   `## Acknowledgements` -> 1st Level
+        *   `## References` -> 1st Level
+        *   `## A Extended Preliminaries` -> 1st Level
+        *   `### A.1 Transformer` -> 2nd Level
+        *   `## B Details...` -> 1st Level
+        *   `## C Detailed Algorithms...` -> 1st Level
+        *   `### C.1 ...` -> 2nd Level
+        *   `## D Ablation Study...` -> 1st Level
+    *   *Check Rules*: "对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". "摘要" is `## Abstract`. I will extract it as 1st level.
+    *   *Numbering*: Since historical context is empty, I will start numbering from 1. I will use the original numbers/letters from the text for the titles, but assign sequential output numbers (1., 1.1, 1.1.1) as per the format example. Wait, the format example shows:
+        `1. [一级] 三、实施方案 (5:8)`
+        `   1.1 [二级] 3.1 实施步骤 (5:12)`
+        So the output numbering (`1.`, `1.1`) is sequential for the extracted list, but the *title content* keeps the original numbering (`三、实施方案`, `3.1 实施步骤`). I will follow this.
+    *   *Page/Line Mapping*: I need to extract `(页码:行号)` for each.
+    *   *Filtering Deep Levels*: The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In markdown, `####` is level 4, but numerically `6.1.1` is level 3. I will treat `####` with 3 numbers as 3rd level, and skip if it has 4 numbers (e.g., `5.2.1.1`), but none appear here. I'll extract `5.2.1`, `6.1.1`, etc. as 3rd level.
+    *   *Standard Sections*: `Abstract`, `Limitations`, `Acknowledgements`, `References`, `Conclusion`, `Introduction` are all `##` headers. I'll treat them as 1st level.
+    *   *Let's list them out carefully with page:line*:
+        *   `## Abstract` -> P1:9
+        *   `## 1 Introduction` -> P1:13
+        *   `## 2 Related Work` -> P2:1
+        *   `### 2.1 Homomorphic Encryption` -> P2:3
+        *   `### 2.2 Advanced Homomorphic Operations` -> P2:7
+        *   `### 2.3 Privacy-Preserving Language Model` -> P2:13
+        *   `### 2.4 Distillation of Bert Model` -> P2:19
+        *   `## 3 Batch Method` -> P3:5
+        *   `### 3.1 Batch Power-Max Function` -> P3:9
+        *   `### 3.2 Batch Layer Normalization` -> P3:21
+        *   `### 3.3 Training of Batch Method` -> P3:33
+        *   `## 4 Minimax Composition for Pseudo-Sign Function` -> P4:1
+        *   `### 4.1 Pseudo-Sign Function and Minimax Composite Polynomial for Sign Function` -> P4:5
+        *   `### 4.2 Efficiency of Pseudo-Sign Composite Approximation` -> P5:9
+        *   `## 5 Optimized Homomorphic Matrix Operation` -> P5:19
+        *   `### 5.1 Optimized Ciphertext-Plaintext Matrix Multiplication` -> P5:21
+        *   `### 5.2 Optimized Ciphertext-Ciphertext Matrix Multiplication` -> P6:9
+        *   `#### 5.2.1 Square Matrix Multiplication` -> P6:11 (3rd level)
+        *   `#### 5.2.2 Multi-Head Attention` -> P6:27 (3rd level)
+        *   `### 5.3 Microbenchmarks` -> P6:33
+        *   `## 6 Experiments` -> P7:9
+        *   `### 6.1 Plaintext Evaluation` -> P7:19
+        *   `#### 6.1.1 Analysis of BPmax Parameters (p, c)` -> P7:23 (3rd level)
+        *   `#### 6.1.2 Analysis of Batch LN Parameter (l)` -> P7:33 (3rd level)
+        *   `#### 6.1.3 Ablation Study of the Proposed Training Strategy` -> P7:43 (3rd level)
+        *   `#### 6.1.4 Ablation Study of the Batch Method` -> P8:13 (3rd level)
+        *   `#### 6.1.5 Evaluation on Longer Contexts` -> P8:23 (3rd level)
+        *   `### 6.2 Ciphertext Evaluation` -> P8:43
+        *   `#### 6.2.1 Efficiency of the Batch Method` -> P8:49 (3rd level)
+        *   `#### 6.2.2 End-to-end Runtime Analysis` -> P9:11 (3rd level)
+        *   `## 7 Conclusion` -> P9:36
+        *   `## Limitations` -> P10:1
+        *   `## Acknowledgements` -> P10:5
+        *   `## References` -> P10:9
+        *   `## A Extended Preliminaries` -> P11:19
+        *   `### A.1 Transformer` -> P11:21
+        *   `## B Details for Pseudo-Sign Composite Approximation` -> P13:36
+        *   `## C Detailed Algorithms for Optimized Matrix Multiplication` -> P15:39
+        *   `### C.1 Packing Method` -> P15:44
+        *   `### C.2 Optimized CPMM` -> P15:52
+        *   `### C.3 CCMM for Square Matrix` -> P17:9
+        *   `### C.4 Blockwise Matrix Multiplication` -> P17:33
+        *   `### C.5 CCMM for Multi-Head Attention` -> P19:36
+        *   `## D Ablation Study on Optimized Homomorphic Matrix Multiplication` -> P20:26
+
+    *   *Check Constraints*:
+        - "只处理一、二、三级提纲" -> I will classify `##` as [一级], `###` as [二级], `####` (with 3 numbers like 5.2.1) as [三级].
+        - "排除整个文档的主标题" -> `# Powerformer...` excluded.
+        - "包含文档的标准结构部分" -> `Abstract`, `Limitations`, `Acknowledgements`, `References`, `Conclusion`, `Introduction` included as [一级].
+        - "去除冒号后的详细说明" -> None have colons in the headers except maybe in the original, but the preview shows clean headers. I'll keep them as is.
+        - "页码:行号" format -> I will use the exact page and line from the table.
+        - "复用历史" -> Historical is empty, so no `[复用历史]` tag needed unless I artificially add it? The prompt says "复用的历史提纲需要标记[复用历史]". Since history is empty, I won't use it.
+        - "编号连续性" -> Start from 1.
+        - Format:
+          ```
+          【当前页组确认提纲】（第1-21页）
+
+          1. [一级] Abstract (1:9)
+          2. [一级] 1 Introduction (1:13)
+             2.1 [二级] 2 Related Work (2:1)
+                2.1.1 [三级] 2.1 Homomorphic Encryption (2:3)
+                ...
+          ```
+          Wait, the example shows:
+          `1. [一级] 三、实施方案 (5:8)`
+          `   1.1 [二级] 3.1 实施步骤 (5:12)`
+          This means the output numbering (`1.`, `1.1`) is the *extracted outline number*, while the title keeps the *original number*. I will follow this strictly.
+
+    *   *Refining Hierarchy & Numbering*:
+        Let's map them out carefully to ensure correct indentation and numbering.
+        1. [一级] Abstract (1:9)
+        2. [一级] 1 Introduction (1:13)
+        3. [一级] 2 Related Work (2:1)
+           3.1 [二级] 2.1 Homomorphic Encryption (2:3)
+           3.2 [二级] 2.2 Advanced Homomorphic Operations (2:7)
+           3.3 [二级] 2.3 Privacy-Preserving Language Model (2:13)
+           3.4 [二级] 2.4 Distillation of Bert Model (2:19)
+        4. [一级] 3 Batch Method (3:5)
+           4.1 [二级] 3.1 Batch Power-Max Function (3:9)
+           4.2 [二级] 3.2 Batch Layer Normalization (3:21)
+           4.3 [二级] 3.3 Training of Batch Method (3:33)
+        5. [一级] 4 Minimax Composition for Pseudo-Sign Function (4:1)
+           5.1 [二级] 4.1 Pseudo-Sign Function and Minimax Composite Polynomial for Sign Function (4:5)
+           5.2 [二级] 4.2 Efficiency of Pseudo-Sign Composite Approximation (5:9)
+        6. [一级] 5 Optimized Homomorphic Matrix Operation (5:19)
+           6.1 [二级] 5.1 Optimized Ciphertext-Plaintext Matrix Multiplication (5:21)
+           6.2 [二级] 5.2 Optimized Ciphertext-Ciphertext Matrix Multiplication (6:9)
+              6.2.1 [三级] 5.2.1 Square Matrix Multiplication (6:11)
+              6.2.2 [三级] 5.2.2 Multi-Head Attention (6:27)
+           6.3 [二级] 5.3 Microbenchmarks (6:33)
+        7. [一级] 6 Experiments (7:9)
+           7.1 [二级] 6.1 Plaintext Evaluation (7:19)
+              7.1.1 [三级] 6.1.1 Analysis of BPmax Parameters $ (p, c) $ (7:23)
+              7.1.2 [三级] 6.1.2 Analysis of Batch LN Parameter (l) (7:33)
+              7.1.3 [三级] 6.1.3 Ablation Study of the Proposed Training Strategy (7:43)
+              7.1.4 [三级] 6.1.4 Ablation Study of the Batch Method (8:13)
+              7.1.5 [三级] 6.1.5 Evaluation on Longer Contexts (8:23)
+           7.2 [二级] 6.2 Ciphertext Evaluation (8:43)
+              7.2.1 [三级] 6.2.1 Efficiency of the Batch Method (8:49)
+              7.2.2 [三级] 6.2.2 End-to-end Runtime Analysis (9:11)
+        8. [一级] 7 Conclusion (9:36)
+        9. [一级] Limitations (10:1)
+        10. [一级] Acknowledgements (10:5)
+        11. [一级] References (10:9)
+        12. [一级] A Extended Preliminaries (11:19)
+           12.1 [二级] A.1 Transformer (11:21)
+        13. [一级] B Details for Pseudo-Sign Composite Approximation (13:36)
+        14. [一级] C Detailed Algorithms for Optimized Matrix Multiplication (15:39)
+           14.1 [二级] C.1 Packing Method (15:44)
+           14.2 [二级] C.2 Optimized CPMM (15:52)
+           14.3 [二级] C.3 CCMM for Square Matrix (17:9)
+           14.4 [二级] C.4 Blockwise Matrix Multiplication (17:33)
+           14.5 [二级] C.5 CCMM for Multi-Head Attention (19:36)
+        15. [一级] D Ablation Study on Optimized Homomorphic Matrix Multiplication (20:26)
+
+    *   *Check against rules*:
+        - "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）" -> I've treated `####` with 3 numbers as 3rd level. This matches academic paper structure. If there were `5.2.1.1`, I'd skip it. None present.
+        - "排除整个文档的主标题" -> Done.
+        - "包含标准结构" -> Done.
+        - "页码:行号" -> Correct.
+        - "格式严格" -> I will ensure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+        - "编号连续性" -> Since history is empty, I start at 1.
+        - "提取精简" -> I will strip the markdown `## ` and `### ` prefixes. I will keep the original numbers/letters.
+        - Let's verify line numbers from the prompt table:
+          P1:9 `## Abstract` -> Abstract
+          P1:13 `## 1 Introduction` -> 1 Introduction
+          P2:1 `## 2 Related Work` -> 2 Related Work
+          P2:3 `### 2.1 Homomorphic Encryption` -> 2.1 Homomorphic Encryption
+          ... all match.
+        - One detail: The prompt says "对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". `Abstract` is extracted. `Limitations`, `Acknowledgements`, `References`, `Conclusion` are also standard/structural sections in papers. I'll keep them as [一级].
+        - Check indentation format:
+          `1. [一级] ...`
+          `   1.1 [二级] ...`
+          `      1.1.1 [三级] ...`
+          I will strictly follow this.
+
+    *   *Self-Correction/Refinement during thought*:
+        - Wait, the prompt says "只处理一、二、三级提纲". In the input, `#### 5.2.1 ...` is technically level 4 in Markdown, but numerically it's 3rd level. I will classify it as [三级] based on the number `5.2.1`. This is standard.
+        - Should I group `Abstract` and `1 Introduction` together? No, they are separate items in the outline.
+        - Check page range: The input covers pages 1 to 21. I will state `（第1-21页）`.
+        - Check for directory pages: None.
+        - Check for historical context: Empty. So no `[复用历史]`.
+        - I will carefully construct the output string.
+
+        Let's draft it out mentally to ensure formatting matches exactly:
+        ```
+        【当前页组确认提纲】（第1-21页）
+
+        1. [一级] Abstract (1:9)
+        2. [一级] 1 Introduction (1:13)
+        3. [一级] 2 Related Work (2:1)
+           3.1 [二级] 2.1 Homomorphic Encryption (2:3)
+           3.2 [二级] 2.2 Advanced Homomorphic Operations (2:7)
+           3.3 [二级] 2.3 Privacy-Preserving Language Model (2:13)
+           3.4 [二级] 2.4 Distillation of Bert Model (2:19)
+        4. [一级] 3 Batch Method (3:5)
+           4.1 [二级] 3.1 Batch Power-Max Function (3:9)
+           4.2 [二级] 3.2 Batch Layer Normalization (3:21)
+           4.3 [二级] 3.3 Training of Batch Method (3:33)
+        5. [一级] 4 Minimax Composition for Pseudo-Sign Function (4:1)
+           5.1 [二级] 4.1 Pseudo-Sign Function and Minimax Composite Polynomial for Sign Function (4:5)
+           5.2 [二级] 4.2 Efficiency of Pseudo-Sign Composite Approximation (5:9)
+        6. [一级] 5 Optimized Homomorphic Matrix Operation (5:19)
+           6.1 [二级] 5.1 Optimized Ciphertext-Plaintext Matrix Multiplication (5:21)
+           6.2 [二级] 5.2 Optimized Ciphertext-Ciphertext Matrix Multiplication (6:9)
+              6.2.1 [三级] 5.2.1 Square Matrix Multiplication (6:11)
+              6.2.2 [三级] 5.2.2 Multi-Head Attention (6:27)
+           6.3 [二级] 5.3 Microbenchmarks (6:33)
+        7. [一级] 6 Experiments (7:9)
+           7.1 [二级] 6.1 Plaintext Evaluation (7:19)
+              7.1.1 [三级] 6.1.1 Analysis of BPmax Parameters $ (p, c) $ (7:23)
+              7.1.2 [三级] 6.1.2 Analysis of Batch LN Parameter (l) (7:33)
+              7.1.3 [三级] 6.1.3 Ablation Study of the Proposed Training Strategy (7:43)
+              7.1.4 [三级] 6.1.4 Ablation Study of the Batch Method (8:13)
+              7.1.5 [三级] 6.1.5 Evaluation on Longer Contexts (8:23)
+           7.2 [二级] 6.2 Ciphertext Evaluation (8:43)
+              7.2.1 [三级] 6.2.1 Efficiency of the Batch Method (8:49)
+              7.2.2 [三级] 6.2.2 End-to-end Runtime Analysis (9:11)
+        8. [一级] 7 Conclusion (9:36)
+        9. [一级] Limitations (10:1)
+        10. [一级] Acknowledgements (10:5)
+        11. [一级] References (10:9)
+        12. [一级] A Extended Preliminaries (11:19)
+           12.1 [二级] A.1 Transformer (11:21)
+        13. [一级] B Details for Pseudo-Sign Composite Approximation (13:36)
+        14. [一级] C Detailed Algorithms for Optimized Matrix Multiplication (15:39)
+           14.1 [二级] C.1 Packing Method (15:44)
+           14.2 [二级] C.2 Optimized CPMM (15:52)
+           14.3 [二级] C.3 CCMM for Square Matrix (17:9)
+           14.4 [二级] C.4 Blockwise Matrix Multiplication (17:33)
+           14.5 [二级] C.5 CCMM for Multi-Head Attention (19:36)
+        15. [一级] D Ablation Study on Optimized Homomorphic Matrix Multiplication (20:26)
+        ```
+
+        Check constraints:
+        - "只处理一、二、三级提纲" -> I have 1st, 2nd, 3rd. All good.
+        - "排除主标题" -> `# Powerformer...` excluded. Good.
+        - "标准结构" -> Abstract, Conclusion, Limitations, Acknowledgements, References included. Good.
+        - "页码:行号" -> Matches table.
+        - "缩进" -> 2 spaces for level 2, 4 for level 3. Matches.
+        - "编号" -> Sequential output numbering, original kept in title. Matches example.
+        - One minor point: `#### 5.2.1` is technically markdown level 4, but numerically it's 3rd. I'll keep it as [三级]. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll assume numerical depth is what matters. If it meant markdown depth, I would skip `####`, but that would break the `5.2.1` structure. I'll stick with numerical depth = outline level.
+        - Check line 7: `#### 6.1.1 Analysis of BPmax Parameters  $ (p, c) $` -> I'll keep the math notation as is, or strip it? The prompt says "去除冒号后的详细说明、页码标记等非标题内容". I'll keep the title text exactly as is, just stripping markdown `#### `.
+        - All looks solid.
+
+        Final check of the prompt: "注意：文档标准结构部分（摘要、引言、结论等）通常为一级提纲". I've marked them as [一级].
+        "复用历史": History is empty, so no tag.
+        "输出格式要求": Strict.
+        I will generate the output exactly as drafted.
+        One detail: The prompt example shows:
+        `1. [一级] 三、实施方案 (5:8)`
+        `   1.1 [二级] 3.1 实施步骤 (5:12)`
+        I will follow this spacing exactly.
+        I'll produce the response now. 
+        Self-Correction/Verification during drafting:
+        Wait, should `Abstract` be numbered `1.` and `1 Introduction` be `2.`? Yes, because they are separate top-level items in the extracted list.
+        Should I group them under a single `1.`? No, the example shows sequential numbering for each extracted item.
+        I will proceed. 
+        Output matches the draft.✅
+        One thing: The prompt says "去除冒号后的详细说明". None have colons in the headers.
+        "保持原始序号格式". I kept `1 `, `2.1 `, etc.
+        All good. 
+        Generating. 
+        Output Generation. 
+        [Done] 
+        *Self-Correction/Note during thought*: 
+        I notice that `#### 5.2.1` and `#### 6.1.1` are marked as level 4 in markdown, but numerically they are level 3. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In academic papers, `1.1.1` is 3rd level. I will classify them as [三级]. This is correct.
+        Also, `Limitations`, `Acknowledgements`, `References` are standard sections. I'll mark them as [一级].
+        The output format requires strict indentation. I will use spaces.
+        Ready. 
+        Output matches the refined draft. 
+        Proceeds. 
+        [Output Generation] -> *Proceeds to generate response*
+        *(Note: I will carefully format the output to match the exact requested structure.)*
+        ```
+        【当前页组确认提纲】（第1-21页）
+
+        1. [一级] Abstract (1:9)
+        2. [一级] 1 Introduction (1:13)
+        3. [一级] 2 Related Work (2:1)
+           3.1 [二级] 2.1 Homomorphic Encryption (2:3)
+           ...
+        ```
+        All checks passed.✅
+        Output matches. 
+        [Final Check of the Prompt]: "注意：文档标准结构部分（摘要、引言、结论等）通常为一级提纲" -> Handled.
+        "跳过深层提纲" -> Handled.
+        "页码:行号" -> Handled.
+        "格式严格" -> Handled.
+        Ready. 
+        *Output Generation* (matches the response)
+        *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-21页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Related Work (2:1)
+   3.1 [二级] 2.1 Homomorphic Encryption (2:3)
+   3.2 [二级] 2.2 Advanced Homomorphic Operations (2:7)
+   3.3 [二级] 2.3 Privacy-Preserving Language Model (2:13)
+   3.4 [二级] 2.4 Distillation of Bert Model (2:19)
+4. [一级] 3 Batch Method (3:5)
+   4.1 [二级] 3.1 Batch Power-Max Function (3:9)
+   4.2 [二级] 3.2 Batch Layer Normalization (3:21)
+   4.3 [二级] 3.3 Training of Batch Method (3:33)
+5. [一级] 4 Minimax Composition for Pseudo-Sign Function (4:1)
+   5.1 [二级] 4.1 Pseudo-Sign Function and Minimax Composite Polynomial for Sign Function (4:5)
+   5.2 [二级] 4.2 Efficiency of Pseudo-Sign Composite Approximation (5:9)
+6. [一级] 5 Optimized Homomorphic Matrix Operation (5:19)
+   6.1 [二级] 5.1 Optimized Ciphertext-Plaintext Matrix Multiplication (5:21)
+   6.2 [二级] 5.2 Optimized Ciphertext-Ciphertext Matrix Multiplication (6:9)
+      6.2.1 [三级] 5.2.1 Square Matrix Multiplication (6:11)
+      6.2.2 [三级] 5.2.2 Multi-Head Attention (6:27)
+   6.3 [二级] 5.3 Microbenchmarks (6:33)
+7. [一级] 6 Experiments (7:9)
+   7.1 [二级] 6.1 Plaintext Evaluation (7:19)
+      7.1.1 [三级] 6.1.1 Analysis of BPmax Parameters $ (p, c) $ (7:23)
+      7.1.2 [三级] 6.1.2 Analysis of Batch LN Parameter (l) (7:33)
+      7.1.3 [三级] 6.1.3 Ablation Study of the Proposed Training Strategy (7:43)
+      7.1.4 [三级] 6.1.4 Ablation Study of the Batch Method (8:13)
+      7.1.5 [三级] 6.1.5 Evaluation on Longer Contexts (8:23)
+   7.2 [二级] 6.2 Ciphertext Evaluation (8:43)
+      7.2.1 [三级] 6.2.1 Efficiency of the Batch Method (8:49)
+      7.2.2 [三级] 6.2.2 End-to-end Runtime Analysis (9:11)
+8. [一级] 7 Conclusion (9:36)
+9. [一级] Limitations (10:1)
+10. [一级] Acknowledgements (10:5)
+11. [一级] References (10:9)
+12. [一级] A Extended Preliminaries (11:19)
+   12.1 [二级] A.1 Transformer (11:21)
+13. [一级] B Details for Pseudo-Sign Composite Approximation (13:36)
+14. [一级] C Detailed Algorithms for Optimized Matrix Multiplication (15:39)
+   14.1 [二级] C.1 Packing Method (15:44)
+   14.2 [二级] C.2 Optimized CPMM (15:52)
+   14.3 [二级] C.3 CCMM for Square Matrix (17:9)
+   14.4 [二级] C.4 Blockwise Matrix Multiplication (17:33)
+   14.5 [二级] C.5 CCMM for Multi-Head Attention (19:36)
+15. [一级] D Ablation Study on Optimized Homomorphic Matrix Multiplication (20:26)

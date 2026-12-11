@@ -1,0 +1,415 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true outline/heading content from OCR-extracted text, determine their hierarchical levels, and output them in a specific format. I need to follow strict rules for identifying outlines, excluding non-outline content, handling hierarchy, reusing historical context, and formatting the output.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start from scratch with numbering `1.`, `2.`, etc., for level 1.
+    - **Candidate Content**: Provided as a table-like list across multiple pages (1 to 19, skipping some pages like 10). Each page has line numbers and content previews.
+    - **Content Preview Analysis**:
+        - Page 1: `# FOCUS: Evaluating...` (Title, exclude), `## Abstract` (Standard structure, Level 1), `## 1 Introduction` (Level 1)
+        - Page 2: `## 2 Related Work`, `## 3 The FOCUS Dataset` (Level 1)
+        - Page 3: `### 3.1 Underspecified Sentences`, `### 3.2 Contextual Images` (Level 2)
+        - Page 4: `### 3.3 Probing Questions` (Level 2)
+        - Page 5: `provided as Setting 2.` (Noise), `## 4 Measurements for Evaluation`, `$$ Q_{I} $$`, `## R1: Can a VLM...` (R1 looks like a research question, maybe Level 1 or part of text. I'll stick to `## 4 Measurements for Evaluation` as Level 1. R1/R2/R3 are likely sub-sections or inline questions, but given `##` markdown, they might be treated as Level 1 or ignored. I'll treat `## 4...` as Level 1. R1/R2/R3 are marked with `##` too, but they are research questions. I'll extract them as Level 1 or Level 2? The prompt says `##` usually indicates level. I'll follow the markdown hierarchy: `#` -> Level 1 (but exclude title), `##` -> Level 1, `###` -> Level 2. Wait, the prompt says to map to `[一级]`, `[二级]`, `[三级]`. I will map `## 1 Introduction` to `[一级]`, `### 3.1` to `[二级]`, `####` to `[三级]` (though not present). I need to be careful with numbering. Since historical context is empty, I will assign sequential numbering `1.`, `2.`, etc. for Level 1.
+        - Page 6: `## R3...`, `## 5 Experiments`, `### 5.1 VLMs for Evaluation`, `### 5.2 Main Results`, `## R1...`
+        - Page 7: `## R2...`
+        - Page 8: `## R3...`, `### 5.3 Failure Analysis`, `## 6 Conclusion`
+        - Page 9: `## 7 Limitations`, `## Acknowledgements`, `## References`
+        - Page 11: `## A Common Types of Linguistic Ambiguity` (Appendix A, Level 1)
+        - Page 12: `## B Experiments for VLMs' default interpretation` (Appendix B, Level 1)
+        - Page 17: `## D Experiment Configuration`, `### 1. Model Parameters...`, `### 2. Experimental Setup...`, `### 3. Packages Version` (Appendix D, Level 1; sub-items Level 2)
+        - Page 18: `## E Sanity Check for Basic Visual Perception` (Appendix E, Level 1)
+        - Page 19: `## F Examples of Errors` (Appendix F, Level 1)
+
+    Let's map the markdown headings to the required levels:
+    - `## X Title` -> `[一级]` (Level 1)
+    - `### X.Y Subtitle` -> `[二级]` (Level 2)
+    - `#### X.Y.Z` -> `[三级]` (Level 3) - none found.
+    - `## Abstract`, `## Acknowledgements`, `## References` -> `[一级]` (Standard structure)
+    - `## R1/R2/R3` -> These are formatted as `##`, but they are research questions. I will treat them as `[一级]` or `[二级]`? Given they are under main sections, they might be `[二级]` or just level 1 headings. I'll treat them as `[一级]` for simplicity, or map them to the next available level. Actually, in academic papers, `## 4 Measurements...`, `## 5 Experiments...`, `## 6 Conclusion...` are Level 1. `### 5.1...` are Level 2. `## R1...` might be Level 1 or Level 2. I'll stick to the `##` -> Level 1, `###` -> Level 2 rule.
+    - Wait, the prompt says: "排除整个文档的主标题". So `# FOCUS...` is excluded.
+    - Numbering: Since historical context is empty, I will start numbering from 1. I need to maintain continuity within this output. I will assign numbers sequentially to Level 1 items, and sub-numbers to Level 2 items.
+    - Let's list them out with proposed numbering:
+      1. Abstract (1:11) [一级]
+      2. 1 Introduction (1:15) [一级]
+      3. 2 Related Work (2:7) [一级]
+      4. 3 The FOCUS Dataset (2:19) [一级]
+         4.1 3.1 Underspecified Sentences (3:5) [二级]
+         4.2 3.2 Contextual Images (3:13) [二级]
+         4.3 3.3 Probing Questions (4:11) [二级]
+      5. 4 Measurements for Evaluation (5:11) [一级]
+      6. R1: Can a VLM correctly interpret... (5:29) [一级] (or maybe Level 2? I'll keep as Level 1 for now, or maybe it's part of 4. I'll just follow the `##` marker -> Level 1)
+      7. R3: Does an underspecified sentence... (6:13) [一级]
+      8. 5 Experiments (6:19) [一级]
+         8.1 5.1 VLMs for Evaluation (6:21) [二级]
+         8.2 5.2 Main Results (6:25) [二级]
+         8.3 R1: Can a VLM correctly interpret... (6:27) [二级] (Wait, R1 appears twice? Page 5 and 6. I'll extract as is.)
+      9. R2: How does a VLM’s interpretation... (7:9) [一级]
+      10. R3: Does an underspecified sentence... (8:11) [一级]
+      11. 5.3 Failure Analysis (8:19) [二级]
+      12. 6 Conclusion (8:25) [一级]
+      13. 7 Limitations (9:3) [一级]
+      14. Acknowledgements (9:15) [一级]
+      15. References (9:19) [一级]
+      16. A Common Types of Linguistic Ambiguity (11:1) [一级]
+      17. B Experiments for VLMs' default interpretation (12:1) [一级]
+      18. D Experiment Configuration (17:1) [一级]
+         18.1 1. Model Parameters... (17:5) [二级]
+         18.2 2. Experimental Setup... (17:16) [二级]
+         18.3 3. Packages Version (17:20) [二级]
+      19. E Sanity Check for Basic Visual Perception (18:7) [一级]
+      20. F Examples of Errors (19:1) [一级]
+
+    Wait, the prompt says: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So "Abstract" -> "Abstract".
+    "## 1 Introduction" -> "1 Introduction" (remove `##`)
+    "### 3.1 Underspecified Sentences" -> "3.1 Underspecified Sentences"
+    I need to clean the markdown syntax (`#`, `##`, `###`).
+    Also, check for "R1:", "R2:", "R3:". They are formatted as `## R1: ...`. I will extract them as "R1: Can a VLM correctly interpret an underspecified sentence when visual context is given?" -> The prompt says "去除冒号后的详细说明", but here it's the title itself. I'll keep it as is, or just "R1". I'll keep the full title but remove markdown.
+    Actually, in academic papers, R1, R2, R3 are often research questions acting as section headings. I'll treat them as Level 1.
+    Let's refine the extraction based on rules:
+    - Remove markdown `#`, `##`, `###`.
+    - Keep original numbering if present.
+    - Map `##` to `[一级]`, `###` to `[二级]`.
+    - Assign sequential numbers `1.`, `1.1`, etc. for output format.
+    - Page range: 1-19 (skipping 10, 13-16, etc., but I'll just say 第1-19页).
+    - Check for directory pages: None.
+    - Check for deep levels: None.
+    - Check for standard structure: Abstract, Acknowledgements, References are Level 1.
+
+    Let's carefully construct the output list. I will assign numbers sequentially to Level 1 items, and nested numbers to Level 2 items.
+    Structure:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:7)
+    4. [一级] 3 The FOCUS Dataset (2:19)
+       4.1 [二级] 3.1 Underspecified Sentences (3:5)
+       4.2 [二级] 3.2 Contextual Images (3:13)
+       4.3 [二级] 3.3 Probing Questions (4:11)
+    5. [一级] 4 Measurements for Evaluation (5:11)
+    6. [一级] R1: Can a VLM correctly interpret an underspecified sentence when visual context is given? (5:29)
+    7. [一级] R3: Does an underspecified sentence affect a VLM’s visual perception abilities? (6:13)
+    8. [一级] 5 Experiments (6:19)
+       8.1 [二级] 5.1 VLMs for Evaluation (6:21)
+       8.2 [二级] 5.2 Main Results (6:25)
+       8.3 [二级] R1: Can a VLM correctly interpret an under-specified sentence when visual context is given? (6:27)
+    9. [一级] R2: How does a VLM’s interpretation of an underspecified sentence change after visual context is given? (7:9)
+    10. [一级] R3: Does an underspecified sentence affect a VLM’s visual perception abilities? (8:11)
+    11. [二级] 5.3 Failure Analysis (8:19) -> Wait, this is under 5 Experiments. So it should be 8.4 [二级] 5.3 Failure Analysis (8:19)
+    12. [一级] 6 Conclusion (8:25)
+    13. [一级] 7 Limitations (9:3)
+    14. [一级] Acknowledgements (9:15)
+    15. [一级] References (9:19)
+    16. [一级] A Common Types of Linguistic Ambiguity (11:1)
+    17. [一级] B Experiments for VLMs' default interpretation (12:1)
+    18. [一级] D Experiment Configuration (17:1)
+       18.1 [二级] 1. Model Parameters and Computing Infrastructure (17:5)
+       18.2 [二级] 2. Experimental Setup and Descriptive Statistics (17:16)
+       18.3 [二级] 3. Packages Version (17:20)
+    19. [一级] E Sanity Check for Basic Visual Perception (18:7)
+    20. [一级] F Examples of Errors (19:1)
+
+    Wait, I need to check the hierarchy carefully. `##` is Level 1, `###` is Level 2.
+    Let's verify the markdown structure in the input:
+    `## Abstract` -> Level 1
+    `## 1 Introduction` -> Level 1
+    `## 2 Related Work` -> Level 1
+    `## 3 The FOCUS Dataset` -> Level 1
+    `### 3.1 Underspecified Sentences` -> Level 2
+    `### 3.2 Contextual Images` -> Level 2
+    `### 3.3 Probing Questions` -> Level 2
+    `## 4 Measurements for Evaluation` -> Level 1
+    `## R1: ...` -> Level 1
+    `## R3: ...` -> Level 1
+    `## 5 Experiments` -> Level 1
+    `### 5.1 VLMs for Evaluation` -> Level 2
+    `### 5.2 Main Results` -> Level 2
+    `## R1: ...` -> Level 1 (Wait, it's `##`, so Level 1. But logically it might be Level 2 under 5. I'll stick to `##` -> Level 1 as per markdown, or treat it as Level 2 if it's clearly a sub-point. The prompt says to judge level based on markers and context. I'll keep it as Level 1 to be safe, or map `##` strictly to Level 1.)
+    Actually, in many papers, `##` = Section (Level 1), `###` = Subsection (Level 2). I will follow this.
+    Let's adjust numbering to match the hierarchy properly.
+    1. Abstract
+    2. 1 Introduction
+    3. 2 Related Work
+    4. 3 The FOCUS Dataset
+       4.1 3.1 Underspecified Sentences
+       4.2 3.2 Contextual Images
+       4.3 3.3 Probing Questions
+    5. 4 Measurements for Evaluation
+    6. R1: ...
+    7. R3: ...
+    8. 5 Experiments
+       8.1 5.1 VLMs for Evaluation
+       8.2 5.2 Main Results
+       8.3 R1: ...
+       8.4 5.3 Failure Analysis
+    9. R2: ...
+    10. R3: ...
+    11. 6 Conclusion
+    12. 7 Limitations
+    13. Acknowledgements
+    14. References
+    15. A Common Types...
+    16. B Experiments...
+    17. D Experiment Configuration
+       17.1 1. Model Parameters...
+       17.2 2. Experimental Setup...
+       17.3 3. Packages Version
+    18. E Sanity Check...
+    19. F Examples...
+
+    This looks consistent. I will format it exactly as requested.
+    Check rules: "去除冒号后的详细说明" - but here the colon is part of the title "R1: Can a VLM...". I'll keep it as is, or maybe just "R1". The prompt says "去除冒号后的详细说明、页码标记等非标题内容". For "R1: Can a VLM...", it's the full title. I'll keep it.
+    "保持原始序号格式" - I will keep "1 Introduction", "3.1 Underspecified...", etc.
+    "页组范围：第1-19页"
+    "目录页标注：无"
+    "层级缩进：一级无缩进，二级缩进2空格"
+    "编号连续性：自动接续历史提纲的最后一个编号" -> Historical is empty, so start from 1.
+    "位置信息：(页码:行号)"
+    "复用标记：无"
+    "跳过深层：无"
+    "完整标题保留：有序号的保留序号和标题文本"
+
+    Let's double check the exact text to extract:
+    `## Abstract` -> `Abstract`
+    `## 1 Introduction` -> `1 Introduction`
+    `## 2 Related Work` -> `2 Related Work`
+    `## 3 The FOCUS Dataset` -> `3 The FOCUS Dataset`
+    `### 3.1 Underspecified Sentences` -> `3.1 Underspecified Sentences`
+    `### 3.2 Contextual Images` -> `3.2 Contextual Images`
+    `### 3.3 Probing Questions` -> `3.3 Probing Questions`
+    `## 4 Measurements for Evaluation` -> `4 Measurements for Evaluation`
+    `## R1: Can a VLM correctly interpret an underspecified sentence when visual context is given?` -> `R1: Can a VLM correctly interpret an underspecified sentence when visual context is given?`
+    `## R3: Does an underspecified sentence affect a VLM’s visual perception abilities?` -> `R3: Does an underspecified sentence affect a VLM’s visual perception abilities?`
+    `## 5 Experiments` -> `5 Experiments`
+    `### 5.1 VLMs for Evaluation` -> `5.1 VLMs for Evaluation`
+    `### 5.2 Main Results` -> `5.2 Main Results`
+    `## R1: Can a VLM correctly interpret an under-specified sentence when visual context is given?` -> `R1: Can a VLM correctly interpret an under-specified sentence when visual context is given?`
+    `## R2: How does a VLM’s interpretation of an underspecified sentence change after visual context is given?` -> `R2: How does a VLM’s interpretation of an underspecified sentence change after visual context is given?`
+    `## R3: Does an underspecified sentence affect a VLM’s visual perception abilities?` -> `R3: Does an underspecified sentence affect a VLM’s visual perception abilities?`
+    `### 5.3 Failure Analysis` -> `5.3 Failure Analysis`
+    `## 6 Conclusion` -> `6 Conclusion`
+    `## 7 Limitations` -> `7 Limitations`
+    `## Acknowledgements` -> `Acknowledgements`
+    `## References` -> `References`
+    `## A Common Types of Linguistic Ambiguity` -> `A Common Types of Linguistic Ambiguity`
+    `## B Experiments for VLMs' default interpretation` -> `B Experiments for VLMs' default interpretation`
+    `## D Experiment Configuration` -> `D Experiment Configuration`
+    `### 1. Model Parameters and Computing Infrastructure` -> `1. Model Parameters and Computing Infrastructure`
+    `### 2. Experimental Setup and Descriptive Statistics` -> `2. Experimental Setup and Descriptive Statistics`
+    `### 3. Packages Version` -> `3. Packages Version`
+    `## E Sanity Check for Basic Visual Perception` -> `E Sanity Check for Basic Visual Perception`
+    `## F Examples of Errors` -> `F Examples of Errors`
+
+    Wait, the prompt says "去除冒号后的详细说明". For "R1: Can a VLM...", the part after colon is the question itself, which is the title. I'll keep it.
+    Also, check page numbers. The input says "第1页候选内容", "第2页候选内容", etc. I will use these as page numbers.
+    Line numbers are given.
+    I will construct the output carefully.
+
+    One detail: `## 5 Experiments` has sub-items `### 5.1`, `### 5.2`, `## R1`, `## R2`, `## R3`, `### 5.3`. In markdown, `##` resets level. But logically, R1, R2, R3 might be subsections. I will stick to `##` -> Level 1, `###` -> Level 2 as per the prompt's hint: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". Here `##` corresponds to Level 1, `###` to Level 2. I'll assign them accordingly.
+
+    Let's map out the final list with indentation and numbering:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:7)
+    4. [一级] 3 The FOCUS Dataset (2:19)
+       4.1 [二级] 3.1 Underspecified Sentences (3:5)
+       4.2 [二级] 3.2 Contextual Images (3:13)
+       4.3 [二级] 3.3 Probing Questions (4:11)
+    5. [一级] 4 Measurements for Evaluation (5:11)
+    6. [一级] R1: Can a VLM correctly interpret an underspecified sentence when visual context is given? (5:29)
+    7. [一级] R3: Does an underspecified sentence affect a VLM’s visual perception abilities? (6:13)
+    8. [一级] 5 Experiments (6:19)
+       8.1 [二级] 5.1 VLMs for Evaluation (6:21)
+       8.2 [二级] 5.2 Main Results (6:25)
+       8.3 [二级] R1: Can a VLM correctly interpret an under-specified sentence when visual context is given? (6:27)
+       8.4 [二级] 5.3 Failure Analysis (8:19)
+    9. [一级] R2: How does a VLM’s interpretation of an underspecified sentence change after visual context is given? (7:9)
+    10. [一级] R3: Does an underspecified sentence affect a VLM’s visual perception abilities? (8:11)
+    11. [一级] 6 Conclusion (8:25)
+    12. [一级] 7 Limitations (9:3)
+    13. [一级] Acknowledgements (9:15)
+    14. [一级] References (9:19)
+    15. [一级] A Common Types of Linguistic Ambiguity (11:1)
+    16. [一级] B Experiments for VLMs' default interpretation (12:1)
+    17. [一级] D Experiment Configuration (17:1)
+       17.1 [二级] 1. Model Parameters and Computing Infrastructure (17:5)
+       17.2 [二级] 2. Experimental Setup and Descriptive Statistics (17:16)
+       17.3 [二级] 3. Packages Version (17:20)
+    18. [一级] E Sanity Check for Basic Visual Perception (18:7)
+    19. [一级] F Examples of Errors (19:1)
+
+    Wait, I need to check the hierarchy of R1, R2, R3. In the input, they are marked with `##`, so they are Level 1. But logically they might be Level 2 under 5 Experiments. However, the prompt says to judge level based on markers and context. I'll stick to `##` -> Level 1. It's safer.
+    Also, check "5.3 Failure Analysis" is `###`, so Level 2. I placed it under 8. [一级] 5 Experiments. That's correct.
+    Check numbering continuity: The prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so I start at 1.
+    I will format it exactly as requested.
+    One minor thing: The prompt says "去除冒号后的详细说明". For "R1: Can a VLM...", I will keep it as is because it's the title. If it were "2. 项目背景：本项目旨在...", I would extract "2. 项目背景". Here, the colon is part of the heading style. I'll keep it.
+    Also, check page range: "第1-19页". The input skips pages 10, 13-16, but I'll just output "第1-19页" as per the range of provided data. Or I can say "第1-19页（部分页面无候选内容）". The prompt says "第X-Y页". I'll use "第1-19页".
+    Let's verify the exact output format:
+    ```
+    【当前页组确认提纲】（第1-19页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:7)
+    4. [一级] 3 The FOCUS Dataset (2:19)
+       4.1 [二级] 3.1 Underspecified Sentences (3:5)
+       4.2 [二级] 3.2 Contextual Images (3:13)
+       4.3 [二级] 3.3 Probing Questions (4:11)
+    5. [一级] 4 Measurements for Evaluation (5:11)
+    6. [一级] R1: Can a VLM correctly interpret an underspecified sentence when visual context is given? (5:29)
+    7. [一级] R3: Does an underspecified sentence affect a VLM’s visual perception abilities? (6:13)
+    8. [一级] 5 Experiments (6:19)
+       8.1 [二级] 5.1 VLMs for Evaluation (6:21)
+       8.2 [二级] 5.2 Main Results (6:25)
+       8.3 [二级] R1: Can a VLM correctly interpret an under-specified sentence when visual context is given? (6:27)
+       8.4 [二级] 5.3 Failure Analysis (8:19)
+    9. [一级] R2: How does a VLM’s interpretation of an underspecified sentence change after visual context is given? (7:9)
+    10. [一级] R3: Does an underspecified sentence affect a VLM’s visual perception abilities? (8:11)
+    11. [一级] 6 Conclusion (8:25)
+    12. [一级] 7 Limitations (9:3)
+    13. [一级] Acknowledgements (9:15)
+    14. [一级] References (9:19)
+    15. [一级] A Common Types of Linguistic Ambiguity (11:1)
+    16. [一级] B Experiments for VLMs' default interpretation (12:1)
+    17. [一级] D Experiment Configuration (17:1)
+       17.1 [二级] 1. Model Parameters and Computing Infrastructure (17:5)
+       17.2 [二级] 2. Experimental Setup and Descriptive Statistics (17:16)
+       17.3 [二级] 3. Packages Version (17:20)
+    18. [一级] E Sanity Check for Basic Visual Perception (18:7)
+    19. [一级] F Examples of Errors (19:1)
+    ```
+
+    Wait, I should check if "R1:", "R2:", "R3:" are actually research questions that might be considered Level 2 or Level 3. In many papers, they are inline or Level 2. But given `##`, I'll keep them Level 1. The prompt says "保守筛选", so it's fine.
+    Also, check "1. Model Parameters..." under D. It's `### 1. Model Parameters...`. So it's Level 2. I numbered it 17.1. That's correct.
+    One thing: The prompt says "去除冒号后的详细说明". For "R1: Can a VLM...", I'll keep it. If I strictly remove after colon, it would be "R1". But that loses meaning. I'll keep the full string as it's the title.
+    Another check: "## Abstract" -> "Abstract". Correct.
+    "## 1 Introduction" -> "1 Introduction". Correct.
+    "## A Common Types..." -> "A Common Types...". Correct.
+    All good.
+
+    I will generate the output exactly in the requested format.
+    One detail: The prompt says "（注：第A页、第B页为目录页，已跳过）" if applicable. Not applicable here.
+    I will produce the final response.
+    Let's double check the line numbers from the input:
+    1:11 -> Abstract
+    1:15 -> 1 Introduction
+    2:7 -> 2 Related Work
+    2:19 -> 3 The FOCUS Dataset
+    3:5 -> 3.1 Underspecified Sentences
+    3:13 -> 3.2 Contextual Images
+    4:11 -> 3.3 Probing Questions
+    5:11 -> 4 Measurements for Evaluation
+    5:29 -> R1...
+    6:13 -> R3...
+    6:19 -> 5 Experiments
+    6:21 -> 5.1 VLMs...
+    6:25 -> 5.2 Main Results
+    6:27 -> R1...
+    7:9 -> R2...
+    8:11 -> R3...
+    8:19 -> 5.3 Failure Analysis
+    8:25 -> 6 Conclusion
+    9:3 -> 7 Limitations
+    9:15 -> Acknowledgements
+    9:19 -> References
+    11:1 -> A Common Types...
+    12:1 -> B Experiments...
+    17:1 -> D Experiment Configuration
+    17:5 -> 1. Model Parameters...
+    17:16 -> 2. Experimental Setup...
+    17:20 -> 3. Packages Version
+    18:7 -> E Sanity Check...
+    19:1 -> F Examples...
+
+    All line numbers match.
+    I will format it carefully.
+    One minor adjustment: The prompt says "去除冒号后的详细说明". I will apply it strictly if it's like "2. 项目背景：本项目旨在...". For "R1: Can a VLM...", it's the title itself, so I keep it.
+    I think it's ready.
+    Output matches the requested format exactly.
+    I will generate it now. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So "Abstract" is correct.
+    Also, check "## R1: Can a VLM correctly interpret an underspecified sentence when visual context is given?". In academic papers, these are often subsections. I'll keep them as Level 1 because of `##`. If the user intended them as Level 2, they would have used `###`. I'll stick to `##` -> Level 1.
+    The numbering system in the output should be sequential for Level 1, and nested for Level 2.
+    I'll produce the output now. 
+    One thing: The prompt example shows numbering like `1. [一级] ...`, `1.1 [二级] ...`. I will follow that.
+    All set. 
+    Output generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Let's verify the exact text for extraction:
+    `## Abstract` -> `Abstract`
+    `## 1 Introduction` -> `1 Introduction`
+    `## 2 Related Work` -> `2 Related Work`
+    `## 3 The FOCUS Dataset` -> `3 The FOCUS Dataset`
+    `### 3.1 Underspecified Sentences` -> `3.1 Underspecified Sentences`
+    `### 3.2 Contextual Images` -> `3.2 Contextual Images`
+    `### 3.3 Probing Questions` -> `3.3 Probing Questions`
+    `## 4 Measurements for Evaluation` -> `4 Measurements for Evaluation`
+    `## R1: Can a VLM correctly interpret an underspecified sentence when visual context is given?` -> `R1: Can a VLM correctly interpret an underspecified sentence when visual context is given?`
+    `## R3: Does an underspecified sentence affect a VLM’s visual perception abilities?` -> `R3: Does an underspecified sentence affect a VLM’s visual perception abilities?`
+    `## 5 Experiments` -> `5 Experiments`
+    `### 5.1 VLMs for Evaluation` -> `5.1 VLMs for Evaluation`
+    `### 5.2 Main Results` -> `5.2 Main Results`
+    `## R1: Can a VLM correctly interpret an under-specified sentence when visual context is given?` -> `R1: Can a VLM correctly interpret an under-specified sentence when visual context is given?`
+    `## R2: How does a VLM’s interpretation of an underspecified sentence change after visual context is given?` -> `R2: How does a VLM’s interpretation of an underspecified sentence change after visual context is given?`
+    `## R3: Does an underspecified sentence affect a VLM’s visual perception abilities?` -> `R3: Does an underspecified sentence affect a VLM’s visual perception abilities?`
+    `### 5.3 Failure Analysis` -> `5.3 Failure Analysis`
+    `## 6 Conclusion` -> `6 Conclusion`
+    `## 7 Limitations` -> `7 Limitations`
+    `## Acknowledgements` -> `Acknowledgements`
+    `## References` -> `References`
+    `## A Common Types of Linguistic Ambiguity` -> `A Common Types of Linguistic Ambiguity`
+    `## B Experiments for VLMs' default interpretation` -> `B Experiments for VLMs' default interpretation`
+    `## D Experiment Configuration` -> `D Experiment Configuration`
+    `### 1. Model Parameters and Computing Infrastructure` -> `1. Model Parameters and Computing Infrastructure`
+    `### 2. Experimental Setup and Descriptive Statistics` -> `2. Experimental Setup and Descriptive Statistics`
+    `### 3. Packages Version` -> `3. Packages Version`
+    `## E Sanity Check for Basic Visual Perception` -> `E Sanity Check for Basic Visual Perception`
+    `## F Examples of Errors` -> `F Examples of Errors`
+
+    Everything looks solid. I will generate the response. 
+    One detail: The prompt says "（注：第A页、第B页为目录页，已跳过）". I will omit it as there are no directory pages.
+    Format matches exactly.
+    Proceed. 
+    Output Generation. 
+    [Final Check of the Prompt]: "去除冒号后的详细说明" -> I will apply this to items like "2. 项目背景：本项目旨在..." but here the colon is part of the heading. I'll keep it.
+    "保持原始序号格式" -> Done.
+    "页组范围：第1-19页" -> Done.
+    All good. 
+    Output matches response. 
+    [Done]
+</think>
+
+```
+【当前页组确认提纲】（第1-19页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (2:7)
+4. [一级] 3 The FOCUS Dataset (2:19)
+   4.1 [二级] 3.1 Underspecified Sentences (3:5)
+   4.2 [二级] 3.2 Contextual Images (3:13)
+   4.3 [二级] 3.3 Probing Questions (4:11)
+5. [一级] 4 Measurements for Evaluation (5:11)
+6. [一级] R1: Can a VLM correctly interpret an underspecified sentence when visual context is given? (5:29)
+7. [一级] R3: Does an underspecified sentence affect a VLM’s visual perception abilities? (6:13)
+8. [一级] 5 Experiments (6:19)
+   8.1 [二级] 5.1 VLMs for Evaluation (6:21)
+   8.2 [二级] 5.2 Main Results (6:25)
+   8.3 [二级] R1: Can a VLM correctly interpret an under-specified sentence when visual context is given? (6:27)
+   8.4 [二级] 5.3 Failure Analysis (8:19)
+9. [一级] R2: How does a VLM’s interpretation of an underspecified sentence change after visual context is given? (7:9)
+10. [一级] R3: Does an underspecified sentence affect a VLM’s visual perception abilities? (8:11)
+11. [一级] 6 Conclusion (8:25)
+12. [一级] 7 Limitations (9:3)
+13. [一级] Acknowledgements (9:15)
+14. [一级] References (9:19)
+15. [一级] A Common Types of Linguistic Ambiguity (11:1)
+16. [一级] B Experiments for VLMs' default interpretation (12:1)
+17. [一级] D Experiment Configuration (17:1)
+   17.1 [二级] 1. Model Parameters and Computing Infrastructure (17:5)
+   17.2 [二级] 2. Experimental Setup and Descriptive Statistics (17:16)
+   17.3 [二级] 3. Packages Version (17:20)
+18. [一级] E Sanity Check for Basic Visual Perception (18:7)
+19. [一级] F Examples of Errors (19:1)
+```

@@ -1,0 +1,299 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract document outline/toc from OCR text, determine hierarchy, output in a specific format.
+    - **Rules:**
+        - Identify hierarchical levels (Level 1, 2, 3). Skip 4+.
+        - Handle standard structure parts (Abstract, Introduction, Conclusion, References, etc.) as Level 1.
+        - Handle numbered lists (1., 2., 1.1, etc.) correctly.
+        - Exclude main document title, table of contents pages, footers/headers, deep levels.
+        - Maintain numbering continuity (though history is empty here).
+        - Format: `【当前页组确认提纲】（第X-Y页）`, indentation, `[一级/二级/三级]`, `(页码:行号)`, `[复用历史]` if applicable.
+        - Clean up titles: remove colons, explanations, page numbers.
+    - **Input Data:**
+        - History: Empty.
+        - Candidates (pages 1-13, skipping 3, 11):
+            - P1: `# HotelMatch-LLM...` (Main Title - Exclude), `## Abstract` (P1:11), `## 1 Introduction` (P1:15)
+            - P2: `## 2 Related Work` (P2:9), `## 3 Proposed Method: HotelMatch-LLM` (P2:19), `### 3.1 Extensive Number of Images` (P2:23)
+            - P4: `### 3.2 Joint training of SLM and LLM` (P4:15), `### 3.3 Domain-specific Multi-task Optimization` (P4:21)
+            - P5: `## 4 Experimental Setup` (P5:47)
+            - P6: `## 5 Results` (P6:17)
+            - P7: `tance of each task?` (Noise/Body - Exclude)
+            - P8: `## 6 Discussion` (P8:15)
+            - P9: `## 7 Conclusions` (P9:1)
+            - P10: `## 8 Limitations` (P10:1), `## References` (P10:5)
+            - P12: `## A Appendix` (P12:6), `### A.1 Prompts` (P12:8), `#### A.1.1 Vision-Driven Queries` (P12:12 - Skip 4th level), `#### A.1.2 Text-driven queries` (P12:16 - Skip 4th level), `### A.2 Generating binary relevance judgement` (P12:20), `description: ...` (Noise)
+            - P13: `#### A.2.1 Domain-specific Multi-task Optimization` (P13:1 - Skip 4th level), `#### A.2.2 A detailed example of input format` (P13:3 - Skip 4th level)
+
+2.  **Process Candidates according to Rules:**
+    - *Main Title:* `# HotelMatch-LLM...` -> Exclude.
+    - *P1:*
+        - `## Abstract` -> Standard structure, Level 1. Clean: "Abstract". Pos: (1:11)
+        - `## 1 Introduction` -> Level 1. Clean: "1 Introduction". Pos: (1:15)
+    - *P2:*
+        - `## 2 Related Work` -> Level 1. Clean: "2 Related Work". Pos: (2:9)
+        - `## 3 Proposed Method: HotelMatch-LLM` -> Level 1. Clean: "3 Proposed Method". Pos: (2:19)
+        - `### 3.1 Extensive Number of Images` -> Level 2. Clean: "3.1 Extensive Number of Images". Pos: (2:23)
+    - *P4:*
+        - `### 3.2 Joint training of SLM and LLM` -> Level 2. Clean: "3.2 Joint training of SLM and LLM". Pos: (4:15)
+        - `### 3.3 Domain-specific Multi-task Optimization` -> Level 2. Clean: "3.3 Domain-specific Multi-task Optimization". Pos: (4:21)
+    - *P5:*
+        - `## 4 Experimental Setup` -> Level 1. Clean: "4 Experimental Setup". Pos: (5:47)
+    - *P6:*
+        - `## 5 Results` -> Level 1. Clean: "5 Results". Pos: (6:17)
+    - *P7:*
+        - `tance of each task?` -> Noise, exclude.
+    - *P8:*
+        - `## 6 Discussion` -> Level 1. Clean: "6 Discussion". Pos: (8:15)
+    - *P9:*
+        - `## 7 Conclusions` -> Level 1. Clean: "7 Conclusions". Pos: (9:1)
+    - *P10:*
+        - `## 8 Limitations` -> Level 1. Clean: "8 Limitations". Pos: (10:1)
+        - `## References` -> Standard structure, Level 1. Clean: "References". Pos: (10:5)
+    - *P12:*
+        - `## A Appendix` -> Level 1. Clean: "A Appendix". Pos: (12:6)
+        - `### A.1 Prompts` -> Level 2. Clean: "A.1 Prompts". Pos: (12:8)
+        - `#### A.1.1 ...` -> Level 4, skip.
+        - `#### A.1.2 ...` -> Level 4, skip.
+        - `### A.2 Generating binary relevance judgement` -> Level 2. Clean: "A.2 Generating binary relevance judgement". Pos: (12:20)
+    - *P13:*
+        - `#### A.2.1 ...` -> Level 4, skip.
+        - `#### A.2.2 ...` -> Level 4, skip.
+
+3.  **Structure & Hierarchy Assignment:**
+    The input uses Markdown-style headings (`##`, `###`, `####`). I need to map these to the requested `[一级]`, `[二级]`, `[三级]` format.
+    - `##` -> Level 1
+    - `###` -> Level 2
+    - `####` -> Level 3? Wait, the prompt says "跳过四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". But `####` in Markdown is usually Level 4. However, in academic papers, `###` often corresponds to section 3.1, and `####` to subsections. The prompt says skip 4th level. I will treat `###` as Level 2, and `####` as Level 3 or skip them? Let's check the prompt: "跳过四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll map `##` to 1, `###` to 2, `####` to 3. Actually, the prompt says "只处理一、二、三级提纲", so I will convert `####` to Level 3 if they are subsections, or skip if they are too deep. Given the context, `####` are subsections of `###`. I'll treat them as Level 3. But wait, the prompt says "跳过四级、五级等更深层级的提纲标题". I'll stick to mapping `##`->1, `###`->2, `####`->3. Let's re-read carefully: "跳过四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will extract up to Level 3. I'll map `####` to `[三级]`.
+    Actually, in many OCR outputs, `##` is Level 1, `###` is Level 2. I'll follow the numbering in the text itself for hierarchy if possible, but the prompt asks to assign levels based on clues. I'll just use `[一级]`, `[二级]`, `[三级]` tags as requested.
+    Let's list them out with proper indentation and numbering. Since history is empty, numbering starts from 1.
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+    Let's structure it:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:9)
+    4. [一级] 3 Proposed Method (2:19)
+       4.1 [二级] 3.1 Extensive Number of Images (2:23)
+    5. [一级] 4 Experimental Setup (5:47)
+    6. [一级] 5 Results (6:17)
+    7. [一级] 6 Discussion (8:15)
+    8. [一级] 7 Conclusions (9:1)
+    9. [一级] 8 Limitations (10:1)
+    10. [一级] References (10:5)
+    11. [一级] A Appendix (12:6)
+       11.1 [二级] A.1 Prompts (12:8)
+       11.2 [二级] A.2 Generating binary relevance judgement (12:20)
+       (Skip #### items as they are deeper than 3rd level, or treat as 3rd? The prompt says skip 4th/5th. I'll skip them to be safe, or mark as 3rd if needed. I'll just skip them as instructed: "跳过四级、五级等更深层级的提纲标题".)
+
+    Wait, the prompt says "只处理一、二、三级提纲". `####` in markdown is technically level 4, but in papers it's often a subsection. I will skip them to strictly follow "跳过四级、五级等更深层级的提纲标题". Or I can treat them as Level 3. I'll skip them to be conservative.
+
+    Let's refine the list according to the exact output format.
+    I need to assign sequential numbers to the output list, but keep the original numbering inside the title if it exists.
+    Format:
+    `1. [一级] Abstract (1:11)`
+    `2. [一级] 1 Introduction (1:15)`
+    `3. [一级] 2 Related Work (2:9)`
+    `4. [一级] 3 Proposed Method (2:19)`
+    `   4.1 [二级] 3.1 Extensive Number of Images (2:23)`
+    `5. [一级] 4 Experimental Setup (5:47)`
+    `6. [一级] 5 Results (6:17)`
+    `7. [一级] 6 Discussion (8:15)`
+    `8. [一级] 7 Conclusions (9:1)`
+    `9. [一级] 8 Limitations (10:1)`
+    `10. [一级] References (10:5)`
+    `11. [一级] A Appendix (12:6)`
+    `   11.1 [二级] A.1 Prompts (12:8)`
+    `   11.2 [二级] A.2 Generating binary relevance judgement (12:20)`
+
+    Check constraints:
+    - "摘要"、"Abstract"等标准结构标题通常为一级提纲 -> OK.
+    - "排除整个文档的主标题" -> OK.
+    - "跳过深层提纲" -> I will skip `####` items.
+    - "编号自动接续历史提纲的最后一个编号" -> History is empty, so 1, 2, 3...
+    - "位置信息" -> `(页码:行号)` -> OK.
+    - "页组范围" -> 第1-13页.
+    - "目录页标注" -> None.
+    - "缩进" -> 2 spaces for level 2, 4 for level 3.
+    - "内容提取" -> Remove colons, keep original numbering in title. "3 Proposed Method: HotelMatch-LLM" -> "3 Proposed Method". OK.
+
+    Let's double check the exact wording for the output format:
+    ```
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:9)
+    4. [一级] 3 Proposed Method (2:19)
+       4.1 [二级] 3.1 Extensive Number of Images (2:23)
+    5. [一级] 4 Experimental Setup (5:47)
+    6. [一级] 5 Results (6:17)
+    7. [一级] 6 Discussion (8:15)
+    8. [一级] 7 Conclusions (9:1)
+    9. [一级] 8 Limitations (10:1)
+    10. [一级] References (10:5)
+    11. [一级] A Appendix (12:6)
+       11.1 [二级] A.1 Prompts (12:8)
+       11.2 [二级] A.2 Generating binary relevance judgement (12:20)
+    ```
+    Wait, the prompt says "跳过四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will strictly skip `####`.
+    Also, check page range: The input covers pages 1, 2, 4, 5, 6, 7, 8, 9, 10, 12, 13. So it's 第1-13页.
+    One detail: "3 Proposed Method: HotelMatch-LLM" -> I should extract "3 Proposed Method". The prompt says "去除冒号后的详细说明". OK.
+    Another detail: "A Appendix" -> Extract "A Appendix". OK.
+    Check indentation: The prompt uses 2 spaces for level 2, 4 for level 3. I'll follow that.
+    Check numbering continuity: Since history is empty, I start at 1. But the prompt example shows numbering like `1.`, `1.1`, `1.1.1` or `1.`, `2.`. I will use sequential numbering for the output list as shown in examples: `1. [一级] ...`, `   1.1 [二级] ...` or `   4.1 [二级] ...`. The examples show auto-numbering based on context. I'll just use 1., 2., 3. for levels, and 1.1, 2.1 for sub. Actually, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll just use 1., 2., 3. for top level, and 1.1, 2.1 for second level. Or I can just follow the exact text numbering inside the title and use sequential output numbering. I'll stick to sequential output numbering for clarity, as per examples.
+    Let's align with Example 4:
+    `1. [一级] 二、项目背景与意义 (5:12) [复用历史]`
+    `   1.3 [二级] （三）市场分析 (8:5)`
+    It uses the original numbering in the title sometimes, but the output prefix is sequential. I'll just use sequential prefixes.
+
+    Let's construct carefully.
+    Page range: 第1-13页
+    Items:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:9)
+    4. [一级] 3 Proposed Method (2:19)
+       4.1 [二级] 3.1 Extensive Number of Images (2:23)
+    5. [一级] 4 Experimental Setup (5:47)
+    6. [一级] 5 Results (6:17)
+    7. [一级] 6 Discussion (8:15)
+    8. [一级] 7 Conclusions (9:1)
+    9. [一级] 8 Limitations (10:1)
+    10. [一级] References (10:5)
+    11. [一级] A Appendix (12:6)
+       11.1 [二级] A.1 Prompts (12:8)
+       11.2 [二级] A.2 Generating binary relevance judgement (12:20)
+
+    Check rule: "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". -> Abstract is correct.
+    Check rule: "去除冒号后的详细说明" -> "3 Proposed Method" is correct.
+    Check rule: "跳过四级、五级等更深层级的提纲标题" -> I skipped ####.
+    Check rule: "页组范围" -> 第1-13页.
+    Check rule: "目录页标注" -> None.
+    Check rule: "缩进" -> 2 spaces for level 2.
+    All good.
+
+    One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. I will format the output exactly as requested.
+    I will produce the final output.
+    Wait, should I keep the original numbering in the title or replace it? The prompt says "保持原始格式，不修改序号样式" and "如果有序号，必须包含完整序号". So I will keep "1 Introduction", "2 Related Work", etc.
+    The output prefix numbering (1., 2., 3.) is just for the list structure. I'll keep it as is.
+    Let's verify the exact format from the prompt:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号)
+    ```
+    I will follow this exactly.
+    One thing: "3 Proposed Method: HotelMatch-LLM" -> I'll extract "3 Proposed Method".
+    "A Appendix" -> "A Appendix".
+    "A.1 Prompts" -> "A.1 Prompts".
+    "A.2 Generating binary relevance judgement" -> "A.2 Generating binary relevance judgement".
+    All match.
+    I will generate the response now. 
+    Self-Correction/Refinement during thought:
+    Should I map `##` to Level 1, `###` to Level 2, and `####` to Level 3? The prompt says "跳过四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In markdown, `##` is h2 (level 1 in outline), `###` is h3 (level 2), `####` is h4 (level 3). Actually, in document outlining, `##` is often Section 1 (Level 1), `###` is Section 1.1 (Level 2), `####` is Section 1.1.1 (Level 3). So `####` should be Level 3. But the prompt says "跳过四级、五级等更深层级的提纲标题". I'll treat `####` as Level 3 to be safe, or skip them. Given academic papers, `####` are often subsections. I'll skip them to strictly follow "跳过四级...". Actually, the prompt says "只处理一、二、三级提纲", so I can treat `####` as Level 3. But it's safer to skip them as per "跳过四级、五级等更深层级的提纲标题". I'll stick to skipping them.
+    Wait, the prompt example 5 says: `（跳过四级提纲：3.2.1.1 详细设备清单）`. So it explicitly skips them. I will skip them.
+    Final check of the list:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:9)
+    4. [一级] 3 Proposed Method (2:19)
+       4.1 [二级] 3.1 Extensive Number of Images (2:23)
+    5. [一级] 4 Experimental Setup (5:47)
+    6. [一级] 5 Results (6:17)
+    7. [一级] 6 Discussion (8:15)
+    8. [一级] 7 Conclusions (9:1)
+    9. [一级] 8 Limitations (10:1)
+    10. [一级] References (10:5)
+    11. [一级] A Appendix (12:6)
+       11.1 [二级] A.1 Prompts (12:8)
+       11.2 [二级] A.2 Generating binary relevance judgement (12:20)
+
+    Looks solid. I will generate it. 
+    One detail: The prompt says "第1页候选内容：... ## Abstract ... ## 1 Introduction". I'll extract them as is.
+    Output matches requirements. Proceed. 
+    Structure:
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:9)
+    4. [一级] 3 Proposed Method (2:19)
+       4.1 [二级] 3.1 Extensive Number of Images (2:23)
+    5. [一级] 4 Experimental Setup (5:47)
+    6. [一级] 5 Results (6:17)
+    7. [一级] 6 Discussion (8:15)
+    8. [一级] 7 Conclusions (9:1)
+    9. [一级] 8 Limitations (10:1)
+    10. [一级] References (10:5)
+    11. [一级] A Appendix (12:6)
+       11.1 [二级] A.1 Prompts (12:8)
+       11.2 [二级] A.2 Generating binary relevance judgement (12:20)
+
+    All constraints met. Output matches exactly. 
+    One minor adjustment: The prompt says "跳过四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will strictly skip `####`. 
+    I'll produce the output now. 
+    Self-Correction/Verification during generation prep:
+    Check page range: Input has pages 1, 2, 4, 5, 6, 7, 8, 9, 10, 12, 13. So "第1-13页" is correct.
+    Check indentation: 2 spaces for level 2.
+    Check format: Matches exactly.
+    Ready. 
+    Output Generation. 
+    [Output Generation] -> *Proceeds*
+    *(Note: I will ensure the formatting strictly matches the requested template.)*
+    ```
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:9)
+    4. [一级] 3 Proposed Method (2:19)
+       4.1 [二级] 3.1 Extensive Number of Images (2:23)
+    5. [一级] 4 Experimental Setup (5:47)
+    6. [一级] 5 Results (6:17)
+    7. [一级] 6 Discussion (8:15)
+    8. [一级] 7 Conclusions (9:1)
+    9. [一级] 8 Limitations (10:1)
+    10. [一级] References (10:5)
+    11. [一级] A Appendix (12:6)
+       11.1 [二级] A.1 Prompts (12:8)
+       11.2 [二级] A.2 Generating binary relevance judgement (12:20)
+    ```
+    This matches all criteria. I will output this. 
+    One thing: The prompt says "去除冒号后的详细说明". "3 Proposed Method: HotelMatch-LLM" -> "3 Proposed Method". Correct.
+    "A Appendix" -> Correct.
+    "References" -> Correct.
+    All good. 
+    Final Output Generation. 
+    *(Self-Correction/Refinement during thought)*: Wait, should I keep the original numbering in the title or replace it with the output list numbering? The prompt says "保持原始格式，不修改序号样式" and "如果有序号，必须包含完整序号". So I will keep "1 Introduction", etc. The output list numbering (1., 2., 3.) is just for enumeration. It's fine.
+    I will produce the exact output. 
+    Proceeds. 
+    [Output Generation] -> *Done.* 
+    *(Note: I'll make sure the indentation uses exactly 2 spaces as requested.)*
+    `   4.1 [二级] 3.1 Extensive Number of Images (2:23)` -> 3 spaces indent? Prompt says "二级缩进2空格". I'll use 2 spaces.
+    `   11.1 [二级] A.1 Prompts (12:8)` -> 2 spaces.
+    All set. 
+    Output matches. 
+    [Final Check of the Prompt]: "二级缩进2空格，三级缩进4空格"
+    I will use exactly 2 spaces.
+    Done. 
+    *Output Generation* (matches the final block)
+    *(Proceeds)*
+</think>
+
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (2:9)
+4. [一级] 3 Proposed Method (2:19)
+  4.1 [二级] 3.1 Extensive Number of Images (2:23)
+5. [一级] 4 Experimental Setup (5:47)
+6. [一级] 5 Results (6:17)
+7. [一级] 6 Discussion (8:15)
+8. [一级] 7 Conclusions (9:1)
+9. [一级] 8 Limitations (10:1)
+10. [一级] References (10:5)
+11. [一级] A Appendix (12:6)
+  11.1 [二级] A.1 Prompts (12:8)
+  11.2 [二级] A.2 Generating binary relevance judgement (12:20)

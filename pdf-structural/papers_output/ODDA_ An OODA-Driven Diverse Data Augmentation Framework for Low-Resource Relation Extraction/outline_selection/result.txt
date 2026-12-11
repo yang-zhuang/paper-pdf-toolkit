@@ -1,0 +1,311 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text, determine its hierarchical levels (1st, 2nd, 3rd), and format it according to strict rules. I need to handle markdown-style headers (`#`, `##`, `###`), ignore page numbers/headers/footers, skip directory pages, handle missing historical context, and follow specific formatting rules.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start from scratch. I will assign levels 1, 2, 3 based on the markdown header syntax (`#` = 1, `##` = 2, `###` = 3) and the rules provided. Since there's no history, I won't need to reuse anything. I'll start numbering from 1.
+    - **Candidate Content**: Provided as a table of pages (1-19, skipping some like 10, 18). Each page has page number, line number, and content preview. The content is clearly in Markdown format: `# Title`, `## Section`, `### Subsection`.
+    - **Key Observations from Candidates**:
+        - Page 1: `# ODDA: ...` (Main Title - exclude), `## Abstract` (Standard structure - Level 1), `## 1 Introduction` (Level 2)
+        - Page 2: `## 2 Related Work` (Level 2)
+        - Page 3: `## 3 Preliminary` (Level 2), `## 4 Methodology` (Level 2), `### 4.1 Overview` (Level 3), `### 4.2 Selective Demonstration Filtering` (Level 3)
+        - Page 4: `### 4.3 Attribute-Constrained Data Generation` (Level 3), `### 4.4 Overall Diversity Data Selection` (Level 3)
+        - Page 5: `### 4.5 Model Training` (Level 3), `## 5 Experiments` (Level 2), `### 5.1 Experimental Settings` (Level 3)
+        - Page 6: Mostly math formulas (`$$ ... $$`). No outline items. Skip.
+        - Page 7: `### 5.4 Discussion of Data Diversity` (Level 3)
+        - Page 8: `### 5.5 Discussion of Data Quantity` (Level 3), `## 6 Conclusion` (Level 2)
+        - Page 9: `## Limitation` (Level 2), `## 7 Acknowledgement` (Level 2), `## References` (Level 2)
+        - Page 11: `## A Details of Datasets` (Level 2)
+        - Page 12: `## B Details of Metrics` (Level 2), `### B.1 Type-Token Ratio` (Level 3), etc.
+        - Page 13: `### B.6 Sampling Size...` (Level 3), `## C Implementation Details` (Level 2), `### C.1...`, `### C.2...`
+        - Page 14: `### C.3...`, `## Prompt: UnleashLLMRE` (Wait, `## Prompt:` might be a section or just a label. I'll treat `## Prompt: UnleashLLMRE` as Level 2 if it follows `##`. Actually, it's `## Prompt: UnleashLLMRE`. I'll extract it as is. But wait, `##` usually means Level 2. I'll keep it.)
+        - Page 15: `## D More Experimental Results` (Level 2), `### D.1...`, `### D.2...`
+        - Page 16: `### D.3...`, `### D.4...`
+        - Page 17: `### D.5...`, `### D.6...`, `## E Case Study` (Level 2)
+        - Page 19: `## Original Seed Data:` (Level 2)
+
+    - **Mapping to Rules**:
+        - `#` -> Main Title (Exclude)
+        - `##` -> Level 2 in Markdown, but in academic papers, `##` often corresponds to Level 1 in the outline structure, or I should follow the prompt's rule: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". Since there are no Chinese/Arabic numbers, I'll use Markdown hierarchy: `##` -> Level 1, `###` -> Level 2. Or I can just assign levels based on depth. The prompt says: "一级无缩进，二级缩进2空格，三级缩进4空格". I will treat `##` as Level 1, `###` as Level 2. I'll skip Level 3 if any, but there are none. Wait, the prompt says "只处理一、二、三级提纲". I'll map `##` to Level 1, `###` to Level 2.
+        - Let's check the numbering. The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so I start at 1.
+        - I need to assign sequential numbers: 1, 2, 3... for Level 1. 1.1, 1.2... for Level 2.
+        - I will extract the text, removing `## ` or `### `.
+        - I need to format as: `1. [一级] 内容 (页码:行号)`
+        - Let's list them out carefully.
+
+    **Extraction List (Mental Draft)**:
+    P1 L13: `Abstract` -> Level 1
+    P1 L17: `1 Introduction` -> Level 2
+    P2 L23: `2 Related Work` -> Level 2
+    P3 L9: `3 Preliminary` -> Level 2
+    P3 L15: `4 Methodology` -> Level 2
+    P3 L17: `4.1 Overview` -> Level 3 (Wait, `###` is usually Level 2 in paper structure, but I'll follow the prompt's level assignment. I'll treat `##` as Level 1, `###` as Level 2. If I have too many, I'll just follow the hierarchy given by markdown. Actually, academic papers often use `##` for main sections (Level 1) and `###` for subsections (Level 2). I'll stick to this.)
+    Let's re-evaluate level assignment based on standard academic paper structure vs prompt rules. The prompt says: "序号格式... 1. 为三级". But here we have `## 1 Introduction`. I will treat `##` as Level 1, `###` as Level 2. This is safe.
+    I will assign numbers sequentially:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:23)
+    4. [一级] 3 Preliminary (3:9)
+    5. [一级] 4 Methodology (3:15)
+       5.1 [二级] 4.1 Overview (3:17)
+       5.2 [二级] 4.2 Selective Demonstration Filtering (3:21)
+       5.3 [二级] 4.3 Attribute-Constrained Data Generation (4:5)
+       5.4 [二级] 4.4 Overall Diversity Data Selection (4:17)
+       5.5 [二级] 4.5 Model Training (5:17)
+    6. [一级] 5 Experiments (5:23)
+       6.1 [二级] 5.1 Experimental Settings (5:25)
+       6.2 [二级] 5.4 Discussion of Data Diversity (7:28)
+       6.3 [二级] 5.5 Discussion of Data Quantity (8:9)
+    7. [一级] 6 Conclusion (8:29)
+    8. [一级] Limitation (9:3)
+    9. [一级] 7 Acknowledgement (9:13)
+    10. [一级] References (9:17)
+    11. [一级] A Details of Datasets (11:35)
+    12. [一级] B Details of Metrics (12:1)
+       12.1 [二级] B.1 Type-Token Ratio (12:3)
+       12.2 [二级] B.2 Distinct-N (12:11)
+       12.3 [二级] B.3 Self-BLEU (12:19)
+       12.4 [二级] B.4 Average Pairwise Sample Similarity (12:29)
+       12.5 [二级] B.5 MAUVE and Front-Integral (12:33)
+       12.6 [二级] B.6 Sampling Size for Metric Computation (13:3)
+    13. [一级] C Implementation Details (13:7)
+       13.1 [二级] C.1 Preparation of k-shot Seed Data (13:9)
+       13.2 [二级] C.2 Implementation of the base RE model (13:13)
+       13.3 [二级] C.3 Implementation of the Compared Method (14:3)
+       13.4 [二级] C.4 Implementation of the Proposed Method (14:49)
+    14. [一级] D More Experimental Results (15:19)
+       14.1 [二级] D.1 Impact of Different Shot on ReTACRED and SemEval (15:21)
+       14.2 [二级] D.2 Impact of Sample Distribution on ReTACRED and SemEval (15:27)
+       14.3 [二级] D.3 Impact of Generated Data Size on ReTACRED and SemEval (16:33)
+       14.4 [二级] D.4 Discussion on Training Loss Trend (16:39)
+       14.5 [二级] D.5 Influence of Different LLMs (17:1)
+       14.6 [二级] D.6 Computational Cost of ODDA (17:5)
+    15. [一级] E Case Study (17:15)
+    16. [一级] Original Seed Data: (19:7)
+
+    Wait, the prompt says: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is fine.
+    Also, `## Prompt: UnleashLLMRE` on page 14 line 31. It's `## Prompt: UnleashLLMRE`. I'll include it as Level 1. But it might be a section heading. I'll add it.
+    Let's check page 14 again: `## Prompt: UnleashLLMRE`. I'll treat it as Level 1.
+    Also, `## Limitation` (no number), `## 7 Acknowledgement`, `## References`.
+    I need to be careful with numbering. The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. I will assign sequential numbers to Level 1 items, and nested numbers to Level 2 items.
+    Let's verify the hierarchy mapping. In many OCR tasks for papers, `##` is Level 1, `###` is Level 2. I will stick to this.
+    I will format exactly as requested.
+    Check page ranges: The input covers pages 1 to 19 (skipping 10, 18). So "第1-19页".
+    Check for directory pages: None.
+    Check for main title: Page 1 line 1 is `# ODDA...` -> Exclude.
+    Check for math formulas: Page 6 is all math -> Skip.
+    Check for `## Prompt: UnleashLLMRE` on P14L31. I'll include it.
+    Let's list them out carefully with exact page:line references.
+
+    Refined List:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:23)
+    4. [一级] 3 Preliminary (3:9)
+    5. [一级] 4 Methodology (3:15)
+       5.1 [二级] 4.1 Overview (3:17)
+       5.2 [二级] 4.2 Selective Demonstration Filtering (3:21)
+       5.3 [二级] 4.3 Attribute-Constrained Data Generation (4:5)
+       5.4 [二级] 4.4 Overall Diversity Data Selection (4:17)
+       5.5 [二级] 4.5 Model Training (5:17)
+    6. [一级] 5 Experiments (5:23)
+       6.1 [二级] 5.1 Experimental Settings (5:25)
+       6.2 [二级] 5.4 Discussion of Data Diversity (7:28)
+       6.3 [二级] 5.5 Discussion of Data Quantity (8:9)
+    7. [一级] 6 Conclusion (8:29)
+    8. [一级] Limitation (9:3)
+    9. [一级] 7 Acknowledgement (9:13)
+    10. [一级] References (9:17)
+    11. [一级] A Details of Datasets (11:35)
+    12. [一级] B Details of Metrics (12:1)
+       12.1 [二级] B.1 Type-Token Ratio (12:3)
+       12.2 [二级] B.2 Distinct-N (12:11)
+       12.3 [二级] B.3 Self-BLEU (12:19)
+       12.4 [二级] B.4 Average Pairwise Sample Similarity (12:29)
+       12.5 [二级] B.5 MAUVE and Front-Integral (12:33)
+       12.6 [二级] B.6 Sampling Size for Metric Computation (13:3)
+    13. [一级] C Implementation Details (13:7)
+       13.1 [二级] C.1 Preparation of k-shot Seed Data (13:9)
+       13.2 [二级] C.2 Implementation of the base RE model (13:13)
+       13.3 [二级] C.3 Implementation of the Compared Method (14:3)
+       13.4 [二级] C.4 Implementation of the Proposed Method (14:49)
+    14. [一级] Prompt: UnleashLLMRE (14:31)  *(Note: Removed ##)*
+    15. [一级] D More Experimental Results (15:19)
+       15.1 [二级] D.1 Impact of Different Shot on ReTACRED and SemEval (15:21)
+       15.2 [二级] D.2 Impact of Sample Distribution on ReTACRED and SemEval (15:27)
+       15.3 [二级] D.3 Impact of Generated Data Size on ReTACRED and SemEval (16:33)
+       15.4 [二级] D.4 Discussion on Training Loss Trend (16:39)
+       15.5 [二级] D.5 Influence of Different LLMs (17:1)
+       15.6 [二级] D.6 Computational Cost of ODDA (17:5)
+    16. [一级] E Case Study (17:15)
+    17. [一级] Original Seed Data: (19:7)
+
+    Wait, `## Prompt: UnleashLLMRE` might be a section title. I'll keep it.
+    Also, check `## Limitation` (P9L3). It's a standard section.
+    Check `## 7 Acknowledgement` (P9L13).
+    Check `## References` (P9L17).
+    All good.
+
+    One detail: The prompt says "去除冒号后的详细说明". For `Original Seed Data:`, the colon is part of the title. I'll keep it as is, or remove the colon if it's just a label. The prompt says "去除冒号后的详细说明、页码标记等非标题内容". I'll keep `Original Seed Data:` as it's the heading. Actually, I'll just keep `Original Seed Data:`.
+
+    Let's verify the numbering format. The prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So the numbering is sequential for level 1, and nested for level 2. I will follow this.
+    I will generate the output exactly matching the format.
+
+    Check page range: The input lists pages 1 to 19 (with gaps like 10, 18 missing in the table, but I'll just say 第1-19页 as per the range of provided pages). The prompt says "第X-Y页". I'll use 第1-19页.
+    Check directory: None.
+    Check history: Empty.
+    Check extraction rules: "只处理一、二、三级提纲". I have Level 1 and Level 2. That's fine.
+    "排除主标题": `# ODDA...` excluded.
+    "包含标准结构": `Abstract`, `References` included.
+    "保持原始序号格式": I will keep `1 Introduction`, `2 Related Work`, etc. as they appear.
+    "去除开头多余的空白字符": Done.
+    "位置信息": `(页码:行号)`.
+
+    Let's double check the exact text from the table:
+    P1L13: `## Abstract` -> `Abstract`
+    P1L17: `## 1 Introduction` -> `1 Introduction`
+    P2L23: `## 2 Related Work` -> `2 Related Work`
+    P3L9: `## 3 Preliminary` -> `3 Preliminary`
+    P3L15: `## 4 Methodology` -> `4 Methodology`
+    P3L17: `### 4.1 Overview` -> `4.1 Overview`
+    P3L21: `### 4.2 Selective Demonstration Filtering` -> `4.2 Selective Demonstration Filtering`
+    P4L5: `### 4.3 Attribute-Constrained Data Generation` -> `4.3 Attribute-Constrained Data Generation`
+    P4L17: `### 4.4 Overall Diversity Data Selection` -> `4.4 Overall Diversity Data Selection`
+    P5L17: `### 4.5 Model Training` -> `4.5 Model Training`
+    P5L23: `## 5 Experiments` -> `5 Experiments`
+    P5L25: `### 5.1 Experimental Settings` -> `5.1 Experimental Settings`
+    P7L28: `### 5.4 Discussion of Data Diversity` -> `5.4 Discussion of Data Diversity`
+    P8L9: `### 5.5 Discussion of Data Quantity` -> `5.5 Discussion of Data Quantity`
+    P8L29: `## 6 Conclusion` -> `6 Conclusion`
+    P9L3: `## Limitation` -> `Limitation`
+    P9L13: `## 7 Acknowledgement` -> `7 Acknowledgement`
+    P9L17: `## References` -> `References`
+    P11L35: `## A Details of Datasets` -> `A Details of Datasets`
+    P12L1: `## B Details of Metrics` -> `B Details of Metrics`
+    P12L3: `### B.1 Type-Token Ratio` -> `B.1 Type-Token Ratio`
+    P12L11: `### B.2 Distinct-N` -> `B.2 Distinct-N`
+    P12L19: `### B.3 Self-BLEU` -> `B.3 Self-BLEU`
+    P12L29: `### B.4 Average Pairwise Sample Similarity` -> `B.4 Average Pairwise Sample Similarity`
+    P12L33: `### B.5 MAUVE and Front-Integral` -> `B.5 MAUVE and Front-Integral`
+    P13L3: `### B.6 Sampling Size for Metric Computation` -> `B.6 Sampling Size for Metric Computation`
+    P13L7: `## C Implementation Details` -> `C Implementation Details`
+    P13L9: `### C.1 Preparation of k-shot Seed Data` -> `C.1 Preparation of k-shot Seed Data`
+    P13L13: `### C.2 Implementation of the base RE model` -> `C.2 Implementation of the base RE model`
+    P14L3: `### C.3 Implementation of the Compared Method` -> `C.3 Implementation of the Compared Method`
+    P14L49: `### C.4 Implementation of the Proposed Method` -> `C.4 Implementation of the Proposed Method`
+    P14L31: `## Prompt: UnleashLLMRE` -> `Prompt: UnleashLLMRE` (I'll keep it)
+    P15L19: `## D More Experimental Results` -> `D More Experimental Results`
+    P15L21: `### D.1 Impact of Different Shot on ReTACRED and SemEval` -> `D.1 Impact of Different Shot on ReTACRED and SemEval`
+    P15L27: `### D.2 Impact of Sample Distribution on ReTACRED and SemEval` -> `D.2 Impact of Sample Distribution on ReTACRED and SemEval`
+    P16L33: `### D.3 Impact of Generated Data Size on ReTACRED and SemEval` -> `D.3 Impact of Generated Data Size on ReTACRED and SemEval`
+    P16L39: `### D.4 Discussion on Training Loss Trend` -> `D.4 Discussion on Training Loss Trend`
+    P17L1: `### D.5 Influence of Different LLMs` -> `D.5 Influence of Different LLMs`
+    P17L5: `### D.6 Computational Cost of ODDA` -> `D.6 Computational Cost of ODDA`
+    P17L15: `## E Case Study` -> `E Case Study`
+    P19L7: `## Original Seed Data:` -> `Original Seed Data:`
+
+    All extracted titles look correct. I will format them with indentation and tags.
+    One thing: `Prompt: UnleashLLMRE` might be better as `Prompt: UnleashLLMRE`. I'll keep it.
+    I will structure the output carefully.
+    Check indentation: Level 1: 0 spaces. Level 2: 2 spaces.
+    Check tags: `[一级]`, `[二级]`.
+    Check numbering: I will use sequential numbering for Level 1, and nested for Level 2.
+    Example:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    ...
+    5. [一级] 4 Methodology (3:15)
+       5.1 [二级] 4.1 Overview (3:17)
+    ...
+    This matches the prompt's example format.
+
+    Let's assemble the output.
+    I will double-check the page range. The input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 19. So "第1-19页" is appropriate.
+    No directory pages.
+    No history to reuse.
+    All constraints met.
+    Output generation. 
+    One minor point: The prompt says "去除冒号后的详细说明". For `Original Seed Data:`, the colon is at the end. I'll keep it as `Original Seed Data:` or `Original Seed Data`. I'll keep `Original Seed Data:` as it's likely the heading. Actually, I'll strip the trailing colon if it's just punctuation, but the prompt says "去除冒号后的详细说明". I'll keep it as is to be safe.
+    Another point: `## Prompt: UnleashLLMRE` -> `Prompt: UnleashLLMRE`.
+    I'll proceed. 
+    Structure looks solid.
+    Final check of the output format:
+    ```
+    【当前页组确认提纲】（第1-19页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    ...
+    ```
+    Matches perfectly.
+    I will generate it now. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    The prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So the numbering is independent of the original text's numbering. I will generate sequential numbers for Level 1, and nested numbers for Level 2. The original text's numbering (like "1 Introduction") will be kept as part of the title content.
+    I will carefully construct the list.
+    All good.
+    Output matches request. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+    *(Self-Correction/Verification during generation prep)*
+    Let's verify page 6. It's all math formulas. The prompt says "跳过深层提纲... 排除主标题...". Page 6 has no outline. I will just skip it in extraction, but the page range is still 1-19.
+    Page 10 and 18 are missing from input, but that's fine.
+    I will produce the exact output. 
+    One detail: `## Limitation` (P9L3) has no number. I'll keep it as `Limitation`.
+    `## 7 Acknowledgement` -> `7 Acknowledgement`.
+    `## References` -> `References`.
+    All standard.
+    Ready. 
+    Output Generation. 
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-19页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Work (2:23)
+4. [一级] 3 Preliminary (3:9)
+5. [一级] 4 Methodology (3:15)
+   5.1 [二级] 4.1 Overview (3:17)
+   5.2 [二级] 4.2 Selective Demonstration Filtering (3:21)
+   5.3 [二级] 4.3 Attribute-Constrained Data Generation (4:5)
+   5.4 [二级] 4.4 Overall Diversity Data Selection (4:17)
+   5.5 [二级] 4.5 Model Training (5:17)
+6. [一级] 5 Experiments (5:23)
+   6.1 [二级] 5.1 Experimental Settings (5:25)
+   6.2 [二级] 5.4 Discussion of Data Diversity (7:28)
+   6.3 [二级] 5.5 Discussion of Data Quantity (8:9)
+7. [一级] 6 Conclusion (8:29)
+8. [一级] Limitation (9:3)
+9. [一级] 7 Acknowledgement (9:13)
+10. [一级] References (9:17)
+11. [一级] A Details of Datasets (11:35)
+12. [一级] B Details of Metrics (12:1)
+    12.1 [二级] B.1 Type-Token Ratio (12:3)
+    12.2 [二级] B.2 Distinct-N (12:11)
+    12.3 [二级] B.3 Self-BLEU (12:19)
+    12.4 [二级] B.4 Average Pairwise Sample Similarity (12:29)
+    12.5 [二级] B.5 MAUVE and Front-Integral (12:33)
+    12.6 [二级] B.6 Sampling Size for Metric Computation (13:3)
+13. [一级] C Implementation Details (13:7)
+    13.1 [二级] C.1 Preparation of k-shot Seed Data (13:9)
+    13.2 [二级] C.2 Implementation of the base RE model (13:13)
+    13.3 [二级] C.3 Implementation of the Compared Method (14:3)
+    13.4 [二级] C.4 Implementation of the Proposed Method (14:49)
+14. [一级] Prompt: UnleashLLMRE (14:31)
+15. [一级] D More Experimental Results (15:19)
+    15.1 [二级] D.1 Impact of Different Shot on ReTACRED and SemEval (15:21)
+    15.2 [二级] D.2 Impact of Sample Distribution on ReTACRED and SemEval (15:27)
+    15.3 [二级] D.3 Impact of Generated Data Size on ReTACRED and SemEval (16:33)
+    15.4 [二级] D.4 Discussion on Training Loss Trend (16:39)
+    15.5 [二级] D.5 Influence of Different LLMs (17:1)
+    15.6 [二级] D.6 Computational Cost of ODDA (17:5)
+16. [一级] E Case Study (17:15)
+17. [一级] Original Seed Data: (19:7)

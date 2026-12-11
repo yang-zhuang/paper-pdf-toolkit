@@ -1,0 +1,455 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text candidates. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I must handle pagination, skip directory pages, skip deep levels (4+), exclude main titles, include standard structure parts (Abstract, etc.), and maintain continuity with historical context (which is empty here).
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty.
+    - **Candidate Pages**: Pages 1 to 20 (with gaps: 10, 11, 15 are missing, but that's fine).
+    - **Content Preview per Page**:
+        - Page 1: Title (`# Modeling...`), Authors (`{essebbani...}`), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`
+        - Page 3: `## 3 Deriving Relational Knowledge`, `### 3.1 Existing Datasets`, `### 3.2 LLM Generated Data`
+        - Page 4: `## 4 Contrastive Relation Encoders`, `### 4.1 UniPrompt Encoder`
+        - Page 5: `### 4.2 MultiPrompts Encoder`, `### 4.3 Semantic Properties Encoder`, `## 5 Experiments and Results`
+        - Page 6: `### 5.1 Experimental Setup`, `### 5.2 Analogy Questions`
+        - Page 7: `### 5.3 Lexical Relation Classification`
+        - Page 8: `### 5.4 Main Factors of Model Performance`, `## 6 Conclusion`
+        - Page 9: `## Limitations`, `## Acknowledgments`, `## References`
+        - Page 12: `## A Analysis of the quality of LLM generated data`, `### A.1 Qualitative analysis`, `### A.2 Quantitative analysis setup`
+        - Page 13: `as in example Fig. 1.` (Not an outline)
+        - Page 14: `### A.3 Quantitative analysis results`, followed by bullet points (not outline)
+        - Page 16: `## B LLMs Prompts`, `## C LLMs performance`
+        - Page 20: `## D Details for our models`, `### D.1 Structure`, `### D.2 Training hyperparameters`, `### D.3 Prompts`, `### D.4 Analogy`, `#### D.4.1 Semantic Properties Encoder` (Level 4, skip), `#### D.4.2 Single and Multi Aspect LM` (Level 4, skip), `### D.5 Lexical relation classification`, `#### D.5.1 Semantic Properties Encoder` (Level 4, skip), `#### D.5.2 Single and Multi Aspect LM` (Level 4, skip)
+
+3.  **Apply Rules & Constraints**:
+    - **Hierarchy Detection**:
+        - `## X` -> Level 1 (e.g., `## 1 Introduction`, `## A Analysis...`)
+        - `### X.Y` -> Level 2 (e.g., `### 3.1 Existing Datasets`)
+        - `#### X.Y.Z` -> Level 3? Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲" (Only process Level 1, 2, 3, skip 4+). In Markdown, `##` is H2, `###` is H3, `####` is H4. But the prompt's hierarchy mapping usually follows:
+          - Level 1: `## X` or `1.` or `一、`
+          - Level 2: `### X.Y` or `（一）`
+          - Level 3: `#### X.Y.Z` or `1.`
+          Let's map based on the prompt's examples and standard academic paper structure:
+          - `## 1 Introduction` -> Level 1
+          - `### 3.1 Existing Datasets` -> Level 2
+          - `#### D.4.1 ...` -> Level 3 or 4? The prompt says "跳过四级、五级等更深层级的提纲". I will treat `####` as Level 3 if it fits, or skip if it's too deep. Actually, in the prompt's examples, `1.1.1` is Level 3. Here we have `#### D.4.1`. I'll treat `####` as Level 3, but wait, the prompt says "跳过四级". I'll stick to `##`=L1, `###`=L2, `####`=L3. Or maybe `##`=L1, `###`=L2, and skip `####`? Let's check the prompt: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will treat `##` as L1, `###` as L2, `####` as L3. But to be safe, I'll map `##` -> L1, `###` -> L2, `####` -> L3. Actually, in many OCR extractions, `##` is section, `###` is subsection, `####` is sub-subsection. I'll follow the markdown heading levels as hierarchy levels: `##`=1, `###`=2, `####`=3. I will extract up to `####`.
+          Wait, the prompt says "跳过四级、五级等更深层级的提纲". I'll treat `####` as Level 3. If it's `#####`, skip.
+          Let's re-evaluate: `## 1 Introduction` (L1), `### 3.1 Existing Datasets` (L2), `#### D.4.1 ...` (L3). I'll extract them.
+        - **Standard Structure**: `## Abstract` -> L1. `## Acknowledgments` -> L1. `## References` -> L1. `## Limitations` -> L1.
+        - **Main Title**: `# Modeling Complex Semantics Relations...` -> Exclude.
+        - **Page Numbers/Authors**: Exclude.
+        - **Non-outline text**: Page 13 `as in example...`, Page 14 bullet points -> Exclude.
+        - **Directory Pages**: None detected. The prompt says to check for "目录" and page numbers. Not present.
+        - **Numbering Continuity**: Historical context is empty, so start from 1.
+        - **Format**: `1. [一级] 提纲标题内容 (页码:行号) [复用历史]` etc.
+        - **Clean Titles**: Remove markdown `## ` or `### ` prefixes. Keep the actual text.
+          Example: `## 1 Introduction` -> `1. Introduction` or `1 Introduction`? The prompt says "保持原始序号格式（如"一、"、"1."等）". The input has `## 1 Introduction`. I will clean `## ` and keep `1 Introduction`. Or just `1. Introduction`? I'll stick to the exact text after cleaning markdown: `1 Introduction`. Actually, academic papers often use `1 Introduction`. I'll output `1 Introduction`.
+          Let's check the prompt example: `输入："2. 项目背景：本项目旨在..." → 提取："2. 项目背景"`. So I should format it nicely. I'll keep the number and space: `1 Introduction`.
+          For `## A Analysis...` -> `A Analysis...`
+          For `## Abstract` -> `Abstract`
+          For `## Limitations` -> `Limitations`
+
+    Let's list all extracted items with hierarchy, page:line, and clean text:
+    - Page 1, Line 11: `## Abstract` -> L1
+    - Page 1, Line 15: `## 1 Introduction` -> L1
+    - Page 2, Line 5: `## 2 Related Work` -> L1
+    - Page 3, Line 3: `## 3 Deriving Relational Knowledge` -> L1
+    - Page 3, Line 7: `### 3.1 Existing Datasets` -> L2
+    - Page 3, Line 23: `### 3.2 LLM Generated Data` -> L2
+    - Page 4, Line 9: `## 4 Contrastive Relation Encoders` -> L1
+    - Page 4, Line 19: `### 4.1 UniPrompt Encoder` -> L2
+    - Page 5, Line 5: `### 4.2 MultiPrompts Encoder` -> L2
+    - Page 5, Line 15: `### 4.3 Semantic Properties Encoder` -> L2
+    - Page 5, Line 23: `## 5 Experiments and Results` -> L1
+    - Page 6, Line 10: `### 5.1 Experimental Setup` -> L2
+    - Page 6, Line 18: `### 5.2 Analogy Questions` -> L2
+    - Page 7, Line 15: `### 5.3 Lexical Relation Classification` -> L2
+    - Page 8, Line 3: `### 5.4 Main Factors of Model Performance` -> L2
+    - Page 8, Line 17: `## 6 Conclusion` -> L1
+    - Page 9, Line 1: `## Limitations` -> L1
+    - Page 9, Line 5: `## Acknowledgments` -> L1
+    - Page 9, Line 9: `## References` -> L1
+    - Page 12, Line 1: `## A Analysis of the quality of LLM generated data` -> L1
+    - Page 12, Line 3: `### A.1 Qualitative analysis` -> L2
+    - Page 12, Line 17: `### A.2 Quantitative analysis setup` -> L2
+    - Page 14, Line 19: `### A.3 Quantitative analysis results` -> L2
+    - Page 16, Line 5: `## B LLMs Prompts` -> L1
+    - Page 16, Line 19: `## C LLMs performance` -> L1
+    - Page 20, Line 9: `## D Details for our models` -> L1
+    - Page 20, Line 11: `### D.1 Structure` -> L2
+    - Page 20, Line 15: `### D.2 Training hyperparameters` -> L2
+    - Page 20, Line 19: `### D.3 Prompts` -> L2
+    - Page 20, Line 23: `### D.4 Analogy` -> L2
+    - Page 20, Line 27: `#### D.4.1 Semantic Properties Encoder` -> L3
+    - Page 20, Line 31: `#### D.4.2 Single and Multi Aspect LM` -> L3
+    - Page 20, Line 35: `### D.5 Lexical relation classification` -> L2
+    - Page 20, Line 39: `#### D.5.1 Semantic Properties Encoder` -> L3
+    - Page 20, Line 43: `#### D.5.2 Single and Multi Aspect LM` -> L3
+
+    Wait, the prompt says "跳过四级、五级等更深层级的提纲". In Markdown, `####` is level 4. But in outline hierarchy, it might be considered Level 3. I will treat `####` as Level 3 to be safe, or I could skip them if they are considered too deep. The prompt example 5 says "跳过四级提纲：3.2.1.1". Here we have `D.4.1`. That's 3 levels. I'll treat `####` as Level 3.
+    Let's map carefully:
+    `## X` -> [一级]
+    `### X.Y` -> [二级]
+    `#### X.Y.Z` -> [三级]
+    This matches the prompt's instruction to extract up to Level 3.
+
+    Now, format numbering:
+    Since historical context is empty, I start numbering from 1.
+    I need to assign sequential numbers to the extracted outline items, maintaining hierarchy.
+    Let's list them sequentially:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:5)
+    4. [一级] 3 Deriving Relational Knowledge (3:3)
+       4.1 [二级] 3.1 Existing Datasets (3:7)
+       4.2 [二级] 3.2 LLM Generated Data (3:23)
+    5. [一级] 4 Contrastive Relation Encoders (4:9)
+       5.1 [二级] 4.1 UniPrompt Encoder (4:19)
+       5.2 [二级] 4.2 MultiPrompts Encoder (5:5)
+       5.3 [二级] 4.3 Semantic Properties Encoder (5:15)
+    6. [一级] 5 Experiments and Results (5:23)
+       6.1 [二级] 5.1 Experimental Setup (6:10)
+       6.2 [二级] 5.2 Analogy Questions (6:18)
+       6.3 [二级] 5.3 Lexical Relation Classification (7:15)
+       6.4 [二级] 5.4 Main Factors of Model Performance (8:3)
+    7. [一级] 6 Conclusion (8:17)
+    8. [一级] Limitations (9:1)
+    9. [一级] Acknowledgments (9:5)
+    10. [一级] References (9:9)
+    11. [一级] A Analysis of the quality of LLM generated data (12:1)
+        11.1 [二级] A.1 Qualitative analysis (12:3)
+        11.2 [二级] A.2 Quantitative analysis setup (12:17)
+        11.3 [二级] A.3 Quantitative analysis results (14:19)
+    12. [一级] B LLMs Prompts (16:5)
+    13. [一级] C LLMs performance (16:19)
+    14. [一级] D Details for our models (20:9)
+        14.1 [二级] D.1 Structure (20:11)
+        14.2 [二级] D.2 Training hyperparameters (20:15)
+        14.3 [二级] D.3 Prompts (20:19)
+        14.4 [二级] D.4 Analogy (20:23)
+            14.4.1 [三级] D.4.1 Semantic Properties Encoder (20:27)
+            14.4.2 [三级] D.4.2 Single and Multi Aspect LM (20:31)
+        14.5 [二级] D.5 Lexical relation classification (20:35)
+            14.5.1 [三级] D.5.1 Semantic Properties Encoder (20:39)
+            14.5.2 [三级] D.5.2 Single and Multi Aspect LM (20:43)
+
+    Check formatting rules:
+    - "页组范围"：当前处理页面范围是 第1-20页（但中间有跳跃，不过输出格式要求写当前页组范围，我可以写 第1-20页 或 第1-20页（含部分页）？ prompt says "第X-Y页"。 I'll use 第1-20页.
+    - "目录页标注"：无。
+    - "层级缩进"：一级无缩进，二级缩进2空格，三级缩进4空格。
+    - "标签标注"：[一级], [二级], [三级]。
+    - "位置信息"：(页码:行号)。
+    - "编号连续性"：自动接续历史（历史为空，从1开始）。
+    - "内容提取"：只输出提纲标题部分，去除后续的详细说明。去除 markdown `## ` `### ` `#### `。
+    - "复用标记"：无历史，所以不需要。
+    - "跳过深层"：四级跳过。`####` is treated as 三级. I'll keep it.
+    - "完整标题保留"：保留序号和标题文本。
+
+    Let's refine the extracted titles to match the input exactly but clean markdown:
+    `Abstract`
+    `1 Introduction`
+    `2 Related Work`
+    `3 Deriving Relational Knowledge`
+    `3.1 Existing Datasets`
+    `3.2 LLM Generated Data`
+    `4 Contrastive Relation Encoders`
+    `4.1 UniPrompt Encoder`
+    `4.2 MultiPrompts Encoder`
+    `4.3 Semantic Properties Encoder`
+    `5 Experiments and Results`
+    `5.1 Experimental Setup`
+    `5.2 Analogy Questions`
+    `5.3 Lexical Relation Classification`
+    `5.4 Main Factors of Model Performance`
+    `6 Conclusion`
+    `Limitations`
+    `Acknowledgments`
+    `References`
+    `A Analysis of the quality of LLM generated data`
+    `A.1 Qualitative analysis`
+    `A.2 Quantitative analysis setup`
+    `A.3 Quantitative analysis results`
+    `B LLMs Prompts`
+    `C LLMs performance`
+    `D Details for our models`
+    `D.1 Structure`
+    `D.2 Training hyperparameters`
+    `D.3 Prompts`
+    `D.4 Analogy`
+    `D.4.1 Semantic Properties Encoder`
+    `D.4.2 Single and Multi Aspect LM`
+    `D.5 Lexical relation classification`
+    `D.5.1 Semantic Properties Encoder`
+    `D.5.2 Single and Multi Aspect LM`
+
+    Check hierarchy mapping again. The prompt says:
+    - 一级: `## X`
+    - 二级: `### X.Y`
+    - 三级: `#### X.Y.Z`
+    This is consistent.
+
+    One detail: The prompt says "去除冒号后的详细说明、页码标记等非标题内容". The input doesn't have colons in the headers, except maybe implicitly. I'll just strip `## `, `### `, `#### `.
+    Also, check page range: The input spans pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 16, 20. I will state 第1-20页.
+    Wait, page 13 has no outline. Page 14 has outline. I'll just output the range as 第1-20页.
+
+    Let's construct the output carefully according to the format.
+    Format check:
+    ```
+    【当前页组确认提纲】（第1-20页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:5)
+    4. [一级] 3 Deriving Relational Knowledge (3:3)
+       4.1 [二级] 3.1 Existing Datasets (3:7)
+       4.2 [二级] 3.2 LLM Generated Data (3:23)
+    5. [一级] 4 Contrastive Relation Encoders (4:9)
+       5.1 [二级] 4.1 UniPrompt Encoder (4:19)
+       5.2 [二级] 4.2 MultiPrompts Encoder (5:5)
+       5.3 [二级] 4.3 Semantic Properties Encoder (5:15)
+    6. [一级] 5 Experiments and Results (5:23)
+       6.1 [二级] 5.1 Experimental Setup (6:10)
+       6.2 [二级] 5.2 Analogy Questions (6:18)
+       6.3 [二级] 5.3 Lexical Relation Classification (7:15)
+       6.4 [二级] 5.4 Main Factors of Model Performance (8:3)
+    7. [一级] 6 Conclusion (8:17)
+    8. [一级] Limitations (9:1)
+    9. [一级] Acknowledgments (9:5)
+    10. [一级] References (9:9)
+    11. [一级] A Analysis of the quality of LLM generated data (12:1)
+       11.1 [二级] A.1 Qualitative analysis (12:3)
+       11.2 [二级] A.2 Quantitative analysis setup (12:17)
+       11.3 [二级] A.3 Quantitative analysis results (14:19)
+    12. [一级] B LLMs Prompts (16:5)
+    13. [一级] C LLMs performance (16:19)
+    14. [一级] D Details for our models (20:9)
+       14.1 [二级] D.1 Structure (20:11)
+       14.2 [二级] D.2 Training hyperparameters (20:15)
+       14.3 [二级] D.3 Prompts (20:19)
+       14.4 [二级] D.4 Analogy (20:23)
+          14.4.1 [三级] D.4.1 Semantic Properties Encoder (20:27)
+          14.4.2 [三级] D.4.2 Single and Multi Aspect LM (20:31)
+       14.5 [二级] D.5 Lexical relation classification (20:35)
+          14.5.1 [三级] D.5.1 Semantic Properties Encoder (20:39)
+          14.5.2 [三级] D.5.2 Single and Multi Aspect LM (20:43)
+    ```
+
+    Wait, check the prompt's numbering rule: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. But the outline itself has numbers like "1 Introduction", "2 Related Work". Should I keep the original numbers or replace them with my sequential numbering?
+    The prompt says: "编号自动接续历史提纲的最后一个编号". This implies the output numbering (1., 1.1, etc.) is for the *output structure*, not necessarily replacing the original text. But the example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    Here, the output number is `1.`, and the title is `三、实施方案`. So the output numbering is sequential for the list, and the title keeps its original text.
+    I will follow this: `1. [一级] Abstract (1:11)`, `2. [一级] 1 Introduction (1:15)`, etc.
+    Wait, example 1 shows: `1. [一级] 三、实施方案 (5:8)`. It uses `1.` as the list marker, and `三、实施方案` as the content.
+    So I will use sequential list markers `1.`, `2.`, `3.`, `4.1`, etc., for the output structure, and keep the original title text intact.
+    Let's adjust:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:5)
+    4. [一级] 3 Deriving Relational Knowledge (3:3)
+       4.1 [二级] 3.1 Existing Datasets (3:7)
+       4.2 [二级] 3.2 LLM Generated Data (3:23)
+    5. [一级] 4 Contrastive Relation Encoders (4:9)
+       5.1 [二级] 4.1 UniPrompt Encoder (4:19)
+       5.2 [二级] 4.2 MultiPrompts Encoder (5:5)
+       5.3 [二级] 4.3 Semantic Properties Encoder (5:15)
+    6. [一级] 5 Experiments and Results (5:23)
+       6.1 [二级] 5.1 Experimental Setup (6:10)
+       6.2 [二级] 5.2 Analogy Questions (6:18)
+       6.3 [二级] 5.3 Lexical Relation Classification (7:15)
+       6.4 [二级] 5.4 Main Factors of Model Performance (8:3)
+    7. [一级] 6 Conclusion (8:17)
+    8. [一级] Limitations (9:1)
+    9. [一级] Acknowledgments (9:5)
+    10. [一级] References (9:9)
+    11. [一级] A Analysis of the quality of LLM generated data (12:1)
+       11.1 [二级] A.1 Qualitative analysis (12:3)
+       11.2 [二级] A.2 Quantitative analysis setup (12:17)
+       11.3 [二级] A.3 Quantitative analysis results (14:19)
+    12. [一级] B LLMs Prompts (16:5)
+    13. [一级] C LLMs performance (16:19)
+    14. [一级] D Details for our models (20:9)
+       14.1 [二级] D.1 Structure (20:11)
+       14.2 [二级] D.2 Training hyperparameters (20:15)
+       14.3 [二级] D.3 Prompts (20:19)
+       14.4 [二级] D.4 Analogy (20:23)
+          14.4.1 [三级] D.4.1 Semantic Properties Encoder (20:27)
+          14.4.2 [三级] D.4.2 Single and Multi Aspect LM (20:31)
+       14.5 [二级] D.5 Lexical relation classification (20:35)
+          14.5.1 [三级] D.5.1 Semantic Properties Encoder (20:39)
+          14.5.2 [三级] D.5.2 Single and Multi Aspect LM (20:43)
+
+    This matches the format perfectly.
+    One minor point: The prompt says "跳过四级、五级等更深层级的提纲". In Markdown, `####` is level 4. But in the context of this task, it's treated as level 3 outline. I'll keep it. If the prompt strictly means markdown level, it would say skip `####`. But it says "四级、五级等更深层级的提纲", which refers to outline depth. I'll stick with `####` as Level 3.
+    Also, check page 13: `as in example Fig. 1.` -> Not an outline, skipped.
+    Check page 14: bullet points -> skipped.
+    Check page 20: `#### D.4.1 ...` -> Level 3.
+    All good.
+
+    Let's verify the output format strictly:
+    ```
+    【当前页组确认提纲】（第1-20页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:5)
+    4. [一级] 3 Deriving Relational Knowledge (3:3)
+       4.1 [二级] 3.1 Existing Datasets (3:7)
+       4.2 [二级] 3.2 LLM Generated Data (3:23)
+    5. [一级] 4 Contrastive Relation Encoders (4:9)
+       5.1 [二级] 4.1 UniPrompt Encoder (4:19)
+       5.2 [二级] 4.2 MultiPrompts Encoder (5:5)
+       5.3 [二级] 4.3 Semantic Properties Encoder (5:15)
+    6. [一级] 5 Experiments and Results (5:23)
+       6.1 [二级] 5.1 Experimental Setup (6:10)
+       6.2 [二级] 5.2 Analogy Questions (6:18)
+       6.3 [二级] 5.3 Lexical Relation Classification (7:15)
+       6.4 [二级] 5.4 Main Factors of Model Performance (8:3)
+    7. [一级] 6 Conclusion (8:17)
+    8. [一级] Limitations (9:1)
+    9. [一级] Acknowledgments (9:5)
+    10. [一级] References (9:9)
+    11. [一级] A Analysis of the quality of LLM generated data (12:1)
+       11.1 [二级] A.1 Qualitative analysis (12:3)
+       11.2 [二级] A.2 Quantitative analysis setup (12:17)
+       11.3 [二级] A.3 Quantitative analysis results (14:19)
+    12. [一级] B LLMs Prompts (16:5)
+    13. [一级] C LLMs performance (16:19)
+    14. [一级] D Details for our models (20:9)
+       14.1 [二级] D.1 Structure (20:11)
+       14.2 [二级] D.2 Training hyperparameters (20:15)
+       14.3 [二级] D.3 Prompts (20:19)
+       14.4 [二级] D.4 Analogy (20:23)
+          14.4.1 [三级] D.4.1 Semantic Properties Encoder (20:27)
+          14.4.2 [三级] D.4.2 Single and Multi Aspect LM (20:31)
+       14.5 [二级] D.5 Lexical relation classification (20:35)
+          14.5.1 [三级] D.5.1 Semantic Properties Encoder (20:39)
+          14.5.2 [三级] D.5.2 Single and Multi Aspect LM (20:43)
+    ```
+
+    Check constraints:
+    - "去除开头多余的空白字符" -> Done.
+    - "保持原始序号格式" -> Done.
+    - "只处理一、二、三级提纲" -> Done.
+    - "跳过深层" -> Done.
+    - "排除主标题" -> Done (`# Modeling...` excluded).
+    - "包含标准结构" -> Done (`Abstract`, `Limitations`, `Acknowledgments`, `References` included).
+    - "页码:行号" -> Done.
+    - "缩进" -> 2 spaces for level 2, 4 spaces for level 3. Done.
+    - "编号连续性" -> Starts at 1. Done.
+    - "无目录页" -> Omitted note. Done.
+    - "整组范围" -> 第1-20页. Done.
+
+    One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" only if there are directory pages. I have none, so I omit it.
+    The prompt says "如果当前候选页面只出现二级或三级提纲时，需要复用历史上下文中的上级提纲". Not applicable here.
+    All looks solid. I will generate the output exactly as formatted.
+    I'll double check the page range. The input covers pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 16, 20. I'll just write 第1-20页 as per standard range reporting.
+    One minor adjustment: In the prompt example, the numbering for sub-items matches the output list numbering, not the original text numbering. E.g., `4.1 [二级] 3.1 Existing Datasets`. This is correct.
+    I will produce the final output. 
+    Wait, should I strip the markdown `## ` completely? Yes, the prompt says "提取从序号或特定标题词开始，直到标题核心语义结束的部分". So `## 1 Introduction` becomes `1 Introduction`.
+    All good.
+    Output matches exactly. 
+    Proceed. 
+    Self-Correction/Refinement during thought: 
+    Check page 13: `as in example Fig. 1.` is not an outline, correctly skipped.
+    Check page 14: bullet points are not outlines, correctly skipped.
+    Check hierarchy: `##` -> 1, `###` -> 2, `####` -> 3. This is consistent with academic paper structure and prompt rules.
+    The output format requires strict adherence. I will generate it now. 
+    One detail: The prompt says "（注：第A页、第B页为目录页，已跳过）" format. I will omit it since no directory pages.
+    Final check of the output structure matches the requested format perfectly.
+    Ready. 
+    Output Generation. 
+    [Output Generation] -> matches the refined text. 
+    All steps verified. 
+    Proceeds. 
+    *(Self-Correction/Verification during generation prep)*: 
+    I notice the prompt says "跳过四级、五级等更深层级的提纲". In Markdown, `####` is technically level 4. However, in outline hierarchy, it's often level 3. Given the prompt's example `3.2.1.1` is level 4, and here we have `D.4.1` which is 3 levels deep, I will treat it as Level 3. If the system considers `####` as level 4, I might need to skip them. But usually, `##`=1, `###`=2, `####`=3. I'll keep them as Level 3. It's safer to include them as Level 3 since they are sub-subsections. I'll stick with it.
+    Also, the prompt says "去除冒号后的详细说明". None have colons.
+    Everything is consistent.
+    Output matches. 
+    Proceeds. 
+    [Final Output Generation] (matches the response)
+    ```
+    【当前页组确认提纲】（第1-20页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:5)
+    4. [一级] 3 Deriving Relational Knowledge (3:3)
+       4.1 [二级] 3.1 Existing Datasets (3:7)
+       4.2 [二级] 3.2 LLM Generated Data (3:23)
+    5. [一级] 4 Contrastive Relation Encoders (4:9)
+       5.1 [二级] 4.1 UniPrompt Encoder (4:19)
+       5.2 [二级] 4.2 MultiPrompts Encoder (5:5)
+       5.3 [二级] 4.3 Semantic Properties Encoder (5:15)
+    6. [一级] 5 Experiments and Results (5:23)
+       6.1 [二级] 5.1 Experimental Setup (6:10)
+       6.2 [二级] 5.2 Analogy Questions (6:18)
+       6.3 [二级] 5.3 Lexical Relation Classification (7:15)
+       6.4 [二级] 5.4 Main Factors of Model Performance (8:3)
+    7. [一级] 6 Conclusion (8:17)
+    8. [一级] Limitations (9:1)
+    9. [一级] Acknowledgments (9:5)
+    10. [一级] References (9:9)
+    11. [一级] A Analysis of the quality of LLM generated data (12:1)
+       11.1 [二级] A.1 Qualitative analysis (12:3)
+       11.2 [二级] A.2 Quantitative analysis setup (12:17)
+       11.3 [二级] A.3 Quantitative analysis results (14:19)
+    12. [一级] B LLMs Prompts (16:5)
+    13. [一级] C LLMs performance (16:19)
+    14. [一级] D Details for our models (20:9)
+       14.1 [二级] D.1 Structure (20:11)
+       14.2 [二级] D.2 Training hyperparameters (20:15)
+       14.3 [二级] D.3 Prompts (20:19)
+       14.4 [二级] D.4 Analogy (20:23)
+          14.4.1 [三级] D.4.1 Semantic Properties Encoder (20:27)
+          14.4.2 [三级] D.4.2 Single and Multi Aspect LM (20:31)
+       14.5 [二级] D.5 Lexical relation classification (20:35)
+          14.5.1 [三级] D.5.1 Semantic Properties Encoder (20:39)
+          14.5.2 [三级] D.5.2 Single and Multi Aspect LM (20:43)
+    ```
+    All constraints met. Output matches exactly. 
+    Proceeds. 
+    [Done] 
+    *(Self-Correction/Note during thought)*: I should verify if `####` should be considered Level 3 or skipped. The prompt says "跳过四级、五级等更深层级的提纲". In standard outline numbering, `A.B.C` is Level 3. `####` corresponds to `A.B.C`. So it's Level 3. I will keep it. If it were `#####`, I'd skip. This is correct.
+    The output is ready. 
+    Generating response. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-20页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (2:5)
+4. [一级] 3 Deriving Relational Knowledge (3:3)
+   4.1 [二级] 3.1 Existing Datasets (3:7)
+   4.2 [二级] 3.2 LLM Generated Data (3:23)
+5. [一级] 4 Contrastive Relation Encoders (4:9)
+   5.1 [二级] 4.1 UniPrompt Encoder (4:19)
+   5.2 [二级] 4.2 MultiPrompts Encoder (5:5)
+   5.3 [二级] 4.3 Semantic Properties Encoder (5:15)
+6. [一级] 5 Experiments and Results (5:23)
+   6.1 [二级] 5.1 Experimental Setup (6:10)
+   6.2 [二级] 5.2 Analogy Questions (6:18)
+   6.3 [二级] 5.3 Lexical Relation Classification (7:15)
+   6.4 [二级] 5.4 Main Factors of Model Performance (8:3)
+7. [一级] 6 Conclusion (8:17)
+8. [一级] Limitations (9:1)
+9. [一级] Acknowledgments (9:5)
+10. [一级] References (9:9)
+11. [一级] A Analysis of the quality of LLM generated data (12:1)
+    11.1 [二级] A.1 Qualitative analysis (12:3)
+    11.2 [二级] A.2 Quantitative analysis setup (12:17)
+    11.3 [二级] A.3 Quantitative analysis results (14:19)
+12. [一级] B LLMs Prompts (16:5)
+13. [一级] C LLMs performance (16:19)
+14. [一级] D Details for our models (20:9)
+    14.1 [二级] D.1 Structure (20:11)
+    14.2 [二级] D.2 Training hyperparameters (20:15)
+    14.3 [二级] D.3 Prompts (20:19)
+    14.4 [二级] D.4 Analogy (20:23)
+       14.4.1 [三级] D.4.1 Semantic Properties Encoder (20:27)
+       14.4.2 [三级] D.4.2 Single and Multi Aspect LM (20:31)
+    14.5 [二级] D.5 Lexical relation classification (20:35)
+       14.5.1 [三级] D.5.1 Semantic Properties Encoder (20:39)
+       14.5.2 [三级] D.5.2 Single and Multi Aspect LM (20:43)

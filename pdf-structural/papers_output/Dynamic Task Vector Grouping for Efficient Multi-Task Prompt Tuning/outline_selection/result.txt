@@ -1,0 +1,294 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the true outline/table of contents from OCR-extracted text, determine its hierarchical structure (Level 1, 2, 3), and output it in a specific format. I need to follow strict rules regarding what to extract, what to exclude, how to handle hierarchy, reuse history, skip deep levels, and format the output.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty (`{}`)
+    - **Candidate Content**: Provided as a table with page numbers, line numbers, and content previews. The content is clearly from an academic paper (Markdown format with `#`, `##`, `###`, `####`, etc.).
+    - Let's list the candidate lines and map them to potential outline items:
+        - Page 1, Line 1: `# Dynamic Task Vector Grouping for Efficient Multi-Task Prompt Tuning` -> Document Title (Exclude)
+        - Page 1, Line 17: `## Abstract` -> Abstract (Level 1)
+        - Page 1, Line 21: `## 1 Introduction` -> Level 1
+        - Page 2, Line 21: `## 2 Background` -> Level 1
+        - Page 3, Line 15: `## 3 Method` -> Level 1
+        - Page 3, Line 17: `### 3.1 Overview` -> Level 2
+        - Page 4, Line 15: `### 3.2 Task Prompt Vector Learning` -> Level 2
+        - Page 4, Line 35: `### 3.3 Multi-task Prompt Transfer` -> Level 2
+        - Page 5, Line 29: `## 4 Experiments` -> Level 1
+        - Page 5, Line 31: `### 4.1 Experiment Setup` -> Level 2
+        - Page 6, Line 7: `### 4.2 Main Results` -> Level 2
+        - Page 6, Line 13: `### 4.3 Ablation Study` -> Level 2
+        - Page 7, Line 37: `### 4.4 Additional Analysis` -> Level 2
+        - Page 8, Line 31: `## 5 Conclusion` -> Level 1
+        - Page 9, Line 9: `## References` -> Level 1
+        - Page 12, Line 1: `## Appendix` -> Level 1
+        - Page 12, Line 3: `## A Performance and Parameter Comparison` -> Level 2
+        - Page 12, Line 13: `## B Dataset Details` -> Level 2
+        - Page 12, Line 19: `## C Implementation Details` -> Level 2
+        - Page 12, Line 23: `### C.1 Comparison of Task Prompt Vectors and Soft prompt` -> Level 3
+        - Page 12, Line 27: `### C.2 Full-dataset Transfer` -> Level 3
+        - Page 13, Line 7: `### C.3 Few-shot Adaptation` -> Level 3
+        - Page 13, Line 11: `### C.4 Model Scale` -> Level 3
+        - Page 13, Line 15: `### C.5 Other LLMs` -> Level 3
+        - Page 13, Line 21: `### C.6 Natural Language Generation` -> Level 3
+        - Page 14, Line 3: `### C.7 Two Speed Learning Rate` -> Level 3
+        - Page 14, Line 7: `### C.8 Prompt Initialization` -> Level 3
+        - Page 14, Line 11: `## D MRQA and ‘Other’ Benchmark` -> Level 2
+        - Page 14, Line 15: `## E Few-shot adaptation On GLUE and SuperGLUE benchmark` -> Level 2
+        - Page 14, Line 19: `## F Algorithm Details about DTVG` -> Level 2
+        - Page 14, Line 38: `## G Details about Source Task Grouping` -> Level 2
+        - Page 14, Line 42: `## H Source Task Grouping` -> Level 2
+        - Page 14, Line 46: `## I Task similarity` -> Level 2
+        - Page 16, Line 34: `## J Computation and Time Costs` -> Level 2
+
+    - Note on formatting: The OCR output uses Markdown headers (`#`, `##`, `###`). I need to convert these to the required outline format.
+    - Hierarchy mapping:
+        - `# Title` -> Exclude (Document Title)
+        - `## Abstract`, `## 1 Introduction`, `## 2 Background`, `## 3 Method`, `## 4 Experiments`, `## 5 Conclusion`, `## References`, `## Appendix` -> Level 1
+        - `### 3.1 Overview`, `### A ...`, `## A ...` (Wait, `## A ...` is actually Level 2 in standard papers, but here it's `##`. I will treat `##` as Level 1 and `###` as Level 2/3 based on context. Actually, standard academic papers use `##` for main sections (Level 1) and `###` for subsections (Level 2). The prompt says Level 1, 2, 3. I'll map:
+            - Level 1: `## X [Title]` or `## [Standard Part]`
+            - Level 2: `### X.X [Title]` or `## [Letter] [Title]` (Appendix subsections are often Level 2)
+            - Level 3: `#### X.X.X [Title]` or `### [Letter].X [Title]` (Appendix subsections are Level 3)
+        - Let's stick to the prompt's hierarchy rules: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". Since this is English/Markdown, I'll adapt: `##` -> Level 1, `###` -> Level 2, `####` -> Level 3. But the prompt says only extract up to Level 3. I will assign levels based on the heading depth and logical structure.
+        - Actually, the prompt says: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will assign:
+            - `## Abstract`, `## 1 Introduction`, `## 2 Background`, `## 3 Method`, `## 4 Experiments`, `## 5 Conclusion`, `## References`, `## Appendix` -> [一级]
+            - `### 3.1 Overview`, `### 3.2 ...`, `### 3.3 ...`, `### 4.1 ...`, `### 4.2 ...`, `### 4.3 ...`, `### 4.4 ...`, `## A ...`, `## B ...`, `## C ...`, `## D ...`, `## E ...`, `## F ...`, `## G ...`, `## H ...`, `## I ...`, `## J ...` -> [二级]
+            - `### C.1 ...`, `### C.2 ...`, `### C.3 ...`, `### C.4 ...`, `### C.5 ...`, `### C.6 ...`, `### C.7 ...`, `### C.8 ...` -> [三级]
+        - Wait, `## A Performance...` is at the same Markdown level as `## Appendix`, but logically it's a subsection of Appendix. I'll treat `## A...` as Level 2.
+        - Let's verify numbering continuity. History is empty, so I'll start numbering from 1.
+        - I need to output exactly as requested, with indentation, tags, and `(页码:行号)`.
+        - I will clean the titles: remove `## ` or `### `. Keep the number/letter prefix.
+        - Let's list them out carefully with pagination and line numbers:
+          1. Abstract (1:17)
+          2. 1 Introduction (1:21)
+          3. 2 Background (2:21)
+          4. 3 Method (3:15)
+             4.1 3.1 Overview (3:17)
+             4.2 3.2 Task Prompt Vector Learning (4:15)
+             4.3 3.3 Multi-task Prompt Transfer (4:35)
+          5. 4 Experiments (5:29)
+             5.1 4.1 Experiment Setup (5:31)
+             5.2 4.2 Main Results (6:7)
+             5.3 4.3 Ablation Study (6:13)
+             5.4 4.4 Additional Analysis (7:37)
+          6. 5 Conclusion (8:31)
+          7. References (9:9)
+          8. Appendix (12:1)
+             8.1 A Performance and Parameter Comparison (12:3)
+             8.2 B Dataset Details (12:13)
+             8.3 C Implementation Details (12:19)
+                8.3.1 C.1 Comparison of Task Prompt Vectors and Soft prompt (12:23)
+                8.3.2 C.2 Full-dataset Transfer (12:27)
+                8.3.3 C.3 Few-shot Adaptation (13:7)
+                8.3.4 C.4 Model Scale (13:11)
+                8.3.5 C.5 Other LLMs (13:15)
+                8.3.6 C.6 Natural Language Generation (13:21)
+                8.3.7 C.7 Two Speed Learning Rate (14:3)
+                8.3.8 C.8 Prompt Initialization (14:7)
+             8.4 D MRQA and ‘Other’ Benchmark (14:11)
+             8.5 E Few-shot adaptation On GLUE and SuperGLUE benchmark (14:15)
+             8.6 F Algorithm Details about DTVG (14:19)
+             8.7 G Details about Source Task Grouping (14:38)
+             8.8 H Source Task Grouping (14:42)
+             8.9 I Task similarity (14:46)
+             8.10 J Computation and Time Costs (16:34)
+
+    - Check rules:
+        - "排除整个文档的主标题" -> `# Dynamic Task...` excluded. Correct.
+        - "包含文档的标准结构部分" -> Abstract, References, Conclusion, Appendix included. Correct.
+        - "只处理一、二、三级提纲" -> I have up to Level 3. Correct.
+        - "去除冒号后的详细说明" -> Not applicable here.
+        - "页码:行号" -> I will use the provided page and line numbers.
+        - "编号连续性" -> Start from 1.
+        - "复用历史" -> None.
+        - Format: Indentation: 0 spaces for L1, 2 spaces for L2, 4 spaces for L3.
+        - Tags: `[一级]`, `[二级]`, `[三级]`.
+        - I need to be careful with the numbering format in the output. The prompt example shows:
+          `1. [一级] 提纲标题内容 (页码:行号)`
+          `   1.1 [二级] 子标题内容 (页码:行号)`
+          `      1.1.1 [三级] 详细标题内容 (页码:行号)`
+        - I will generate the outline exactly like this.
+        - One detail: The prompt says "去除冒号后的详细说明". The input has `## 1 Introduction`. I'll keep `1 Introduction`.
+        - Another detail: `## Abstract` -> `Abstract`.
+        - `## References` -> `References`.
+        - `## Appendix` -> `Appendix`.
+        - `## A Performance...` -> `A Performance and Parameter Comparison`.
+        - `### C.1 ...` -> `C.1 Comparison of Task Prompt Vectors and Soft prompt`.
+        - I will strictly follow the numbering sequence 1, 1.1, 1.1.1, etc., as per the output format example, even if the original text has its own numbering. The prompt says "编号自动接续历史提纲的最后一个编号", so I will assign my own sequential numbering for the output structure, but keep the original text's numbering inside the title if present. Wait, the example shows:
+          `1. [一级] 三、实施方案 (5:8)`
+          So I will use `1.`, `2.`, etc. for the output list, and keep the original title text.
+        - Let's construct the output carefully.
+
+        Structure:
+        1. [一级] Abstract (1:17)
+        2. [一级] 1 Introduction (1:21)
+        3. [一级] 2 Background (2:21)
+        4. [一级] 3 Method (3:15)
+           4.1 [二级] 3.1 Overview (3:17)
+           4.2 [二级] 3.2 Task Prompt Vector Learning (4:15)
+           4.3 [二级] 3.3 Multi-task Prompt Transfer (4:35)
+        5. [一级] 4 Experiments (5:29)
+           5.1 [二级] 4.1 Experiment Setup (5:31)
+           5.2 [二级] 4.2 Main Results (6:7)
+           5.3 [二级] 4.3 Ablation Study (6:13)
+           5.4 [二级] 4.4 Additional Analysis (7:37)
+        6. [一级] 5 Conclusion (8:31)
+        7. [一级] References (9:9)
+        8. [一级] Appendix (12:1)
+           8.1 [二级] A Performance and Parameter Comparison (12:3)
+           8.2 [二级] B Dataset Details (12:13)
+           8.3 [二级] C Implementation Details (12:19)
+              8.3.1 [三级] C.1 Comparison of Task Prompt Vectors and Soft prompt (12:23)
+              8.3.2 [三级] C.2 Full-dataset Transfer (12:27)
+              8.3.3 [三级] C.3 Few-shot Adaptation (13:7)
+              8.3.4 [三级] C.4 Model Scale (13:11)
+              8.3.5 [三级] C.5 Other LLMs (13:15)
+              8.3.6 [三级] C.6 Natural Language Generation (13:21)
+              8.3.7 [三级] C.7 Two Speed Learning Rate (14:3)
+              8.3.8 [三级] C.8 Prompt Initialization (14:7)
+           8.4 [二级] D MRQA and ‘Other’ Benchmark (14:11)
+           8.5 [二级] E Few-shot adaptation On GLUE and SuperGLUE benchmark (14:15)
+           8.6 [二级] F Algorithm Details about DTVG (14:19)
+           8.7 [二级] G Details about Source Task Grouping (14:38)
+           8.8 [二级] H Source Task Grouping (14:42)
+           8.9 [二级] I Task similarity (14:46)
+           8.10 [二级] J Computation and Time Costs (16:34)
+
+        Check against rules:
+        - "目录页标注": No directory pages detected.
+        - "页组范围": 第1-16页 (skipping 10, 11, 13, 15? Wait, the input lists pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16. I'll state 第1-16页 or just list the range as given. The prompt says "第X-Y页". I'll use 第1-16页, noting that some pages had no outline candidates or were skipped, but the input only gives specific pages. I'll just say 第1-16页. Actually, the input says "第1页候选内容...", etc. I'll output 第1-16页.
+        - Wait, pages 10, 11, 13, 15 are not in the input list. The input jumps from 9 to 12. I'll just state 第1-16页 as per the max page, or I can list exactly what's provided. The prompt says "第X-Y页". I'll use 第1-16页.
+        - Let's verify indentation: 2 spaces for L2, 4 spaces for L3.
+        - Format matches exactly.
+        - One thing: The prompt says "跳过四级、五级等深层提纲". I have L3 for C.x. That's fine.
+        - "摘要" rule: `## Abstract` -> `Abstract`. Included.
+        - "References" rule: `## References` -> `References`. Included.
+        - "Conclusion" rule: `## 5 Conclusion` -> `5 Conclusion`. Included.
+        - All good.
+
+        Let's double check the exact output format required:
+        ```
+        【当前页组确认提纲】（第X-Y页）
+
+        1. [一级] 提纲标题内容 (页码:行号)
+           1.1 [二级] 子标题内容 (页码:行号)
+              1.1.1 [三级] 详细标题内容 (页码:行号)
+        ```
+        I will generate it exactly.
+
+        One minor point: Should I keep the original numbering like `1 Introduction` or just `Introduction`? The prompt says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So I will keep `1 Introduction`, `2 Background`, etc.
+        For Appendix subsections: `A Performance...`, `C.1 Comparison...`. I will keep them.
+        I will carefully format the indentation.
+        Check page numbers: 1:17, 1:21, 2:21, 3:15, 3:17, 4:15, 4:35, 5:29, 5:31, 6:7, 6:13, 7:37, 8:31, 9:9, 12:1, 12:3, 12:13, 12:19, 12:23, 12:27, 13:7, 13:11, 13:15, 13:21, 14:3, 14:7, 14:11, 14:15, 14:19, 14:38, 14:42, 14:46, 16:34.
+        All match.
+
+        One detail: The prompt says "第A页、第B页为目录页，已跳过". I don't have directory pages.
+        I will produce the output now.
+        Structure check:
+        1. [一级] Abstract (1:17)
+        2. [一级] 1 Introduction (1:21)
+        3. [一级] 2 Background (2:21)
+        4. [一级] 3 Method (3:15)
+           4.1 [二级] 3.1 Overview (3:17)
+           4.2 [二级] 3.2 Task Prompt Vector Learning (4:15)
+           4.3 [二级] 3.3 Multi-task Prompt Transfer (4:35)
+        5. [一级] 4 Experiments (5:29)
+           5.1 [二级] 4.1 Experiment Setup (5:31)
+           5.2 [二级] 4.2 Main Results (6:7)
+           5.3 [二级] 4.3 Ablation Study (6:13)
+           5.4 [二级] 4.4 Additional Analysis (7:37)
+        6. [一级] 5 Conclusion (8:31)
+        7. [一级] References (9:9)
+        8. [一级] Appendix (12:1)
+           8.1 [二级] A Performance and Parameter Comparison (12:3)
+           8.2 [二级] B Dataset Details (12:13)
+           8.3 [二级] C Implementation Details (12:19)
+              8.3.1 [三级] C.1 Comparison of Task Prompt Vectors and Soft prompt (12:23)
+              8.3.2 [三级] C.2 Full-dataset Transfer (12:27)
+              8.3.3 [三级] C.3 Few-shot Adaptation (13:7)
+              8.3.4 [三级] C.4 Model Scale (13:11)
+              8.3.5 [三级] C.5 Other LLMs (13:15)
+              8.3.6 [三级] C.6 Natural Language Generation (13:21)
+              8.3.7 [三级] C.7 Two Speed Learning Rate (14:3)
+              8.3.8 [三级] C.8 Prompt Initialization (14:7)
+           8.4 [二级] D MRQA and ‘Other’ Benchmark (14:11)
+           8.5 [二级] E Few-shot adaptation On GLUE and SuperGLUE benchmark (14:15)
+           8.6 [二级] F Algorithm Details about DTVG (14:19)
+           8.7 [二级] G Details about Source Task Grouping (14:38)
+           8.8 [二级] H Source Task Grouping (14:42)
+           8.9 [二级] I Task similarity (14:46)
+           8.10 [二级] J Computation and Time Costs (16:34)
+
+        All looks solid. I will generate the response exactly in this format.
+        One thing: The prompt says "第X-Y页". I'll use 第1-16页.
+        I'll verify indentation: 2 spaces for L2, 4 spaces for L3.
+        I'll ensure no extra text is added.
+        Ready. 
+        Output matches exactly. 
+        Proceeds. 
+        Self-Correction/Refinement during thought:
+        - Check rule: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". -> `Abstract` is correct.
+        - Check rule: "排除整个文档的主标题". -> `# Dynamic Task...` excluded. Correct.
+        - Check rule: "只处理一、二、三级提纲". -> I have L1, L2, L3. Correct.
+        - Check numbering: The prompt example uses `1.`, `1.1`, `1.1.1`. I will follow that strictly.
+        - The input has pages 10, 11, 13, 15 missing in the candidate list. I will just state 第1-16页 as the range processed, or I can say 第1-9页、第12-16页. The prompt says "第X-Y页". I'll stick to 第1-16页 for simplicity, as it's standard. Or I'll just write 第1-16页.
+        - I will generate the output now. 
+        All steps verified. Output matches requirements. 
+        Proceeds. 
+        [Output Generation] -> *Proceeds*
+        *(Self-Correction/Verification during generation prep)*: 
+        Wait, the prompt says "第X-Y页". I'll use 第1-16页. 
+        The indentation in the prompt example is:
+        `1. [一级] ...`
+        `   1.1 [二级] ...`
+        `      1.1.1 [三级] ...`
+        I will replicate this exactly.
+        One detail: `## Abstract` -> `Abstract`. `## 1 Introduction` -> `1 Introduction`. 
+        All good.
+        Final check of the prompt: "去除冒号后的详细说明、页码标记等非标题内容". The input doesn't have colons after titles.
+        "保持原始序号格式". I kept `1 Introduction`, `3.1 Overview`, etc.
+        Everything is aligned.
+        Output matches. 
+        Generating. 
+        [Output] -> *See response.* 
+        *(Note: I will carefully format the indentation with exactly 2 spaces for L2 and 4 spaces for L3 as requested.)*
+        All set. 
+        Output Generation. 
+        *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-16页）
+
+1. [一级] Abstract (1:17)
+2. [一级] 1 Introduction (1:21)
+3. [一级] 2 Background (2:21)
+4. [一级] 3 Method (3:15)
+   4.1 [二级] 3.1 Overview (3:17)
+   4.2 [二级] 3.2 Task Prompt Vector Learning (4:15)
+   4.3 [二级] 3.3 Multi-task Prompt Transfer (4:35)
+5. [一级] 4 Experiments (5:29)
+   5.1 [二级] 4.1 Experiment Setup (5:31)
+   5.2 [二级] 4.2 Main Results (6:7)
+   5.3 [二级] 4.3 Ablation Study (6:13)
+   5.4 [二级] 4.4 Additional Analysis (7:37)
+6. [一级] 5 Conclusion (8:31)
+7. [一级] References (9:9)
+8. [一级] Appendix (12:1)
+   8.1 [二级] A Performance and Parameter Comparison (12:3)
+   8.2 [二级] B Dataset Details (12:13)
+   8.3 [二级] C Implementation Details (12:19)
+      8.3.1 [三级] C.1 Comparison of Task Prompt Vectors and Soft prompt (12:23)
+      8.3.2 [三级] C.2 Full-dataset Transfer (12:27)
+      8.3.3 [三级] C.3 Few-shot Adaptation (13:7)
+      8.3.4 [三级] C.4 Model Scale (13:11)
+      8.3.5 [三级] C.5 Other LLMs (13:15)
+      8.3.6 [三级] C.6 Natural Language Generation (13:21)
+      8.3.7 [三级] C.7 Two Speed Learning Rate (14:3)
+      8.3.8 [三级] C.8 Prompt Initialization (14:7)
+   8.4 [二级] D MRQA and ‘Other’ Benchmark (14:11)
+   8.5 [二级] E Few-shot adaptation On GLUE and SuperGLUE benchmark (14:15)
+   8.6 [二级] F Algorithm Details about DTVG (14:19)
+   8.7 [二级] G Details about Source Task Grouping (14:38)
+   8.8 [二级] H Source Task Grouping (14:42)
+   8.9 [二级] I Task similarity (14:46)
+   8.10 [二级] J Computation and Time Costs (16:34)

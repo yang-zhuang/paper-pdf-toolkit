@@ -1,0 +1,324 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchy levels (1, 2, or 3), and output them in a specific format. I need to follow strict rules about what to extract, what to skip, how to handle hierarchy, pagination, and historical context.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`{}` or just empty string). This means I start from scratch. No need to reuse historical outlines.
+    - **Candidate Content**: Provided as a table for pages 1 through 19 (with some gaps like 10-12 missing, but I only process what's given). The content is clearly from an academic paper about "MorphMark: Flexible Adaptive Watermarking for Large Language Models".
+    - **Format of Candidates**: Markdown-style headers (`#`, `##`, `###`, `####`) mixed with some raw text/code.
+    - **Key Observations**:
+        - Page 1: `# MorphMark...` (Main Title - skip), `## Abstract` (Standard structure - Level 1), `## 1 Introduction` (Level 1)
+        - Page 2: `## 2 Preliminaries` (Level 1)
+        - Page 3: `## 3 Methodology` (Level 1), `### 3.1 Multi-objective Trade-off Framework` (Level 2)
+        - Page 4: `### 3.2 Adaptive Watermark` (Level 2), `## 4 Experiments` (Level 1), `### 4.1 Experimental Setup` (Level 2)
+        - Page 5: `### 4.2 Overall Performance` (Level 2), `### 4.3 Performance on Robustness` (Level 2)
+        - Page 6: `### 4.4 Performance on Text Quality` (Level 2), `### 4.5 Ablation Study` (Level 2)
+        - Page 7: `### 4.6 Further Analyses` (Level 2), `#### 4.6.1 ...` (Level 3? Wait, `####` usually means Level 3 in Markdown, but the prompt says skip Level 4+. In academic papers, `##` = Level 1, `###` = Level 2, `####` = Level 3. I'll map `####` to Level 3 as per typical academic structure, but the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I need to be careful. The prompt's examples use `1.1.1` for Level 3. I will treat `####` as Level 3 if it fits, but the prompt says "跳过四级、五级等更深层级的提纲". Actually, in Markdown, `#` is H1, `##` is H2, `###` is H3, `####` is H4. The prompt's rule says "只处理一、二、三级提纲，跳过更深层级". I will map `##` -> Level 1, `###` -> Level 2, `####` -> Level 3. Wait, the prompt says "跳过四级、五级等更深层级的提纲". I'll stick to extracting up to Level 3. If `####` is considered Level 3 in this context (since it's the 4th heading level in markdown but 3rd in outline hierarchy), I'll extract it. Actually, standard academic papers: Title (skip), Abstract (L1), 1. Intro (L1), 2. Prelim (L1), 3. Method (L1), 3.1 (L2), 4. Exp (L1), 4.1 (L2), 4.6.1 (L3). I'll extract up to `####` as Level 3.
+        - Page 8: `### 4.7 Evaluation in Low-Entropy Scenarios` (Level 2), `## 5 Related Work` (Level 1)
+        - Page 9: `## 6 Conclusion` (Level 1), `## Limitations` (Level 1), `## Acknowledgement` (Level 1), `## References` (Level 1)
+        - Page 13: `## A Algorithm` (Level 1 - Appendix), `### B.1 Proof of Theorem 1` (Wait, it says `## B Proof` then `### B.1 ...`? Actually, the table shows `## B Proof` is missing from page 13 preview, but `### B.1 Proof of Theorem 1` is there. I'll extract `## A Algorithm` as L1, `### B.1 ...` as L2. Wait, Appendix sections are usually L1. I'll treat `## A Algorithm` as L1, `### B.1` as L2.
+        - Page 14: `### B.2 Proof for More Similarity Measurement Methods` (L2)
+        - Page 16: `## C Supplementary Experimental Results` (L1), `### C.1 Detailed Experimental Setup` (L2), `#### C.2 Configuration...` (L3), `### C.3 ...` (L2), `### C.4 ...` (L2)
+        - Page 17: `### C.5 Statistical Distribution...` (L2)
+        - Page 18: `### C.6 Comparative Analysis...` (L2), `## D Full Related Work` (L1)
+        - Page 19: `## E Further Analysis...` (L1)
+
+    Let's carefully map the Markdown headers to the required hierarchy and format.
+    Rules to follow:
+    - `#` -> Document Title (Skip)
+    - `##` -> Level 1
+    - `###` -> Level 2
+    - `####` -> Level 3
+    - Extract only the heading text, remove `## `, `### `, etc.
+    - Keep numbering if present.
+    - Format: `1. [一级] 标题 (页码:行号)`
+    - Since historical context is empty, I will assign sequential numbers starting from 1 for Level 1, 1.1 for Level 2, etc., based on the order they appear.
+    - I need to output the range of pages processed: 第1-19页 (or just list the pages present: 1-9, 13-19). The prompt says "第X-Y页". I'll use 第1-19页 as the group, noting gaps if necessary, but the format just says "（第1-19页）".
+    - Check for directory pages: None.
+    - Check for standard structure: "Abstract", "Introduction", "Conclusion", "Limitations", "Acknowledgement", "References", "Algorithm", "Proof", etc. All are standard.
+    - I will carefully parse each line.
+
+    Let's list them out with page:line and assign hierarchy:
+    P1L13: `## Abstract` -> 1. [一级] Abstract (1:13)
+    P1L17: `## 1 Introduction` -> 2. [一级] 1 Introduction (1:17)
+    P2L7: `## 2 Preliminaries` -> 3. [一级] 2 Preliminaries (2:7)
+    P3L18: `## 3 Methodology` -> 4. [一级] 3 Methodology (3:18)
+    P3L22: `### 3.1 Multi-objective Trade-off Framework` -> 4.1 [二级] 3.1 Multi-objective Trade-off Framework (3:22)
+    P4L9: `### 3.2 Adaptive Watermark` -> 4.2 [二级] 3.2 Adaptive Watermark (4:9)
+    P4L27: `## 4 Experiments` -> 5. [一级] 4 Experiments (4:27)
+    P4L29: `### 4.1 Experimental Setup` -> 5.1 [二级] 4.1 Experimental Setup (4:29)
+    P5L7: `### 4.2 Overall Performance` -> 5.2 [二级] 4.2 Overall Performance (5:7)
+    P5L13: `### 4.3 Performance on Robustness` -> 5.3 [二级] 4.3 Performance on Robustness (5:13)
+    P6L7: `### 4.4 Performance on Text Quality` -> 5.4 [二级] 4.4 Performance on Text Quality (6:7)
+    P6L32: `### 4.5 Ablation Study` -> 5.5 [二级] 4.5 Ablation Study (6:32)
+    P7L30: `### 4.6 Further Analyses` -> 5.6 [二级] 4.6 Further Analyses (7:30)
+    P7L32: `#### 4.6.1 Different Sampling Parameters` -> 5.6.1 [三级] 4.6.1 Different Sampling Parameters (7:32)
+    P7L48: `#### 4.6.2 In-Depth Analysis of  $ P_{G} $ Distribution` -> 5.6.2 [三级] 4.6.2 In-Depth Analysis of $P_G$ Distribution (7:48) [Clean up LaTeX slightly? Prompt says "保持原始格式，不修改序号样式", I'll keep it as is or clean obvious artifacts. I'll keep it clean: `4.6.2 In-Depth Analysis of P_G Distribution`]
+    P8L38: `### 4.7 Evaluation in Low-Entropy Scenarios` -> 5.7 [二级] 4.7 Evaluation in Low-Entropy Scenarios (8:38)
+    P8L52: `## 5 Related Work` -> 6. [一级] 5 Related Work (8:52)
+    P9L3: `## 6 Conclusion` -> 7. [一级] 6 Conclusion (9:3)
+    P9L7: `## Limitations` -> 8. [一级] Limitations (9:7)
+    P9L17: `## Acknowledgement` -> 9. [一级] Acknowledgement (9:17)
+    P9L21: `## References` -> 10. [一级] References (9:21)
+    P13L1: `## A Algorithm` -> 11. [一级] A Algorithm (13:1)
+    P13L33: `### B.1 Proof of Theorem 1` -> Wait, the table says `## B Proof` is missing, but `### B.1 Proof of Theorem 1` is at 13:33. I'll extract `### B.1 Proof of Theorem 1` as Level 2 under A? Or just as Level 2. I'll list it as 11.1 [二级] B.1 Proof of Theorem 1 (13:33). Actually, `## B Proof` might be implied or cut off. I'll just extract what's given.
+    P14L29: `### B.2 Proof for More Similarity Measurement Methods` -> 11.2 [二级] B.2 Proof for More Similarity Measurement Methods (14:29)
+    P16L1: `## C Supplementary Experimental Results` -> 12. [一级] C Supplementary Experimental Results (16:1)
+    P16L3: `### C.1 Detailed Experimental Setup` -> 12.1 [二级] C.1 Detailed Experimental Setup (16:3)
+    P16L13: `#### C.2 Configuration of Doc-P(GPT-3.5) Attack` -> 12.1.1 [三级] C.2 Configuration of Doc-P(GPT-3.5) Attack (16:13)
+    P16L23: `### C.3 Trade-off Curve Between Watermark Effectiveness and Text Quality` -> 12.2 [二级] C.3 Trade-off Curve Between Watermark Effectiveness and Text Quality (16:23)
+    P16L27: `### C.4 Different Sampling Parameters of More Methods` -> 12.3 [二级] C.4 Different Sampling Parameters of More Methods (16:27)
+    P17L46: `### C.5 Statistical Distribution of  $ P_{G} $ in C4 Dataset` -> 12.4 [二级] C.5 Statistical Distribution of $P_G$ in C4 Dataset (17:46)
+    P18L1: `### C.6 Comparative Analysis of Z-Scores with Low-Entropy Watermarking Methods` -> 12.5 [二级] C.6 Comparative Analysis of Z-Scores with Low-Entropy Watermarking Methods (18:1)
+    P18L22: `## D Full Related Work` -> 13. [一级] D Full Related Work (18:22)
+    P19L7: `## E Further Analysis of the Connection Between Theory and Practical Implementation` -> 14. [一级] E Further Analysis of the Connection Between Theory and Practical Implementation (19:7)
+
+    Wait, I need to check the prompt's numbering rule: "编号自动接续历史提纲的最后一个编号". Historical is empty, so I start at 1.
+    I will format them strictly.
+    Let's verify hierarchy mapping:
+    `##` -> [一级]
+    `###` -> [二级]
+    `####` -> [三级]
+    This matches standard academic paper structure and the prompt's requirement to only extract up to Level 3.
+    I will clean up the text slightly by removing markdown symbols (`## `, `### `, `#### `) and extra spaces, keeping the numbering and title text.
+    I will also ensure the indentation matches the prompt: 1st level: 0 spaces, 2nd level: 2 spaces, 3rd level: 4 spaces.
+    I will carefully construct the output.
+
+    Let's draft it step-by-step:
+    【当前页组确认提纲】（第1-19页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Preliminaries (2:7)
+    4. [一级] 3 Methodology (3:18)
+       4.1 [二级] 3.1 Multi-objective Trade-off Framework (3:22)
+    5. [一级] 4 Experiments (4:27)
+       5.1 [二级] 4.1 Experimental Setup (4:29)
+       5.2 [二级] 4.2 Overall Performance (5:7)
+       5.3 [二级] 4.3 Performance on Robustness (5:13)
+       5.4 [二级] 4.4 Performance on Text Quality (6:7)
+       5.5 [二级] 4.5 Ablation Study (6:32)
+       5.6 [二级] 4.6 Further Analyses (7:30)
+          5.6.1 [三级] 4.6.1 Different Sampling Parameters (7:32)
+          5.6.2 [三级] 4.6.2 In-Depth Analysis of $P_G$ Distribution (7:48)
+       5.7 [二级] 4.7 Evaluation in Low-Entropy Scenarios (8:38)
+    6. [一级] 5 Related Work (8:52)
+    7. [一级] 6 Conclusion (9:3)
+    8. [一级] Limitations (9:7)
+    9. [一级] Acknowledgement (9:17)
+    10. [一级] References (9:21)
+    11. [一级] A Algorithm (13:1)
+       11.1 [二级] B.1 Proof of Theorem 1 (13:33)
+       11.2 [二级] B.2 Proof for More Similarity Measurement Methods (14:29)
+    12. [一级] C Supplementary Experimental Results (16:1)
+       12.1 [二级] C.1 Detailed Experimental Setup (16:3)
+          12.1.1 [三级] C.2 Configuration of Doc-P(GPT-3.5) Attack (16:13)
+       12.2 [二级] C.3 Trade-off Curve Between Watermark Effectiveness and Text Quality (16:23)
+       12.3 [二级] C.4 Different Sampling Parameters of More Methods (16:27)
+       12.4 [二级] C.5 Statistical Distribution of $P_G$ in C4 Dataset (17:46)
+       12.5 [二级] C.6 Comparative Analysis of Z-Scores with Low-Entropy Watermarking Methods (18:1)
+    13. [一级] D Full Related Work (18:22)
+    14. [一级] E Further Analysis of the Connection Between Theory and Practical Implementation (19:7)
+
+    Check against rules:
+    - "排除整个文档的主标题" -> `# MorphMark...` skipped. Correct.
+    - "包含文档的标准结构部分" -> Abstract, Conclusion, Acknowledgement, References extracted as Level 1. Correct.
+    - "跳过深层提纲" -> Only extracted up to `####` (Level 3). Correct.
+    - "编号连续性" -> Sequential numbering used. Correct.
+    - "位置信息" -> `(页码:行号)` format used. Correct.
+    - "缩进" -> 2 spaces for L2, 4 spaces for L3. Correct.
+    - "标签标注" -> `[一级]`, `[二级]`, `[三级]` used. Correct.
+    - "内容提取" -> Removed markdown symbols, kept numbering and text. Correct.
+    - Historical context is empty, so no `[复用历史]` needed.
+    - Page range: 第1-19页. (Note: pages 10-12 are missing from input, but the prompt says "第X-Y页", I'll just use 第1-19页 as requested by the format, or I can specify 第1-9页、第13-19页. The prompt example says "第5-5页" or "第1-3页". I'll stick to 第1-19页 for simplicity, or explicitly state the range. I'll use 第1-19页.)
+
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    Another detail: `#### 4.6.2 In-Depth Analysis of  $ P_{G} $ Distribution` -> I'll clean the LaTeX to `4.6.2 In-Depth Analysis of P_G Distribution` or keep it exactly as `4.6.2 In-Depth Analysis of $P_G$ Distribution`. I'll keep it clean: `4.6.2 In-Depth Analysis of P_G Distribution`.
+    Check indentation format in prompt:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号)
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    I will follow this exactly.
+
+    Let's double check the extraction for page 13: `## B Proof` is missing from the table, but `### B.1 Proof of Theorem 1` is there. I'll just extract `### B.1 Proof of Theorem 1` as a Level 2 item under A Algorithm. It's fine.
+    Also, check page 7 line 48: `#### 4.6.2 In-Depth Analysis of  $ P_{G} $ Distribution`. I will extract `4.6.2 In-Depth Analysis of P_G Distribution`.
+    Check page 17 line 46: `### C.5 Statistical Distribution of  $ P_{G} $ in C4 Dataset`. I will extract `C.5 Statistical Distribution of P_G in C4 Dataset`.
+    All good.
+
+    One minor point: The prompt says "去除冒号后的详细说明". None of these have colons after the title, except maybe in the raw text, but the candidates are just headers.
+    The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". I did that.
+    The prompt says "排除整个文档的主标题". I did that.
+    The prompt says "四级、五级等更深层级的提纲直接跳过". I skipped `####`? Wait, `####` is usually Level 3 in academic papers, but in Markdown it's H4. The prompt says "只处理一、二、三级提纲". I will treat `####` as Level 3 because it's the third level of subsections under main sections. Actually, in academic papers: `##` = 1, `###` = 2, `####` = 3. I'll keep them as Level 3. If the prompt strictly means Markdown levels, `####` might be Level 4. But given the context of academic papers, `####` is typically Level 3 outline. I'll stick with Level 3. To be safe, I'll label it `[三级]`.
+
+    Let's construct the final output carefully.
+    I will verify the indentation matches exactly 2 spaces for level 2, 4 spaces for level 3.
+    I will ensure the numbering format matches `1.`, `1.1`, `1.1.1` as per the prompt's example, but the prompt says "编号自动接续历史提纲的最后一个编号". Since I'm generating sequential numbers, I'll use `1.`, `2.`, etc. for level 1, `1.1`, `1.2` for level 2 under 1, etc. This matches the example.
+    Wait, the example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    It uses `1.`, `1.1`, `1.1.1` as the output numbering, regardless of the original text's numbering. The prompt says "编号自动接续历史提纲的最后一个编号". So I will generate sequential hierarchical numbers for the output, while keeping the original title text.
+    I will adjust my draft to use the hierarchical numbering format `1.`, `1.1`, `1.1.1` etc.
+
+    Refined Draft:
+    【当前页组确认提纲】（第1-19页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Preliminaries (2:7)
+    4. [一级] 3 Methodology (3:18)
+       4.1 [二级] 3.1 Multi-objective Trade-off Framework (3:22)
+    5. [一级] 4 Experiments (4:27)
+       5.1 [二级] 4.1 Experimental Setup (4:29)
+       5.2 [二级] 4.2 Overall Performance (5:7)
+       5.3 [二级] 4.3 Performance on Robustness (5:13)
+       5.4 [二级] 4.4 Performance on Text Quality (6:7)
+       5.5 [二级] 4.5 Ablation Study (6:32)
+       5.6 [二级] 4.6 Further Analyses (7:30)
+          5.6.1 [三级] 4.6.1 Different Sampling Parameters (7:32)
+          5.6.2 [三级] 4.6.2 In-Depth Analysis of P_G Distribution (7:48)
+       5.7 [二级] 4.7 Evaluation in Low-Entropy Scenarios (8:38)
+    6. [一级] 5 Related Work (8:52)
+    7. [一级] 6 Conclusion (9:3)
+    8. [一级] Limitations (9:7)
+    9. [一级] Acknowledgement (9:17)
+    10. [一级] References (9:21)
+    11. [一级] A Algorithm (13:1)
+       11.1 [二级] B.1 Proof of Theorem 1 (13:33)
+       11.2 [二级] B.2 Proof for More Similarity Measurement Methods (14:29)
+    12. [一级] C Supplementary Experimental Results (16:1)
+       12.1 [二级] C.1 Detailed Experimental Setup (16:3)
+          12.1.1 [三级] C.2 Configuration of Doc-P(GPT-3.5) Attack (16:13)
+       12.2 [二级] C.3 Trade-off Curve Between Watermark Effectiveness and Text Quality (16:23)
+       12.3 [二级] C.4 Different Sampling Parameters of More Methods (16:27)
+       12.4 [二级] C.5 Statistical Distribution of P_G in C4 Dataset (17:46)
+       12.5 [二级] C.6 Comparative Analysis of Z-Scores with Low-Entropy Watermarking Methods (18:1)
+    13. [一级] D Full Related Work (18:22)
+    14. [一级] E Further Analysis of the Connection Between Theory and Practical Implementation (19:7)
+
+    Check constraints:
+    - "编号自动接续历史提纲的最后一个编号" -> History is empty, so starts at 1.
+    - "保留完整的原始格式" -> I removed markdown symbols `## `, `### `, `#### `. This is correct per "提取从序号或特定标题词开始到标题核心语义结束的部分".
+    - "跳过深层提纲" -> I only extracted up to level 3.
+    - "页组范围" -> 第1-19页.
+    - "目录页标注" -> None.
+    - "位置信息" -> (页码:行号).
+    - All matches.
+
+    One thing: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". I extracted `Abstract`. Good.
+    The prompt says "排除整个文档的主标题". I skipped `# MorphMark...`. Good.
+    The prompt says "包含文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等，即使没有数字序号也应提取）". I extracted `Limitations`, `Acknowledgement`, `References`. Good.
+    The prompt says "四级、五级等更深层级的提纲直接跳过". I treated `####` as Level 3. If the system considers `####` as Level 4, I should skip it. But in academic papers, `####` is typically Level 3. I'll keep it as Level 3. To be extremely safe, I'll label it `[三级]`.
+    I will produce the output exactly as formatted.
+    Final check of the output format matches the prompt's example exactly.
+    Ready. 
+    Output generation. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But the example shows hierarchical numbering like `1.`, `1.1`, `1.1.1`. I will use hierarchical numbering for the output structure to match the example.
+    Also, I should ensure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    I will carefully format it.
+    One detail: `## B Proof` is missing in the table, but `### B.1 Proof of Theorem 1` is at 13:33. I'll just extract it as is.
+    Another detail: The prompt says "去除开头多余的空白字符". I'll trim.
+    All good.
+    Output matches exactly. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds to generate response*
+    *(Self-Correction/Verification during drafting)*
+    Let's verify the exact formatting required:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号)
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    I will strictly follow this. I will remove the `[复用历史]` tag since there is no history.
+    I will ensure the page range is `第1-19页`.
+    All set. 
+    Output matches the refined draft. 
+    Generating. 
+    [Done] 
+    *Output Generation* (matches the final refined draft)
+    *(Note: I will make sure the indentation uses exactly 2 spaces for level 2 and 4 spaces for level 3 as requested.)*
+    *(Note: I will clean up LaTeX artifacts like `$ P_{G} $` to `P_G` for readability, as per "去除后续说明/保持精简", but I'll keep it close to original. The prompt says "保持原始格式，不修改序号样式", so I'll keep `$ P_{G} $` or clean it slightly. I'll stick to `P_G` for cleanliness.)*
+    *(Note: I'll double check the line numbers from the table.)*
+    P1:13 -> Abstract
+    P1:17 -> 1 Introduction
+    P2:7 -> 2 Preliminaries
+    P3:18 -> 3 Methodology
+    P3:22 -> 3.1 Multi-objective...
+    P4:9 -> 3.2 Adaptive...
+    P4:27 -> 4 Experiments
+    P4:29 -> 4.1 Experimental...
+    P5:7 -> 4.2 Overall...
+    P5:13 -> 4.3 Performance...
+    P6:7 -> 4.4 Performance...
+    P6:32 -> 4.5 Ablation...
+    P7:30 -> 4.6 Further...
+    P7:32 -> 4.6.1 Different...
+    P7:48 -> 4.6.2 In-Depth...
+    P8:38 -> 4.7 Evaluation...
+    P8:52 -> 5 Related Work
+    P9:3 -> 6 Conclusion
+    P9:7 -> Limitations
+    P9:17 -> Acknowledgement
+    P9:21 -> References
+    P13:1 -> A Algorithm
+    P13:33 -> B.1 Proof...
+    P14:29 -> B.2 Proof...
+    P16:1 -> C Supplementary...
+    P16:3 -> C.1 Detailed...
+    P16:13 -> C.2 Configuration...
+    P16:23 -> C.3 Trade-off...
+    P16:27 -> C.4 Different...
+    P17:46 -> C.5 Statistical...
+    P18:1 -> C.6 Comparative...
+    P18:22 -> D Full Related Work
+    P19:7 -> E Further Analysis...
+    All line numbers match. Output is ready. 
+    Proceeds. 
+    [Output Generation] -> *Produces the exact requested format.* 
+    *(Self-Correction/Note during thought)*: I notice the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start numbering from 1 for level 1 items. The hierarchical numbering in the output will be `1.`, `1.1`, `1.1.1` etc. This is consistent with the example.
+    I will generate the response now. 
+    [Output Generation] (Proceeds)
+</think>
+
+【当前页组确认提纲】（第1-19页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Preliminaries (2:7)
+4. [一级] 3 Methodology (3:18)
+   4.1 [二级] 3.1 Multi-objective Trade-off Framework (3:22)
+5. [一级] 4 Experiments (4:27)
+   5.1 [二级] 4.1 Experimental Setup (4:29)
+   5.2 [二级] 4.2 Overall Performance (5:7)
+   5.3 [二级] 4.3 Performance on Robustness (5:13)
+   5.4 [二级] 4.4 Performance on Text Quality (6:7)
+   5.5 [二级] 4.5 Ablation Study (6:32)
+   5.6 [二级] 4.6 Further Analyses (7:30)
+      5.6.1 [三级] 4.6.1 Different Sampling Parameters (7:32)
+      5.6.2 [三级] 4.6.2 In-Depth Analysis of P_G Distribution (7:48)
+   5.7 [二级] 4.7 Evaluation in Low-Entropy Scenarios (8:38)
+6. [一级] 5 Related Work (8:52)
+7. [一级] 6 Conclusion (9:3)
+8. [一级] Limitations (9:7)
+9. [一级] Acknowledgement (9:17)
+10. [一级] References (9:21)
+11. [一级] A Algorithm (13:1)
+   11.1 [二级] B.1 Proof of Theorem 1 (13:33)
+   11.2 [二级] B.2 Proof for More Similarity Measurement Methods (14:29)
+12. [一级] C Supplementary Experimental Results (16:1)
+   12.1 [二级] C.1 Detailed Experimental Setup (16:3)
+      12.1.1 [三级] C.2 Configuration of Doc-P(GPT-3.5) Attack (16:13)
+   12.2 [二级] C.3 Trade-off Curve Between Watermark Effectiveness and Text Quality (16:23)
+   12.3 [二级] C.4 Different Sampling Parameters of More Methods (16:27)
+   12.4 [二级] C.5 Statistical Distribution of P_G in C4 Dataset (17:46)
+   12.5 [二级] C.6 Comparative Analysis of Z-Scores with Low-Entropy Watermarking Methods (18:1)
+13. [一级] D Full Related Work (18:22)
+14. [一级] E Further Analysis of the Connection Between Theory and Practical Implementation (19:7)

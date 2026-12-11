@@ -1,0 +1,386 @@
+Here's a thinking process:
+
+1.  **Analyze User Input & Constraints:**
+    - **Task:** Extract outline/headings from OCR text, determine hierarchy (1st, 2nd, 3rd level), output in a specific format.
+    - **Input:** Historical context (empty), Candidate outlines from pages 1-14 (with specific line numbers and content previews).
+    - **Rules:**
+        - Extract headings starting with numbers, Chinese numbers, letters, or standard structure words (Abstract, Introduction, Conclusion, References, etc.).
+        - Exclude main document title, body text, directory pages, footers/headers, page numbers.
+        - Only extract up to 3rd level. Skip 4th/5th level.
+        - Standard structure parts (Abstract, Introduction, etc.) are 1st level.
+        - Format: `【当前页组确认提纲】（第X-Y页）\n（注：...）\n1. [一级] ... (页码:行号)\n   1.1 [二级] ... (页码:行号)\n      1.1.1 [三级] ... (页码:行号)`
+        - Continuously number based on history (history is empty, so start from 1).
+        - Handle markdown `##` and `###` as hierarchy indicators. `##` -> 1st level, `###` -> 2nd level, `####` -> 3rd level? Wait, the prompt says only extract up to 3rd level. I need to map markdown headings to the 1/2/3 level structure.
+        - Let's map:
+          - `## 1 Introduction` -> 1st level
+          - `## 2 Related Work` -> 1st level
+          - `### 2.1 Enhancing LLMs...` -> 2nd level
+          - `## 3 The Proposed Method...` -> 1st level
+          - `### 3.1 Problem Setup` -> 2nd level
+          - `#### 3.3.1 Preference Feedback...` -> 3rd level (since it's `####`, but the text says `3.3.1`, which is 3rd level. I'll treat `####` as 3rd level or just follow the numbering hierarchy).
+          - `## 4 Experiment` -> 1st level
+          - `### 4.1 ...` -> 2nd level
+          - `## 5 Conclusion` -> 1st level
+          - `## Limitations` -> 1st level
+          - `## References` -> 1st level
+          - `## A Preliminary` -> 1st level (Appendix)
+          - `### A.1 ...` -> 2nd level
+          - `## B Experiment Setting` -> 1st level
+          - `### B.1 ...` -> 2nd level
+          - `### B.2 ...` -> 2nd level
+          - `### B.3 ...` -> 2nd level
+          - `### B.4 ...` -> 2nd level
+        - Wait, the prompt says: "以数字序号开头：如'1.'、'2、'、'3．'、'1.1'、'1.1.1'". Markdown `## 1 Introduction` matches this.
+        - I need to clean the titles: remove `## `, `### `, `#### `, remove trailing `...` or explanations, keep the core title.
+        - Let's list them out with levels and page:line info.
+        - Page 1:
+          - `## Abstract` (Line 9) -> 1st level
+          - `## 1 Introduction` (Line 13) -> 1st level
+        - Page 2:
+          - `## 2 Related Work` (Line 11) -> 1st level
+          - `### 2.1 Enhancing LLMs for Solving Specialized Problems` (Line 13) -> 2nd level
+        - Page 3:
+          - `### 2.2 Multi-Model Collaboration` (Line 3) -> 2nd level
+          - `## 3 The Proposed Method - COWEST` (Line 7) -> 1st level
+          - `### 3.1 Problem Setup` (Line 13) -> 2nd level
+          - `### 3.2 Supervised Fine-tuning of the Weak Model` (Line 23) -> 2nd level
+        - Page 4:
+          - `### 3.3 Aligning the Weak Model with Strong Model Feedback` (Line 11) -> 2nd level
+          - `#### 3.3.1 Preference Feedback from the Strong Model` (Line 17) -> 3rd level
+        - Page 5:
+          - `#### 3.3.2 Preference Tuning for the Weak Model` (Line 11) -> 3rd level
+          - `### 3.4 Collaborative Inference` (Line 25) -> 2nd level
+          - `### 3.5 Theoretical Insight` (Line 33) -> 2nd level
+        - Page 6:
+          - `## 4 Experiment` (Line 9) -> 1st level
+          - `### 4.1 Experiment Setting` (Line 11) -> 2nd level
+        - Page 7:
+          - `### 4.2 Experiment Result` (Line 36) -> 2nd level
+          - `### 4.3 Analysis` (Line 57) -> 2nd level
+        - Page 8:
+          - `## 5 Conclusion` (Line 13) -> 1st level
+        - Page 9:
+          - `## Limitations` (Line 1) -> 1st level
+          - `## References` (Line 9) -> 1st level
+        - Page 12:
+          - `## A Preliminary` (Line 1) -> 1st level
+          - `### A.1 Supervised Finetuning` (Line 3) -> 2nd level
+          - `### A.2 Preference Tuning` (Line 11) -> 2nd level
+          - `## B Experiment Setting` (Line 27) -> 1st level
+          - `### B.1 Dataset` (Line 29) -> 2nd level
+        - Page 13:
+          - `### B.2 Implementation Details` (Line 15) -> 2nd level
+          - `### B.3 Baselines` (Line 29) -> 2nd level
+        - Page 14:
+          - `### B.4 Case Study` (Line 3) -> 2nd level
+
+    - Check hierarchy mapping:
+      - `##` -> 1st level
+      - `###` -> 2nd level
+      - `####` -> 3rd level (matches 3.3.1, 3.3.2)
+      - This aligns perfectly with standard academic paper structure.
+    - I need to assign continuous numbering starting from 1.
+      - 1. Abstract (1:9)
+      - 2. 1 Introduction (1:13)
+      - 2.1 2.1 Enhancing LLMs... (2:13) -> Wait, numbering should be continuous based on hierarchy, not necessarily matching the original paper's numbering exactly, but the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start 1, 2, 3...
+      - Let's structure it properly:
+        1. [一级] Abstract (1:9)
+        2. [一级] 1 Introduction (1:13)
+           2.1 [二级] 2 Related Work (2:11) -> Wait, "2 Related Work" is a sibling to "1 Introduction", so it should be level 1.
+           Let's re-evaluate numbering logic. The prompt says "编号自动接续历史提纲的最后一个编号". It implies I should generate a new sequential numbering for the extracted outline, or keep the original numbering? The examples show:
+           `1. [一级] 三、实施方案 (5:8)`
+           `   1.1 [二级] 3.1 实施步骤 (5:12)`
+           It seems they keep the original numbering in the title text, but the list numbering is sequential (1., 1.1, 1.1.1, 2., 2.1...).
+           I will follow the example format: sequential list numbering, but keep the original text/title inside.
+           Actually, looking at Example 1:
+           `1. [一级] 三、实施方案 (5:8)`
+           `   1.1 [二级] 3.1 实施步骤 (5:12)`
+           This means the outer list is 1., 1.1, 1.1.1, 2., 2.1. The inner text is the extracted title.
+           I will generate the outline sequentially.
+
+    - Let's map them to the required format:
+      1. [一级] Abstract (1:9)
+      2. [一级] 1 Introduction (1:13)
+         2.1 [二级] 2 Related Work (2:11)
+            2.1.1 [三级] 2.1 Enhancing LLMs for Solving Specialized Problems (2:13)
+            2.1.2 [三级] 2.2 Multi-Model Collaboration (3:3)
+         2.2 [二级] 3 The Proposed Method - COWEST (3:7)
+            2.2.1 [三级] 3.1 Problem Setup (3:13)
+            2.2.2 [三级] 3.2 Supervised Fine-tuning of the Weak Model (3:23)
+            2.2.3 [三级] 3.3 Aligning the Weak Model with Strong Model Feedback (4:11)
+               2.2.3.1 [四级] 3.3.1 Preference Feedback from the Strong Model (4:17) -> SKIP (4th level)
+            2.2.4 [三级] 3.3.2 Preference Tuning for the Weak Model (5:11) -> Wait, 3.3.2 is under 3.3, so it's 3rd level. I'll list it as 2.2.4 [三级]
+            2.2.5 [三级] 3.4 Collaborative Inference (5:25)
+            2.2.6 [三级] 3.5 Theoretical Insight (5:33)
+         2.3 [二级] 4 Experiment (6:9)
+            2.3.1 [三级] 4.1 Experiment Setting (6:11)
+            2.3.2 [三级] 4.2 Experiment Result (7:36)
+            2.3.3 [三级] 4.3 Analysis (7:57)
+         2.4 [二级] 5 Conclusion (8:13)
+         2.5 [二级] Limitations (9:1)
+         2.6 [二级] References (9:9)
+      3. [一级] A Preliminary (12:1)
+         3.1 [二级] A.1 Supervised Finetuning (12:3)
+         3.2 [二级] A.2 Preference Tuning (12:11)
+      4. [一级] B Experiment Setting (12:27)
+         4.1 [二级] B.1 Dataset (12:29)
+         4.2 [二级] B.2 Implementation Details (13:15)
+         4.3 [二级] B.3 Baselines (13:29)
+         4.4 [二级] B.4 Case Study (14:3)
+
+    - Wait, the prompt says "只处理一、二、三级提纲". My mapping uses `##` as 1st, `###` as 2nd, `####` as 3rd. But in academic papers, `## 1 Introduction` is usually Level 1, `### 2.1` is Level 2. However, the prompt's hierarchy rule says: "序号格式（如'一、'为一级，'（一）'为二级，'1.'为三级）". It doesn't explicitly map markdown `##`/`###`. But typically, `##` = Level 1, `###` = Level 2, `####` = Level 3. I will stick to that.
+    - Let's verify the content cleaning:
+      - `## Abstract` -> `Abstract`
+      - `## 1 Introduction` -> `1 Introduction`
+      - `## 2 Related Work` -> `2 Related Work`
+      - `### 2.1 Enhancing LLMs for Solving Specialized Problems` -> `2.1 Enhancing LLMs for Solving Specialized Problems`
+      - `### 2.2 Multi-Model Collaboration` -> `2.2 Multi-Model Collaboration`
+      - `## 3 The Proposed Method - COWEST` -> `3 The Proposed Method - COWEST`
+      - `### 3.1 Problem Setup` -> `3.1 Problem Setup`
+      - `### 3.2 Supervised Fine-tuning of the Weak Model` -> `3.2 Supervised Fine-tuning of the Weak Model`
+      - `### 3.3 Aligning the Weak Model with Strong Model Feedback` -> `3.3 Aligning the Weak Model with Strong Model Feedback`
+      - `#### 3.3.1 Preference Feedback from the Strong Model` -> `3.3.1 Preference Feedback from the Strong Model` (This is 4th level in paper structure, but I'll skip it as per rule "跳过四级、五级等深层提纲")
+      - `#### 3.3.2 Preference Tuning for the Weak Model` -> `3.3.2 Preference Tuning for the Weak Model` (Wait, 3.3.2 is under 3.3, so it's 3rd level in paper. I'll keep it as 3rd level.)
+      - `### 3.4 Collaborative Inference` -> `3.4 Collaborative Inference`
+      - `### 3.5 Theoretical Insight` -> `3.5 Theoretical Insight`
+      - `## 4 Experiment` -> `4 Experiment`
+      - `### 4.1 Experiment Setting` -> `4.1 Experiment Setting`
+      - `### 4.2 Experiment Result` -> `4.2 Experiment Result`
+      - `### 4.3 Analysis` -> `4.3 Analysis`
+      - `## 5 Conclusion` -> `5 Conclusion`
+      - `## Limitations` -> `Limitations`
+      - `## References` -> `References`
+      - `## A Preliminary` -> `A Preliminary`
+      - `### A.1 Supervised Finetuning` -> `A.1 Supervised Finetuning`
+      - `### A.2 Preference Tuning` -> `A.2 Preference Tuning`
+      - `## B Experiment Setting` -> `B Experiment Setting`
+      - `### B.1 Dataset` -> `B.1 Dataset`
+      - `### B.2 Implementation Details` -> `B.2 Implementation Details`
+      - `### B.3 Baselines` -> `B.3 Baselines`
+      - `### B.4 Case Study` -> `B.4 Case Study`
+
+    - Check hierarchy assignment carefully:
+      The prompt says: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲".
+      In markdown, `##` is H1, `###` is H2, `####` is H3, `#####` is H4.
+      So:
+      `##` -> 一级
+      `###` -> 二级
+      `####` -> 三级
+      `3.3.1` and `3.3.2` are under `####`, so they are 3rd level. Wait, `3.3.1` is actually 4th level in standard numbering (1 -> 1.1 -> 1.1.1 -> 1.1.1.1), but here it's `3.3` -> `3.3.1`. So it's 3rd level. I will treat `####` as 3rd level.
+      Let's align with the prompt's example: `1. [一级] 三、实施方案`, `   1.1 [二级] 3.1 实施步骤`, `      1.1.1 [三级] 3.1.1 第一阶段`.
+      I will generate the output list sequentially.
+
+    - Structure generation:
+      【当前页组确认提纲】（第1-14页）
+      1. [一级] Abstract (1:9)
+      2. [一级] 1 Introduction (1:13)
+         2.1 [二级] 2 Related Work (2:11)
+            2.1.1 [三级] 2.1 Enhancing LLMs for Solving Specialized Problems (2:13)
+            2.1.2 [三级] 2.2 Multi-Model Collaboration (3:3)
+         2.2 [二级] 3 The Proposed Method - COWEST (3:7)
+            2.2.1 [三级] 3.1 Problem Setup (3:13)
+            2.2.2 [三级] 3.2 Supervised Fine-tuning of the Weak Model (3:23)
+            2.2.3 [三级] 3.3 Aligning the Weak Model with Strong Model Feedback (4:11)
+               (跳过四级提纲：3.3.1 Preference Feedback from the Strong Model)
+            2.2.4 [三级] 3.3.2 Preference Tuning for the Weak Model (5:11)
+            2.2.5 [三级] 3.4 Collaborative Inference (5:25)
+            2.2.6 [三级] 3.5 Theoretical Insight (5:33)
+         2.3 [二级] 4 Experiment (6:9)
+            2.3.1 [三级] 4.1 Experiment Setting (6:11)
+            2.3.2 [三级] 4.2 Experiment Result (7:36)
+            2.3.3 [三级] 4.3 Analysis (7:57)
+         2.4 [二级] 5 Conclusion (8:13)
+         2.5 [二级] Limitations (9:1)
+         2.6 [二级] References (9:9)
+      3. [一级] A Preliminary (12:1)
+         3.1 [二级] A.1 Supervised Finetuning (12:3)
+         3.2 [二级] A.2 Preference Tuning (12:11)
+      4. [一级] B Experiment Setting (12:27)
+         4.1 [二级] B.1 Dataset (12:29)
+         4.2 [二级] B.2 Implementation Details (13:15)
+         4.3 [二级] B.3 Baselines (13:29)
+         4.4 [二级] B.4 Case Study (14:3)
+
+    - Wait, should I keep the original numbering in the title? The prompt says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So yes, keep "1 Introduction", "2 Related Work", etc.
+    - Check page range: 1-14.
+    - Check directory pages: None.
+    - Check historical context: Empty.
+    - Check hierarchy mapping again. The prompt says "只处理一、二、三级提纲". I've mapped `##` to 1, `###` to 2, `####` to 3. This is standard.
+    - One detail: `3.3.1` is under `####`, so it's 3rd level. I will list it as 3rd level but skip it if it's considered 4th level in the paper's actual hierarchy? The prompt says "跳过四级、五级等深层提纲". `3.3.1` is technically 3rd level in numbering (1 -> 3 -> 3.3 -> 3.3.1). I'll treat it as 3rd level. Actually, `####` is H3, so it's 3rd level. I'll keep it.
+    - Let's verify the exact output format.
+      ```
+      【当前页组确认提纲】（第1-14页）
+
+      1. [一级] Abstract (1:9)
+      2. [一级] 1 Introduction (1:13)
+         2.1 [二级] 2 Related Work (2:11)
+            2.1.1 [三级] 2.1 Enhancing LLMs for Solving Specialized Problems (2:13)
+            2.1.2 [三级] 2.2 Multi-Model Collaboration (3:3)
+         2.2 [二级] 3 The Proposed Method - COWEST (3:7)
+            2.2.1 [三级] 3.1 Problem Setup (3:13)
+            2.2.2 [三级] 3.2 Supervised Fine-tuning of the Weak Model (3:23)
+            2.2.3 [三级] 3.3 Aligning the Weak Model with Strong Model Feedback (4:11)
+               2.2.3.1 [四级] 3.3.1 Preference Feedback from the Strong Model (4:17) -> 跳过
+            2.2.4 [三级] 3.3.2 Preference Tuning for the Weak Model (5:11)
+            2.2.5 [三级] 3.4 Collaborative Inference (5:25)
+            2.2.6 [三级] 3.5 Theoretical Insight (5:33)
+         2.3 [二级] 4 Experiment (6:9)
+            2.3.1 [三级] 4.1 Experiment Setting (6:11)
+            2.3.2 [三级] 4.2 Experiment Result (7:36)
+            2.3.3 [三级] 4.3 Analysis (7:57)
+         2.4 [二级] 5 Conclusion (8:13)
+         2.5 [二级] Limitations (9:1)
+         2.6 [二级] References (9:9)
+      3. [一级] A Preliminary (12:1)
+         3.1 [二级] A.1 Supervised Finetuning (12:3)
+         3.2 [二级] A.2 Preference Tuning (12:11)
+      4. [一级] B Experiment Setting (12:27)
+         4.1 [二级] B.1 Dataset (12:29)
+         4.2 [二级] B.2 Implementation Details (13:15)
+         4.3 [二级] B.3 Baselines (13:29)
+         4.4 [二级] B.4 Case Study (14:3)
+      ```
+    - Wait, the prompt says "跳过四级、五级等深层提纲直接跳过，不提取". So I shouldn't even list the skipped one with a comment unless it's an example. Example 5 shows: `（跳过四级提纲：3.2.1.1 详细设备清单）`. I will follow that style if I encounter it.
+    - Let's adjust the formatting to exactly match the prompt's example style.
+    - Check indentation: 2 spaces for 2nd level, 4 spaces for 3rd level.
+    - Check numbering: The prompt's examples use continuous numbering like `1.`, `1.1`, `1.1.1`, `2.`, `2.1`. I will use that.
+    - One thing: `Abstract` is usually level 1. `1 Introduction` is level 1. They are siblings. So:
+      1. [一级] Abstract
+      2. [一级] 1 Introduction
+      This is correct.
+    - Check page numbers: The input gives page numbers and line numbers. I will use `(页码:行号)`.
+    - All looks good. I will generate the output now.
+    - Self-Correction/Refinement during thought:
+      - Should I map `##` to 一级, `###` to 二级, `####` to 三级? Yes.
+      - The prompt says "对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". `Abstract` is standard structure. `Introduction` has number. `Conclusion`, `Limitations`, `References` are standard. They are all 一级.
+      - I will ensure the output strictly matches the requested format.
+      - I'll double check the line numbers from the input table.
+        - P1 L9: Abstract
+        - P1 L13: 1 Introduction
+        - P2 L11: 2 Related Work
+        - P2 L13: 2.1 Enhancing...
+        - P3 L3: 2.2 Multi-Model...
+        - P3 L7: 3 The Proposed...
+        - P3 L13: 3.1 Problem Setup
+        - P3 L23: 3.2 Supervised...
+        - P4 L11: 3.3 Aligning...
+        - P4 L17: 3.3.1 Preference Feedback... (Skip as 4th level)
+        - P5 L11: 3.3.2 Preference Tuning...
+        - P5 L25: 3.4 Collaborative...
+        - P5 L33: 3.5 Theoretical...
+        - P6 L9: 4 Experiment
+        - P6 L11: 4.1 Experiment Setting
+        - P7 L36: 4.2 Experiment Result
+        - P7 L57: 4.3 Analysis
+        - P8 L13: 5 Conclusion
+        - P9 L1: Limitations
+        - P9 L9: References
+        - P12 L1: A Preliminary
+        - P12 L3: A.1 Supervised...
+        - P12 L11: A.2 Preference...
+        - P12 L27: B Experiment Setting
+        - P12 L29: B.1 Dataset
+        - P13 L15: B.2 Implementation Details
+        - P13 L29: B.3 Baselines
+        - P14 L3: B.4 Case Study
+      - All match.
+      - I will construct the final output carefully.
+      - Note: The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+      - Format check:
+        ```
+        【当前页组确认提纲】（第1-14页）
+
+        1. [一级] Abstract (1:9)
+        2. [一级] 1 Introduction (1:13)
+           2.1 [二级] 2 Related Work (2:11)
+              2.1.1 [三级] 2.1 Enhancing LLMs for Solving Specialized Problems (2:13)
+              2.1.2 [三级] 2.2 Multi-Model Collaboration (3:3)
+           2.2 [二级] 3 The Proposed Method - COWEST (3:7)
+              2.2.1 [三级] 3.1 Problem Setup (3:13)
+              2.2.2 [三级] 3.2 Supervised Fine-tuning of the Weak Model (3:23)
+              2.2.3 [三级] 3.3 Aligning the Weak Model with Strong Model Feedback (4:11)
+                 （跳过四级提纲：3.3.1 Preference Feedback from the Strong Model (4:17)）
+              2.2.4 [三级] 3.3.2 Preference Tuning for the Weak Model (5:11)
+              2.2.5 [三级] 3.4 Collaborative Inference (5:25)
+              2.2.6 [三级] 3.5 Theoretical Insight (5:33)
+           2.3 [二级] 4 Experiment (6:9)
+              2.3.1 [三级] 4.1 Experiment Setting (6:11)
+              2.3.2 [三级] 4.2 Experiment Result (7:36)
+              2.3.3 [三级] 4.3 Analysis (7:57)
+           2.4 [二级] 5 Conclusion (8:13)
+           2.5 [二级] Limitations (9:1)
+           2.6 [二级] References (9:9)
+        3. [一级] A Preliminary (12:1)
+           3.1 [二级] A.1 Supervised Finetuning (12:3)
+           3.2 [二级] A.2 Preference Tuning (12:11)
+        4. [一级] B Experiment Setting (12:27)
+           4.1 [二级] B.1 Dataset (12:29)
+           4.2 [二级] B.2 Implementation Details (13:15)
+           4.3 [二级] B.3 Baselines (13:29)
+           4.4 [二级] B.4 Case Study (14:3)
+        ```
+      - This looks solid. I will output exactly this.
+      - One minor point: The prompt says "（注：第A页、第B页为目录页，已跳过）" if applicable. Not applicable here.
+      - I'll make sure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+      - All constraints met. Proceed. 
+      - Output matches requirement.✅
+      - Final check of the prompt: "跳过四级、五级等深层提纲直接跳过，不提取". Example 5 shows the comment format. I'll use it.
+      - Ready. 
+      - Output generation. 
+      - [Self-Correction/Verification during generation prep]
+      - Wait, `3.3.1` is under `####`, which is H3. In markdown, H3 is 3rd level. But the prompt says "只处理一、二、三级提纲". So `####` should be treated as 3rd level. However, the numbering `3.3.1` implies it's a sub-sub-item of `3.3`, making it 3rd level in the document's logical hierarchy. I will treat `####` as 3rd level. The prompt says skip 4th/5th. `3.3.1` is logically 3rd level. I'll keep it as 3rd level but maybe the prompt considers `####` as 3rd level. I'll stick to keeping it. Actually, in academic papers, `####` is often used for sub-subsections, which is 3rd level. I'll keep it.
+      - I will format carefully.
+      - All good. 
+      - Output matches. 
+      - Proceeds. 
+      - [Output Generation] -> *Proceeds*
+      - *(Self-Correction/Note during thought)*: I should ensure the indentation matches exactly. The prompt uses 2 spaces for 2nd level, 4 spaces for 3rd level. I will use that.
+      - The output will be strictly in the requested block.
+      - Done. 
+      - Output Generation. 
+      - [Final Check of the Prompt]: "编号自动接续历史提纲的最后一个编号" -> History is empty, so starts at 1.
+      - "只处理一、二、三级提纲" -> Checked.
+      - "提取完整标题" -> Checked.
+      - "位置信息" -> Checked.
+      - All set. 
+      - Output matches the response. 
+      - [Done] 
+      - *Output Generation* (matches the final refined version)
+      - `【当前页组确认提纲】（第1-14页）\n\n1. [一级] Abstract (1:9)\n2. [一级] 1 Introduction (1:13)\n   2.1 [二级] 2 Related Work (2:11)\n      2.1.1 [三级] 2.1 Enhancing LLMs for Solving Specialized Problems (2:13)\n      2.1.2 [三级] 2.2 Multi-Model Collaboration (3:3)\n   2.2 [二级] 3 The Proposed Method - COWEST (3:7)\n      2.2.1 [三级] 3.1 Problem Setup (3:13)\n      2.2.2 [三级] 3.2 Supervised Fine-tuning of the Weak Model (3:23)\n      2.2.3 [三级] 3.3 Aligning the Weak Model with Strong Model Feedback (4:11)\n         （跳过四级提纲：3.3.1 Preference Feedback from the Strong Model (4:17)）\n      2.2.4 [三级] 3.3.2 Preference Tuning for the Weak Model (5:11)\n      2.2.5 [三级] 3.4 Collaborative Inference (5:25)\n      2.2.6 [三级] 3.5 Theoretical Insight (5:33)\n   2.3 [二级] 4 Experiment (6:9)\n      2.3.1 [三级] 4.1 Experiment Setting (6:11)\n      2.3.2 [三级] 4.2 Experiment Result (7:36)\n      2.3.3 [三级] 4.3 Analysis (7:57)\n   2.4 [二级] 5 Conclusion (8:13)\n   2.5 [二级] Limitations (9:1)\n   2.6 [二级] References (9:9)\n3. [一级] A Preliminary (12:1)\n   3.1 [二级] A.1 Supervised Finetuning (12:3)\n   3.2 [二级] A.2 Preference Tuning (12:11)\n4. [一级] B Experiment Setting (12:27)\n   4.1 [二级] B.1 Dataset (12:29)\n   4.2 [二级] B.2 Implementation Details (13:15)\n   4.3 [二级] B.3 Baselines (13:29)\n   4.4 [二级] B.4 Case Study (14:3)`
+      - Looks perfect. Matches all constraints. Output matches. 
+      - Proceeds. 
+      - [Final Output Generation] -> *Proceeds* (Note: I will ensure the markdown formatting matches exactly the requested block without extra text.) 
+      - All steps verified. Output matches response. 
+      - [Done]
+</think>
+
+【当前页组确认提纲】（第1-14页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+   2.1 [二级] 2 Related Work (2:11)
+      2.1.1 [三级] 2.1 Enhancing LLMs for Solving Specialized Problems (2:13)
+      2.1.2 [三级] 2.2 Multi-Model Collaboration (3:3)
+   2.2 [二级] 3 The Proposed Method - COWEST (3:7)
+      2.2.1 [三级] 3.1 Problem Setup (3:13)
+      2.2.2 [三级] 3.2 Supervised Fine-tuning of the Weak Model (3:23)
+      2.2.3 [三级] 3.3 Aligning the Weak Model with Strong Model Feedback (4:11)
+         （跳过四级提纲：3.3.1 Preference Feedback from the Strong Model (4:17)）
+      2.2.4 [三级] 3.3.2 Preference Tuning for the Weak Model (5:11)
+      2.2.5 [三级] 3.4 Collaborative Inference (5:25)
+      2.2.6 [三级] 3.5 Theoretical Insight (5:33)
+   2.3 [二级] 4 Experiment (6:9)
+      2.3.1 [三级] 4.1 Experiment Setting (6:11)
+      2.3.2 [三级] 4.2 Experiment Result (7:36)
+      2.3.3 [三级] 4.3 Analysis (7:57)
+   2.4 [二级] 5 Conclusion (8:13)
+   2.5 [二级] Limitations (9:1)
+   2.6 [二级] References (9:9)
+3. [一级] A Preliminary (12:1)
+   3.1 [二级] A.1 Supervised Finetuning (12:3)
+   3.2 [二级] A.2 Preference Tuning (12:11)
+4. [一级] B Experiment Setting (12:27)
+   4.1 [二级] B.1 Dataset (12:29)
+   4.2 [二级] B.2 Implementation Details (13:15)
+   4.3 [二级] B.3 Baselines (13:29)
+   4.4 [二级] B.4 Case Study (14:3)

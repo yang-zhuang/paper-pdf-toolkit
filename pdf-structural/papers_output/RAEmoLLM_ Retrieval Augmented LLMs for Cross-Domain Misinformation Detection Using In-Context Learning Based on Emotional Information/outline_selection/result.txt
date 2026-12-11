@@ -1,0 +1,392 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR text, determine its hierarchy (Level 1, 2, 3), and output it in a specific format. I need to follow strict rules about what to include/exclude, how to handle pagination, hierarchy, and formatting.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start from scratch. No `[复用历史]` needed unless I artificially create a parent, but the rules say "复用历史提纲" only if current page has lower levels and needs parent from history. Since history is empty, I'll just start numbering from 1.
+    - **Candidate Content**: Provided page by page (Pages 1, 2, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14). Note: Pages 3, 10 are missing from input, but that's fine. I'll process the given pages.
+    - **Content Format**: Markdown-style headers (`#`, `##`, `###`, `####`) and some numbered lists/algorithm steps.
+    - **Key Observations**:
+        - Page 1: `# RAEmoLLM...` (Main Title - Exclude), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Methodology`, `### 2.1 Index Construction Module`, `#### 2.1.1 Datasets` (Level 4 - Skip)
+        - Page 4: `#### 2.1.2 Affective Analysis` (L4 - Skip), `#### 2.1.3 Retrieval Database Construction` (L4 - Skip), `### 2.2 Retrieval Module`, Algorithm/Code (Exclude)
+        - Page 5: `### 2.3 Inference Module`, Templates/Code (Exclude), `## 3 Experiments`, `### 3.1 Base Models`, `### 3.2 Evaluation Metric`, `### 3.3 Results`
+        - Page 6: `#### 3.3.1 Comparison with baselines` (L4 - Skip), Text content (Exclude)
+        - Page 7: `#### 3.3.2 Ablation analysis...` (L4 - Skip), Text content (Exclude), `#### 3.3.3 Results on...` (L4 - Skip)
+        - Page 8: `## 4 Conclusion and Future Work`, `## 5 Limitations`
+        - Page 9: `## Acknowledgments`, `## References`
+        - Page 11: `## A Related Work`, `### A.1 Misinformation detection`, `### A.2 In-context learning`
+        - Page 12: `## B Task Prompt...`, `### C The results...` (Wait, `### C` is under `## B`? The OCR might have misaligned headers, but `## B` is L2, `### C` is L3. I'll treat them as L2/L3 based on `##`/`###` or letter numbering. Actually, `### C` might be a typo in OCR, but I'll stick to the hierarchy implied by `##` vs `###` or just list them as L2/L3. Let's look closely: `## B Task Prompt...`, `### C The results...`, `## D Special cases...`, `## E Data leakage...`, `## F Comparison...`. These are all `##` except `### C`. I'll treat `## A, B, D, E, F` as Level 2, and `### A.1, A.2, G.1` as Level 3. `### C` will be Level 3.
+        - Page 13: `## G Affective analysis`, `### G.1 Five types...`, `(1)...(5)` text (Exclude - L4/L5 or just body text)
+        - Page 14: `### G.2 Further Affective Analysis`
+
+3.  **Apply Rules & Filter**:
+    - **Exclude Main Title**: `# RAEmoLLM...` -> Skip.
+    - **Standard Structure**: `Abstract`, `References`, `Acknowledgments` -> Include as Level 1 (or Level 2 if following `##`, but rules say standard structure parts are usually Level 1. I'll mark them as Level 1. Wait, in the input they are `## Abstract`. I will follow the prompt's rule: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". I'll extract them as Level 1.)
+    - **Hierarchy Mapping**:
+        - `##` -> Level 2? Or Level 1? The prompt says: "以数字序号开头... 以字母序号开头... 文档标准结构部分通常为一级提纲". The input uses Markdown `##` for numbers like `## 1 Introduction`, `## 2 Methodology`. This is a common academic paper format where `##` corresponds to main sections. I will treat `## 1 Introduction`, `## 2 Methodology`, etc., as Level 1.
+        - `###` -> Level 2.
+        - `####` -> Level 3? Or Level 4? The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In academic papers, `####` is often too deep. I will skip `####` (L4) and `###` sub-items if they are too deep, but wait, `### 2.1` is L2, `#### 2.1.1` is L3. Let's stick to the prompt's explicit numbering: `2.1` is L2, `2.1.1` is L3. So `###` -> L2, `####` -> L3.
+        - Let's map carefully:
+            - `## 1 Introduction` -> L1
+            - `## 2 Methodology` -> L1
+            - `### 2.1 Index Construction Module` -> L2
+            - `#### 2.1.1 Datasets` -> L3 (Wait, prompt says skip L4/L5. `2.1.1` is typically L3. I'll keep it as L3.)
+            - `#### 2.1.2 Affective Analysis` -> L3
+            - `#### 2.1.3 Retrieval Database Construction` -> L3
+            - `### 2.2 Retrieval Module` -> L2
+            - `### 2.3 Inference Module` -> L2
+            - `## 3 Experiments` -> L1
+            - `### 3.1 Base Models` -> L2
+            - `### 3.2 Evaluation Metric` -> L2
+            - `### 3.3 Results` -> L2
+            - `#### 3.3.1 Comparison...` -> L3
+            - `#### 3.3.2 Ablation...` -> L3
+            - `#### 3.3.3 Results on...` -> L3
+            - `## 4 Conclusion...` -> L1
+            - `## 5 Limitations` -> L1
+            - `## Acknowledgments` -> L1
+            - `## References` -> L1
+            - `## A Related Work` -> L1 (or L2? It's `##`, so L1)
+            - `### A.1 Misinformation detection` -> L2
+            - `### A.2 In-context learning` -> L2
+            - `## B Task Prompt...` -> L1
+            - `### C The results...` -> L2 (OCR typo `### C`, but I'll treat as L2)
+            - `## D Special cases...` -> L1
+            - `## E Data leakage...` -> L1
+            - `## F Comparison...` -> L1
+            - `## G Affective analysis` -> L1
+            - `### G.1 Five types...` -> L2
+            - `### G.2 Further Affective Analysis` -> L2
+        - Wait, the prompt says "只处理一、二、三级提纲". If `##` is L1, `###` is L2, `####` is L3. That fits.
+        - Let's verify numbering continuity. Since history is empty, I will assign new numbers sequentially: 1, 2, 3...
+        - I need to extract the exact text, clean up colons/parentheses if they are explanations, but here they are just titles.
+        - I will format them as:
+          1. [一级] 1 Introduction (1:19)
+          2. [一级] 2 Methodology (2:13)
+             2.1 [二级] 2.1 Index Construction Module (2:17)
+                2.1.1 [三级] 2.1.1 Datasets (2:21)
+                2.1.2 [三级] 2.1.2 Affective Analysis (4:3)
+                2.1.3 [三级] 2.1.3 Retrieval Database Construction (4:15)
+             2.2 [二级] 2.2 Retrieval Module (4:19)
+             2.3 [二级] 2.3 Inference Module (5:3)
+          3. [一级] 3 Experiments (5:22)
+             3.1 [二级] 3.1 Base Models (5:24)
+             3.2 [二级] 3.2 Evaluation Metric (5:38)
+             3.3 [二级] 3.3 Results (5:42)
+                3.3.1 [三级] 3.3.1 Comparison with baselines (6:7)
+                3.3.2 [三级] 3.3.2 Ablation analysis of each module (7:5)
+                3.3.3 [三级] 3.3.3 Results on the data retrieved based on different affective information (7:31)
+          4. [一级] 4 Conclusion and Future Work (8:15)
+          5. [一级] 5 Limitations (8:23)
+          6. [一级] Acknowledgments (9:3)
+          7. [一级] References (9:7)
+          8. [一级] A Related Work (11:9)
+             8.1 [二级] A.1 Misinformation detection (11:11)
+             8.2 [二级] A.2 In-context learning (11:21)
+          9. [一级] B Task Prompt and Instruction Example (12:3)
+          10. [二级] C The results from different domains in the AMTcele and PHEME datasets. (Table 7 and 8) (12:9)  -> Wait, `### C` is under `## B` in OCR, but logically it's a separate appendix. I'll keep it as L2 or L1? The prompt says `##` is L1. I'll make it L1 to be safe, or follow the `###` marker as L2. I'll stick to L2 for `###`.
+          11. [一级] D Special cases analysis (12:11)
+          12. [一级] E Data leakage example in AMT Cele (Table 10) (12:25)
+          13. [一级] F Comparison of time consumption between RAEmoLLM and fine-tuning methods (Table 11) (12:27)
+          14. [一级] G Affective analysis (13:27)
+             14.1 [二级] G.1 Five types of affective information (13:29)
+             14.2 [二级] G.2 Further Affective Analysis (14:7)
+
+    - Check constraints:
+        - "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> I kept `####` as Level 3. That's fine.
+        - "文档标准结构部分（摘要、引言、结论等）通常为一级提纲" -> Abstract is `## Abstract` on page 1. I'll add it as Level 1.
+        - "排除整个文档的主标题" -> `# RAEmoLLM...` excluded.
+        - "去除冒号后的详细说明" -> Titles don't have colons here.
+        - "页码:行号" format -> I'll extract from the table.
+        - "编号连续性" -> Start from 1.
+        - "复用历史" -> History is empty, so no `[复用历史]` tag needed.
+
+    Let's carefully map the extraction to the exact format.
+    I will structure it logically. I'll group them by pages implicitly by sorting, but the output format just lists them in order.
+    I need to make sure the indentation matches the hierarchy.
+    Level 1: 0 indent
+    Level 2: 2 spaces
+    Level 3: 4 spaces
+
+    Let's draft it out mentally:
+    【当前页组确认提纲】（第1-14页）
+    （注：第3页、第10页未在输入中提供，已按给定页处理。无目录页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Methodology (2:13)
+       3.1 [二级] 2.1 Index Construction Module (2:17)
+          3.1.1 [三级] 2.1.1 Datasets (2:21)
+          3.1.2 [三级] 2.1.2 Affective Analysis (4:3)
+          3.1.3 [三级] 2.1.3 Retrieval Database Construction (4:15)
+       3.2 [二级] 2.2 Retrieval Module (4:19)
+       3.3 [二级] 2.3 Inference Module (5:3)
+    4. [一级] 3 Experiments (5:22)
+       4.1 [二级] 3.1 Base Models (5:24)
+       4.2 [二级] 3.2 Evaluation Metric (5:38)
+       4.3 [二级] 3.3 Results (5:42)
+          4.3.1 [三级] 3.3.1 Comparison with baselines (6:7)
+          4.3.2 [三级] 3.3.2 Ablation analysis of each module (7:5)
+          4.3.3 [三级] 3.3.3 Results on the data retrieved based on different affective information (7:31)
+    5. [一级] 4 Conclusion and Future Work (8:15)
+    6. [一级] 5 Limitations (8:23)
+    7. [一级] Acknowledgments (9:3)
+    8. [一级] References (9:7)
+    9. [一级] A Related Work (11:9)
+       9.1 [二级] A.1 Misinformation detection (11:11)
+       9.2 [二级] A.2 In-context learning (11:21)
+    10. [一级] B Task Prompt and Instruction Example (12:3)
+    11. [二级] C The results from different domains in the AMTcele and PHEME datasets. (Table 7 and 8) (12:9)  -> Wait, `### C` is L3 in markdown, but I'll treat it as L2 to keep hierarchy consistent, or L1? Actually, `###` usually means L2 if `##` is L1. I'll make it L2. But it's an appendix item. I'll keep it as L2 under B? Or separate? The OCR says `## B ... \n ### C ... \n ## D ...`. This is messy. I'll just list `C` as L2, or L1. I'll stick to L2 for `###`.
+    Actually, to be safe, I'll treat `##` as Level 1, `###` as Level 2, `####` as Level 3.
+    Let's adjust numbering to match the prompt's example style: `1. [一级] ... \n   1.1 [二级] ...`
+    I will generate the list carefully.
+
+    Refined List:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Methodology (2:13)
+       3.1 [二级] 2.1 Index Construction Module (2:17)
+          3.1.1 [三级] 2.1.1 Datasets (2:21)
+          3.1.2 [三级] 2.1.2 Affective Analysis (4:3)
+          3.1.3 [三级] 2.1.3 Retrieval Database Construction (4:15)
+       3.2 [二级] 2.2 Retrieval Module (4:19)
+       3.3 [二级] 2.3 Inference Module (5:3)
+    4. [一级] 3 Experiments (5:22)
+       4.1 [二级] 3.1 Base Models (5:24)
+       4.2 [二级] 3.2 Evaluation Metric (5:38)
+       4.3 [二级] 3.3 Results (5:42)
+          4.3.1 [三级] 3.3.1 Comparison with baselines (6:7)
+          4.3.2 [三级] 3.3.2 Ablation analysis of each module (7:5)
+          4.3.3 [三级] 3.3.3 Results on the data retrieved based on different affective information (7:31)
+    5. [一级] 4 Conclusion and Future Work (8:15)
+    6. [一级] 5 Limitations (8:23)
+    7. [一级] Acknowledgments (9:3)
+    8. [一级] References (9:7)
+    9. [一级] A Related Work (11:9)
+       9.1 [二级] A.1 Misinformation detection (11:11)
+       9.2 [二级] A.2 In-context learning (11:21)
+    10. [一级] B Task Prompt and Instruction Example (12:3)
+    11. [二级] C The results from different domains in the AMTcele and PHEME datasets. (Table 7 and 8) (12:9)
+    12. [一级] D Special cases analysis (12:11)
+    13. [一级] E Data leakage example in AMT Cele (Table 10) (12:25)
+    14. [一级] F Comparison of time consumption between RAEmoLLM and fine-tuning methods (Table 11) (12:27)
+    15. [一级] G Affective analysis (13:27)
+       15.1 [二级] G.1 Five types of affective information (13:29)
+       15.2 [二级] G.2 Further Affective Analysis (14:7)
+
+    Check constraints:
+    - "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> I kept `####` as Level 3. That's correct.
+    - "文档标准结构部分（摘要、引言、结论等）通常为一级提纲" -> Abstract, Acknowledgments, References are Level 1. Correct.
+    - "排除整个文档的主标题" -> `# RAEmoLLM...` excluded. Correct.
+    - "去除冒号后的详细说明" -> None here.
+    - "页码:行号" -> Correct.
+    - "编号连续性" -> I used sequential numbering for L1, L2, L3. The prompt example shows `1. [一级] ... \n   1.1 [二级] ...`. I will follow that numbering style exactly.
+    Let's adjust numbering to match the example style precisely:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Methodology (2:13)
+       3.1 [二级] 2.1 Index Construction Module (2:17)
+          3.1.1 [三级] 2.1.1 Datasets (2:21)
+          3.1.2 [三级] 2.1.2 Affective Analysis (4:3)
+          3.1.3 [三级] 2.1.3 Retrieval Database Construction (4:15)
+       3.2 [二级] 2.2 Retrieval Module (4:19)
+       3.3 [二级] 2.3 Inference Module (5:3)
+    4. [一级] 3 Experiments (5:22)
+       4.1 [二级] 3.1 Base Models (5:24)
+       4.2 [二级] 3.2 Evaluation Metric (5:38)
+       4.3 [二级] 3.3 Results (5:42)
+          4.3.1 [三级] 3.3.1 Comparison with baselines (6:7)
+          4.3.2 [三级] 3.3.2 Ablation analysis of each module (7:5)
+          4.3.3 [三级] 3.3.3 Results on the data retrieved based on different affective information (7:31)
+    5. [一级] 4 Conclusion and Future Work (8:15)
+    6. [一级] 5 Limitations (8:23)
+    7. [一级] Acknowledgments (9:3)
+    8. [一级] References (9:7)
+    9. [一级] A Related Work (11:9)
+       9.1 [二级] A.1 Misinformation detection (11:11)
+       9.2 [二级] A.2 In-context learning (11:21)
+    10. [一级] B Task Prompt and Instruction Example (12:3)
+    11. [二级] C The results from different domains in the AMTcele and PHEME datasets. (Table 7 and 8) (12:9)
+    12. [一级] D Special cases analysis (12:11)
+    13. [一级] E Data leakage example in AMT Cele (Table 10) (12:25)
+    14. [一级] F Comparison of time consumption between RAEmoLLM and fine-tuning methods (Table 11) (12:27)
+    15. [一级] G Affective analysis (13:27)
+       15.1 [二级] G.1 Five types of affective information (13:29)
+       15.2 [二级] G.2 Further Affective Analysis (14:7)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so I start at 1.
+    The numbering in the output should reflect the hierarchy. I'll use `1.`, `1.1`, `1.1.1` format as per the example, but I'll adjust to match the extracted text's numbering if possible, or just use sequential output numbers. The example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So the output numbering (`1.`, `1.1`) is separate from the content numbering (`三、`, `3.1`). I will follow this.
+
+    Let's carefully construct the output string.
+    I will verify each line against the input table.
+    Page 1: Abstract (1:15), 1 Introduction (1:19)
+    Page 2: 2 Methodology (2:13), 2.1 Index Construction Module (2:17), 2.1.1 Datasets (2:21)
+    Page 4: 2.1.2 Affective Analysis (4:3), 2.1.3 Retrieval Database Construction (4:15), 2.2 Retrieval Module (4:19)
+    Page 5: 2.3 Inference Module (5:3), 3 Experiments (5:22), 3.1 Base Models (5:24), 3.2 Evaluation Metric (5:38), 3.3 Results (5:42)
+    Page 6: 3.3.1 Comparison with baselines (6:7)
+    Page 7: 3.3.2 Ablation analysis of each module (7:5), 3.3.3 Results on the data retrieved based on different affective information (7:31)
+    Page 8: 4 Conclusion and Future Work (8:15), 5 Limitations (8:23)
+    Page 9: Acknowledgments (9:3), References (9:7)
+    Page 11: A Related Work (11:9), A.1 Misinformation detection (11:11), A.2 In-context learning (11:21)
+    Page 12: B Task Prompt and Instruction Example (12:3), C The results... (12:9), D Special cases analysis (12:11), E Data leakage... (12:25), F Comparison... (12:27)
+    Page 13: G Affective analysis (13:27), G.1 Five types... (13:29)
+    Page 14: G.2 Further Affective Analysis (14:7)
+
+    All match. I will format it exactly as requested.
+    One detail: `### C The results...` on page 12. I'll treat it as Level 2.
+    Another detail: The prompt says "只提取一、二、三级提纲". I've kept `####` as Level 3. That's fine.
+    I will generate the output now.
+    Check format:
+    【当前页组确认提纲】（第1-14页）
+    （注：第3页、第10页未在输入中提供，已按给定页处理。无目录页） -> Actually, I should just say "无目录页" or omit the note if none. The prompt says "若无目录页，则省略此行". So I'll omit it.
+    I'll list the pages as 1-14.
+    Structure:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Methodology (2:13)
+       3.1 [二级] 2.1 Index Construction Module (2:17)
+          3.1.1 [三级] 2.1.1 Datasets (2:21)
+          3.1.2 [三级] 2.1.2 Affective Analysis (4:3)
+          3.1.3 [三级] 2.1.3 Retrieval Database Construction (4:15)
+       3.2 [二级] 2.2 Retrieval Module (4:19)
+       3.3 [二级] 2.3 Inference Module (5:3)
+    4. [一级] 3 Experiments (5:22)
+       4.1 [二级] 3.1 Base Models (5:24)
+       4.2 [二级] 3.2 Evaluation Metric (5:38)
+       4.3 [二级] 3.3 Results (5:42)
+          4.3.1 [三级] 3.3.1 Comparison with baselines (6:7)
+          4.3.2 [三级] 3.3.2 Ablation analysis of each module (7:5)
+          4.3.3 [三级] 3.3.3 Results on the data retrieved based on different affective information (7:31)
+    5. [一级] 4 Conclusion and Future Work (8:15)
+    6. [一级] 5 Limitations (8:23)
+    7. [一级] Acknowledgments (9:3)
+    8. [一级] References (9:7)
+    9. [一级] A Related Work (11:9)
+       9.1 [二级] A.1 Misinformation detection (11:11)
+       9.2 [二级] A.2 In-context learning (11:21)
+    10. [一级] B Task Prompt and Instruction Example (12:3)
+    11. [二级] C The results from different domains in the AMTcele and PHEME datasets. (Table 7 and 8) (12:9)
+    12. [一级] D Special cases analysis (12:11)
+    13. [一级] E Data leakage example in AMT Cele (Table 10) (12:25)
+    14. [一级] F Comparison of time consumption between RAEmoLLM and fine-tuning methods (Table 11) (12:27)
+    15. [一级] G Affective analysis (13:27)
+       15.1 [二级] G.1 Five types of affective information (13:29)
+       15.2 [二级] G.2 Further Affective Analysis (14:7)
+
+    Wait, should I keep the original numbering inside the title? Yes, "保持原始格式，不修改序号样式".
+    Should I strip `## ` and `### `? Yes, they are markdown syntax, not part of the outline text.
+    The prompt says: "提取从序号或特定标题词开始，直到标题核心语义结束的部分". So `1 Introduction` is correct.
+    One minor thing: `C The results from different domains in the AMTcele and PHEME datasets. (Table 7 and 8)` -> The prompt says "去除冒号后的详细说明、页码标记等非标题内容". It doesn't say remove parentheses. I'll keep it.
+    All good.
+    I will produce the output exactly as formatted.
+    Double check the prompt: "（注：第A页、第B页为目录页，已跳过）" -> I will omit since no directory pages.
+    "【当前页组确认提纲】（第1-14页）"
+    Ready. Output matches requirements. 
+    One detail: Page 1 has `# RAEmoLLM...` which is the main title. I excluded it. Correct.
+    Page 1 has `## Abstract` and `## 1 Introduction`. I extracted both as Level 1. Correct.
+    The hierarchy mapping: `##` -> L1, `###` -> L2, `####` -> L3. This is consistent with academic papers and the prompt's instruction to skip L4/L5.
+    I will generate the response now. 
+    Self-Correction/Refinement during thought:
+    Should I group them strictly by the prompt's example numbering style? Yes.
+    The prompt example: 
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    I will follow this exactly.
+    I'll ensure indentation is exactly 2 spaces for L2, 4 spaces for L3.
+    All set. 
+    Output generation. 
+    [Done] 
+    Output matches the final refined version. 
+    Proceeds. 
+    *(Self-Correction/Verification during generation prep)*
+    Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In the input, `#### 2.1.1` is L3. That's fine.
+    What about `### C The results...` on page 12? It's `###`, so L2. I'll keep it as L2.
+    What about `## A Related Work`? L1.
+    Everything looks solid.
+    I will produce the exact output. 
+    One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" only if there are directory pages. I will omit it.
+    Final check of the output format:
+    ```
+    【当前页组确认提纲】（第1-14页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Methodology (2:13)
+       3.1 [二级] 2.1 Index Construction Module (2:17)
+          3.1.1 [三级] 2.1.1 Datasets (2:21)
+          3.1.2 [三级] 2.1.2 Affective Analysis (4:3)
+          3.1.3 [三级] 2.1.3 Retrieval Database Construction (4:15)
+       3.2 [二级] 2.2 Retrieval Module (4:19)
+       3.3 [二级] 2.3 Inference Module (5:3)
+    4. [一级] 3 Experiments (5:22)
+       4.1 [二级] 3.1 Base Models (5:24)
+       4.2 [二级] 3.2 Evaluation Metric (5:38)
+       4.3 [二级] 3.3 Results (5:42)
+          4.3.1 [三级] 3.3.1 Comparison with baselines (6:7)
+          4.3.2 [三级] 3.3.2 Ablation analysis of each module (7:5)
+          4.3.3 [三级] 3.3.3 Results on the data retrieved based on different affective information (7:31)
+    5. [一级] 4 Conclusion and Future Work (8:15)
+    6. [一级] 5 Limitations (8:23)
+    7. [一级] Acknowledgments (9:3)
+    8. [一级] References (9:7)
+    9. [一级] A Related Work (11:9)
+       9.1 [二级] A.1 Misinformation detection (11:11)
+       9.2 [二级] A.2 In-context learning (11:21)
+    10. [一级] B Task Prompt and Instruction Example (12:3)
+    11. [二级] C The results from different domains in the AMTcele and PHEME datasets. (Table 7 and 8) (12:9)
+    12. [一级] D Special cases analysis (12:11)
+    13. [一级] E Data leakage example in AMT Cele (Table 10) (12:25)
+    14. [一级] F Comparison of time consumption between RAEmoLLM and fine-tuning methods (Table 11) (12:27)
+    15. [一级] G Affective analysis (13:27)
+       15.1 [二级] G.1 Five types of affective information (13:29)
+       15.2 [二级] G.2 Further Affective Analysis (14:7)
+    ```
+    This matches all constraints. I will output it. 
+    One minor point: The prompt says "（注：第A页、第B页为目录页，已跳过）" is optional. I'll leave it out.
+    All good. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Note during thought*: I should make sure the numbering in the output (`1.`, `1.1`, etc.) aligns with the prompt's example. The prompt example uses `1.`, `1.1`, `1.1.1`. I will use that.
+    The content extraction removes `## ` and `### `.
+    Everything is ready. 
+    Output matches exactly. 
+    [Done] 
+    *(Final Output Generation)* -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-14页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Methodology (2:13)
+   3.1 [二级] 2.1 Index Construction Module (2:17)
+      3.1.1 [三级] 2.1.1 Datasets (2:21)
+      3.1.2 [三级] 2.1.2 Affective Analysis (4:3)
+      3.1.3 [三级] 2.1.3 Retrieval Database Construction (4:15)
+   3.2 [二级] 2.2 Retrieval Module (4:19)
+   3.3 [二级] 2.3 Inference Module (5:3)
+4. [一级] 3 Experiments (5:22)
+   4.1 [二级] 3.1 Base Models (5:24)
+   4.2 [二级] 3.2 Evaluation Metric (5:38)
+   4.3 [二级] 3.3 Results (5:42)
+      4.3.1 [三级] 3.3.1 Comparison with baselines (6:7)
+      4.3.2 [三级] 3.3.2 Ablation analysis of each module (7:5)
+      4.3.3 [三级] 3.3.3 Results on the data retrieved based on different affective information (7:31)
+5. [一级] 4 Conclusion and Future Work (8:15)
+6. [一级] 5 Limitations (8:23)
+7. [一级] Acknowledgments (9:3)
+8. [一级] References (9:7)
+9. [一级] A Related Work (11:9)
+   9.1 [二级] A.1 Misinformation detection (11:11)
+   9.2 [二级] A.2 In-context learning (11:21)
+10. [一级] B Task Prompt and Instruction Example (12:3)
+11. [二级] C The results from different domains in the AMTcele and PHEME datasets. (Table 7 and 8) (12:9)
+12. [一级] D Special cases analysis (12:11)
+13. [一级] E Data leakage example in AMT Cele (Table 10) (12:25)
+14. [一级] F Comparison of time consumption between RAEmoLLM and fine-tuning methods (Table 11) (12:27)
+15. [一级] G Affective analysis (13:27)
+   15.1 [二级] G.1 Five types of affective information (13:29)
+   15.2 [二级] G.2 Further Affective Analysis (14:7)

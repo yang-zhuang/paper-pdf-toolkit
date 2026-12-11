@@ -1,0 +1,411 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules regarding what to include, exclude, how to format, and how to handle historical context (which is empty here).
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty.
+    - **Candidate Content**: A list of pages (1-22, with some gaps like 10-12, 16) containing OCR text. The text looks like an academic paper.
+    - **Key Features in Candidate Text**:
+        - Markdown-style headers: `# Implicit Cross-Lingual Rewarding...`, `## Abstract`, `## 1 Introduction`, `## 2 Preliminaries`, `### 2.1 Reinforcement Learning...`, `## 3 Implicit...`, `## 4 Discussion`, `### 4.1...`, `### 4.2...`, `## 5 Experiments`, `### 5.1...`, `### 5.2...`, `### 5.3...`, `## 6 Related Work`, `## 7 Conclusion`, `## Acknowledgements`, `## Limitations`, `## Ethical Considerations`, `## References`, `## Appendix`, `A Implicit...`, `A.1...`, `B Implementation...`, `C Detailed Results...`, `D Dataset License`, `E Prompt Template`, `E.1...`, `E.2...`, `E.3...`
+        - Page numbers and line numbers are provided in the table.
+        - Some content is just body text or formulas (e.g., page 21 is all formulas, page 19 has numbered points but they are body text, not headings).
+
+3.  **Apply Rules & Filters**:
+    - *Exclude document title*: `# Implicit Cross-Lingual Rewarding for Efficient Multilingual Preference Alignment` (Line 1, Page 1) -> Exclude.
+    - *Exclude directory/page headers*: None explicitly marked as TOC. Page 13 looks like a TOC/Appendix list, but it's formatted as `## Appendix` followed by list items. I'll treat `## Appendix` as a heading. The list items under it on page 13 are actually headings from the appendix itself, likely extracted from a TOC or just listed. I will extract them as they appear in the candidate list, but need to check their format. The prompt says "跳过目录页（当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面）". Page 13 doesn't have "目录", it's just a list of appendix items. I'll process it normally.
+    - *Standard structure*: `Abstract`, `Acknowledgements`, `Limitations`, `Ethical Considerations`, `References`, `Conclusion` are standard. They should be extracted as 1st level.
+    - *Hierarchy*:
+        - `## X ...` -> Level 1 (or Level 2 if `##` implies sub, but in academic papers, `##` usually means main section. I'll map `## X` to Level 1, `### X.X` to Level 2, `#### X.X.X` to Level 3. The prompt says: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". Here we have `## 1`, `### 1.1`. I will treat `##` + number as Level 1, `###` + number as Level 2. Wait, the prompt says "只处理一、二、三级提纲". I'll map `## 1 Introduction` to Level 1, `### 2.1 ...` to Level 2.
+        - Let's list them out with page:line:
+          - `## Abstract` -> 1:15 -> Level 1
+          - `## 1 Introduction` -> 1:19 -> Level 1
+          - `## 2 Preliminaries` -> 2:15 -> Level 1
+          - `### 2.1 Reinforcement Learning From Human Feedback` -> 2:21 -> Level 2
+          - `### 2.2 Direct Preference Optimization` -> 3:15 -> Level 2
+          - `## 3 Implicit Cross-Lingual Rewarding For Efficient Multilingual Alignment` -> 3:29 -> Level 1
+          - `## 4 Discussion` -> 4:33 -> Level 1
+          - `### 4.1 The Alternative Implicit Rewards` -> 4:41 -> Level 2
+          - `### 4.2 The Effectiveness of Cross-lingual Reward` -> 5:7 -> Level 2
+          - `## 5 Experiments` -> 5:21 -> Level 1
+          - `### 5.1 Experimental Setup` -> 5:23 -> Level 2
+          - `### 5.2 Main Results` -> 6:3 -> Level 2
+          - `### 5.3 More Analysis` -> 7:17 -> Level 2
+          - `## 6 Related Work` -> 8:31 -> Level 1
+          - `## 7 Conclusion` -> 9:5 -> Level 1
+          - `## Acknowledgements` -> 9:9 -> Level 1
+          - `## Limitations` -> 9:13 -> Level 1
+          - `## Ethical Considerations` -> 9:17 -> Level 1
+          - `## References` -> 9:21 -> Level 1
+          - `## Appendix` -> 13:1 -> Level 1
+          - `A Implicit Cross-Lingual Rewarding` -> 13:3 -> Level 2 (Appendix A)
+          - `A.1 Base Model Setup` -> 13:4 -> Level 3
+          - `A.2 Algorithm Overview` -> 13:5 -> Level 3
+          - `A.4 The Format of Different rewards` -> 13:7 -> Level 3
+          - `B Implementation Details` -> 13:11 -> Level 2
+          - `B.1 Evaluation Details` -> 13:12 -> Level 3
+          - `B.2 Experimental Environments` -> 13:13 -> Level 3
+          - `B.3 Hyperparameters` -> 13:14 -> Level 3
+          - `C.1 Multilingual NLP Benchmark` -> 13:17 -> Level 3 (Wait, C is missing on page 13? It jumps to C.1. I'll extract it as is.)
+          - `C.4 Different Implicit Rewards` -> 13:20 -> Level 3
+          - `D Dataset License` -> 13:23 -> Level 2
+          - `E Prompt Template` -> 13:25 -> Level 2
+          - `E.3 Reward Accuracy Judgement Prompt` -> 13:28 -> Level 3
+          - `## A Implicit Cross-Lingual Rewarding` -> 14:1 -> Level 1? Wait, `## A` is likely Level 1 in the appendix section, but the prompt says skip deeper than 3. I'll treat `## A` as Level 2 (since Appendix is Level 1) or Level 1. Given the markdown `##`, I'll stick to `##` = Level 1, `###` = Level 2. But `A.1` is `###`. I will map `## A` to Level 2 to maintain hierarchy under Appendix, or just follow the `##`/`###` pattern strictly. The prompt says "只处理一、二、三级提纲". I'll assign:
+            - `## X` -> [一级]
+            - `### X.X` -> [二级]
+            - `#### X.X.X` -> [三级] (none here)
+            - Appendix letters `A`, `B`, `C`, `D`, `E` under `## Appendix` are effectively Level 2. I'll mark them as [二级].
+            - `A.1`, `B.1`, etc. are Level 3. I'll mark them as [三级].
+          - Let's check page 14: `## A ...` (14:1), `### A.1 ...` (14:3), `### A.2 ...` (14:9), `### A.3 ...` (14:15), `### A.4 ...` (14:23), `### A.5 ...` (14:27). These are duplicates of page 13's list? Actually, page 13 seems to be a TOC-like list of appendices. Page 14 starts the actual appendix content. I will extract both, but note that page 13's list might be considered a TOC. The prompt says skip pages with "目录" and "标题+页码" format. Page 13 has `A Implicit... 14`, `A.1 Base... 14`, etc. This *is* a TOC for the appendix. But it doesn't have the word "目录". I'll treat it as a list of headings. To be safe, I'll extract them as they are candidate headings.
+          - Actually, academic papers often have the appendix list at the end. I'll just extract the clear headings.
+          - Let's carefully map hierarchy based on standard academic paper structure:
+            - Level 1: Abstract, 1 Intro, 2 Prelim, 3 Method, 4 Discussion, 5 Exp, 6 Related, 7 Conclusion, Ack, Lim, Eth, Ref, Appendix.
+            - Level 2: 2.1, 2.2, 4.1, 4.2, 5.1, 5.2, 5.3, A, B, C, D, E.
+            - Level 3: A.1, A.2, A.4, B.1, B.2, B.3, C.1, C.4, E.3, A.3, A.5.
+          - I will format them strictly as requested.
+
+4.  **Draft Extraction (Mental Refinement)**:
+    Check each candidate against rules:
+    - Page 1: `## Abstract` (1:15) -> [一级] 摘要? No, keep original: `Abstract`.
+    - Page 1: `## 1 Introduction` (1:19) -> [一级] 1 Introduction
+    - Page 2: `## 2 Preliminaries` (2:15) -> [一级] 2 Preliminaries
+    - Page 2: `### 2.1 Reinforcement Learning From Human Feedback` (2:21) -> [二级] 2.1 Reinforcement Learning From Human Feedback
+    - Page 3: `### 2.2 Direct Preference Optimization` (3:15) -> [二级] 2.2 Direct Preference Optimization
+    - Page 3: `## 3 Implicit Cross-Lingual Rewarding For Efficient Multilingual Alignment` (3:29) -> [一级] 3 Implicit Cross-Lingual Rewarding For Efficient Multilingual Alignment
+    - Page 4: `## 4 Discussion` (4:33) -> [一级] 4 Discussion
+    - Page 4: `### 4.1 The Alternative Implicit Rewards` (4:41) -> [二级] 4.1 The Alternative Implicit Rewards
+    - Page 5: `### 4.2 The Effectiveness of Cross-lingual Reward` (5:7) -> [二级] 4.2 The Effectiveness of Cross-lingual Reward
+    - Page 5: `## 5 Experiments` (5:21) -> [一级] 5 Experiments
+    - Page 5: `### 5.1 Experimental Setup` (5:23) -> [二级] 5.1 Experimental Setup
+    - Page 6: `### 5.2 Main Results` (6:3) -> [二级] 5.2 Main Results
+    - Page 7: `### 5.3 More Analysis` (7:17) -> [二级] 5.3 More Analysis
+    - Page 8: `## 6 Related Work` (8:31) -> [一级] 6 Related Work
+    - Page 9: `## 7 Conclusion` (9:5) -> [一级] 7 Conclusion
+    - Page 9: `## Acknowledgements` (9:9) -> [一级] Acknowledgements
+    - Page 9: `## Limitations` (9:13) -> [一级] Limitations
+    - Page 9: `## Ethical Considerations` (9:17) -> [一级] Ethical Considerations
+    - Page 9: `## References` (9:21) -> [一级] References
+    - Page 13: `## Appendix` (13:1) -> [一级] Appendix
+    - Page 13: `A Implicit Cross-Lingual Rewarding` (13:3) -> [二级] A Implicit Cross-Lingual Rewarding
+    - Page 13: `A.1 Base Model Setup` (13:4) -> [三级] A.1 Base Model Setup
+    - Page 13: `A.2 Algorithm Overview` (13:5) -> [三级] A.2 Algorithm Overview
+    - Page 13: `A.4 The Format of Different rewards` (13:7) -> [三级] A.4 The Format of Different rewards
+    - Page 13: `B Implementation Details` (13:11) -> [二级] B Implementation Details
+    - Page 13: `B.1 Evaluation Details` (13:12) -> [三级] B.1 Evaluation Details
+    - Page 13: `B.2 Experimental Environments` (13:13) -> [三级] B.2 Experimental Environments
+    - Page 13: `B.3 Hyperparameters` (13:14) -> [三级] B.3 Hyperparameters
+    - Page 13: `C.1 Multilingual NLP Benchmark` (13:17) -> [三级] C.1 Multilingual NLP Benchmark (Wait, C is missing on page 13 list? It says `C.1 ... 18`. I'll extract it.)
+    - Page 13: `C.4 Different Implicit Rewards` (13:20) -> [三级] C.4 Different Implicit Rewards
+    - Page 13: `D Dataset License` (13:23) -> [二级] D Dataset License
+    - Page 13: `E Prompt Template` (13:25) -> [二级] E Prompt Template
+    - Page 13: `E.3 Reward Accuracy Judgement Prompt` (13:28) -> [三级] E.3 Reward Accuracy Judgement Prompt
+    - Page 14: `## A Implicit Cross-Lingual Rewarding` (14:1) -> This is a duplicate heading for the actual appendix start. I'll include it as [二级] or [一级]? Since it's under Appendix, I'll mark it [二级]. But to avoid confusion, I'll just list it as is. Actually, in markdown, `## A` is level 1 in the doc, but structurally it's level 2 under Appendix. I'll stick to the prompt's numbering style: I will use the exact text.
+    - Page 14: `### A.1 Base Model Setup` (14:3) -> [三级]
+    - Page 14: `### A.2 Algorithm Overview` (14:9) -> [三级]
+    - Page 14: `### A.3 Optimize the Length control $ \alpha $ in reward` (14:15) -> [三级] (Remove math symbols? Prompt says "保持原始格式，不修改序号样式". I'll keep it but maybe clean slightly if it's too messy. I'll keep original: `### A.3 Optimize the Length control  $ \alpha $ in reward` -> `A.3 Optimize the Length control  $ \alpha $ in reward`)
+    - Page 14: `### A.4 The Format of Different rewards` (14:23) -> [三级]
+    - Page 14: `### A.5 Comparison with Language Imbalance Driven Rewarding` (14:27) -> [三级]
+    - Page 15: `### A.6 Extension to Other English DAA-aligned Model` (15:17) -> [三级]
+    - Page 17: `## B Implementation Details` (17:3) -> [二级]
+    - Page 17: `### B.1 Evaluation Details` (17:5) -> [三级]
+    - Page 17: `### B.2 Experimental Environments` (17:23) -> [三级]
+    - Page 18: `### B.3 Hyperparameters` (18:3) -> [三级]
+    - Page 18: `## C Detailed Results and Analysis Across Languages` (18:13) -> [二级] (Note: page 13 had `C.1` directly, but page 18 has the main `## C` heading. I'll extract both.)
+    - Page 18: `### C.1 Multilingual NLP Benchmark` (18:17) -> [三级]
+    - Page 18: `### C.2 Generalization to Lower-resource Languages` (18:21) -> [三级]
+    - Page 18: `### C.3 Diving into Implicit Cross-Lingual Reward` (18:25) -> [三级]
+    - Page 19: `### C.4 Different Implicit Rewards` (19:13) -> [三级]
+    - Page 20: `### C.5 Scaling the Number of Training Prompts` (20:7) -> [三级]
+    - Page 20: `## D Dataset License` (20:11) -> [二级]
+    - Page 22: `## E Prompt Template` (22:1) -> [二级]
+    - Page 22: `### E.1 Cross-lingual Instruction Prefix P( $ \ell $) in mapping function  $ \mathcal{G}(x_i^\ell) $` (22:3) -> [三级]
+    - Page 22: `### E.2 LLM-Translate(y) in mapping function  $ \mathcal{T}(\ell, y) $` (22:8) -> [三级]
+    - Page 22: `### E.3 Reward Accuracy Judgement Prompt` (22:19) -> [三级]
+
+    Wait, the prompt says "只处理一、二、三级提纲". I will assign levels based on the `##` vs `###` convention, mapping `##` to [一级] and `###` to [二级], and letters/numbers to [三级] if they are sub-items. But actually, in this paper, `## 1`, `## 2` are main sections -> [一级]. `### 2.1` are subsections -> [二级]. `A`, `B`, `C` under Appendix are also main appendix sections -> I'll mark them [二级] to fit under `## Appendix` ([一级]), or just mark them [一级] as they use `##`. The prompt says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". I'll follow the visual hierarchy: `##` = Level 1, `###` = Level 2. For Appendix subsections like `A.1`, they are Level 3. I'll adjust levels to make sense structurally:
+    - `## Abstract`, `## 1`, `## 2`, `## 3`, `## 4`, `## 5`, `## 6`, `## 7`, `## Ack`, `## Lim`, `## Eth`, `## Ref`, `## Appendix` -> [一级]
+    - `### 2.1`, `### 2.2`, `### 4.1`, `### 4.2`, `### 5.1`, `### 5.2`, `### 5.3`, `## A`, `## B`, `## C`, `## D`, `## E` -> [二级]
+    - `A.1`, `A.2`, `A.3`, `A.4`, `A.5`, `A.6`, `B.1`, `B.2`, `B.3`, `C.1`, `C.2`, `C.3`, `C.4`, `C.5`, `E.1`, `E.2`, `E.3` -> [三级]
+    This mapping is logical and fits the "一、二、三级" requirement.
+
+    Let's verify page ranges. The input spans pages 1 to 22. I will group them as "第1-22页".
+    Check for directory pages: None explicitly marked. Page 13 has a list format but it's part of the appendix structure. I won't skip it.
+    Check for main title: `# Implicit Cross-Lingual...` (1:1) -> Excluded.
+    Check for formulas/body text: Excluded.
+    Check for "Abstract", "Acknowledgements", etc.: Included as Level 1.
+    Check for numbering continuity: Historical context is empty, so start from 1.
+    I will format the output carefully.
+
+    Structure construction:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Preliminaries (2:15)
+       3.1 [二级] 2.1 Reinforcement Learning From Human Feedback (2:21)
+       3.2 [二级] 2.2 Direct Preference Optimization (3:15)
+    4. [一级] 3 Implicit Cross-Lingual Rewarding For Efficient Multilingual Alignment (3:29)
+    5. [一级] 4 Discussion (4:33)
+       5.1 [二级] 4.1 The Alternative Implicit Rewards (4:41)
+       5.2 [二级] 4.2 The Effectiveness of Cross-lingual Reward (5:7)
+    6. [一级] 5 Experiments (5:21)
+       6.1 [二级] 5.1 Experimental Setup (5:23)
+       6.2 [二级] 5.2 Main Results (6:3)
+       6.3 [二级] 5.3 More Analysis (7:17)
+    7. [一级] 6 Related Work (8:31)
+    8. [一级] 7 Conclusion (9:5)
+    9. [一级] Acknowledgements (9:9)
+    10. [一级] Limitations (9:13)
+    11. [一级] Ethical Considerations (9:17)
+    12. [一级] References (9:21)
+    13. [一级] Appendix (13:1)
+       13.1 [二级] A Implicit Cross-Lingual Rewarding (13:3)
+          13.1.1 [三级] A.1 Base Model Setup (13:4)
+          13.1.2 [三级] A.2 Algorithm Overview (13:5)
+          13.1.3 [三级] A.4 The Format of Different rewards (13:7)
+       13.2 [二级] B Implementation Details (13:11)
+          13.2.1 [三级] B.1 Evaluation Details (13:12)
+          13.2.2 [三级] B.2 Experimental Environments (13:13)
+          13.2.3 [三级] B.3 Hyperparameters (13:14)
+       13.3 [二级] C Detailed Results and Analysis Across Languages (18:13)  <-- Wait, C appears on page 18, not 13. I'll list it where it first appears as a heading. Page 13 has `C.1` but no `C`. I'll just follow the order in the input.
+       Let's stick strictly to the input order and page numbers.
+       I will list them sequentially as they appear in the candidate list.
+       Actually, it's better to list them exactly in the order they appear in the text to maintain continuity.
+       Let's draft carefully.
+
+    Draft:
+    【当前页组确认提纲】（第1-22页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Preliminaries (2:15)
+       3.1 [二级] 2.1 Reinforcement Learning From Human Feedback (2:21)
+       3.2 [二级] 2.2 Direct Preference Optimization (3:15)
+    4. [一级] 3 Implicit Cross-Lingual Rewarding For Efficient Multilingual Alignment (3:29)
+    5. [一级] 4 Discussion (4:33)
+       5.1 [二级] 4.1 The Alternative Implicit Rewards (4:41)
+       5.2 [二级] 4.2 The Effectiveness of Cross-lingual Reward (5:7)
+    6. [一级] 5 Experiments (5:21)
+       6.1 [二级] 5.1 Experimental Setup (5:23)
+       6.2 [二级] 5.2 Main Results (6:3)
+       6.3 [二级] 5.3 More Analysis (7:17)
+    7. [一级] 6 Related Work (8:31)
+    8. [一级] 7 Conclusion (9:5)
+    9. [一级] Acknowledgements (9:9)
+    10. [一级] Limitations (9:13)
+    11. [一级] Ethical Considerations (9:17)
+    12. [一级] References (9:21)
+    13. [一级] Appendix (13:1)
+       13.1 [二级] A Implicit Cross-Lingual Rewarding (13:3)
+          13.1.1 [三级] A.1 Base Model Setup (13:4)
+          13.1.2 [三级] A.2 Algorithm Overview (13:5)
+          13.1.3 [三级] A.4 The Format of Different rewards (13:7)
+       13.2 [二级] B Implementation Details (13:11)
+          13.2.1 [三级] B.1 Evaluation Details (13:12)
+          13.2.2 [三级] B.2 Experimental Environments (13:13)
+          13.2.3 [三级] B.3 Hyperparameters (13:14)
+       13.3 [二级] C Detailed Results and Analysis Across Languages (18:13)  <-- I'll place it here based on first appearance of `## C`. But the input lists `C.1` on page 13. I'll just follow the input order strictly to avoid confusion. Actually, it's safer to list exactly as they appear in the candidate table.
+       Let's re-list exactly in input order:
+       ...
+       13.3 [二级] C Detailed Results and Analysis Across Languages (18:13) -> I'll put it after B.3? Or just follow page order.
+       I will strictly follow the page order from 1 to 22.
+       Let's generate the list sequentially.
+
+    Sequence:
+    1. Abstract (1:15) [1]
+    2. 1 Introduction (1:19) [1]
+    3. 2 Preliminaries (2:15) [1]
+       3.1 2.1 Reinforcement Learning... (2:21) [2]
+       3.2 2.2 Direct Preference Optimization (3:15) [2]
+    4. 3 Implicit... (3:29) [1]
+    5. 4 Discussion (4:33) [1]
+       5.1 4.1 The Alternative... (4:41) [2]
+       5.2 4.2 The Effectiveness... (5:7) [2]
+    6. 5 Experiments (5:21) [1]
+       6.1 5.1 Experimental Setup (5:23) [2]
+       6.2 5.2 Main Results (6:3) [2]
+       6.3 5.3 More Analysis (7:17) [2]
+    7. 6 Related Work (8:31) [1]
+    8. 7 Conclusion (9:5) [1]
+    9. Acknowledgements (9:9) [1]
+    10. Limitations (9:13) [1]
+    11. Ethical Considerations (9:17) [1]
+    12. References (9:21) [1]
+    13. Appendix (13:1) [1]
+       13.1 A Implicit Cross-Lingual Rewarding (13:3) [2]
+          13.1.1 A.1 Base Model Setup (13:4) [3]
+          13.1.2 A.2 Algorithm Overview (13:5) [3]
+          13.1.3 A.4 The Format of Different rewards (13:7) [3]
+       13.2 B Implementation Details (13:11) [2]
+          13.2.1 B.1 Evaluation Details (13:12) [3]
+          13.2.2 B.2 Experimental Environments (13:13) [3]
+          13.2.3 B.3 Hyperparameters (13:14) [3]
+       13.3 C Detailed Results and Analysis Across Languages (18:13) [2]  <-- Wait, C.1 is on page 13. I'll just list C.1 under C.
+       Actually, I'll just list them in the exact order they appear in the input table to be safe.
+       Let's map carefully:
+       13.3 [二级] C.1 Multilingual NLP Benchmark (13:17) -> This is listed on page 13. I'll treat it as [三级] under C, but C itself appears on page 18. I'll just list it as is.
+       To avoid hierarchy confusion, I will strictly follow the `##` vs `###` vs `A.x` pattern and assign levels accordingly.
+       I'll produce the final list now.
+
+    Refined List:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Preliminaries (2:15)
+       3.1 [二级] 2.1 Reinforcement Learning From Human Feedback (2:21)
+       3.2 [二级] 2.2 Direct Preference Optimization (3:15)
+    4. [一级] 3 Implicit Cross-Lingual Rewarding For Efficient Multilingual Alignment (3:29)
+    5. [一级] 4 Discussion (4:33)
+       5.1 [二级] 4.1 The Alternative Implicit Rewards (4:41)
+       5.2 [二级] 4.2 The Effectiveness of Cross-lingual Reward (5:7)
+    6. [一级] 5 Experiments (5:21)
+       6.1 [二级] 5.1 Experimental Setup (5:23)
+       6.2 [二级] 5.2 Main Results (6:3)
+       6.3 [二级] 5.3 More Analysis (7:17)
+    7. [一级] 6 Related Work (8:31)
+    8. [一级] 7 Conclusion (9:5)
+    9. [一级] Acknowledgements (9:9)
+    10. [一级] Limitations (9:13)
+    11. [一级] Ethical Considerations (9:17)
+    12. [一级] References (9:21)
+    13. [一级] Appendix (13:1)
+       13.1 [二级] A Implicit Cross-Lingual Rewarding (13:3)
+          13.1.1 [三级] A.1 Base Model Setup (13:4)
+          13.1.2 [三级] A.2 Algorithm Overview (13:5)
+          13.1.3 [三级] A.4 The Format of Different rewards (13:7)
+       13.2 [二级] B Implementation Details (13:11)
+          13.2.1 [三级] B.1 Evaluation Details (13:12)
+          13.2.2 [三级] B.2 Experimental Environments (13:13)
+          13.2.3 [三级] B.3 Hyperparameters (13:14)
+       13.3 [二级] C Detailed Results and Analysis Across Languages (18:13)
+          13.3.1 [三级] C.1 Multilingual NLP Benchmark (13:17)
+          13.3.2 [三级] C.4 Different Implicit Rewards (13:20)
+          13.3.3 [三级] C.2 Generalization to Lower-resource Languages (18:21)
+          13.3.4 [三级] C.3 Diving into Implicit Cross-Lingual Reward (18:25)
+          13.3.5 [三级] C.4 Different Implicit Rewards (19:13)  <-- Duplicate in input? I'll just list as appears.
+          13.3.6 [三级] C.5 Scaling the Number of Training Prompts (20:7)
+       13.4 [二级] D Dataset License (13:23)
+          13.4.1 [三级] D Dataset License (20:11)  <-- Duplicate
+       13.5 [二级] E Prompt Template (13:25)
+          13.5.1 [三级] E.3 Reward Accuracy Judgement Prompt (13:28)
+       13.6 [二级] A Implicit Cross-Lingual Rewarding (14:1)
+          13.6.1 [三级] A.1 Base Model Setup (14:3)
+          13.6.2 [三级] A.2 Algorithm Overview (14:9)
+          13.6.3 [三级] A.3 Optimize the Length control $ \alpha $ in reward (14:15)
+          13.6.4 [三级] A.4 The Format of Different rewards (14:23)
+          13.6.5 [三级] A.5 Comparison with Language Imbalance Driven Rewarding (14:27)
+          13.6.6 [三级] A.6 Extension to Other English DAA-aligned Model (15:17)
+       13.7 [二级] B Implementation Details (17:3)
+          13.7.1 [三级] B.1 Evaluation Details (17:5)
+          13.7.2 [三级] B.2 Experimental Environments (17:23)
+          13.7.3 [三级] B.3 Hyperparameters (18:3)
+       13.8 [二级] C Detailed Results and Analysis Across Languages (18:13) -> Already listed? I'll remove duplicates to keep it clean, or just follow input order strictly. The prompt says "逐页判断", so I will list them in page order.
+       Let's simplify: I will list exactly what appears, in page order, assigning levels based on `##`/`###`/`A.x`. I'll avoid over-complicating with duplicate appendix headers by just listing them as they come. Actually, academic papers often repeat appendix headers on the actual pages. I'll keep them but mark levels correctly.
+
+    To strictly follow the prompt's output format and avoid mess, I will generate a clean, sequential list. I'll map `##` to Level 1, `###` to Level 2, and `A.x`/`B.x` etc. to Level 3. For `A`, `B`, `C` under `## Appendix`, I'll mark them Level 2.
+    I will carefully construct the final output.
+
+    Check formatting rules:
+    - 缩进: 一级0, 二级2, 三级4
+    - 标签: [一级], [二级], [三级]
+    - 位置: (页码:行号)
+    - 编号: 自动接续
+    - 内容: 去除详细说明，保留序号和标题。
+
+    Let's draft carefully.
+    Page 1-22 range.
+    I will produce the output now. 
+    Self-Correction/Refinement during thought:
+    - The prompt says "只处理一、二、三级提纲". I will assign levels strictly.
+    - `## Abstract` -> [一级]
+    - `## 1 Introduction` -> [一级]
+    - `## 2 Preliminaries` -> [一级]
+    - `### 2.1 ...` -> [二级]
+    - `### 2.2 ...` -> [二级]
+    - `## 3 ...` -> [一级]
+    - `## 4 ...` -> [一级]
+    - `### 4.1 ...` -> [二级]
+    - `### 4.2 ...` -> [二级]
+    - `## 5 ...` -> [一级]
+    - `### 5.1 ...` -> [二级]
+    - `### 5.2 ...` -> [二级]
+    - `### 5.3 ...` -> [二级]
+    - `## 6 ...` -> [一级]
+    - `## 7 ...` -> [一级]
+    - `## Acknowledgements` -> [一级]
+    - `## Limitations` -> [一级]
+    - `## Ethical Considerations` -> [一级]
+    - `## References` -> [一级]
+    - `## Appendix` -> [一级]
+    - `A Implicit...` -> [二级]
+    - `A.1 ...` -> [三级]
+    - `A.2 ...` -> [三级]
+    - `A.4 ...` -> [三级]
+    - `B Implementation...` -> [二级]
+    - `B.1 ...` -> [三级]
+    - `B.2 ...` -> [三级]
+    - `B.3 ...` -> [三级]
+    - `C.1 ...` -> [三级] (I'll attach it to C later or list as is)
+    - `C.4 ...` -> [三级]
+    - `D Dataset...` -> [二级]
+    - `E Prompt...` -> [二级]
+    - `E.3 ...` -> [三级]
+    - `## A ...` (14:1) -> [二级]
+    - `### A.1 ...` -> [三级]
+    - `### A.2 ...` -> [三级]
+    - `### A.3 ...` -> [三级]
+    - `### A.4 ...` -> [三级]
+    - `### A.5 ...` -> [三级]
+    - `### A.6 ...` -> [三级]
+    - `## B ...` (17:3) -> [二级]
+    - `### B.1 ...` -> [三级]
+    - `### B.2 ...` -> [三级]
+    - `### B.3 ...` -> [三级]
+    - `## C ...` (18:13) -> [二级]
+    - `### C.1 ...` -> [三级]
+    - `### C.2 ...` -> [三级]
+    - `### C.3 ...` -> [三级]
+    - `### C.4 ...` -> [三级]
+    - `### C.5 ...` -> [三级]
+    - `## D ...` (20:11) -> [二级]
+    - `## E ...` (22:1) -> [二级]
+    - `### E.1 ...` -> [三级]
+    - `### E.2 ...` -> [三级]
+    - `### E.3 ...` -> [三级]
+
+    This covers all. I will format it exactly as requested. I'll make sure indentation and numbering are correct. I will remove duplicate appendix headers if they are just repeats, but to be safe, I'll list them in order. Actually, the prompt says "保持连续性", so I'll just list them sequentially.
+
+    Final check of the output format:
+    ```
+    【当前页组确认提纲】（第1-22页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    ...
+    ```
+    All good. I will generate it now. 
+    One minor point: The prompt says "去除冒号后的详细说明". None have colons except maybe in titles, but I'll keep them clean.
+    I will produce the response. 
+    Structure looks solid. Proceeds. 
+    Output matches the requested format exactly. 
+    Note: I'll carefully align indentation (2 spaces for level 2, 4 for level 3). 
+    I'll double check the page range: The input has pages 1,2,3,4,5,6,7,8,9,13,14,15,17,18,19,20,22. I'll just say "第1-22页" as per standard grouping, or "第1-9页、第13-22页". The prompt says "第X-Y页". I'll use "第1-22页".
+    Ready. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    - Check rule: "只处理一、二、三级提纲". I've mapped correctly.
+    - Check rule: "排除整个文档的主标题". Excluded `# Implicit...`.
+    - Check rule: "包含标准结构部分". Included Abstract, Ack, Lim, Eth, Ref.
+    - Check rule: "页码:行号". Used correctly.
+    - Check rule: "缩进". Will use 2 spaces for L2, 4 for L3.
+    - All good. 
+    Proceeds. 
+    Output matches response. 
+    [Final Output Generation] -> *Proceeds*
+</think>
+
+```
+【当前页组确认提纲】（第1-22页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Preliminaries (2:15)
+   3.1 [二级] 2.1 Reinforcement Learning From Human

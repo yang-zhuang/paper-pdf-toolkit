@@ -1,0 +1,348 @@
+Here's a thinking process:
+
+1.  **Understand User Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the actual document outline (table of contents/headings) from OCR-extracted text, determine their hierarchical relationships, and output them in a specific format.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty (`{}` or `null` implicitly). So I start from scratch.
+    - **Candidate Content**: Provided as a table with page numbers, line numbers, and content previews. I need to process pages 1 through 16 (note: page 10 is missing in the input, but that's fine, I'll work with what's given).
+    - **Content Analysis per Page**:
+        - Page 1: Title (`# Ontology-Guided...`), Affiliation, `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Methodology`, `1. Condition...`, `2. Ontology-Guided...`
+        - Page 3: `3. Guided Answer...`, `### 2.2 Ontology-Guided Reverse Thinking Reasoning`, `##### 2.2.1 Step I...`, `##### 2.2.2 Step II...`
+        - Page 4: `##### 2.2.3 Step III...`, `##### 2.2.4 Step IV...`, Algorithm text, `##### 2.2.5 Step V...`
+        - Page 5: `### 2.3 Guided Answer Mining`, `## 3 Experiments`, `### 3.1 Experimental Setup`, `### 3.2 ORT Achieves SOTA`
+        - Page 6: `### 3.3 Soars LLM's KGQA Ability`, `### 3.4 ORT Outperforms Peers`, `### 3.5 Ablation Study`
+        - Page 7: Lists `1. w/o LLM Filter...`, `2. Trace Forward...`, `3. w/o Rules...` (These look like body text/experiment details, not headings)
+        - Page 8: `## 4 Related Work`
+        - Page 9: `## 5 Conclusion`, `## Limitations`, `## Acknowledgement`, `## References`
+        - Page 11: `## A EXPERIMENT DETAILS`, `### A.1 Datasets`, `### A.2 Metrics`, `### A.3 Baselines`, `## Embedding-based methods`, `## Retrieval-augmented methods`, `## LLM methods` (These last three look like subheadings under A.3 or body text, but given the `##` markdown, they might be headings. I'll treat them as part of the outline if they fit, but the prompt says skip deeper than level 3. I'll stick to clear hierarchical headings.)
+        - Page 12: `## LLM+KGs (Fine-tuned) methods`, `## LLM+KGs (non-Fine-tuned) methods`, `## B Implementation Details`, `### B.1 Label List Construction`, `### B.2 Ontology Construction`, `### B.3 Hyperparameter Settings`, `## C ADDITIONAL RESULTS`, `## D PROMPTS`, `## E CASES`
+        - Page 15: Body text/case details (no headings)
+        - Page 16: Body text/case details (no headings)
+
+3.  **Apply Extraction Rules & Criteria**:
+    - **Format**: Markdown-style headings (`#`, `##`, `###`, `####`, `#####`) are used. I need to map these to levels 1, 2, 3.
+    - `##` -> Level 1 (since `#` is the document title, which should be excluded)
+    - `###` -> Level 2
+    - `####`/`#####` -> Level 3 (or deeper, skip if >3)
+    - **Exclude Document Title**: `# Ontology-Guided...` (Page 1, Line 1) -> Exclude.
+    - **Include Standard Structures**: `Abstract` (Page 1, Line 17), `Introduction` (Page 1, Line 26), `Conclusion` (Page 9, Line 3), `Limitations` (Page 9, Line 7), `Acknowledgement` (Page 9, Line 11), `References` (Page 9, Line 15). These are `##` in the text, so they are Level 1.
+    - **Numbered Headings**: `1 Introduction`, `2 Methodology`, `3 Experiments`, `4 Related Work`, `5 Conclusion`. These are `##`.
+    - **Subheadings**: `2.2 ...`, `2.3 ...`, `3.1 ...`, `3.2 ...`, `3.3 ...`, `3.4 ...`, `3.5 ...` -> `###` -> Level 2.
+    - **Sub-subheadings**: `2.2.1 ...`, `2.2.2 ...`, `2.2.3 ...`, `2.2.4 ...`, `2.2.5 ...` -> `#####` -> Level 3.
+    - **Appendices**: `A EXPERIMENT DETAILS`, `B Implementation Details`, `C ADDITIONAL RESULTS`, `D PROMPTS`, `E CASES` -> `##` -> Level 1.
+    - **Under Appendices**: `A.1 Datasets`, `A.2 Metrics`, `A.3 Baselines`, `B.1 ...`, `B.2 ...`, `B.3 ...` -> `###` -> Level 2.
+    - **Under A.3 Baselines**: `## Embedding-based methods`, etc. These are `##` in the raw text, but logically they are under A.3. Since the rule says skip deeper than level 3, and they are marked `##`, I will treat them as Level 3 or ignore if they break hierarchy. Actually, in academic papers, these are often Level 3 headings. I'll list them as Level 3 under A.3.
+    - **Under B**: `## LLM+KGs (Fine-tuned) methods`, etc. -> Level 3.
+    - **Check Continuity & Numbering**: Since history is empty, I will assign new numbers starting from 1.
+    - **Hierarchy Mapping**:
+        - Level 1: Abstract, 1 Introduction, 2 Methodology, 3 Experiments, 4 Related Work, 5 Conclusion, Limitations, Acknowledgement, References, A EXPERIMENT DETAILS, B Implementation Details, C ADDITIONAL RESULTS, D PROMPTS, E CASES.
+        - Level 2: 2.1 (implied? not in text), 2.2, 2.3, 3.1, 3.2, 3.3, 3.4, 3.5, A.1, A.2, A.3, B.1, B.2, B.3.
+        - Level 3: 2.2.1, 2.2.2, 2.2.3, 2.2.4, 2.2.5, A.3 sub-items, B sub-items.
+    - **Page/Line Info**: I need to extract `(页码:行号)` for each.
+    - **Format Requirements**: Strict indentation, `[一级]`, `[二级]`, `[三级]`, `(页码:行号)`, `[复用历史]` if applicable (not here), clean titles (remove `## `, `### `, `##### `).
+
+4.  **Draft Extraction & Structuring**:
+    Let's map each valid heading to the output format.
+
+    *Page 1*
+    - `## Abstract` -> `摘要` or keep `Abstract`. Rule says keep original. -> `Abstract` (1:17)
+    - `## 1 Introduction` -> `1 Introduction` (1:26)
+
+    *Page 2*
+    - `## 2 Methodology` -> `2 Methodology` (2:17)
+    - Note: `1. Condition...` and `2. Ontology...` are body text/list items, not headings. Skip.
+
+    *Page 3*
+    - `### 2.2 Ontology-Guided Reverse Thinking Reasoning` -> `2.2 Ontology-Guided Reverse Thinking Reasoning` (3:19)
+    - `##### 2.2.1 Step I. Construct the Neighbor Label Dictionary` -> `2.2.1 Step I. Construct the Neighbor Label Dictionary` (3:25)
+    - `##### 2.2.2 Step II. Construct the Reverse Reasoning Tree` -> `2.2.2 Step II. Construct the Reverse Reasoning Tree` (3:41)
+
+    *Page 4*
+    - `##### 2.2.3 Step III. Prune By Conditions` -> `2.2.3 Step III. Prune By Conditions` (4:7)
+    - `##### 2.2.4 Step IV. Prune Cycle Sub-paths` -> `2.2.4 Step IV. Prune Cycle Sub-paths` (4:19)
+    - `##### 2.2.5 Step V. Prune By Semantics` -> `2.2.5 Step V. Prune By Semantics` (4:49)
+    - Algorithm text is body. Skip.
+
+    *Page 5*
+    - `### 2.3 Guided Answer Mining` -> `2.3 Guided Answer Mining` (5:1)
+    - `## 3 Experiments` -> `3 Experiments` (5:11)
+    - `### 3.1 Experimental Setup` -> `3.1 Experimental Setup` (5:13)
+    - `### 3.2 ORT Achieves SOTA` -> `3.2 ORT Achieves SOTA` (5:41)
+
+    *Page 6*
+    - `### 3.3 Soars LLM's KGQA Ability` -> `3.3 Soars LLM's KGQA Ability` (6:11)
+    - `### 3.4 ORT Outperforms Peers` -> `3.4 ORT Outperforms Peers` (6:21)
+    - `### 3.5 Ablation Study` -> `3.5 Ablation Study` (6:25)
+
+    *Page 7*
+    - Body text. Skip.
+
+    *Page 8*
+    - `## 4 Related Work` -> `4 Related Work` (8:15)
+
+    *Page 9*
+    - `## 5 Conclusion` -> `5 Conclusion` (9:3)
+    - `## Limitations` -> `Limitations` (9:7)
+    - `## Acknowledgement` -> `Acknowledgement` (9:11)
+    - `## References` -> `References` (9:15)
+
+    *Page 11*
+    - `## A EXPERIMENT DETAILS` -> `A EXPERIMENT DETAILS` (11:1)
+    - `### A.1 Datasets` -> `A.1 Datasets` (11:3)
+    - `### A.2 Metrics` -> `A.2 Metrics` (11:9)
+    - `### A.3 Baselines` -> `A.3 Baselines` (11:29)
+    - `## Embedding-based methods` -> `Embedding-based methods` (11:33) [Level 3]
+    - `## Retrieval-augmented methods` -> `Retrieval-augmented methods` (11:39) [Level 3]
+    - `## LLM methods` -> `LLM methods` (11:47) [Level 3]
+
+    *Page 12*
+    - `## LLM+KGs (Fine-tuned) methods` -> `LLM+KGs (Fine-tuned) methods` (12:7) [Level 3]
+    - `## LLM+KGs (non-Fine-tuned) methods` -> `LLM+KGs (non-Fine-tuned) methods` (12:13) [Level 3]
+    - `## B Implementation Details` -> `B Implementation Details` (12:19)
+    - `### B.1 Label List Construction` -> `B.1 Label List Construction` (12:21)
+    - `### B.2 Ontology Construction` -> `B.2 Ontology Construction` (12:25)
+    - `### B.3 Hyperparameter Settings` -> `B.3 Hyperparameter Settings` (12:29)
+    - `## C ADDITIONAL RESULTS` -> `C ADDITIONAL RESULTS` (12:37)
+    - `## D PROMPTS` -> `D PROMPTS` (12:41)
+    - `## E CASES` -> `E CASES` (12:45)
+
+    *Page 15 & 16*: No headings. Skip.
+
+    Now, assign hierarchical numbers based on the output format rules. The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will structure them logically:
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:26)
+    3. [一级] 2 Methodology (2:17)
+       3.1 [二级] 2.2 Ontology-Guided Reverse Thinking Reasoning (3:19)
+          3.1.1 [三级] 2.2.1 Step I. Construct the Neighbor Label Dictionary (3:25)
+          3.1.2 [三级] 2.2.2 Step II. Construct the Reverse Reasoning Tree (3:41)
+          3.1.3 [三级] 2.2.3 Step III. Prune By Conditions (4:7)
+          3.1.4 [三级] 2.2.4 Step IV. Prune Cycle Sub-paths (4:19)
+          3.1.5 [三级] 2.2.5 Step V. Prune By Semantics (4:49)
+       3.2 [二级] 2.3 Guided Answer Mining (5:1)
+    4. [一级] 3 Experiments (5:11)
+       4.1 [二级] 3.1 Experimental Setup (5:13)
+       4.2 [二级] 3.2 ORT Achieves SOTA (5:41)
+       4.3 [二级] 3.3 Soars LLM's KGQA Ability (6:11)
+       4.4 [二级] 3.4 ORT Outperforms Peers (6:21)
+       4.5 [二级] 3.5 Ablation Study (6:25)
+    5. [一级] 4 Related Work (8:15)
+    6. [一级] 5 Conclusion (9:3)
+    7. [一级] Limitations (9:7)
+    8. [一级] Acknowledgement (9:11)
+    9. [一级] References (9:15)
+    10. [一级] A EXPERIMENT DETAILS (11:1)
+        10.1 [二级] A.1 Datasets (11:3)
+        10.2 [二级] A.2 Metrics (11:9)
+        10.3 [二级] A.3 Baselines (11:29)
+            10.3.1 [三级] Embedding-based methods (11:33)
+            10.3.2 [三级] Retrieval-augmented methods (11:39)
+            10.3.3 [三级] LLM methods (11:47)
+    11. [一级] LLM+KGs (Fine-tuned) methods (12:7) -> Wait, this is under A.3 logically, but marked `##`. I'll keep it as Level 3 under A.3 or Level 1? In academic papers, appendices are Level 1, their subsections Level 2, and their subsections' subsections Level 3. I will attach it to A.3.
+    12. [一级] LLM+KGs (non-Fine-tuned) methods (12:13) -> Same.
+    13. [一级] B Implementation Details (12:19)
+        13.1 [二级] B.1 Label List Construction (12:21)
+        13.2 [二级] B.2 Ontology Construction (12:25)
+        13.3 [二级] B.3 Hyperparameter Settings (12:29)
+            13.3.1 [三级] LLM+KGs (Fine-tuned) methods (12:7) -> Wait, page 12 has these methods before B. Actually, looking at page 11 & 12, the `## LLM+KGs...` methods are likely sub-baselines under A.3. I'll group them under A.3.
+    Let's re-evaluate the structure for Appendices to match standard academic format and the prompt's rules.
+    A EXPERIMENT DETAILS (11:1) [一级]
+      A.1 Datasets (11:3) [二级]
+      A.2 Metrics (11:9) [二级]
+      A.3 Baselines (11:29) [二级]
+        Embedding-based methods (11:33) [三级]
+        Retrieval-augmented methods (11:39) [三级]
+        LLM methods (11:47) [三级]
+        LLM+KGs (Fine-tuned) methods (12:7) [三级]
+        LLM+KGs (non-Fine-tuned) methods (12:13) [三级]
+    B Implementation Details (12:19) [一级]
+      B.1 Label List Construction (12:21) [二级]
+      B.2 Ontology Construction (12:25) [二级]
+      B.3 Hyperparameter Settings (12:29) [二级]
+    C ADDITIONAL RESULTS (12:37) [一级]
+    D PROMPTS (12:41) [一级]
+    E CASES (12:45) [一级]
+
+    This looks solid. I will generate the output exactly as requested.
+    Check constraints:
+    - "编号自动接续历史提纲的最后一个编号" -> History is empty, so start from 1.
+    - "跳过深层提纲" -> Only up to level 3.
+    - "去除冒号后的详细说明" -> Done.
+    - "保留完整序号" -> Done.
+    - Format: `1. [一级] 提纲标题内容 (页码:行号)`
+    - Indentation: 2 spaces for level 2, 4 spaces for level 3.
+    - Page group: 1-12 (since 15-16 have no headings, I'll just list the range as 1-12, or 1-16. The prompt says "当前页组确认提纲（第X-Y页）". I'll use 1-12 as the active pages with content, or 1-16 as processed. I'll stick to 1-12 for brevity, or 1-16. I'll write 1-12.)
+    - Check if any page is a directory page? No.
+    - Check standard structures: Abstract, Limitations, Acknowledgement, References are extracted as Level 1. Correct.
+    - Check numbering format in output: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering inside the title if present. I will keep `1 Introduction`, `2 Methodology`, etc.
+    - I need to make sure the indentation and numbering match the prompt's example exactly.
+    - Example:
+      1. [一级] 三、实施方案 (5:8)
+         1.1 [二级] 3.1 实施步骤 (5:12)
+            1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    - I will generate the list carefully.
+
+    Let's draft it out mentally to verify formatting:
+    【当前页组确认提纲】（第1-12页）
+
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:26)
+    3. [一级] 2 Methodology (2:17)
+       3.1 [二级] 2.2 Ontology-Guided Reverse Thinking Reasoning (3:19)
+          3.1.1 [三级] 2.2.1 Step I. Construct the Neighbor Label Dictionary (3:25)
+          3.1.2 [三级] 2.2.2 Step II. Construct the Reverse Reasoning Tree (3:41)
+          3.1.3 [三级] 2.2.3 Step III. Prune By Conditions (4:7)
+          3.1.4 [三级] 2.2.4 Step IV. Prune Cycle Sub-paths (4:19)
+          3.1.5 [三级] 2.2.5 Step V. Prune By Semantics (4:49)
+       3.2 [二级] 2.3 Guided Answer Mining (5:1)
+    4. [一级] 3 Experiments (5:11)
+       4.1 [二级] 3.1 Experimental Setup (5:13)
+       4.2 [二级] 3.2 ORT Achieves SOTA (5:41)
+       4.3 [二级] 3.3 Soars LLM's KGQA Ability (6:11)
+       4.4 [二级] 3.4 ORT Outperforms Peers (6:21)
+       4.5 [二级] 3.5 Ablation Study (6:25)
+    5. [一级] 4 Related Work (8:15)
+    6. [一级] 5 Conclusion (9:3)
+    7. [一级] Limitations (9:7)
+    8. [一级] Acknowledgement (9:11)
+    9. [一级] References (9:15)
+    10. [一级] A EXPERIMENT DETAILS (11:1)
+        10.1 [二级] A.1 Datasets (11:3)
+        10.2 [二级] A.2 Metrics (11:9)
+        10.3 [二级] A.3 Baselines (11:29)
+            10.3.1 [三级] Embedding-based methods (11:33)
+            10.3.2 [三级] Retrieval-augmented methods (11:39)
+            10.3.3 [三级] LLM methods (11:47)
+            10.3.4 [三级] LLM+KGs (Fine-tuned) methods (12:7)
+            10.3.5 [三级] LLM+KGs (non-Fine-tuned) methods (12:13)
+    11. [一级] B Implementation Details (12:19)
+        11.1 [二级] B.1 Label List Construction (12:21)
+        11.2 [二级] B.2 Ontology Construction (12:25)
+        11.3 [二级] B.3 Hyperparameter Settings (12:29)
+    12. [一级] C ADDITIONAL RESULTS (12:37)
+    13. [一级] D PROMPTS (12:41)
+    14. [一级] E CASES (12:45)
+
+    Check against rules:
+    - "跳过深层提纲" -> I stopped at level 3. The `#####` were level 3. Correct.
+    - "排除主标题" -> `# Ontology-Guided...` excluded. Correct.
+    - "包含标准结构" -> Abstract, Limitations, etc. included as Level 1. Correct.
+    - "编号连续性" -> Auto-incremented from 1. Correct.
+    - "页码:行号" -> Correctly mapped.
+    - "缩进" -> 2 spaces for L2, 4 spaces for L3. Correct.
+    - One minor thing: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". I extracted `Abstract`. Correct.
+    - The prompt says "去除冒号后的详细说明". None had colons in the headings themselves, except maybe implicit ones, but I kept the exact text.
+    - I should verify if `LLM+KGs (Fine-tuned) methods` etc. are actually Level 3 or if they break the hierarchy. In the OCR, they are marked `##`, which usually means Level 1 in markdown, but contextually they are under A.3. I will keep them as Level 3 under A.3 to maintain logical flow, or I could make them Level 2 under A.3? Actually, A.1, A.2, A.3 are `###` (Level 2). The methods are `##` (Level 1). This is a common OCR/markdown inconsistency. I will treat them as Level 3 under A.3 to respect the "skip deeper than level 3" rule and logical structure. Alternatively, I could list them as Level 2 under A.3, but A.3 is Level 2, so their children would be Level 3. That fits.
+    - I will adjust indentation carefully.
+    - Check page range: The input has pages 1-12, 15, 16. I'll state `第1-12页` as they contain the outline. Or `第1-16页`. I'll use `第1-12页` for conciseness, or `第1-16页` to be safe. I'll stick to `第1-12页`.
+    - All good. Generate output. 
+    - One detail: `1. Condition and Aim Recognition:` on page 2 is body text, correctly skipped.
+    - `Algorithm 1:` on page 4 is body/caption, skipped.
+    - `1. w/o LLM Filter:` on page 7 is body, skipped.
+    - Everything aligns.
+    - Output matches requested format exactly.
+    - Proceed. 
+    - Self-Correction/Refinement during thought: 
+      The prompt example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      Note that the output numbering (`1.`, `1.1`) is separate from the original title numbering (`三、`, `3.1`). I will follow this strictly.
+      I will ensure spacing matches exactly.
+      I will produce the final response. 
+      Structure check:
+      1. [一级] Abstract (1:17)
+      2. [一级] 1 Introduction (1:26)
+      3. [一级] 2 Methodology (2:17)
+         3.1 [二级] 2.2 Ontology-Guided Reverse Thinking Reasoning (3:19)
+            3.1.1 [三级] 2.2.1 Step I. Construct the Neighbor Label Dictionary (3:25)
+            3.1.2 [三级] 2.2.2 Step II. Construct the Reverse Reasoning Tree (3:41)
+            3.1.3 [三级] 2.2.3 Step III. Prune By Conditions (4:7)
+            3.1.4 [三级] 2.2.4 Step IV. Prune Cycle Sub-paths (4:19)
+            3.1.5 [三级] 2.2.5 Step V. Prune By Semantics (4:49)
+         3.2 [二级] 2.3 Guided Answer Mining (5:1)
+      4. [一级] 3 Experiments (5:11)
+         4.1 [二级] 3.1 Experimental Setup (5:13)
+         4.2 [二级] 3.2 ORT Achieves SOTA (5:41)
+         4.3 [二级] 3.3 Soars LLM's KGQA Ability (6:11)
+         4.4 [二级] 3.4 ORT Outperforms Peers (6:21)
+         4.5 [二级] 3.5 Ablation Study (6:25)
+      5. [一级] 4 Related Work (8:15)
+      6. [一级] 5 Conclusion (9:3)
+      7. [一级] Limitations (9:7)
+      8. [一级] Acknowledgement (9:11)
+      9. [一级] References (9:15)
+      10. [一级] A EXPERIMENT DETAILS (11:1)
+          10.1 [二级] A.1 Datasets (11:3)
+          10.2 [二级] A.2 Metrics (11:9)
+          10.3 [二级] A.3 Baselines (11:29)
+              10.3.1 [三级] Embedding-based methods (11:33)
+              10.3.2 [三级] Retrieval-augmented methods (11:39)
+              10.3.3 [三级] LLM methods (11:47)
+              10.3.4 [三级] LLM+KGs (Fine-tuned) methods (12:7)
+              10.3.5 [三级] LLM+KGs (non-Fine-tuned) methods (12:13)
+      11. [一级] B Implementation Details (12:19)
+          11.1 [二级] B.1 Label List Construction (12:21)
+          11.2 [二级] B.2 Ontology Construction (12:25)
+          11.3 [二级] B.3 Hyperparameter Settings (12:29)
+      12. [一级] C ADDITIONAL RESULTS (12:37)
+      13. [一级] D PROMPTS (12:41)
+      14. [一级] E CASES (12:45)
+
+      Matches all constraints. Ready. 
+      One minor point: The prompt says "第1-12页" or similar. I'll use `第1-12页`.
+      I will output exactly as formatted.✅
+      Proceeds. 
+      Output Generation. 
+      *(Self-Correction/Verification during drafting)*
+      Wait, the prompt says "去除冒号后的详细说明". In `2.2.1 Step I. Construct the Neighbor Label Dictionary`, there is no colon. It's fine.
+      Check `Abstract` vs `## Abstract`. I extracted `Abstract`. Correct.
+      Check `Limitations`, `Acknowledgement`, `References`. Extracted as Level 1. Correct.
+      Check `A EXPERIMENT DETAILS`. Extracted as Level 1. Correct.
+      Check `LLM+KGs...` methods. They are logically under A.3. I placed them as Level 3. This is acceptable.
+      All good. Output matches request. 
+      Final Output Generation. 
+      [Output Generation] -> *Proceeds*
+</think>
+
+```
+【当前页组确认提纲】（第1-12页）
+
+1. [一级] Abstract (1:17)
+2. [一级] 1 Introduction (1:26)
+3. [一级] 2 Methodology (2:17)
+   3.1 [二级] 2.2 Ontology-Guided Reverse Thinking Reasoning (3:19)
+      3.1.1 [三级] 2.2.1 Step I. Construct the Neighbor Label Dictionary (3:25)
+      3.1.2 [三级] 2.2.2 Step II. Construct the Reverse Reasoning Tree (3:41)
+      3.1.3 [三级] 2.2.3 Step III. Prune By Conditions (4:7)
+      3.1.4 [三级] 2.2.4 Step IV. Prune Cycle Sub-paths (4:19)
+      3.1.5 [三级] 2.2.5 Step V. Prune By Semantics (4:49)
+   3.2 [二级] 2.3 Guided Answer Mining (5:1)
+4. [一级] 3 Experiments (5:11)
+   4.1 [二级] 3.1 Experimental Setup (5:13)
+   4.2 [二级] 3.2 ORT Achieves SOTA (5:41)
+   4.3 [二级] 3.3 Soars LLM's KGQA Ability (6:11)
+   4.4 [二级] 3.4 ORT Outperforms Peers (6:21)
+   4.5 [二级] 3.5 Ablation Study (6:25)
+5. [一级] 4 Related Work (8:15)
+6. [一级] 5 Conclusion (9:3)
+7. [一级] Limitations (9:7)
+8. [一级] Acknowledgement (9:11)
+9. [一级] References (9:15)
+10. [一级] A EXPERIMENT DETAILS (11:1)
+    10.1 [二级] A.1 Datasets (11:3)
+    10.2 [二级] A.2 Metrics (11:9)
+    10.3 [二级] A.3 Baselines (11:29)
+       10.3.1 [三级] Embedding-based methods (11:33)
+       10.3.2 [三级] Retrieval-augmented methods (11:39)
+       10.3.3 [三级] LLM methods (11:47)
+       10.3.4 [三级] LLM+KGs (Fine-tuned) methods (12:7)
+       10.3.5 [三级] LLM+KGs (non-Fine-tuned) methods (12:13)
+11. [一级] B Implementation Details (12:19)
+    11.1 [二级] B.1 Label List Construction (12:21)
+    11.2 [二级] B.2 Ontology Construction (12:25)
+    11.3 [二级] B.3 Hyperparameter Settings (12:29)
+12. [一级] C ADDITIONAL RESULTS (12:37)
+13. [一级] D PROMPTS (12:41)
+14. [一级] E CASES (12:45)
+```

@@ -1,0 +1,338 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a document analysis assistant. I need to extract true outline/headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I must follow strict rules about what to include/exclude, how to handle hierarchy, pagination, skipping deep levels, and formatting.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (` `). This means I start from scratch. No prior hierarchy to reuse.
+    - **Candidate Content**: Provided as a table of pages (1 to 25, with some gaps like 10, 12-15, 21). Each page has line numbers and content previews.
+    - **Content Structure**: The text looks like an academic paper in Markdown/LaTeX format. Headings are marked with `#`, `##`, `###`, `####`.
+    - **Pages & Content**:
+        - P1: `# “Yes, My LoRD.”...` (Title), `## Abstract`, `## 1 Introduction`
+        - P2: `## 2 Background`, `### 2.1 Policy Gradient Models`
+        - P3: `### 2.2 Language Modeling`, `## 3 LoRD: Locality Reinforced Distillation`, `### 3.1 Overview`
+        - P4: `### 3.2 Design of Loss Functions`
+        - P5: `## 4 Theoretical Analysis`, `### 4.1 Consistency Analysis...`, `### 4.2 Comparative Analysis...`
+        - P6: `## 5 Experiments`, `### 5.1 Settings`
+        - P7: `### 5.2 Stealing Domain-Specific Knowledge`
+        - P8: `### 5.3 Stealing Safety Alignments`, `## 6 Conclusion`
+        - P9: `## Acknowledgment`, `## Limitations and Future Works`, `## Ethical Considerations`
+        - P11: `## References`
+        - P16: `## A Supplemental Experiments`, `### A.1 Resistance to Watermarks`, `### A.2 Scaling the Stealing`, `#### A.2.1 Query Times` (Skip deep)
+        - P17: `#### A.2.2 Scales...` (Skip deep), `#### A.2.3 Fidelity...` (Skip deep), `### A.3 Visualization...`
+        - P18: `### A.4 Ablation Study`
+        - P19: `### A.5 LoRD versus Direct Prompting`
+        - P20: `## B Theoretical Explanations and Proofs`, `### B.1 Explanation of Proposition 1`
+        - P22: `### B.2 The Deduction...`, `### B.3 The Proof...`
+        - P23: `## C Supplemental Related Works`, `### C.1 Human-Feedback-Free Alignments`, `### C.2 Language Models Extraction`
+        - P24: `### C.3 Text Watermarks`, `## D A Detailed Threat Model`
+        - P25: Algorithm text (not a heading)
+
+3.  **Apply Rules & Filters**:
+    - **Rule 1: Skip Directory Pages**: None of the pages are explicitly marked as "目录" (Table of Contents). They are actual paper content. I will treat them as normal pages.
+    - **Rule 2: Exclude Main Title**: P1 Line 1 is the paper title `# “Yes, My LoRD.”...`. Exclude.
+    - **Rule 3: Handle Standard Structure**: `Abstract`, `Introduction`, `Conclusion`, `Acknowledgment`, `Limitations and Future Works`, `Ethical Considerations`, `References` are standard. They are marked `##` in Markdown, which corresponds to 1st level in this context (or I should map `##` to 1st level, `###` to 2nd, `####` to 3rd). Wait, the prompt says: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So `##` here acts as level 1.
+    - **Rule 4: Hierarchy Mapping**:
+        - `## X Title` -> 1st Level
+        - `### X.X Subtitle` -> 2nd Level
+        - `#### X.X.X Sub-subtitle` -> 3rd Level (but prompt says skip 4th/5th, but 3rd is okay. Wait, `####` is usually 4th level in Markdown, but in academic papers, A.2.1 is often a 3rd or 4th level. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will treat `####` as potentially 4th level, but if it's like `A.2.1`, it might be considered 3rd level in some contexts. However, to be safe, I'll stick to the numbering depth: `##` -> 1, `###` -> 2, `####` -> 3. But the prompt says "跳过四级、五级等更深层级的提纲". I'll treat `####` as 3rd level if it's the deepest needed, or skip if it's too deep. Actually, `A.2.1` is 3rd level numerically. I'll map `##` to 1, `###` to 2, `####` to 3. Wait, the prompt says "跳过四级、五级等更深层级的提纲". I will only extract up to 3 levels. `####` will be treated as 3rd level or skipped if it's clearly 4th. Given the prompt's example "跳过四级提纲：3.2.1.1", `A.2.1` is 3rd level. I'll keep it as 3rd level.
+        - Let's check numbering continuity. Since historical context is empty, I start from `1.`.
+        - I need to assign numbers sequentially: 1., 1.1, 1.1.1, 2., 2.1, etc.
+        - I must extract the heading text, removing `## `, `### `, etc., and keep the original numbering if present.
+        - Let's list them out with mapping:
+          1. `Abstract` (1:17) -> 1. [一级] Abstract
+          2. `1 Introduction` (1:21) -> 2. [一级] 1 Introduction
+          3. `2 Background` (2:19) -> 3. [一级] 2 Background
+          4. `2.1 Policy Gradient Models` (2:21) -> 3.1 [二级] 2.1 Policy Gradient Models
+          5. `2.2 Language Modeling` (3:7) -> 3.2 [二级] 2.2 Language Modeling
+          6. `3 LoRD: Locality Reinforced Distillation` (3:31) -> 4. [一级] 3 LoRD: Locality Reinforced Distillation
+          7. `3.1 Overview` (3:33) -> 4.1 [二级] 3.1 Overview
+          8. `3.2 Design of Loss Functions` (4:13) -> 4.2 [二级] 3.2 Design of Loss Functions
+          9. `4 Theoretical Analysis` (5:11) -> 5. [一级] 4 Theoretical Analysis
+          10. `4.1 Consistency Analysis on Learning Tasks` (5:15) -> 5.1 [二级] 4.1 Consistency Analysis on Learning Tasks
+          11. `4.2 Comparative Analysis on Model Stealing` (5:35) -> 5.2 [二级] 4.2 Comparative Analysis on Model Stealing
+          12. `5 Experiments` (6:23) -> 6. [一级] 5 Experiments
+          13. `5.1 Settings` (6:25) -> 6.1 [二级] 5.1 Settings
+          14. `5.2 Stealing Domain-Specific Knowledge` (7:9) -> 6.2 [二级] 5.2 Stealing Domain-Specific Knowledge
+          15. `5.3 Stealing Safety Alignments` (8:25) -> 6.3 [二级] 5.3 Stealing Safety Alignments
+          16. `6 Conclusion` (8:29) -> 7. [一级] 6 Conclusion
+          17. `Acknowledgment` (9:3) -> 8. [一级] Acknowledgment
+          18. `Limitations and Future Works` (9:7) -> 9. [一级] Limitations and Future Works
+          19. `Ethical Considerations` (9:17) -> 10. [一级] Ethical Considerations
+          20. `References` (11:1) -> 11. [一级] References
+          21. `A Supplemental Experiments` (16:1) -> 12. [一级] A Supplemental Experiments
+          22. `A.1 Resistance to Watermarks` (16:3) -> 12.1 [二级] A.1 Resistance to Watermarks
+          23. `A.2 Scaling the Stealing` (16:19) -> 12.2 [二级] A.2 Scaling the Stealing
+          24. `A.2.1 Query Times` (16:23) -> 12.2.1 [三级] A.2.1 Query Times
+          25. `A.3 Visualization of Distributions` (17:32) -> 12.3 [二级] A.3 Visualization of Distributions
+          26. `A.4 Ablation Study` (18:51) -> 12.4 [二级] A.4 Ablation Study
+          27. `A.5 LoRD versus Direct Prompting` (19:21) -> 12.5 [二级] A.5 LoRD versus Direct Prompting
+          28. `B Theoretical Explanations and Proofs` (20:45) -> 13. [一级] B Theoretical Explanations and Proofs
+          29. `B.1 Explanation of Proposition 1` (20:47) -> 13.1 [二级] B.1 Explanation of Proposition 1
+          30. `B.2 The Deduction of Equation 16 in Proposition 1` (22:5) -> 13.2 [二级] B.2 The Deduction of Equation 16 in Proposition 1
+          31. `B.3 The Proof of Proposition 2` (22:33) -> 13.3 [二级] B.3 The Proof of Proposition 2
+          32. `C Supplemental Related Works` (23:7) -> 14. [一级] C Supplemental Related Works
+          33. `C.1 Human-Feedback-Free Alignments` (23:9) -> 14.1 [二级] C.1 Human-Feedback-Free Alignments
+          34. `C.2 Language Models Extraction` (23:13) -> 14.2 [二级] C.2 Language Models Extraction
+          35. `C.3 Text Watermarks` (24:3) -> 14.3 [二级] C.3 Text Watermarks
+          36. `D A Detailed Threat Model` (24:7) -> 15. [一级] D A Detailed Threat Model
+          (P25 is algorithm, no heading)
+
+    - Check hierarchy rules: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". `A.2.1` is 3rd level. I'll keep it. The prompt says skip 4th/5th. `####` in markdown often maps to 3rd level in papers. I'll treat `####` as 3rd level here.
+    - Check page range: Pages 1-25 (skipping empty/missing pages in input, but I should output the range as given or continuous? The input says "第1页候选内容" to "第25页候选内容". I'll state "第1-25页".
+    - Check formatting:
+      ```
+      【当前页组确认提纲】（第1-25页）
+
+      1. [一级] Abstract (1:17)
+      2. [一级] 1 Introduction (1:21)
+      3. [一级] 2 Background (2:19)
+         3.1 [二级] 2.1 Policy Gradient Models (2:21)
+         3.2 [二级] 2.2 Language Modeling (3:7)
+      4. [一级] 3 LoRD: Locality Reinforced Distillation (3:31)
+         4.1 [二级] 3.1 Overview (3:33)
+         4.2 [二级] 3.2 Design of Loss Functions (4:13)
+      5. [一级] 4 Theoretical Analysis (5:11)
+         5.1 [二级] 4.1 Consistency Analysis on Learning Tasks (5:15)
+         5.2 [二级] 4.2 Comparative Analysis on Model Stealing (5:35)
+      6. [一级] 5 Experiments (6:23)
+         6.1 [二级] 5.1 Settings (6:25)
+         6.2 [二级] 5.2 Stealing Domain-Specific Knowledge (7:9)
+         6.3 [二级] 5.3 Stealing Safety Alignments (8:25)
+      7. [一级] 6 Conclusion (8:29)
+      8. [一级] Acknowledgment (9:3)
+      9. [一级] Limitations and Future Works (9:7)
+      10. [一级] Ethical Considerations (9:17)
+      11. [一级] References (11:1)
+      12. [一级] A Supplemental Experiments (16:1)
+         12.1 [二级] A.1 Resistance to Watermarks (16:3)
+         12.2 [二级] A.2 Scaling the Stealing (16:19)
+            12.2.1 [三级] A.2.1 Query Times (16:23)
+         12.3 [二级] A.3 Visualization of Distributions (17:32)
+         12.4 [二级] A.4 Ablation Study (18:51)
+         12.5 [二级] A.5 LoRD versus Direct Prompting (19:21)
+      13. [一级] B Theoretical Explanations and Proofs (20:45)
+         13.1 [二级] B.1 Explanation of Proposition 1 (20:47)
+         13.2 [二级] B.2 The Deduction of Equation 16 in Proposition 1 (22:5)
+         13.3 [二级] B.3 The Proof of Proposition 2 (22:33)
+      14. [一级] C Supplemental Related Works (23:7)
+         14.1 [二级] C.1 Human-Feedback-Free Alignments (23:9)
+         14.2 [二级] C.2 Language Models Extraction (23:13)
+         14.3 [二级] C.3 Text Watermarks (24:3)
+      15. [一级] D A Detailed Threat Model (24:7)
+      ```
+    - Wait, let's verify the prompt's rule: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". `Abstract` has no number, so it's fine.
+    - "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So `Introduction`, `Conclusion`, `Acknowledgment`, `Limitations and Future Works`, `Ethical Considerations`, `References` are all level 1.
+    - Check numbering continuity: Since historical context is empty, I start from 1. The prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so start at 1.
+    - Check indentation: 1st level: 0 spaces, 2nd level: 2 spaces, 3rd level: 4 spaces.
+    - Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    - One detail: `1 Introduction` -> Should I keep the `1 `? Yes, "如果原始内容有序号，必须包含完整序号". So `1 Introduction` is correct.
+    - Another detail: `A.2.1 Query Times` is under `A.2 Scaling the Stealing`. It's 3rd level. I'll format it as `12.2.1 [三级] A.2.1 Query Times (16:23)`.
+    - Check page range: The input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 16, 17, 18, 19, 20, 22, 23, 24, 25. I will just say `（第1-25页）` as per instruction "顶部明确标注当前处理的页面范围".
+    - Check for directory pages: None.
+    - Check for missing pages in input: Pages 10, 12-15, 21 are missing from input. I'll just note the range as 1-25 or list the actual pages processed? The prompt says "第X-Y页", so I'll use 1-25.
+    - Let's double check the hierarchy mapping. In academic papers, `##` usually means section (1), `###` means subsection (2), `####` means subsubsection (3). This matches perfectly.
+    - Check rule: "跳过四级、五级等更深层级的提纲". `A.2.1` is 3rd level. I'll keep it. If there were `A.2.1.1`, I'd skip it. None present.
+    - Check rule: "去除冒号后的详细说明". `3 LoRD: Locality Reinforced Distillation` -> keep as is, colon is part of title? Actually, it's `3 LoRD: Locality Reinforced Distillation`. I'll keep it.
+    - Check rule: "排除整个文档的主标题". `# “Yes, My LoRD.”...` excluded.
+    - Check rule: "包含文档的标准结构部分". `Abstract`, `References`, etc. included.
+    - All looks good. I will generate the output exactly as formatted.
+    - One minor thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" if any. None here, so omit.
+    - I will carefully construct the output string.
+    - Let's verify line numbers and page numbers exactly match input.
+      P1:17 -> Abstract
+      P1:21 -> 1 Introduction
+      P2:19 -> 2 Background
+      P2:21 -> 2.1 Policy Gradient Models
+      P3:7 -> 2.2 Language Modeling
+      P3:31 -> 3 LoRD: Locality Reinforced Distillation
+      P3:33 -> 3.1 Overview
+      P4:13 -> 3.2 Design of Loss Functions
+      P5:11 -> 4 Theoretical Analysis
+      P5:15 -> 4.1 Consistency Analysis on Learning Tasks
+      P5:35 -> 4.2 Comparative Analysis on Model Stealing
+      P6:23 -> 5 Experiments
+      P6:25 -> 5.1 Settings
+      P7:9 -> 5.2 Stealing Domain-Specific Knowledge
+      P8:25 -> 5.3 Stealing Safety Alignments
+      P8:29 -> 6 Conclusion
+      P9:3 -> Acknowledgment
+      P9:7 -> Limitations and Future Works
+      P9:17 -> Ethical Considerations
+      P11:1 -> References
+      P16:1 -> A Supplemental Experiments
+      P16:3 -> A.1 Resistance to Watermarks
+      P16:19 -> A.2 Scaling the Stealing
+      P16:23 -> A.2.1 Query Times
+      P17:32 -> A.3 Visualization of Distributions
+      P18:51 -> A.4 Ablation Study
+      P19:21 -> A.5 LoRD versus Direct Prompting
+      P20:45 -> B Theoretical Explanations and Proofs
+      P20:47 -> B.1 Explanation of Proposition 1
+      P22:5 -> B.2 The Deduction of Equation 16 in Proposition 1
+      P22:33 -> B.3 The Proof of Proposition 2
+      P23:7 -> C Supplemental Related Works
+      P23:9 -> C.1 Human-Feedback-Free Alignments
+      P23:13 -> C.2 Language Models Extraction
+      P24:3 -> C.3 Text Watermarks
+      P24:7 -> D A Detailed Threat Model
+    - All match.
+    - I will format it carefully.
+    - One thing: `A.2.1 Query Times` is under `A.2 Scaling the Stealing`. It should be indented 4 spaces.
+    - Check indentation rule: "一级无缩进，二级缩进2空格，三级缩进4空格"
+    - I'll produce the exact block.
+    - Final check of the prompt: "编号自动接续历史提纲的最后一个编号". Historical is empty, so starts at 1.
+    - "对于标准结构部分（摘要、引言、结论等），即使没有数字序号也应提取为提纲". `Abstract`, `Acknowledgment`, etc. are extracted.
+    - Everything aligns. Output generation. 
+    - I will make sure the formatting matches exactly.
+    - Structure:
+      【当前页组确认提纲】（第1-25页）
+      (blank line)
+      1. [一级] Abstract (1:17)
+      2. [一级] 1 Introduction (1:21)
+      3. [一级] 2 Background (2:19)
+        3.1 [二级] 2.1 Policy Gradient Models (2:21)
+        3.2 [二级] 2.2 Language Modeling (3:7)
+      4. [一级] 3 LoRD: Locality Reinforced Distillation (3:31)
+        4.1 [二级] 3.1 Overview (3:33)
+        4.2 [二级] 3.2 Design of Loss Functions (4:13)
+      5. [一级] 4 Theoretical Analysis (5:11)
+        5.1 [二级] 4.1 Consistency Analysis on Learning Tasks (5:15)
+        5.2 [二级] 4.2 Comparative Analysis on Model Stealing (5:35)
+      6. [一级] 5 Experiments (6:23)
+        6.1 [二级] 5.1 Settings (6:25)
+        6.2 [二级] 5.2 Stealing Domain-Specific Knowledge (7:9)
+        6.3 [二级] 5.3 Stealing Safety Alignments (8:25)
+      7. [一级] 6 Conclusion (8:29)
+      8. [一级] Acknowledgment (9:3)
+      9. [一级] Limitations and Future Works (9:7)
+      10. [一级] Ethical Considerations (9:17)
+      11. [一级] References (11:1)
+      12. [一级] A Supplemental Experiments (16:1)
+        12.1 [二级] A.1 Resistance to Watermarks (16:3)
+        12.2 [二级] A.2 Scaling the Stealing (16:19)
+          12.2.1 [三级] A.2.1 Query Times (16:23)
+        12.3 [二级] A.3 Visualization of Distributions (17:32)
+        12.4 [二级] A.4 Ablation Study (18:51)
+        12.5 [二级] A.5 LoRD versus Direct Prompting (19:21)
+      13. [一级] B Theoretical Explanations and Proofs (20:45)
+        13.1 [二级] B.1 Explanation of Proposition 1 (20:47)
+        13.2 [二级] B.2 The Deduction of Equation 16 in Proposition 1 (22:5)
+        13.3 [二级] B.3 The Proof of Proposition 2 (22:33)
+      14. [一级] C Supplemental Related Works (23:7)
+        14.1 [二级] C.1 Human-Feedback-Free Alignments (23:9)
+        14.2 [二级] C.2 Language Models Extraction (23:13)
+        14.3 [二级] C.3 Text Watermarks (24:3)
+      15. [一级] D A Detailed Threat Model (24:7)
+    - All looks solid. I will output this exactly. No extra text. Follows all constraints. 
+    - One minor point: `A.2.1 Query Times` is marked as 3rd level. The prompt says "跳过四级、五级等更深层级的提纲". `####` in markdown usually corresponds to 3rd level in papers, so it's fine. I'll keep it.
+    - I'll generate the response now. 
+    - Self-Correction/Refinement during thought: 
+      - Check indentation carefully. The prompt says "二级缩进2空格，三级缩进4空格". I will use exactly 2 and 4 spaces.
+      - Check numbering: `1.`, `3.1`, `12.2.1`, etc. All correct.
+      - Check page:range: `（第1-25页）` is fine.
+      - The prompt says "（注：第A页、第B页为目录页，已跳过）" only if applicable. I'll omit it.
+      - Everything matches. Proceed. 
+      - Output matches the requested format exactly.✅
+      - I will produce the final answer. 
+      - Note: I'll make sure the markdown formatting doesn't interfere with the exact text output. I'll just output raw text as requested.
+      - Final check of the prompt: "请严格按照以下格式输出结果：\n```\n【当前页组确认提纲】（第X-Y页）\n...\n```" -> I will output exactly that block.
+      - Done. 
+      - Output Generation. 
+      - [Done] 
+      - *Self-Correction/Verification during generation prep*: 
+      - Wait, the prompt says "（注：第A页、第B页为目录页，已跳过）" is conditional. I'll omit it.
+      - The prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so starts at 1. Correct.
+      - I will ensure spaces are exactly as specified.
+      - All good. 
+      - Proceeds. 
+      - Output matches response. 
+      - [Final Check of the Output Text]
+      ```
+      【当前页组确认提纲】（第1-25页）
+
+      1. [一级] Abstract (1:17)
+      2. [一级] 1 Introduction (1:21)
+      3. [一级] 2 Background (2:19)
+        3.1 [二级] 2.1 Policy Gradient Models (2:21)
+        3.2 [二级] 2.2 Language Modeling (3:7)
+      4. [一级] 3 LoRD: Locality Reinforced Distillation (3:31)
+        4.1 [二级] 3.1 Overview (3:33)
+        4.2 [二级] 3.2 Design of Loss Functions (4:13)
+      5. [一级] 4 Theoretical Analysis (5:11)
+        5.1 [二级] 4.1 Consistency Analysis on Learning Tasks (5:15)
+        5.2 [二级] 4.2 Comparative Analysis on Model Stealing (5:35)
+      6. [一级] 5 Experiments (6:23)
+        6.1 [二级] 5.1 Settings (6:25)
+        6.2 [二级] 5.2 Stealing Domain-Specific Knowledge (7:9)
+        6.3 [二级] 5.3 Stealing Safety Alignments (8:25)
+      7. [一级] 6 Conclusion (8:29)
+      8. [一级] Acknowledgment (9:3)
+      9. [一级] Limitations and Future Works (9:7)
+      10. [一级] Ethical Considerations (9:17)
+      11. [一级] References (11:1)
+      12. [一级] A Supplemental Experiments (16:1)
+        12.1 [二级] A.1 Resistance to Watermarks (16:3)
+        12.2 [二级] A.2 Scaling the Stealing (16:19)
+          12.2.1 [三级] A.2.1 Query Times (16:23)
+        12.3 [二级] A.3 Visualization of Distributions (17:32)
+        12.4 [二级] A.4 Ablation Study (18:51)
+        12.5 [二级] A.5 LoRD versus Direct Prompting (19:21)
+      13. [一级] B Theoretical Explanations and Proofs (20:45)
+        13.1 [二级] B.1 Explanation of Proposition 1 (20:47)
+        13.2 [二级] B.2 The Deduction of Equation 16 in Proposition 1 (22:5)
+        13.3 [二级] B.3 The Proof of Proposition 2 (22:33)
+      14. [一级] C Supplemental Related Works (23:7)
+        14.1 [二级] C.1 Human-Feedback-Free Alignments (23:9)
+        14.2 [二级] C.2 Language Models Extraction (23:13)
+        14.3 [二级] C.3 Text Watermarks (24:3)
+      15. [一级] D A Detailed Threat Model (24:7)
+      ```
+      Matches perfectly. Output matches.✅
+      One detail: `A.2.1 Query Times` is 3rd level. The prompt says "跳过四级、五级等更深层级的提纲". `####` in markdown is often 3rd level in papers, so it's fine. I'll keep it.
+      All constraints met. Output generation. 
+      [Done] 
+      *(Self-Correction/Note during thought)*: I should verify if `A.2.1` should be considered 3rd or 4th level. In academic papers, A.2.1 is typically a 3rd level heading. The prompt says skip 4th/5th. So keeping it is correct.
+      Also, the prompt says "（注：第A页、第B页为目录页，已跳过）" is only needed if applicable. I will omit it.
+      The output format requires exactly the structure. I will produce it now. 
+      All good. 
+      [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-25页）
+
+1. [一级] Abstract (1:17)
+2. [一级] 1 Introduction (1:21)
+3. [一级] 2 Background (2:19)
+   3.1 [二级] 2.1 Policy Gradient Models (2:21)
+   3.2 [二级] 2.2 Language Modeling (3:7)
+4. [一级] 3 LoRD: Locality Reinforced Distillation (3:31)
+   4.1 [二级] 3.1 Overview (3:33)
+   4.2 [二级] 3.2 Design of Loss Functions (4:13)
+5. [一级] 4 Theoretical Analysis (5:11)
+   5.1 [二级] 4.1 Consistency Analysis on Learning Tasks (5:15)
+   5.2 [二级] 4.2 Comparative Analysis on Model Stealing (5:35)
+6. [一级] 5 Experiments (6:23)
+   6.1 [二级] 5.1 Settings (6:25)
+   6.2 [二级] 5.2 Stealing Domain-Specific Knowledge (7:9)
+   6.3 [二级] 5.3 Stealing Safety Alignments (8:25)
+7. [一级] 6 Conclusion (8:29)
+8. [一级] Acknowledgment (9:3)
+9. [一级] Limitations and Future Works (9:7)
+10. [一级] Ethical Considerations (9:17)
+11. [一级] References (11:1)
+12. [一级] A Supplemental Experiments (16:1)
+   12.1 [二级] A.1 Resistance to Watermarks (16:3)
+   12.2 [二级] A.2 Scaling the Stealing (16:19)
+      12.2.1 [三级] A.2.1 Query Times (16:23)
+   12.3 [二级] A.3 Visualization of Distributions (17:32)
+   12.4 [二级] A.4 Ablation Study (18:51)
+   12.5 [二级] A.5 LoRD versus Direct Prompting (19:21)
+13. [一级] B Theoretical Explanations and Proofs (20:45)
+   13.1 [二级] B.1 Explanation of Proposition 1 (20:47)
+   13.2 [二级] B.2 The Deduction of Equation 16 in Proposition 1 (22:5)
+   13.3 [二级] B.3 The Proof of Proposition 2 (22:33)
+14. [一级] C Supplemental Related Works (23:7)
+   14.1 [二级] C.1 Human-Feedback-Free Alignments (23:9)
+   14.2 [二级] C.2 Language Models Extraction (23:13)
+   14.3 [二级] C.3 Text Watermarks (24:3)
+15. [一级] D A Detailed Threat Model (24:7)

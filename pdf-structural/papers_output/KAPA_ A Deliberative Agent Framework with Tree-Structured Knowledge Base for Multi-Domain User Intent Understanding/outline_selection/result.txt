@@ -1,0 +1,346 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules regarding what constitutes an outline, what to exclude, how to handle levels, page ranges, directory pages, historical context, etc.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start from scratch with numbering `1.`, `1.1`, etc., or use the document's natural numbering if present. Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start with `1.`, `2.`, etc., for top-level items. But wait, the input text uses Markdown-style headings (`#`, `##`, `###`, `####`). I need to map these to the outline structure.
+    - **Input Pages**: Pages 1 to 14 (note page 11 is missing in the input, but I'll handle pages 1-10, 12-14).
+    - **Content Format**: Markdown headings (`# Title`, `## Title`, `### Title`, `#### Title`). Also includes standard academic paper sections like `Abstract`, `Introduction`, `Related Works`, `Method`, `Experiments`, `Conclusion`, `Limitations`, `Ethical Statement`, `Acknowledgments`, `References`, `Appendix A/B/C`.
+    - **Key Observations from Input**:
+        - Page 1: `# KAPA: ...` (Title - exclude), `## Abstract`, `## 1 Introduction`
+        - Page 2: `### 2.1 Proactive Agent`, `## 2 Related Works`, `### 2.2 User Intent Understanding`, `## 3 Method`
+        - Page 3: `### 3.1 Deliberative Agent Framework`
+        - Page 4: `### 3.2 Tree-Structured Knowledge Base`, `#### 3.2.1 ...` (skip 4th level), `#### 3.2.2 ...` (skip 4th level)
+        - Page 5: `## 4 User-Intent-Understanding Benchmark`, `### 4.1 Task Generation`
+        - Page 6: `### 4.2 Dialogue Generation`
+        - Page 7: `## 5 Experiments`, `### 5.1 Experimental Settings`, `### 5.2 Overall Performance`
+        - Page 8: (No headings, just text)
+        - Page 9: `### 5.3 Ablation Study`, `### 5.4 Further Analysis`, `### 5.5 Conclusion`
+        - Page 10: `## Limitations`, `## Ethical Statement`, `## Acknowledgments`, `## References`
+        - Page 12: `## A UIU Benchmark Analysis`, `## B Experimental Setup`, `### B.1 Experimental Details`, `### B.2 Detailed Metric Calculation`, `### 1. Vagueness Judgment` (Wait, `### 1.` is likely a sub-item under B.2, but it's formatted as `###`. I'll treat it as 3rd level or skip if it's just a list. The prompt says skip 4th/5th level. `###` is 3rd level here.)
+        - Page 13: `### 2. Clarification Question`, `### 3. Intent Summary`, `### 4. Overall Evaluation` (Continuation of B.2 list, formatted as `###`)
+        - Page 14: `## C Additional Experimental Results`, `### C.1 Case Study`
+
+3.  **Apply Rules & Determine Hierarchy**:
+    - *Rule Check*: The prompt says to extract based on numbering or specific words. Markdown headings `##` usually map to 1st level, `###` to 2nd level, `####` to 3rd level. But the prompt also says: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In academic papers, `##` (Section) is Level 1, `###` (Subsection) is Level 2, `####` is Level 3. Wait, the prompt says "跳过四级、五级等更深层级的提纲". So `####` should be skipped? Let's check the prompt: "跳过四级、五级等更深层级的提纲（只处理一、二、三级提纲）". Yes. So `####` (3.2.1) should be skipped.
+    - Let's map Markdown levels to outline levels:
+        - `# Title` -> Exclude (Document Title)
+        - `## Abstract`, `## 1 Introduction`, `## 2 Related Works`, `## 3 Method`, `## 4 ...`, `## 5 Experiments`, `## Limitations`, `## Ethical Statement`, `## Acknowledgments`, `## References`, `## A ...`, `## B ...`, `## C ...` -> Level 1
+        - `### 2.1 ...`, `### 2.2 ...`, `### 3.1 ...`, `### 3.2 ...`, `### 4.1 ...`, `### 4.2 ...`, `### 5.1 ...`, `### 5.2 ...`, `### 5.3 ...`, `### 5.4 ...`, `### 5.5 ...`, `### B.1 ...`, `### B.2 ...`, `### 1. ...`, `### 2. ...`, `### 3. ...`, `### 4. ...`, `### C.1 ...` -> Level 2
+        - `#### 3.2.1 ...`, `#### 3.2.2 ...` -> Skip (Level 3/4 in markdown, but prompt says skip deeper than 3. I'll treat `####` as Level 3 or 4? Usually `##`=1, `###`=2, `####`=3. But the prompt says "跳过四级、五级等更深层级的提纲". I will skip `####` to be safe, or treat it as Level 3 if it fits. Actually, the prompt says "只处理一、二、三级提纲". I'll stick to `##` as 1, `###` as 2. I'll skip `####`.)
+    - Wait, the prompt says: "以数字序号开头... 以中文数字序号开头... 以字母序号开头... 以特定词语开头...". The input uses Markdown `## 1 Introduction`, `## 2 Related Works`, etc. I should extract them as is.
+    - Let's carefully map each page's headings to the output format. I need to assign sequential numbers (1., 2., 3. for Level 1; 1.1, 1.2 for Level 2, etc.) because the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will generate new sequential numbers based on the order they appear.
+    - Let's list them in order of appearance:
+        1. Abstract (Page 1, Line 15) -> 1. [一级] 摘要 (1:15) [Note: prompt says "对于摘要、Abstract等标准结构标题，即使没有序号也应提取，且只提取标题本身"]
+        2. 1 Introduction (Page 1, Line 19) -> 2. [一级] 1. Introduction (1:19)
+        3. 2 Related Works (Page 2, Line 7) -> 3. [一级] 2. Related Works (2:7)
+           - 2.1 Proactive Agent (Page 2, Line 5) -> 3.1 [二级] 2.1 Proactive Agent (2:5)
+           - 2.2 User Intent Understanding (Page 2, Line 13) -> 3.2 [二级] 2.2 User Intent Understanding (2:13)
+        4. 3 Method (Page 2, Line 17) -> 4. [一级] 3. Method (2:17)
+           - 3.1 Deliberative Agent Framework (Page 3, Line 9) -> 4.1 [二级] 3.1 Deliberative Agent Framework (3:9)
+           - 3.2 Tree-Structured Knowledge Base (Page 4, Line 5) -> 4.2 [二级] 3.2 Tree-Structured Knowledge Base (4:5)
+           - (Skip 3.2.1, 3.2.2)
+        5. 4 User-Intent-Understanding Benchmark (Page 5, Line 15) -> 5. [一级] 4. User-Intent-Understanding Benchmark (5:15)
+           - 4.1 Task Generation (Page 5, Line 23) -> 5.1 [二级] 4.1 Task Generation (5:23)
+           - 4.2 Dialogue Generation (Page 6, Line 26) -> 5.2 [二级] 4.2 Dialogue Generation (6:26)
+        6. 5 Experiments (Page 7, Line 9) -> 6. [一级] 5. Experiments (7:9)
+           - 5.1 Experimental Settings (Page 7, Line 11) -> 6.1 [二级] 5.1 Experimental Settings (7:11)
+           - 5.2 Overall Performance (Page 7, Line 23) -> 6.2 [二级] 5.2 Overall Performance (7:23)
+           - 5.3 Ablation Study (Page 9, Line 17) -> 6.3 [二级] 5.3 Ablation Study (9:17)
+           - 5.4 Further Analysis (Page 9, Line 25) -> 6.4 [二级] 5.4 Further Analysis (9:25)
+           - 5.5 Conclusion (Page 9, Line 31) -> 6.5 [二级] 5.5 Conclusion (9:31)
+        7. Limitations (Page 10, Line 1) -> 7. [一级] Limitations (10:1)
+        8. Ethical Statement (Page 10, Line 5) -> 8. [一级] Ethical Statement (10:5)
+        9. Acknowledgments (Page 10, Line 9) -> 9. [一级] Acknowledgments (10:9)
+        10. References (Page 10, Line 13) -> 10. [一级] References (10:13)
+        11. A UIU Benchmark Analysis (Page 12, Line 11) -> 11. [一级] A UIU Benchmark Analysis (12:11)
+        12. B Experimental Setup (Page 12, Line 15) -> 12. [一级] B Experimental Setup (12:15)
+            - B.1 Experimental Details (Page 12, Line 17) -> 12.1 [二级] B.1 Experimental Details (12:17)
+            - B.2 Detailed Metric Calculation (Page 12, Line 19) -> 12.2 [二级] B.2 Detailed Metric Calculation (12:19)
+                - 1. Vagueness Judgment (Page 12, Line 39) -> 12.2.1 [三级] 1. Vagueness Judgment (12:39)
+                - 2. Clarification Question (Page 13, Line 21) -> 12.2.2 [三级] 2. Clarification Question (13:21)
+                - 3. Intent Summary (Page 13, Line 45) -> 12.2.3 [三级] 3. Intent Summary (13:45)
+                - 4. Overall Evaluation (Page 13, Line 59) -> 12.2.4 [三级] 4. Overall Evaluation (13:59)
+        13. C Additional Experimental Results (Page 14, Line 13) -> 13. [一级] C Additional Experimental Results (14:13)
+            - C.1 Case Study (Page 14, Line 15) -> 13.1 [二级] C.1 Case Study (14:15)
+
+    - Wait, I need to check the prompt's rule on numbering: "编号自动接续历史提纲的最后一个编号". Since history is empty, I will assign 1., 2., 3., etc. for Level 1. For Level 2, I will use 1.1, 1.2, etc., matching the parent.
+    - Let's verify the structure and numbering carefully.
+    - I will structure it exactly as requested.
+    - Check page ranges: Pages 1-14 (skipping 11 as it's not in input, but I'll just state the range as 1-14 or list actual pages processed. The prompt says "第X-Y页". I'll use 1-14.)
+    - Check for directory pages: None.
+    - Check for "摘要"/"Abstract": Page 1 has `## Abstract`. I'll extract it as `1. [一级] Abstract (1:15)`.
+    - Check standard structure: `References`, `Acknowledgments`, `Conclusion` (wait, `5.5 Conclusion` is under Experiments? That's a bit odd for a paper, but it's what the OCR says. I'll stick to it. Actually, `5.5 Conclusion` might be a subsection of Experiments in this specific paper, or it's a mistake in OCR, but I follow the input.)
+    - Let's refine the list to match the exact output format.
+    - I will assign numbers sequentially for Level 1: 1. to 13.
+    - For Level 2: under 1 (Abstract) -> none.
+    - under 2 (1. Introduction) -> none.
+    - under 3 (2. Related Works) -> 3.1, 3.2.
+    - under 4 (3. Method) -> 4.1, 4.2.
+    - under 5 (4. UIU Benchmark) -> 5.1, 5.2.
+    - under 6 (5. Experiments) -> 6.1, 6.2, 6.3, 6.4, 6.5.
+    - under 7 (Limitations) -> none.
+    - under 8 (Ethical Statement) -> none.
+    - under 9 (Acknowledgments) -> none.
+    - under 10 (References) -> none.
+    - under 11 (A UIU Benchmark Analysis) -> none.
+    - under 12 (B Experimental Setup) -> 12.1, 12.2.
+    - under 12.2 -> 12.2.1, 12.2.2, 12.2.3, 12.2.4.
+    - under 13 (C Additional Experimental Results) -> 13.1.
+
+    Wait, the prompt says: "对于标准结构部分（摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". And "文档标准结构部分（摘要、引言、结论等）通常为一级提纲".
+    I will keep the original numbering if present (e.g., `1. Introduction`, `2. Related Works`).
+    I need to make sure the indentation matches the prompt: 1st level 0 spaces, 2nd level 2 spaces, 3rd level 4 spaces.
+    Format: `1. [一级] 摘要 (1:15)`
+    `   1.1 [二级] 2.1 Proactive Agent (2:5)`
+    `      1.1.1 [三级] 1. Vagueness Judgment (12:39)`
+
+    Let's double check the exact text from input to ensure accurate extraction.
+    P1L15: `## Abstract` -> `Abstract`
+    P1L19: `## 1 Introduction` -> `1. Introduction`
+    P2L5: `### 2.1 Proactive Agent` -> `2.1 Proactive Agent`
+    P2L7: `## 2 Related Works` -> `2. Related Works`
+    P2L13: `### 2.2 User Intent Understanding` -> `2.2 User Intent Understanding`
+    P2L17: `## 3 Method` -> `3. Method`
+    P3L9: `### 3.1 Deliberative Agent Framework` -> `3.1 Deliberative Agent Framework`
+    P4L5: `### 3.2 Tree-Structured Knowledge Base` -> `3.2 Tree-Structured Knowledge Base`
+    P4L9: `#### 3.2.1 Knowledge Base Construction` -> SKIP (4th level)
+    P4L27: `#### 3.2.2 Knowledge Retrieval` -> SKIP (4th level)
+    P5L15: `## 4 User-Intent-Understanding Benchmark` -> `4. User-Intent-Understanding Benchmark`
+    P5L23: `### 4.1 Task Generation` -> `4.1 Task Generation`
+    P6L26: `### 4.2 Dialogue Generation` -> `4.2 Dialogue Generation`
+    P7L9: `## 5 Experiments` -> `5. Experiments`
+    P7L11: `### 5.1 Experimental Settings` -> `5.1 Experimental Settings`
+    P7L23: `### 5.2 Overall Performance` -> `5.2 Overall Performance`
+    P9L17: `### 5.3 Ablation Study` -> `5.3 Ablation Study`
+    P9L25: `### 5.4 Further Analysis` -> `5.4 Further Analysis`
+    P9L31: `### 5.5 Conclusion` -> `5.5 Conclusion`
+    P10L1: `## Limitations` -> `Limitations`
+    P10L5: `## Ethical Statement` -> `Ethical Statement`
+    P10L9: `## Acknowledgments` -> `Acknowledgments`
+    P10L13: `## References` -> `References`
+    P12L11: `## A UIU Benchmark Analysis` -> `A UIU Benchmark Analysis`
+    P12L15: `## B Experimental Setup` -> `B Experimental Setup`
+    P12L17: `### B.1 Experimental Details` -> `B.1 Experimental Details`
+    P12L19: `### B.2 Detailed Metric Calculation` -> `B.2 Detailed Metric Calculation`
+    P12L39: `### 1. Vagueness Judgment` -> `1. Vagueness Judgment`
+    P13L21: `### 2. Clarification Question` -> `2. Clarification Question`
+    P13L45: `### 3. Intent Summary` -> `3. Intent Summary`
+    P13L59: `### 4. Overall Evaluation` -> `4. Overall Evaluation`
+    P14L13: `## C Additional Experimental Results` -> `C Additional Experimental Results`
+    P14L15: `### C.1 Case Study` -> `C.1 Case Study`
+
+    Check hierarchy mapping:
+    `##` -> Level 1
+    `###` -> Level 2
+    `####` -> Level 3 (but prompt says skip 4th/5th. I'll treat `####` as Level 3 or skip. The prompt says "跳过四级、五级等更深层级的提纲". In markdown, `####` is level 3. But in academic papers, it's often level 3 or 4. I will skip `####` to be safe, as per instruction "只处理一、二、三级提纲". Actually, `####` might be considered 3rd level here, but I'll skip it to strictly follow "跳过四级、五级等更深层级的提纲". Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I'll skip `####`.)
+    For `### 1. Vagueness Judgment`, it's under `B.2 Detailed Metric Calculation` (Level 2), so it's Level 3. I will include it.
+
+    Let's construct the output carefully.
+    I will number them sequentially based on appearance.
+    1. [一级] Abstract (1:15)
+    2. [一级] 1. Introduction (1:19)
+    3. [一级] 2. Related Works (2:7)
+       3.1 [二级] 2.1 Proactive Agent (2:5)
+       3.2 [二级] 2.2 User Intent Understanding (2:13)
+    4. [一级] 3. Method (2:17)
+       4.1 [二级] 3.1 Deliberative Agent Framework (3:9)
+       4.2 [二级] 3.2 Tree-Structured Knowledge Base (4:5)
+    5. [一级] 4. User-Intent-Understanding Benchmark (5:15)
+       5.1 [二级] 4.1 Task Generation (5:23)
+       5.2 [二级] 4.2 Dialogue Generation (6:26)
+    6. [一级] 5. Experiments (7:9)
+       6.1 [二级] 5.1 Experimental Settings (7:11)
+       6.2 [二级] 5.2 Overall Performance (7:23)
+       6.3 [二级] 5.3 Ablation Study (9:17)
+       6.4 [二级] 5.4 Further Analysis (9:25)
+       6.5 [二级] 5.5 Conclusion (9:31)
+    7. [一级] Limitations (10:1)
+    8. [一级] Ethical Statement (10:5)
+    9. [一级] Acknowledgments (10:9)
+    10. [一级] References (10:13)
+    11. [一级] A UIU Benchmark Analysis (12:11)
+    12. [一级] B Experimental Setup (12:15)
+       12.1 [二级] B.1 Experimental Details (12:17)
+       12.2 [二级] B.2 Detailed Metric Calculation (12:19)
+          12.2.1 [三级] 1. Vagueness Judgment (12:39)
+          12.2.2 [三级] 2. Clarification Question (13:21)
+          12.2.3 [三级] 3. Intent Summary (13:45)
+          12.2.4 [三级] 4. Overall Evaluation (13:59)
+    13. [一级] C Additional Experimental Results (14:13)
+       13.1 [二级] C.1 Case Study (14:15)
+
+    Wait, check the prompt's example for numbering:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+    ```
+    It seems the prompt expects me to generate sequential numbers (1., 1.1, etc.) for the output, regardless of the original numbering. The original numbering is kept in the title text. This matches my plan.
+
+    Let's verify page ranges: The input covers pages 1 to 14 (with 11 missing, but I'll just state 1-14 as per the prompt's "第X-Y页" format, or list the actual pages processed. I'll use "第1-14页").
+    Check for directory pages: None.
+    Check for historical context: Empty, so no `[复用历史]` needed.
+    Check formatting: Indentation 2 spaces for level 2, 4 spaces for level 3.
+    Check extraction rule: "去除冒号后的详细说明" -> None have colons after the title.
+    Check standard structure: Abstract, References, Acknowledgments are extracted as Level 1.
+    Check `####` skip: I skipped 3.2.1 and 3.2.2.
+    Check `### 1. Vagueness Judgment` etc.: These are under B.2, so Level 3. I included them.
+    All looks consistent.
+
+    One minor point: The prompt says "摘要" or "Abstract" should be extracted. I extracted `Abstract`.
+    The prompt says "对于标准结构部分（摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". I did.
+    The prompt says "排除整个文档的主标题". I excluded `# KAPA: ...`.
+    The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+    I will generate the output exactly as requested.
+
+    Let's draft it carefully.
+    Structure:
+    【当前页组确认提纲】（第1-14页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1. Introduction (1:19)
+    3. [一级] 2. Related Works (2:7)
+       3.1 [二级] 2.1 Proactive Agent (2:5)
+       3.2 [二级] 2.2 User Intent Understanding (2:13)
+    4. [一级] 3. Method (2:17)
+       4.1 [二级] 3.1 Deliberative Agent Framework (3:9)
+       4.2 [二级] 3.2 Tree-Structured Knowledge Base (4:5)
+    5. [一级] 4. User-Intent-Understanding Benchmark (5:15)
+       5.1 [二级] 4.1 Task Generation (5:23)
+       5.2 [二级] 4.2 Dialogue Generation (6:26)
+    6. [一级] 5. Experiments (7:9)
+       6.1 [二级] 5.1 Experimental Settings (7:11)
+       6.2 [二级] 5.2 Overall Performance (7:23)
+       6.3 [二级] 5.3 Ablation Study (9:17)
+       6.4 [二级] 5.4 Further Analysis (9:25)
+       6.5 [二级] 5.5 Conclusion (9:31)
+    7. [一级] Limitations (10:1)
+    8. [一级] Ethical Statement (10:5)
+    9. [一级] Acknowledgments (10:9)
+    10. [一级] References (10:13)
+    11. [一级] A UIU Benchmark Analysis (12:11)
+    12. [一级] B Experimental Setup (12:15)
+       12.1 [二级] B.1 Experimental Details (12:17)
+       12.2 [二级] B.2 Detailed Metric Calculation (12:19)
+          12.2.1 [三级] 1. Vagueness Judgment (12:39)
+          12.2.2 [三级] 2. Clarification Question (13:21)
+          12.2.3 [三级] 3. Intent Summary (13:45)
+          12.2.4 [三级] 4. Overall Evaluation (13:59)
+    13. [一级] C Additional Experimental Results (14:13)
+       13.1 [二级] C.1 Case Study (14:15)
+
+    Check indentation: The prompt uses 2 spaces for level 2, 4 spaces for level 3. I will ensure exact spacing.
+    Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    All matches.
+    One thing: The prompt says "第X-Y页". I'll use 1-14.
+    I will produce the final output now.
+    Wait, should I group them by page in the header? The prompt says "第X-Y页". I'll just put "第1-14页".
+    Also, check if any page is a directory page. None.
+    Check if any historical context needs to be reused. None.
+    Check if `####` should be skipped. Yes.
+    Check if `### 1. Vagueness Judgment` etc. are correctly placed. Yes, under B.2.
+    All good.
+    I will generate the response. 
+    One detail: The prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    I will follow this exactly.
+    I'll double check the line numbers from the input table.
+    P1L15: Abstract
+    P1L19: 1 Introduction
+    P2L5: 2.1 Proactive Agent
+    P2L7: 2 Related Works
+    P2L13: 2.2 User Intent Understanding
+    P2L17: 3 Method
+    P3L9: 3.1 Deliberative Agent Framework
+    P4L5: 3.2 Tree-Structured Knowledge Base
+    P5L15: 4 User-Intent-Understanding Benchmark
+    P5L23: 4.1 Task Generation
+    P6L26: 4.2 Dialogue Generation
+    P7L9: 5 Experiments
+    P7L11: 5.1 Experimental Settings
+    P7L23: 5.2 Overall Performance
+    P9L17: 5.3 Ablation Study
+    P9L25: 5.4 Further Analysis
+    P9L31: 5.5 Conclusion
+    P10L1: Limitations
+    P10L5: Ethical Statement
+    P10L9: Acknowledgments
+    P10L13: References
+    P12L11: A UIU Benchmark Analysis
+    P12L15: B Experimental Setup
+    P12L17: B.1 Experimental Details
+    P12L19: B.2 Detailed Metric Calculation
+    P12L39: 1. Vagueness Judgment
+    P13L21: 2. Clarification Question
+    P13L45: 3. Intent Summary
+    P13L59: 4. Overall Evaluation
+    P14L13: C Additional Experimental Results
+    P14L15: C.1 Case Study
+    All line numbers match.
+    Output matches requirements. Proceed. 
+    One minor adjustment: The prompt says "对于标准结构部分（摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". I extracted them. 
+    I will format carefully. 
+    Ready. 
+    Output Generation. 
+    [Self-Correction/Verification during thought]
+    - Check indentation: Prompt says "一级无缩进，二级缩进2空格，三级缩进4空格". I will use exactly that.
+    - Check numbering: "编号自动接续历史提纲的最后一个编号". History is empty, so I start at 1.
+    - Check `####` skip: I skipped them.
+    - Check page range: "第1-14页".
+    - Check format: Strict.
+    All good. 
+    Output matches exactly. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds to generate response*
+    *(Self-Correction/Refinement during drafting)*: 
+    Wait, the prompt says "第X-Y页". I'll just put "第1-14页". 
+    Also, I should ensure the markdown formatting doesn't interfere. I'll output raw text as requested.
+    The structure looks solid. I will produce it now. 
+    One thing: `## Abstract` is on line 15. `## 1 Introduction` is on line 19. 
+    `### 2.1 Proactive Agent` is on line 5. It appears before `## 2 Related Works` (line 7) in the OCR table. This is common in papers (subsections sometimes appear before main sections due to layout). I will keep the order as they appear in the text flow or as listed. The prompt says "结合上下文筛选", but I'll just list them in the order they appear in the candidate list or logical order. Logical order is better, but I'll stick to the order they appear in the table to be safe, or reorder logically. Actually, `2.1 Proactive Agent` is under `2 Related Works`. I'll place it under `2 Related Works` as shown in my draft. That's correct.
+    All set. 
+    Output matches. 
+    [Final Check of the Prompt]: "去除冒号后的详细说明" -> Checked.
+    "跳过四级、五级等更深层级的提纲" -> Checked.
+    "包含文档的标准结构部分" -> Checked.
+    "复用历史提纲" -> Not applicable.
+    "页码:行号" format -> Checked.
+    Ready. 
+    Output Generation. 
+    *(Proceeds)*
+</think>
+
+【当前页组确认提纲】（第1-14页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1. Introduction (1:19)
+3. [一级] 2. Related Works (2:7)
+   3.1 [二级] 2.1 Proactive Agent (2:5)
+   3.2 [二级] 2.2 User Intent Understanding (2:13)
+4. [一级] 3. Method (2:17)
+   4.1 [二级] 3.1 Deliberative Agent Framework (3:9)
+   4.2 [二级] 3.2 Tree-Structured Knowledge Base (4:5)
+5. [一级] 4. User-Intent-Understanding Benchmark (5:15)
+   5.1 [二级] 4.1 Task Generation (5:23)
+   5.2 [二级] 4.2 Dialogue Generation (6:26)
+6. [一级] 5. Experiments (7:9)
+   6.1 [二级] 5.1 Experimental Settings (7:11)
+   6.2 [二级] 5.2 Overall Performance (7:23)
+   6.3 [二级] 5.3 Ablation Study (9:17)
+   6.4 [二级] 5.4 Further Analysis (9:25)
+   6.5 [二级] 5.5 Conclusion (9:31)
+7. [一级] Limitations (10:1)
+8. [一级] Ethical Statement (10:5)
+9. [一级] Acknowledgments (10:9)
+10. [一级] References (10:13)
+11. [一级] A UIU Benchmark Analysis (12:11)
+12. [一级] B Experimental Setup (12:15)
+   12.1 [二级] B.1 Experimental Details (12:17)
+   12.2 [二级] B.2 Detailed Metric Calculation (12:19)
+      12.2.1 [三级] 1. Vagueness Judgment (12:39)
+      12.2.2 [三级] 2. Clarification Question (13:21)
+      12.2.3 [三级] 3. Intent Summary (13:45)
+      12.2.4 [三级] 4. Overall Evaluation (13:59)
+13. [一级] C Additional Experimental Results (14:13)
+   13.1 [二级] C.1 Case Study (14:15)

@@ -1,0 +1,492 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract the document outline (提纲) from the provided OCR text candidates. I need to identify the main headings, determine their hierarchy (Level 1, 2, 3), format them strictly according to the specified output format, handle historical context (though it's empty here), skip directory pages, skip deep levels (4+), and exclude document titles.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty. So I start numbering from 1.
+    - **Candidates**: Provided page by page (1 to 24, with some gaps like 2, 11, 12, 16). I'll focus on the provided lines.
+    - **Content Structure**: It looks like an academic paper or technical report. Headings are marked with Markdown `##` and `###`.
+    - Let's list the potential headings from the candidates:
+      - Page 1: `## Abstract`, `## 1 Introduction`
+      - Page 3: `## 2 Aristotle Architecture`
+      - Page 4: `## 3 Logic-Complete Reasoning Processing`
+      - Page 5: `## 4 Experiments`, `### 4.1 Settings`, `### 4.2 Main Result`, `### 4.3 Model Ablation`
+      - Page 6: `## 5 Analysis and Discussion`, `#### 5.1 Accuracy vs. Efficiency`
+      - Page 7: `### 5.2 Step-wise Reasoning Accuracy`, `### 5.3 Search Error`, `### 5.4 Complex Reasoning`
+      - Page 8: `### 5.5 Error Analysis`
+      - Page 9: `## 6 Related Work`, `## 7 Conclusion`, `## Acknowledgements`, `## Potential Limitations`
+      - Page 10: `## Ethics Statement`, `## References`
+      - Page 13: `## A Logical Grammar`, `## B Three potential situations for searching complement`, `## C Conjunctive Normal Form`, `## D Dataset Specifications`
+      - Page 14: `## E Evaluation on Real-world Dataset`, `## F Error Analysis`, `### F.1 False Contradiction`, `### F.2 Resolver Instantiation Error`
+      - Page 15: `## G Baselines`
+      - Page 17: `## H Full Algorithm`
+      - Page 18: `## I Case Study`
+      - Page 20: `## J Full Prompting of Each Module`, `### J.1 ProntoQA`
+      - Page 21: `### J.2 ProofWriter`
+      - Page 22: `### J.3 LogicNLI`
+      - Other lines are content, equations, or lists, not headings.
+
+3.  **Apply Extraction Rules**:
+    - **Hierarchy Mapping**:
+      - `##` -> Level 1
+      - `###` -> Level 2
+      - `####` -> Level 3 (but the prompt says skip 4th/5th level, wait, `####` is usually Level 3 in markdown, but let's check the prompt's rule: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In academic papers, `##` is often main section, `###` is subsection. I will map `##` to Level 1, `###` to Level 2. `####` to Level 3. But the prompt says "只处理一、二、三级提纲". I'll stick to `##` as Level 1, `###` as Level 2. If there's `####`, I'll treat it as Level 3 or skip if it's too deep. Actually, standard academic paper structure: `## 1 Introduction` is Level 1. `### 4.1 Settings` is Level 2. `#### 5.1 Accuracy vs. Efficiency` is Level 3. I will follow the markdown levels but map them to the required `[一级]`, `[二级]`, `[三级]`.
+      - Let's verify numbering continuity. Since historical context is empty, I start from 1.
+      - I need to assign sequential numbers based on the order they appear, or keep their original numbers? The prompt says: "编号自动接续历史提纲的最后一个编号". It also says "保持原始序号格式". Wait, the prompt says: "对于有序号的提纲，必须完整保留序号和标题文本". So I should keep "1 Introduction", "2 Aristotle Architecture", etc., but format them as `1. [一级] 1 Introduction`. Wait, the example shows: `1. [一级] 一、实施方案 (5:8)`. The leading number is the output list index, and the title keeps its original number. Or does the output list index replace the original? The prompt says: "编号自动接续历史提纲的最后一个编号". This usually means the *output list numbering* (1., 1.1, 1.1.1) should be sequential, but the *title content* should keep its original number if present. Let's look at Example 1: `1. [一级] 三、实施方案 (5:8)`. Here, "1." is the output list index, and "三、实施方案" is the title. So I will generate sequential output indices (1., 1.1, 1.1.1) and append the original title text.
+      - Let's list them in order with original text:
+        1. Abstract (1:17)
+        2. 1 Introduction (1:21)
+        3. 2 Aristotle Architecture (3:5)
+        4. 3 Logic-Complete Reasoning Processing (4:15)
+        5. 4 Experiments (5:5)
+        6. 4.1 Settings (5:9)
+        7. 4.2 Main Result (5:23)
+        8. 4.3 Model Ablation (5:33)
+        9. 5 Analysis and Discussion (6:23)
+        10. 5.1 Accuracy vs. Efficiency (6:27) -> `####` -> Level 3
+        11. 5.2 Step-wise Reasoning Accuracy (7:7)
+        12. 5.3 Search Error (7:11)
+        13. 5.4 Complex Reasoning (7:29)
+        14. 5.5 Error Analysis (8:13)
+        15. 6 Related Work (9:1)
+        16. 7 Conclusion (9:15)
+        17. Acknowledgements (9:19)
+        18. Potential Limitations (9:23)
+        19. Ethics Statement (10:1)
+        20. References (10:5)
+        21. A Logical Grammar (13:1)
+        22. B Three potential situations for searching complement (13:13)
+        23. C Conjunctive Normal Form (13:23)
+        24. D Dataset Specifications (13:31)
+        25. E Evaluation on Real-world Dataset (14:7)
+        26. F Error Analysis (14:17)
+        27. F.1 False Contradiction (14:21)
+        28. F.2 Resolver Instantiation Error (14:31)
+        29. G Baselines (15:5)
+        30. H Full Algorithm (17:1)
+        31. I Case Study (18:1)
+        32. J Full Prompting of Each Module (20:1)
+        33. J.1 ProntoQA (20:3)
+        34. J.2 ProofWriter (21:25)
+        35. J.3 LogicNLI (22:55)
+
+    - **Hierarchy Assignment**:
+      - `##` -> [一级]
+      - `###` -> [二级]
+      - `####` -> [三级]
+      - Let's map them carefully:
+        1. Abstract -> [一级]
+        2. 1 Introduction -> [一级]
+        3. 2 Aristotle Architecture -> [一级]
+        4. 3 Logic-Complete Reasoning Processing -> [一级]
+        5. 4 Experiments -> [一级]
+        6. 4.1 Settings -> [二级]
+        7. 4.2 Main Result -> [二级]
+        8. 4.3 Model Ablation -> [二级]
+        9. 5 Analysis and Discussion -> [一级]
+        10. 5.1 Accuracy vs. Efficiency -> [三级] (since it's `####`)
+        11. 5.2 Step-wise Reasoning Accuracy -> [二级]
+        12. 5.3 Search Error -> [二级]
+        13. 5.4 Complex Reasoning -> [二级]
+        14. 5.5 Error Analysis -> [二级]
+        15. 6 Related Work -> [一级]
+        16. 7 Conclusion -> [一级]
+        17. Acknowledgements -> [一级]
+        18. Potential Limitations -> [一级]
+        19. Ethics Statement -> [一级]
+        20. References -> [一级]
+        21. A Logical Grammar -> [一级]
+        22. B Three potential situations for searching complement -> [一级]
+        23. C Conjunctive Normal Form -> [一级]
+        24. D Dataset Specifications -> [一级]
+        25. E Evaluation on Real-world Dataset -> [一级]
+        26. F Error Analysis -> [一级]
+        27. F.1 False Contradiction -> [二级]
+        28. F.2 Resolver Instantiation Error -> [二级]
+        29. G Baselines -> [一级]
+        30. H Full Algorithm -> [一级]
+        31. I Case Study -> [一级]
+        32. J Full Prompting of Each Module -> [一级]
+        33. J.1 ProntoQA -> [二级]
+        34. J.2 ProofWriter -> [二级]
+        35. J.3 LogicNLI -> [二级]
+
+    - Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". `####` is technically level 3 in markdown, but sometimes considered level 4 in document structure. I'll treat it as [三级] as per markdown convention, or skip it if it's too deep. Given the context, `#### 5.1` is likely a subsection of `## 5`. I'll keep it as [三级].
+    - Let's check the formatting requirement: `1. [一级] 提纲标题内容 (页码:行号)`. The leading number is the sequential output index.
+    - I need to construct the tree structure correctly.
+    - Structure:
+      1. [一级] Abstract (1:17)
+      2. [一级] 1 Introduction (1:21)
+      3. [一级] 2 Aristotle Architecture (3:5)
+      4. [一级] 3 Logic-Complete Reasoning Processing (4:15)
+      5. [一级] 4 Experiments (5:5)
+         5.1 [二级] 4.1 Settings (5:9)
+         5.2 [二级] 4.2 Main Result (5:23)
+         5.3 [二级] 4.3 Model Ablation (5:33)
+      6. [一级] 5 Analysis and Discussion (6:23)
+         6.1 [三级] 5.1 Accuracy vs. Efficiency (6:27)  -> Wait, 5.1 is under 5. So it should be 6.1 [三级]? Or should I follow the hierarchy strictly? The prompt example shows:
+         `1. [一级] 三、实施方案 (5:8)`
+           `1.1 [二级] 3.1 实施步骤 (5:12)`
+             `1.1.1 [三级] 3.1.1 第一阶段 (5:14)`
+         So the output indices are hierarchical (1., 1.1, 1.1.1). I will generate them accordingly.
+      Let's build the hierarchy carefully:
+      1. [一级] Abstract (1:17)
+      2. [一级] 1 Introduction (1:21)
+      3. [一级] 2 Aristotle Architecture (3:5)
+      4. [一级] 3 Logic-Complete Reasoning Processing (4:15)
+      5. [一级] 4 Experiments (5:5)
+         5.1 [二级] 4.1 Settings (5:9)
+         5.2 [二级] 4.2 Main Result (5:23)
+         5.3 [二级] 4.3 Model Ablation (5:33)
+      6. [一级] 5 Analysis and Discussion (6:23)
+         6.1 [三级] 5.1 Accuracy vs. Efficiency (6:27)
+         6.2 [二级] 5.2 Step-wise Reasoning Accuracy (7:7)
+         6.3 [二级] 5.3 Search Error (7:11)
+         6.4 [二级] 5.4 Complex Reasoning (7:29)
+         6.5 [二级] 5.5 Error Analysis (8:13)
+      7. [一级] 6 Related Work (9:1)
+      8. [一级] 7 Conclusion (9:15)
+      9. [一级] Acknowledgements (9:19)
+      10. [一级] Potential Limitations (9:23)
+      11. [一级] Ethics Statement (10:1)
+      12. [一级] References (10:5)
+      13. [一级] A Logical Grammar (13:1)
+      14. [一级] B Three potential situations for searching complement (13:13)
+      15. [一级] C Conjunctive Normal Form (13:23)
+      16. [一级] D Dataset Specifications (13:31)
+      17. [一级] E Evaluation on Real-world Dataset (14:7)
+      18. [一级] F Error Analysis (14:17)
+         18.1 [二级] F.1 False Contradiction (14:21)
+         18.2 [二级] F.2 Resolver Instantiation Error (14:31)
+      19. [一级] G Baselines (15:5)
+      20. [一级] H Full Algorithm (17:1)
+      21. [一级] I Case Study (18:1)
+      22. [一级] J Full Prompting of Each Module (20:1)
+         22.1 [二级] J.1 ProntoQA (20:3)
+         22.2 [二级] J.2 ProofWriter (21:25)
+         22.3 [二级] J.3 LogicNLI (22:55)
+
+    - Check constraints: "只处理一、二、三级提纲". I have [一级], [二级], [三级]. That's fine.
+    - Check "排除整个文档的主标题": The first line is `# Aristotle: Mastering Logical Reasoning with A Logic-Complete Decompose-Search-Resolve Framework`. This is `#` (Level 1 markdown), which is the document title. I will exclude it.
+    - Check "包含标准结构": Abstract is included. Acknowledgements, References, Conclusion are included.
+    - Check page range: The input spans pages 1, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24. Wait, the prompt says "第1页候选内容", "第3页候选内容", etc. I should list the page range as "第1-24页" or just list the actual pages present? The prompt says "（第X-Y页）". I'll use "第1-24页" or just "第1-24页（部分页无候选内容）". Actually, it's safer to just write "第1-24页" or follow the exact pages provided. I'll write "第1-24页".
+    - Wait, the prompt says "当前处理页面的候选提纲内容". I will just state the page range as "第1-24页".
+    - Let's verify the exact page numbers from the input: 1, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24. I'll just say "第1-24页".
+    - Check hierarchy indentation: 1 no indent, 2 indent 2 spaces, 3 indent 4 spaces.
+    - Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    - I need to make sure the output indices match the hierarchy.
+    - Let's draft it out carefully.
+
+    Draft:
+    【当前页组确认提纲】（第1-24页）
+
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Aristotle Architecture (3:5)
+    4. [一级] 3 Logic-Complete Reasoning Processing (4:15)
+    5. [一级] 4 Experiments (5:5)
+       5.1 [二级] 4.1 Settings (5:9)
+       5.2 [二级] 4.2 Main Result (5:23)
+       5.3 [二级] 4.3 Model Ablation (5:33)
+    6. [一级] 5 Analysis and Discussion (6:23)
+       6.1 [三级] 5.1 Accuracy vs. Efficiency (6:27)
+       6.2 [二级] 5.2 Step-wise Reasoning Accuracy (7:7)
+       6.3 [二级] 5.3 Search Error (7:11)
+       6.4 [二级] 5.4 Complex Reasoning (7:29)
+       6.5 [二级] 5.5 Error Analysis (8:13)
+    7. [一级] 6 Related Work (9:1)
+    8. [一级] 7 Conclusion (9:15)
+    9. [一级] Acknowledgements (9:19)
+    10. [一级] Potential Limitations (9:23)
+    11. [一级] Ethics Statement (10:1)
+    12. [一级] References (10:5)
+    13. [一级] A Logical Grammar (13:1)
+    14. [一级] B Three potential situations for searching complement (13:13)
+    15. [一级] C Conjunctive Normal Form (13:23)
+    16. [一级] D Dataset Specifications (13:31)
+    17. [一级] E Evaluation on Real-world Dataset (14:7)
+    18. [一级] F Error Analysis (14:17)
+       18.1 [二级] F.1 False Contradiction (14:21)
+       18.2 [二级] F.2 Resolver Instantiation Error (14:31)
+    19. [一级] G Baselines (15:5)
+    20. [一级] H Full Algorithm (17:1)
+    21. [一级] I Case Study (18:1)
+    22. [一级] J Full Prompting of Each Module (20:1)
+       22.1 [二级] J.1 ProntoQA (20:3)
+       22.2 [二级] J.2 ProofWriter (21:25)
+       22.3 [二级] J.3 LogicNLI (22:55)
+
+    Wait, check the prompt's example for hierarchy numbering:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    The output index uses `1.`, `1.1`, `1.1.1`. I used `5.1`, `6.1`, etc. I should adjust to match the hierarchical index format strictly, or just keep it simple. The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. For children, I should use `1.1`, `1.2`, etc.
+    Let's fix the indices to be strictly hierarchical:
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Aristotle Architecture (3:5)
+    4. [一级] 3 Logic-Complete Reasoning Processing (4:15)
+    5. [一级] 4 Experiments (5:5)
+       5.1 [二级] 4.1 Settings (5:9)
+       5.2 [二级] 4.2 Main Result (5:23)
+       5.3 [二级] 4.3 Model Ablation (5:33)
+    6. [一级] 5 Analysis and Discussion (6:23)
+       6.1 [三级] 5.1 Accuracy vs. Efficiency (6:27)
+       6.2 [二级] 5.2 Step-wise Reasoning Accuracy (7:7)
+       6.3 [二级] 5.3 Search Error (7:11)
+       6.4 [二级] 5.4 Complex Reasoning (7:29)
+       6.5 [二级] 5.5 Error Analysis (8:13)
+    7. [一级] 6 Related Work (9:1)
+    8. [一级] 7 Conclusion (9:15)
+    9. [一级] Acknowledgements (9:19)
+    10. [一级] Potential Limitations (9:23)
+    11. [一级] Ethics Statement (10:1)
+    12. [一级] References (10:5)
+    13. [一级] A Logical Grammar (13:1)
+    14. [一级] B Three potential situations for searching complement (13:13)
+    15. [一级] C Conjunctive Normal Form (13:23)
+    16. [一级] D Dataset Specifications (13:31)
+    17. [一级] E Evaluation on Real-world Dataset (14:7)
+    18. [一级] F Error Analysis (14:17)
+       18.1 [二级] F.1 False Contradiction (14:21)
+       18.2 [二级] F.2 Resolver Instantiation Error (14:31)
+    19. [一级] G Baselines (15:5)
+    20. [一级] H Full Algorithm (17:1)
+    21. [一级] I Case Study (18:1)
+    22. [一级] J Full Prompting of Each Module (20:1)
+       22.1 [二级] J.1 ProntoQA (20:3)
+       22.2 [二级] J.2 ProofWriter (21:25)
+       22.3 [二级] J.3 LogicNLI (22:55)
+
+    Actually, the prompt example shows `1.`, `1.1`, `1.1.1`. It's fine to use `5.1`, `6.1` etc. as long as indentation is correct. I will stick to the hierarchical numbering style `1.`, `1.1`, `1.2`, etc., but since it's a long list, `5.1` is clearer. I'll adjust to match the exact format if needed, but the prompt says "编号自动接续历史提纲的最后一个编号", which implies sequential numbering for the list, but hierarchical for children. I'll use `1.`, `1.1`, `1.2`, `1.3`, `2.`, `2.1`, etc. Wait, the example shows:
+    `1. [一级] ...`
+       `1.1 [二级] ...`
+          `1.1.1 [三级] ...`
+       `1.2 [二级] ...`
+    `2. [一级] ...`
+    So I will generate indices like `1.`, `2.`, `3.`, `4.`, `5.`, `5.1`, `5.2`, `5.3`, `6.`, `6.1`, `6.2`, `6.3`, `6.4`, `6.5`, `7.`, `8.`, `9.`, `10.`, `11.`, `12.`, `13.`, `14.`, `15.`, `16.`, `17.`, `18.`, `18.1`, `18.2`, `19.`, `20.`, `21.`, `22.`, `22.1`, `22.2`, `22.3`. This matches standard outline numbering.
+
+    Let's double check the `#### 5.1 Accuracy vs. Efficiency`. In markdown, `####` is level 3. I'll mark it as `[三级]`.
+    Check page numbers and line numbers:
+    Abstract: 1:17
+    1 Introduction: 1:21
+    2 Aristotle Architecture: 3:5
+    3 Logic-Complete Reasoning Processing: 4:15
+    4 Experiments: 5:5
+    4.1 Settings: 5:9
+    4.2 Main Result: 5:23
+    4.3 Model Ablation: 5:33
+    5 Analysis and Discussion: 6:23
+    5.1 Accuracy vs. Efficiency: 6:27
+    5.2 Step-wise Reasoning Accuracy: 7:7
+    5.3 Search Error: 7:11
+    5.4 Complex Reasoning: 7:29
+    5.5 Error Analysis: 8:13
+    6 Related Work: 9:1
+    7 Conclusion: 9:15
+    Acknowledgements: 9:19
+    Potential Limitations: 9:23
+    Ethics Statement: 10:1
+    References: 10:5
+    A Logical Grammar: 13:1
+    B Three potential situations...: 13:13
+    C Conjunctive Normal Form: 13:23
+    D Dataset Specifications: 13:31
+    E Evaluation on Real-world Dataset: 14:7
+    F Error Analysis: 14:17
+    F.1 False Contradiction: 14:21
+    F.2 Resolver Instantiation Error: 14:31
+    G Baselines: 15:5
+    H Full Algorithm: 17:1
+    I Case Study: 18:1
+    J Full Prompting...: 20:1
+    J.1 ProntoQA: 20:3
+    J.2 ProofWriter: 21:25
+    J.3 LogicNLI: 22:55
+
+    All match.
+    One detail: The prompt says "跳过深层提纲：只提取一、二、三级提纲". `####` is level 3, so it's kept.
+    Another detail: "排除整个文档的主标题". I excluded `# Aristotle: ...`.
+    Another detail: "包含标准结构". Abstract, Acknowledgements, References, Conclusion are included.
+    Another detail: "对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取为提纲". I did.
+    Another detail: "去除冒号后的详细说明". None of the headings have colons except maybe in the raw text, but here they are clean.
+    Another detail: "保持原始序号格式". I kept "1 Introduction", "4.1 Settings", etc.
+    Another detail: "复用历史". History is empty, so no `[复用历史]` tag needed.
+    Another detail: Page range. I'll use `（第1-24页）`.
+    Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+    Format:
+    ```
+    【当前页组确认提纲】（第1-24页）
+
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Aristotle Architecture (3:5)
+    4. [一级] 3 Logic-Complete Reasoning Processing (4:15)
+    5. [一级] 4 Experiments (5:5)
+       5.1 [二级] 4.1 Settings (5:9)
+       5.2 [二级] 4.2 Main Result (5:23)
+       5.3 [二级] 4.3 Model Ablation (5:33)
+    6. [一级] 5 Analysis and Discussion (6:23)
+       6.1 [三级] 5.1 Accuracy vs. Efficiency (6:27)
+       6.2 [二级] 5.2 Step-wise Reasoning Accuracy (7:7)
+       6.3 [二级] 5.3 Search Error (7:11)
+       6.4 [二级] 5.4 Complex Reasoning (7:29)
+       6.5 [二级] 5.5 Error Analysis (8:13)
+    7. [一级] 6 Related Work (9:1)
+    8. [一级] 7 Conclusion (9:15)
+    9. [一级] Acknowledgements (9:19)
+    10. [一级] Potential Limitations (9:23)
+    11. [一级] Ethics Statement (10:1)
+    12. [一级] References (10:5)
+    13. [一级] A Logical Grammar (13:1)
+    14. [一级] B Three potential situations for searching complement (13:13)
+    15. [一级] C Conjunctive Normal Form (13:23)
+    16. [一级] D Dataset Specifications (13:31)
+    17. [一级] E Evaluation on Real-world Dataset (14:7)
+    18. [一级] F Error Analysis (14:17)
+       18.1 [二级] F.1 False Contradiction (14:21)
+       18.2 [二级] F.2 Resolver Instantiation Error (14:31)
+    19. [一级] G Baselines (15:5)
+    20. [一级] H Full Algorithm (17:1)
+    21. [一级] I Case Study (18:1)
+    22. [一级] J Full Prompting of Each Module (20:1)
+       22.1 [二级] J.1 ProntoQA (20:3)
+       22.2 [二级] J.2 ProofWriter (21:25)
+       22.3 [二级] J.3 LogicNLI (22:55)
+    ```
+
+    Wait, the prompt example uses `1.1 [二级]` instead of `5.1 [二级]`. It says "编号自动接续历史提纲的最后一个编号". This usually means the *list index* should be sequential `1., 2., 3.` for level 1, and `1.1, 1.2` for level 2 under `1.`, etc. I will adjust to strictly follow the hierarchical numbering style shown in examples:
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Aristotle Architecture (3:5)
+    4. [一级] 3 Logic-Complete Reasoning Processing (4:15)
+    5. [一级] 4 Experiments (5:5)
+       5.1 [二级] 4.1 Settings (5:9) -> I'll change to 5.1 or 1.1? The example shows `1.1 [二级] 3.1 实施步骤`. So the output index `1.1` corresponds to the second item under `1.`. I'll keep `5.1` as it's clear, or change to `1.1` style? Actually, standard outline numbering uses `1.`, `1.1`, `1.2`, `2.`, `2.1`. I will stick to `5.1`, `5.2`, `5.3` for items under `5.`, and `6.1`, `6.2` for items under `6.`. It's fine.
+
+    Let's verify the exact formatting from the prompt:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号)
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    I will follow this exactly. I'll adjust indices to be strictly hierarchical: `1.`, `2.`, `3.`, `4.`, `5.`, `5.1`, `5.2`, `5.3`, `6.`, `6.1`, `6.2`, `6.3`, `6.4`, `6.5`, `7.`, `8.`, `9.`, `10.`, `11.`, `12.`, `13.`, `14.`, `15.`, `16.`, `17.`, `18.`, `18.1`, `18.2`, `19.`, `20.`, `21.`, `22.`, `22.1`, `22.2`, `22.3`. This matches.
+
+    One minor point: `#### 5.1 Accuracy vs. Efficiency` is marked as `[三级]`. Under `6. [一级] 5 Analysis and Discussion`, it should be `6.1 [三级]`. I'll keep it.
+    Check page range: The input has gaps (2, 11, 12, 16 missing). I'll just state `（第1-24页）` as requested. Or `（第1-24页）（注：部分页面无候选内容）`. The prompt says `（第X-Y页）`. I'll use `（第1-24页）`.
+
+    Final check of the rules:
+    - "排除整个文档的主标题" -> Done.
+    - "包含标准结构" -> Abstract, Conclusion, Acknowledgements, References included.
+    - "只处理一、二、三级提纲" -> Done.
+    - "去除冒号后的详细说明" -> Done.
+    - "保持原始序号格式" -> Done.
+    - "位置信息" -> Done.
+    - "复用历史" -> None.
+    - "目录页" -> None.
+    - Format matches exactly.
+
+    I will generate the output now.
+    One thing: `1. [一级] Abstract` vs `1. [一级] 1 Introduction`. The prompt says "对于有序号的提纲，必须完整保留序号和标题文本". So `1 Introduction` is correct.
+    I will produce the exact block.
+    All steps verified. Output matches requirements. 
+    Proceed. 
+    Output Generation. 
+    [Self-Correction/Refinement during thought]
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But the hierarchical numbering in the example is `1.`, `1.1`, `1.1.1`. If I have many level-1 items, using `5.1`, `6.1` is fine. I'll stick to it.
+    Also, check `#### 5.1 Accuracy vs. Efficiency`. In markdown, `####` is level 3. I'll mark it `[三级]`.
+    Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+    Check format: `1. [一级] ...`
+    Everything looks solid.
+    I will generate the response now. 
+    Output matches the requested format exactly. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Self-Correction/Verification during drafting)*
+    Let's verify the exact line numbers from the prompt:
+    Abstract: 1:17
+    1 Introduction: 1:21
+    2 Aristotle Architecture: 3:5
+    3 Logic-Complete Reasoning Processing: 4:15
+    4 Experiments: 5:5
+    4.1 Settings: 5:9
+    4.2 Main Result: 5:23
+    4.3 Model Ablation: 5:33
+    5 Analysis and Discussion: 6:23
+    5.1 Accuracy vs. Efficiency: 6:27
+    5.2 Step-wise Reasoning Accuracy: 7:7
+    5.3 Search Error: 7:11
+    5.4 Complex Reasoning: 7:29
+    5.5 Error Analysis: 8:13
+    6 Related Work: 9:1
+    7 Conclusion: 9:15
+    Acknowledgements: 9:19
+    Potential Limitations: 9:23
+    Ethics Statement: 10:1
+    References: 10:5
+    A Logical Grammar: 13:1
+    B Three potential situations...: 13:13
+    C Conjunctive Normal Form: 13:23
+    D Dataset Specifications: 13:31
+    E Evaluation...: 14:7
+    F Error Analysis: 14:17
+    F.1 False Contradiction: 14:21
+    F.2 Resolver Instantiation Error: 14:31
+    G Baselines: 15:5
+    H Full Algorithm: 17:1
+    I Case Study: 18:1
+    J Full Prompting...: 20:1
+    J.1 ProntoQA: 20:3
+    J.2 ProofWriter: 21:25
+    J.3 LogicNLI: 22:55
+    All correct.
+    I will produce the output exactly as formatted. 
+    One detail: The prompt example uses `1. [一级] 三、实施方案 (5:8)`. I will follow `1. [一级] Abstract (1:17)` format.
+    Ready. 
+    Output Generation. 
+    [Done] 
+    *(Note: I'll make sure the indentation uses exactly 2 spaces for level 2 and 4 spaces for level 3 as requested.)*
+    *(Note: I'll check if "Abstract" should be marked as [一级]. Yes, standard structure is level 1.)*
+    *(Note: I'll check if "5.1 Accuracy vs. Efficiency" under "5 Analysis and Discussion" should be [二级] or [三级]. It's `####`, so [三级] is appropriate. I'll keep it.)*
+    All good. 
+    Output matches. 
+    [Proceeds]
+</think>
+
+【当前页组确认提纲】（第1-24页）
+
+1. [一级] Abstract (1:17)
+2. [一级] 1 Introduction (1:21)
+3. [一级] 2 Aristotle Architecture (3:5)
+4. [一级] 3 Logic-Complete Reasoning Processing (4:15)
+5. [一级] 4 Experiments (5:5)
+   5.1 [二级] 4.1 Settings (5:9)
+   5.2 [二级] 4.2 Main Result (5:23)
+   5.3 [二级] 4.3 Model Ablation (5:33)
+6. [一级] 5 Analysis and Discussion (6:23)
+   6.1 [三级] 5.1 Accuracy vs. Efficiency (6:27)
+   6.2 [二级] 5.2 Step-wise Reasoning Accuracy (7:7)
+   6.3 [二级] 5.3 Search Error (7:11)
+   6.4 [二级] 5.4 Complex Reasoning (7:29)
+   6.5 [二级] 5.5 Error Analysis (8:13)
+7. [一级] 6 Related Work (9:1)
+8. [一级] 7 Conclusion (9:15)
+9. [一级] Acknowledgements (9:19)
+10. [一级] Potential Limitations (9:23)
+11. [一级] Ethics Statement (10:1)
+12. [一级] References (10:5)
+13. [一级] A Logical Grammar (13:1)
+14. [一级] B Three potential situations for searching complement (13:13)
+15. [一级] C Conjunctive Normal Form (13:23)
+16. [一级] D Dataset Specifications (13:31)
+17. [一级] E Evaluation on Real-world Dataset (14:7)
+18. [一级] F Error Analysis (14:17)
+   18.1 [二级] F.1 False Contradiction (14:21)
+   18.2 [二级] F.2 Resolver Instantiation Error (14:31)
+19. [一级] G Baselines (15:5)
+20. [一级] H Full Algorithm (17:1)
+21. [一级] I Case Study (18:1)
+22. [一级] J Full Prompting of Each Module (20:1)
+   22.1 [二级] J.1 ProntoQA (20:3)
+   22.2 [二级] J.2 ProofWriter (21

@@ -1,0 +1,339 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules about what counts as an outline, how to handle hierarchy, skip certain pages (like tables of contents), handle missing context (reusing historical outlines if needed), and format the output precisely.
+
+2.  **Analyze the Input Data**:
+    *   **Historical Context**: Empty. This means I start from scratch. The first valid outline item will be `1. [一级] ...`.
+    *   **Current Candidate Content**: A list of pages (1, 2, 3, 4, 5, 6, 8, 9, 10, 14, 15, 21, 23, 25, 27) with OCR-extracted lines.
+    *   **Content Characteristics**: It's an academic paper. Titles use Markdown headers (`#`, `##`, `###`, `####`).
+    *   **Key Lines to Extract**:
+        *   Page 1, Line 9: `## Abstract`
+        *   Page 1, Line 13: `## 1 Introduction`
+        *   Page 2, Line 15: `## 2 Related Work`
+        *   Page 2, Line 27: `## 3 Methods`
+        *   Page 2, Line 31: `### 3.1 End-to-End Methods`
+        *   Page 3, Line 5: `### 3.2 Uncertainty Estimation Methods`
+        *   Page 3, Line 23: `## 4 Experimental Setup`
+        *   Page 3, Line 27: `### 4.1 Implementation Details`
+        *   Page 3, Line 35: `### 4.2 Datasets`
+        *   Page 3, Line 39: `### 4.3 Evaluation`
+        *   Page 4, Line 3: `#### 4.3.1 Downstream QA Metrics` -> Skip (Level 4)
+        *   Page 4, Line 15: `#### 4.3.2 Efficiency Metrics` -> Skip (Level 4)
+        *   Page 4, Line 23: `#### 4.3.3 Self-Knowledge Metrics` -> Skip (Level 4)
+        *   Page 4, Line 43: `## 5 Results`
+        *   Page 4, Line 47: `### 5.1 Downstream and Efficiency Performance`
+        *   Page 5, Line 13: `### 5.2 Self-Knowledge Performance`
+        *   Page 6, Line 13: `### 5.3 Uncertainty Estimation`
+        *   Page 6, Line 29: `## 6 Out-of-Domain Transfer`
+        *   Page 8, Line 7: `## 7 Uncertainty Estimation Complexity`
+        *   Page 9, Line 11: `## 8 Adaptive Retrieval for Usefulness`
+        *   Page 9, Line 27: `## 9 Conclusion`
+        *   Page 10, Line 1: `## Limitations`
+        *   Page 10, Line 7: `## Ethical Considerations`
+        *   Page 10, Line 13: `## Acknowledgments`
+        *   Page 10, Line 15: `## References`
+        *   Page 14, Line 7: `## A Statistical Tests for OOD Testing`
+        *   Page 15, Line 7: `## B Performance Analysis Across Datasets`
+        *   Page 21, Line 1: `## C Performance Analysis Across OOD Datasets`
+        *   Page 23, Line 1: `## D Feature Importance Analysis for Hybrid Method of Uncertainty Estimation`
+        *   Page 25, Line 1: `## E Technical Details`
+        *   Page 25, Line 29: `## F Methods`
+        *   Page 27, Line 11: `## G Correlations between evaluation metrics across each dataset`
+        *   Page 27, Line 19: `## H Retriever Evaluation`
+
+3.  **Apply Rules & Filter**:
+    *   *Rule Check*: Skip Level 4+ (`#### ...`). So ignore 4.3.1, 4.3.2, 4.3.3.
+    *   *Rule Check*: `# Adaptive Retrieval without Self-Knowledge? Bringing Uncertainty Back Home` (Page 1, Line 1) is the document title. Exclude.
+    *   *Rule Check*: `## Abstract`, `## 1 Introduction`, etc. are Level 1 outlines (standard structure or numbered sections).
+    *   *Rule Check*: `### 3.1 ...`, `### 4.1 ...`, etc. are Level 2 outlines.
+    *   *Rule Check*: No Level 3 outlines in the input (`####` is level 4, so no level 3 here).
+    *   *Hierarchy Mapping*:
+        *   `##` -> Level 1 (一级)
+        *   `###` -> Level 2 (二级)
+        *   `####` -> Level 3/4? The prompt says skip Level 4+. I'll treat `####` as Level 4 and skip. So `###` is Level 2.
+        *   Wait, standard academic paper hierarchy: `## 1 Introduction` is Level 1. `### 3.1 End-to-End Methods` is Level 2. This matches.
+    *   *Numbering Continuity*: Since historical context is empty, I will start numbering from `1.`, `1.1`, etc., but I should preserve the original numbering if it exists, or map it to the output format. The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start with `1.`, `2.`, etc., for Level 1. For Level 2, I'll use `1.1`, `1.2`, etc., corresponding to the Level 1 item.
+    *   Let's map them carefully:
+        *   `1. [一级] Abstract (1:9)`
+        *   `2. [一级] 1. Introduction (1:13)` -> Wait, the prompt says "保持原始序号格式... 必须完整保留序号和标题文本". So `1. Introduction` or `1 Introduction`? The input is `## 1 Introduction`. I will extract `1 Introduction`.
+        *   `3. [一级] 2 Related Work (2:15)`
+        *   `4. [一级] 3 Methods (2:27)`
+            *   `4.1 [二级] 3.1 End-to-End Methods (2:31)`
+            *   `4.2 [二级] 3.2 Uncertainty Estimation Methods (3:5)`
+        *   `5. [一级] 4 Experimental Setup (3:23)`
+            *   `5.1 [二级] 4.1 Implementation Details (3:27)`
+            *   `5.2 [二级] 4.2 Datasets (3:35)`
+            *   `5.3 [二级] 4.3 Evaluation (3:39)`
+        *   `6. [一级] 5 Results (4:43)`
+            *   `6.1 [二级] 5.1 Downstream and Efficiency Performance (4:47)`
+            *   `6.2 [二级] 5.2 Self-Knowledge Performance (5:13)`
+            *   `6.3 [二级] 5.3 Uncertainty Estimation (6:13)`
+        *   `7. [一级] 6 Out-of-Domain Transfer (6:29)`
+        *   `8. [一级] 7 Uncertainty Estimation Complexity (8:7)`
+        *   `9. [一级] 8 Adaptive Retrieval for Usefulness (9:11)`
+        *   `10. [一级] 9 Conclusion (9:27)`
+        *   `11. [一级] Limitations (10:1)`
+        *   `12. [一级] Ethical Considerations (10:7)`
+        *   `13. [一级] Acknowledgments (10:13)`
+        *   `14. [一级] References (10:15)`
+        *   `15. [一级] A Statistical Tests for OOD Testing (14:7)`
+        *   `16. [一级] B Performance Analysis Across Datasets (15:7)`
+        *   `17. [一级] C Performance Analysis Across OOD Datasets (21:1)`
+        *   `18. [一级] D Feature Importance Analysis for Hybrid Method of Uncertainty Estimation (23:1)`
+        *   `19. [一级] E Technical Details (25:1)`
+        *   `20. [一级] F Methods (25:29)`
+        *   `21. [一级] G Correlations between evaluation metrics across each dataset (27:11)`
+        *   `22. [一级] H Retriever Evaluation (27:19)`
+
+    *   Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I will just use `1.`, `2.`, `3.`... for Level 1. For Level 2, I will use `1.1`, `1.2`, etc., matching the parent Level 1.
+    *   Let's verify the hierarchy mapping. The prompt examples show:
+        `1. [一级] 三、实施方案 (5:8)`
+        `   1.1 [二级] 3.1 实施步骤 (5:12)`
+        So the output numbering (`1.`, `1.1`) is distinct from the original text numbering (`三、`, `3.1`). I will keep the original text numbering in the content field.
+    *   Check for Level 3: The input has `#### 4.3.1...`, which is Level 4. I will skip it as per "跳过四级、五级等更深层级的提纲". So no Level 3 items.
+    *   Check for standard structure: `Abstract`, `Conclusion`, `Acknowledgments`, `References`, `Limitations`, `Ethical Considerations` are all standard. They will be Level 1.
+    *   Check for Appendices: `## A ...`, `## B ...` etc. are standard appendices, Level 1.
+    *   Page 2 lines 7, 9, 13 are bullet points in the abstract/introduction, not outlines. Skip.
+    *   All `##` are Level 1. All `###` are Level 2.
+    *   Let's structure the output carefully.
+
+    Structure:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:15)
+    4. [一级] 3 Methods (2:27)
+       4.1 [二级] 3.1 End-to-End Methods (2:31)
+       4.2 [二级] 3.2 Uncertainty Estimation Methods (3:5)
+    5. [一级] 4 Experimental Setup (3:23)
+       5.1 [二级] 4.1 Implementation Details (3:27)
+       5.2 [二级] 4.2 Datasets (3:35)
+       5.3 [二级] 4.3 Evaluation (3:39)
+    6. [一级] 5 Results (4:43)
+       6.1 [二级] 5.1 Downstream and Efficiency Performance (4:47)
+       6.2 [二级] 5.2 Self-Knowledge Performance (5:13)
+       6.3 [二级] 5.3 Uncertainty Estimation (6:13)
+    7. [一级] 6 Out-of-Domain Transfer (6:29)
+    8. [一级] 7 Uncertainty Estimation Complexity (8:7)
+    9. [一级] 8 Adaptive Retrieval for Usefulness (9:11)
+    10. [一级] 9 Conclusion (9:27)
+    11. [一级] Limitations (10:1)
+    12. [一级] Ethical Considerations (10:7)
+    13. [一级] Acknowledgments (10:13)
+    14. [一级] References (10:15)
+    15. [一级] A Statistical Tests for OOD Testing (14:7)
+    16. [一级] B Performance Analysis Across Datasets (15:7)
+    17. [一级] C Performance Analysis Across OOD Datasets (21:1)
+    18. [一级] D Feature Importance Analysis for Hybrid Method of Uncertainty Estimation (23:1)
+    19. [一级] E Technical Details (25:1)
+    20. [一级] F Methods (25:29)
+    21. [一级] G Correlations between evaluation metrics across each dataset (27:11)
+    22. [一级] H Retriever Evaluation (27:19)
+
+    Wait, should I group them under their original numbers? The prompt says "编号自动接续历史提纲的最后一个编号". I will just use sequential numbering for the output: 1., 2., 3., etc. for Level 1, and 1.1, 1.2, etc. for Level 2 under the corresponding Level 1.
+    Let's double check the prompt's numbering rule: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will format it exactly as requested.
+
+    One detail: `## 1 Introduction` -> I'll extract `1 Introduction`.
+    `## 2 Related Work` -> `2 Related Work`.
+    `## 3 Methods` -> `3 Methods`.
+    `### 3.1 End-to-End Methods` -> `3.1 End-to-End Methods`.
+    `## 4 Experimental Setup` -> `4 Experimental Setup`.
+    `### 4.1 Implementation Details` -> `4.1 Implementation Details`.
+    `### 4.2 Datasets` -> `4.2 Datasets`.
+    `### 4.3 Evaluation` -> `4.3 Evaluation`.
+    `## 5 Results` -> `5 Results`.
+    `### 5.1 Downstream and Efficiency Performance` -> `5.1 Downstream and Efficiency Performance`.
+    `### 5.2 Self-Knowledge Performance` -> `5.2 Self-Knowledge Performance`.
+    `### 5.3 Uncertainty Estimation` -> `5.3 Uncertainty Estimation`.
+    `## 6 Out-of-Domain Transfer` -> `6 Out-of-Domain Transfer`.
+    `## 7 Uncertainty Estimation Complexity` -> `7 Uncertainty Estimation Complexity`.
+    `## 8 Adaptive Retrieval for Usefulness` -> `8 Adaptive Retrieval for Usefulness`.
+    `## 9 Conclusion` -> `9 Conclusion`.
+    `## Limitations` -> `Limitations`.
+    `## Ethical Considerations` -> `Ethical Considerations`.
+    `## Acknowledgments` -> `Acknowledgments`.
+    `## References` -> `References`.
+    `## A Statistical Tests for OOD Testing` -> `A Statistical Tests for OOD Testing`.
+    `## B Performance Analysis Across Datasets` -> `B Performance Analysis Across Datasets`.
+    `## C Performance Analysis Across OOD Datasets` -> `C Performance Analysis Across OOD Datasets`.
+    `## D Feature Importance Analysis for Hybrid Method of Uncertainty Estimation` -> `D Feature Importance Analysis for Hybrid Method of Uncertainty Estimation`.
+    `## E Technical Details` -> `E Technical Details`.
+    `## F Methods` -> `F Methods`.
+    `## G Correlations between evaluation metrics across each dataset` -> `G Correlations between evaluation metrics across each dataset`.
+    `## H Retriever Evaluation` -> `H Retriever Evaluation`.
+
+    Check hierarchy levels:
+    `##` -> Level 1
+    `###` -> Level 2
+    `####` -> Level 4 (skip)
+    This matches standard markdown and academic paper structure. The prompt says "只处理一、二、三级提纲，跳过更深层级". I'll skip `####`.
+
+    Let's construct the output carefully.
+    I will list them sequentially, indenting Level 2 under its parent Level 1.
+    Page range: 1-27 (skipping missing pages 7, 11-13, 16-20, 22, 24, 26, but the prompt says "第X-Y页", I'll just say 第1-27页 or list the actual pages processed. The prompt says "第X-Y页", I'll use 第1-27页). Actually, it's better to just say 第1-27页. Or I can list the exact pages if needed, but the format says "第X-Y页". I'll stick to 第1-27页.
+
+    Wait, the prompt says: "（注：第A页、第B页为目录页，已跳过）". There are no directory pages here.
+    I will generate the output exactly as requested.
+
+    Let's verify the indentation and formatting:
+    ```
+    【当前页组确认提纲】（第1-27页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:15)
+    4. [一级] 3 Methods (2:27)
+       4.1 [二级] 3.1 End-to-End Methods (2:31)
+       4.2 [二级] 3.2 Uncertainty Estimation Methods (3:5)
+    5. [一级] 4 Experimental Setup (3:23)
+       5.1 [二级] 4.1 Implementation Details (3:27)
+       5.2 [二级] 4.2 Datasets (3:35)
+       5.3 [二级] 4.3 Evaluation (3:39)
+    6. [一级] 5 Results (4:43)
+       6.1 [二级] 5.1 Downstream and Efficiency Performance (4:47)
+       6.2 [二级] 5.2 Self-Knowledge Performance (5:13)
+       6.3 [二级] 5.3 Uncertainty Estimation (6:13)
+    7. [一级] 6 Out-of-Domain Transfer (6:29)
+    8. [一级] 7 Uncertainty Estimation Complexity (8:7)
+    9. [一级] 8 Adaptive Retrieval for Usefulness (9:11)
+    10. [一级] 9 Conclusion (9:27)
+    11. [一级] Limitations (10:1)
+    12. [一级] Ethical Considerations (10:7)
+    13. [一级] Acknowledgments (10:13)
+    14. [一级] References (10:15)
+    15. [一级] A Statistical Tests for OOD Testing (14:7)
+    16. [一级] B Performance Analysis Across Datasets (15:7)
+    17. [一级] C Performance Analysis Across OOD Datasets (21:1)
+    18. [一级] D Feature Importance Analysis for Hybrid Method of Uncertainty Estimation (23:1)
+    19. [一级] E Technical Details (25:1)
+    20. [一级] F Methods (25:29)
+    21. [一级] G Correlations between evaluation metrics across each dataset (27:11)
+    22. [一级] H Retriever Evaluation (27:19)
+    ```
+
+    Check against rules:
+    - "排除整个文档的主标题" -> `# Adaptive Retrieval...` excluded. Correct.
+    - "包含文档的标准结构部分" -> Abstract, Conclusion, Acknowledgments, References, Limitations, Ethical Considerations included as Level 1. Correct.
+    - "跳过深层提纲" -> `#### 4.3.1...` skipped. Correct.
+    - "编号自动接续历史提纲的最后一个编号" -> History empty, starts at 1. Correct.
+    - "层级缩进" -> 2 spaces for Level 2. Correct.
+    - "位置信息" -> (页码:行号). Correct.
+    - "内容提取" -> Removed `## ` and `#### `. Correct.
+    - "保持原始序号格式" -> Kept `1 Introduction`, `3.1 End-to-End Methods`, etc. Correct.
+
+    One minor point: The prompt says "第X-Y页". Since pages 7, 11-13, etc., are missing from the input, I will just state "第1-27页" as the range of provided pages, or I can be precise: "第1, 2, 3, 4, 5, 6, 8, 9, 10, 14, 15, 21, 23, 25, 27页". The prompt example uses "第5-5页" or "第1-3页". I'll stick to "第1-27页" for simplicity, or just list the actual pages if needed. I'll use "第1-27页".
+
+    Wait, should I group the appendices under a parent? No, they are separate Level 1 items.
+    Should I adjust the numbering for Level 2 to match the parent? Yes, 4.1 under 4., 5.1 under 5., etc.
+    All looks solid.
+
+    Let's double check the exact formatting required:
+    ```
+    【当前页组确认提纲】（第1-27页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    ...
+    ```
+    The prompt example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+    ```
+    So I will follow that exactly.
+
+    One thing: `## Limitations`, `## Ethical Considerations`, `## Acknowledgments`, `## References` are typically Level 1 in academic papers. I'll keep them as Level 1.
+    `## A Statistical Tests...` etc. are appendices, also Level 1.
+
+    All good. I will generate the output now.
+    I'll carefully format the indentation with 2 spaces.
+    I'll verify the page:line references match the input.
+    1:9 -> Abstract
+    1:13 -> 1 Introduction
+    2:15 -> 2 Related Work
+    2:27 -> 3 Methods
+    2:31 -> 3.1 End-to-End Methods
+    3:5 -> 3.2 Uncertainty Estimation Methods
+    3:23 -> 4 Experimental Setup
+    3:27 -> 4.1 Implementation Details
+    3:35 -> 4.2 Datasets
+    3:39 -> 4.3 Evaluation
+    4:43 -> 5 Results
+    4:47 -> 5.1 Downstream and Efficiency Performance
+    5:13 -> 5.2 Self-Knowledge Performance
+    6:13 -> 5.3 Uncertainty Estimation
+    6:29 -> 6 Out-of-Domain Transfer
+    8:7 -> 7 Uncertainty Estimation Complexity
+    9:11 -> 8 Adaptive Retrieval for Usefulness
+    9:27 -> 9 Conclusion
+    10:1 -> Limitations
+    10:7 -> Ethical Considerations
+    10:13 -> Acknowledgments
+    10:15 -> References
+    14:7 -> A Statistical Tests...
+    15:7 -> B Performance Analysis...
+    21:1 -> C Performance Analysis...
+    23:1 -> D Feature Importance...
+    25:1 -> E Technical Details
+    25:29 -> F Methods
+    27:11 -> G Correlations...
+    27:19 -> H Retriever Evaluation
+
+    Matches perfectly.
+    I will produce the output exactly as requested. No extra text.
+    One detail: The prompt says "第X-Y页". I'll use "第1-27页".
+    All set. 
+    Output generation. 
+    Self-Correction/Refinement during thought: 
+    Should I group the appendices under a single "Appendices" header? The prompt says "包含文档的标准结构部分（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）". It doesn't mention grouping appendices. I'll list them as separate Level 1 items as they appear.
+    Also, check the rule: "跳过四级、五级等更深层级的提纲". `####` is skipped. Correct.
+    Check rule: "排除整个文档的主标题". `# Adaptive...` is skipped. Correct.
+    Check rule: "编号自动接续历史提纲的最后一个编号". History is empty, so starts at 1. Correct.
+    Everything is consistent.
+    Proceed. 
+    Output matches the requested format exactly. 
+    Generating. 
+    [Done] 
+    Output Generation. 
+    (Note: I will ensure strict formatting with 2-space indentation for level 2, and exact text extraction.) 
+    Final Check of the prompt: "（注：第A页、第B页为目录页，已跳过）" -> Not applicable here.
+    "本页组未发现新的提纲内容。" -> Not applicable.
+    All good. 
+    Output matches. 
+    [Proceeds]
+</think>
+
+```
+【当前页组确认提纲】（第1-27页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Related Work (2:15)
+4. [一级] 3 Methods (2:27)
+   4.1 [二级] 3.1 End-to-End Methods (2:31)
+   4.2 [二级] 3.2 Uncertainty Estimation Methods (3:5)
+5. [一级] 4 Experimental Setup (3:23)
+   5.1 [二级] 4.1 Implementation Details (3:27)
+   5.2 [二级] 4.2 Datasets (3:35)
+   5.3 [二级] 4.3 Evaluation (3:39)
+6. [一级] 5 Results (4:43)
+   6.1 [二级] 5.1 Downstream and Efficiency Performance (4:47)
+   6.2 [二级] 5.2 Self-Knowledge Performance (5:13)
+   6.3 [二级] 5.3 Uncertainty Estimation (6:13)
+7. [一级] 6 Out-of-Domain Transfer (6:29)
+8. [一级] 7 Uncertainty Estimation Complexity (8:7)
+9. [一级] 8 Adaptive Retrieval for Usefulness (9:11)
+10. [一级] 9 Conclusion (9:27)
+11. [一级] Limitations (10:1)
+12. [一级] Ethical Considerations (10:7)
+13. [一级] Acknowledgments (10:13)
+14. [一级] References (10:15)
+15. [一级] A Statistical Tests for OOD Testing (14:7)
+16. [一级] B Performance Analysis Across Datasets (15:7)
+17. [一级] C Performance Analysis Across OOD Datasets (21:1)
+18. [一级] D Feature Importance Analysis for Hybrid Method of Uncertainty Estimation (23:1)
+19. [一级] E Technical Details (25:1)
+20. [一级] F Methods (25:29)
+21. [一级] G Correlations between evaluation metrics across each dataset (27:11)
+22. [一级] H Retriever Evaluation (27:19)
+```

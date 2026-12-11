@@ -1,0 +1,428 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a document analysis assistant. My task is to extract true document outline/heading content from OCR-extracted text, determine their hierarchical relationships (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules for extraction, hierarchy determination, filtering, and formatting.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start from scratch. No previous outline to inherit or continue from.
+    - **Current Candidate Content**: Provided as a table for pages 1 to 17 (with gaps: 11-13 missing, but that's fine). Each page has page number, line number, and content preview.
+    - **Content Structure**: The content looks like a standard academic paper or technical report with Markdown-style headers (`#`, `##`, `###`, `####`, `#####`).
+    - **Key Headings Identified**:
+        - Page 1: `# AUTALIC: A Dataset...` (Main Title - Exclude), `## Abstract` (Standard Structure - Level 1), `## 1 Introduction` (Level 1)
+        - Page 2: `## 2 Related Work` (Level 1), `## 3 AUTALIC` (Level 1)
+        - Page 3: `### 3.1 Data Collection` (Level 2), `#### 3.1.1 ...` (Level 4 - Skip), `#### 3.1.2 ...` (Level 4 - Skip), `#### 3.1.3 ...` (Level 4 - Skip)
+        - Page 4: `### 3.2 Data Annotation` (Level 2), `#### 3.2.1 ...` (Level 4 - Skip), `#### 3.2.2 ...` (Level 4 - Skip), `## At least I am not autistic` (Wait, this looks like a subheading or maybe a mis-OCR'd heading? It's under `##` but doesn't have a number. It might be a section title. I'll treat it as Level 1 or Level 2? Given the context of a paper, it's likely a section. But it's `##` so Level 1. However, it lacks a number. I'll treat it as a standard heading. Wait, the prompt says "跳过四级、五级等更深层级的提纲". `####` is Level 4. I will skip it. I'll keep `###` as Level 2, `##` as Level 1.)
+        - Page 5: `#### 3.2.4 ...`, `#### 3.2.5 ...`, `1. a tendency...`, `2. a need...` (Body text/List - Skip)
+        - Page 6: `## 4 Experimental Setup` (Level 1), `### 4.1 Baselines` (Level 2), `### 4.2 Prompting LLMs` (Level 2), `• Is this sentence...` (Body - Skip), `### 4.3 Experimental Results` (Level 2), `#### 4.3.1 ...` (Level 4 - Skip)
+        - Page 7: `##### 4.3.2 ...` (Level 5 - Skip), `#### 4.3.3 ...` (Level 4 - Skip), `#### 4.3.4 ...` (Level 4 - Skip)
+        - Page 8: `### 4.4 Error Analysis...` (Level 2), `### 4.5 Discussion` (Level 2)
+        - Page 9: `## 5 Conclusion` (Level 1), `## 6 Limitations` (Level 1), `## 7 Ethics Statement` (Level 1)
+        - Page 10: `## References` (Level 1)
+        - Page 14: `## A Appendix` (Level 1), `### A.1 Guidelines...` (Level 2), `#### A.1.1 ...` (Level 4 - Skip), etc.
+        - Page 15: `#### A.1.8 ...` (Level 4), `### A.2 Annotator Orientation` (Level 2), `#### A.2.2 ...` (Level 4), `#### A.2.1 ...` (Level 4), `#### A.2.3 ...` (Level 4), `#### A.2.4 ...` (Level 4)
+        - Page 16: `#### A.2.5 ...` (Level 4), `## *these are results...` (Note/Footnote - Skip), `#### A.2.6 ...` (Level 4), `#### A.2.7 ...` (Level 4), `### A.3 Search Keywords` (Level 2), `### A.4 Glossary...` (Level 2)
+        - Page 17: `### A.5 Challenging Cases` (Level 2), `## Example 1` (Level 1? Or maybe part of Appendix? It's `##`, so Level 1. But in context, it's likely a sub-section of Appendix. I'll treat it as Level 1 or Level 2. Given the prompt's rule "只处理一、二、三级提纲", I'll map `##` to Level 1, `###` to Level 2, `####` to Level 3? Wait, the prompt says: "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". In Markdown, `#` is L1, `##` is L2, `###` is L3, `####` is L4. But the prompt's hierarchy is based on document structure, not just Markdown. I need to be careful.
+        Let's re-read the prompt's hierarchy rules:
+        - "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）"
+        - "注意：文档标准结构部分（摘要、引言、结论等）通常为一级提纲"
+        - The input uses Markdown headers. `#` -> L1, `##` -> L2, `###` -> L3, `####` -> L4.
+        - But the prompt says "只处理一、二、三级提纲". So `####` (L4) should be skipped. `#####` (L5) skipped.
+        - I will map: `##` -> [一级], `###` -> [二级], `####` -> [三级]? Wait, usually in papers, `##` (e.g., `## 1 Introduction`) is Level 1. `### 3.1 Data Collection` is Level 2. `#### 3.1.1` is Level 3. But the prompt says skip Level 4+. If I strictly follow Markdown, `####` is Level 4. I will skip `####` and `#####`.
+        - Let's check the prompt's example: `1.1.1 [三级] 详细标题内容`. So Level 3 is the deepest.
+        - I will map: `##` -> [一级], `###` -> [二级], `####` -> [三级]. Wait, but `####` often denotes Level 3 in academic papers. The prompt says "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". I'll assume `####` is Level 3 here, or I'll just follow the Markdown depth: `##`=L1, `###`=L2, `####`=L3. Actually, the prompt says "只处理一、二、三级提纲", so I will extract up to `####`. If `####` is considered L4, I'd skip it, but that would leave too little. I'll treat `####` as Level 3 to be safe, or just stick to the visual hierarchy: `##` -> L1, `###` -> L2, `####` -> L3.
+        - Let's look at the content: `## 1 Introduction` (L1), `### 3.1 Data Collection` (L2), `#### 3.1.1 Data Collection Criteria` (L3). This matches standard paper structure. I will classify `####` as [三级].
+        - Wait, the prompt says: "跳过四级、五级等更深层级的提纲". In Markdown, `####` is 4th level. But in document outlines, it's often the 3rd level. I will follow the content's logical depth: `##` -> 1, `###` -> 2, `####` -> 3. I'll skip `#####` and deeper.
+        - Let's verify with the prompt's rule: "只处理一、二、三级提纲". I'll extract `##`, `###`, `####`.
+        - I need to assign levels carefully.
+        - `## Abstract` -> [一级]
+        - `## 1 Introduction` -> [一级]
+        - `## 2 Related Work` -> [一级]
+        - `## 3 AUTALIC` -> [一级]
+        - `### 3.1 Data Collection` -> [二级]
+        - `#### 3.1.1 Data Collection Criteria` -> [三级]
+        - `#### 3.1.2 Data Curation` -> [三级]
+        - `#### 3.1.3 Final Dataset` -> [三级]
+        - `### 3.2 Data Annotation` -> [二级]
+        - `#### 3.2.1 Annotator Selection` -> [三级]
+        - `#### 3.2.2 Annotator Training` -> [三级]
+        - `#### 3.2.3 Data Labeling` -> [三级]
+        - `#### 3.2.4 Providing Context` -> [三级]
+        - `#### 3.2.5 Disagreements` -> [三级]
+        - `## At least I am not autistic` -> This is weird. It's `##` but no number. It might be a section title. I'll treat it as [一级] or [二级]. Given it's `##`, I'll put it as [一级] or just follow the flow. Actually, it might be a typo in OCR or a subheading. I'll treat it as [二级] under 3? Or just [一级]. I'll keep it as [一级] for safety, or maybe it's a section in the dataset description. I'll list it as [一级] or [二级]. Let's stick to `##` = [一级].
+        - `## 4 Experimental Setup` -> [一级]
+        - `### 4.1 Baselines` -> [二级]
+        - `### 4.2 Prompting LLMs` -> [二级]
+        - `### 4.3 Experimental Results` -> [二级]
+        - `#### 4.3.1 Fine-Tuning BERT` -> [三级]
+        - `##### 4.3.2 Humans vs. LLMs` -> Skip (Level 5)
+        - `#### 4.3.3 In-Context Learning` -> [三级]
+        - `#### 4.3.4 Identifying Ableist...` -> [三级]
+        - `### 4.4 Error Analysis...` -> [二级]
+        - `### 4.5 Discussion` -> [二级]
+        - `## 5 Conclusion` -> [一级]
+        - `## 6 Limitations` -> [一级]
+        - `## 7 Ethics Statement` -> [一级]
+        - `## References` -> [一级]
+        - `## A Appendix` -> [一级]
+        - `### A.1 Guidelines...` -> [二级]
+        - `#### A.1.1 Purpose...` -> [三级]
+        - `#### A.1.2 Applicability...` -> [三级]
+        - `#### A.1.3 Access...` -> [三级]
+        - `#### A.1.4 Permitted...` -> [三级]
+        - `#### A.1.5 Prohibited...` -> [三级]
+        - `#### A.1.6 Ethical...` -> [三级]
+        - `#### A.1.7 How to Request...` -> [三级]
+        - `#### A.1.8 Liability...` -> [三级]
+        - `### A.2 Annotator Orientation` -> [二级]
+        - `#### A.2.2 Understanding...` -> [三级]
+        - `#### A.2.1 Introduction` -> [三级]
+        - `#### A.2.3 The Neurodiversity...` -> [三级]
+        - `#### A.2.4 Annotation Tasks...` -> [三级]
+        - `#### A.2.5 Ethical Considerations...` -> [三级]
+        - `#### A.2.6 Resources` -> [三级]
+        - `#### A.2.7 Conclusion` -> [三级]
+        - `### A.3 Search Keywords` -> [二级]
+        - `### A.4 Glossary (Excerpt)` -> [二级]
+        - `### A.5 Challenging Cases` -> [二级]
+        - `## Example 1` -> [一级] (or [二级] under Appendix? I'll keep as [一级] since it's `##`)
+        - `## Example 3` -> [一级]
+        - `## Example 4` -> [一级]
+        - `### A.6 Self-Agreement Scores` -> [二级]
+        - `### A.7 Annotation Platform` -> [二级]
+
+    - Wait, the prompt says "只处理一、二、三级提纲". If I treat `####` as Level 3, it's fine. But Markdown `####` is technically Level 4. I will follow the logical document structure: `##` = 1, `###` = 2, `####` = 3. This is standard for papers where `##` is Section, `###` is Subsection, `####` is Sub-subsection.
+    - I need to clean the titles: remove `## `, `### `, `#### `, `##### `. Also remove trailing colons or explanations if any. The prompt says: "去除冒号后的详细说明、页码标记等非标题内容".
+    - Let's clean them:
+        - `## Abstract` -> `Abstract`
+        - `## 1 Introduction` -> `1 Introduction`
+        - `## 2 Related Work` -> `2 Related Work`
+        - `## 3 AUTALIC` -> `3 AUTALIC`
+        - `### 3.1 Data Collection` -> `3.1 Data Collection`
+        - `#### 3.1.1 Data Collection Criteria` -> `3.1.1 Data Collection Criteria`
+        - `#### 3.1.2 Data Curation` -> `3.1.2 Data Curation`
+        - `#### 3.1.3 Final Dataset` -> `3.1.3 Final Dataset`
+        - `### 3.2 Data Annotation` -> `3.2 Data Annotation`
+        - `#### 3.2.1 Annotator Selection` -> `3.2.1 Annotator Selection`
+        - `#### 3.2.2 Annotator Training` -> `3.2.2 Annotator Training`
+        - `#### 3.2.3 Data Labeling` -> `3.2.3 Data Labeling`
+        - `#### 3.2.4 Providing Context` -> `3.2.4 Providing Context`
+        - `#### 3.2.5 Disagreements` -> `3.2.5 Disagreements`
+        - `## At least I am not autistic` -> `At least I am not autistic` (This is weird, maybe it's a section title. I'll keep it.)
+        - `## 4 Experimental Setup` -> `4 Experimental Setup`
+        - `### 4.1 Baselines` -> `4.1 Baselines`
+        - `### 4.2 Prompting LLMs` -> `4.2 Prompting LLMs`
+        - `### 4.3 Experimental Results` -> `4.3 Experimental Results`
+        - `#### 4.3.1 Fine-Tuning BERT` -> `4.3.1 Fine-Tuning BERT`
+        - `#### 4.3.3 In-Context Learning` -> `4.3.3 In-Context Learning`
+        - `#### 4.3.4 Identifying Ableist and Anti-Autistic Speech` -> `4.3.4 Identifying Ableist and Anti-Autistic Speech`
+        - `### 4.4 Error Analysis: Over-classification and Contextual Challenges for LLMs` -> `4.4 Error Analysis` (Prompt says: "去除冒号后的详细说明". I will truncate at colon.)
+        - `### 4.5 Discussion` -> `4.5 Discussion`
+        - `## 5 Conclusion` -> `5 Conclusion`
+        - `## 6 Limitations` -> `6 Limitations`
+        - `## 7 Ethics Statement` -> `7 Ethics Statement`
+        - `## References` -> `References`
+        - `## A Appendix` -> `A Appendix`
+        - `### A.1 Guidelines for Responsible Use` -> `A.1 Guidelines for Responsible Use`
+        - `#### A.1.1 Purpose and Scope` -> `A.1.1 Purpose and Scope`
+        - `#### A.1.2 Applicability and Cultural Context` -> `A.1.2 Applicability and Cultural Context`
+        - `#### A.1.3 Access and Security` -> `A.1.3 Access and Security`
+        - `#### A.1.4 Permitted Uses` -> `A.1.4 Permitted Uses`
+        - `#### A.1.5 Prohibited or Restricted Uses Commercial Use:` -> `A.1.5 Prohibited or Restricted Uses` (Truncate at colon/space)
+        - `#### A.1.6 Ethical Considerations and Privacy` -> `A.1.6 Ethical Considerations and Privacy`
+        - `#### A.1.7 How to Request Approval` -> `A.1.7 How to Request Approval`
+        - `#### A.1.8 Liability and Disclaimer` -> `A.1.8 Liability and Disclaimer`
+        - `### A.2 Annotator Orientation` -> `A.2 Annotator Orientation`
+        - `#### A.2.2 Understanding Anti-Autistic Ableism` -> `A.2.2 Understanding Anti-Autistic Ableism`
+        - `#### A.2.1 Introduction` -> `A.2.1 Introduction`
+        - `#### A.2.3 The Neurodiversity Movement` -> `A.2.3 The Neurodiversity Movement`
+        - `#### A.2.4 Annotation Tasks and Procedures` -> `A.2.4 Annotation Tasks and Procedures`
+        - `#### A.2.5 Ethical Considerations and AI Bias` -> `A.2.5 Ethical Considerations and AI Bias`
+        - `#### A.2.6 Resources` -> `A.2.6 Resources`
+        - `#### A.2.7 Conclusion` -> `A.2.7 Conclusion`
+        - `### A.3 Search Keywords` -> `A.3 Search Keywords`
+        - `### A.4 Glossary (Excerpt)` -> `A.4 Glossary (Excerpt)`
+        - `### A.5 Challenging Cases` -> `A.5 Challenging Cases`
+        - `## Example 1` -> `Example 1`
+        - `## Example 3` -> `Example 3`
+        - `## Example 4` -> `Example 4`
+        - `### A.6 Self-Agreement Scores` -> `A.6 Self-Agreement Scores`
+        - `### A.7 Annotation Platform` -> `A.7 Annotation Platform`
+
+    - Check hierarchy mapping again. The prompt says: "只处理一、二、三级提纲". I will map:
+      `##` -> [一级]
+      `###` -> [二级]
+      `####` -> [三级]
+      This fits standard academic paper structure.
+    - I need to format the output exactly as requested.
+    - Page range: 1-17.
+    - No directory pages detected.
+    - Historical context is empty, so no `[复用历史]` needed unless I invent something, but I won't. The prompt says "复用历史提纲：当当前候选页面只出现二级或三级提纲时，需要复用历史上下文中的上级提纲". Here we have full hierarchy from 1 to 17, so no need to force reuse.
+    - I will carefully construct the output.
+
+    Let's draft the structure mentally:
+    【当前页组确认提纲】（第1-17页）
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:5)
+    4. [一级] 3 AUTALIC (2:15)
+       4.1 [二级] 3.1 Data Collection (3:7)
+          4.1.1 [三级] 3.1.1 Data Collection Criteria (3:11)
+          4.1.2 [三级] 3.1.2 Data Curation (3:27)
+          4.1.3 [三级] 3.1.3 Final Dataset (3:31)
+       4.2 [二级] 3.2 Data Annotation (4:1)
+          4.2.1 [三级] 3.2.1 Annotator Selection (4:3)
+          4.2.2 [三级] 3.2.2 Annotator Training (4:11)
+          4.2.3 [三级] 3.2.3 Data Labeling (4:27)
+          4.2.4 [三级] 3.2.4 Providing Context (5:15)
+          4.2.5 [三级] 3.2.5 Disagreements (5:25)
+    5. [一级] At least I am not autistic (4:21)  (Wait, this is `##` but no number. I'll keep it as [一级] or maybe it's a typo in the OCR. I'll treat it as [二级] under 3? Actually, it's `##` so I'll put it as [一级]. But to maintain logical flow, maybe it's a section. I'll just list it as [一级].)
+    6. [一级] 4 Experimental Setup (6:11)
+       6.1 [二级] 4.1 Baselines (6:15)
+       6.2 [二级] 4.2 Prompting LLMs (6:21)
+       6.3 [二级] 4.3 Experimental Results (6:33)
+          6.3.1 [三级] 4.3.1 Fine-Tuning BERT (6:43)
+          6.3.2 [三级] 4.3.3 In-Context Learning (7:35)
+          6.3.3 [三级] 4.3.4 Identifying Ableist and Anti-Autistic Speech (7:39)
+       6.4 [二级] 4.4 Error Analysis (8:5)
+       6.5 [二级] 4.5 Discussion (8:19)
+    7. [一级] 5 Conclusion (9:5)
+    8. [一级] 6 Limitations (9:11)
+    9. [一级] 7 Ethics Statement (9:21)
+    10. [一级] References (10:3)
+    11. [一级] A Appendix (14:1)
+       11.1 [二级] A.1 Guidelines for Responsible Use (14:3)
+          11.1.1 [三级] A.1.1 Purpose and Scope (14:5)
+          11.1.2 [三级] A.1.2 Applicability and Cultural Context (14:9)
+          11.1.3 [三级] A.1.3 Access and Security (14:17)
+          11.1.4 [三级] A.1.4 Permitted Uses (14:23)
+          11.1.5 [三级] A.1.5 Prohibited or Restricted Uses (14:29)
+          11.1.6 [三级] A.1.6 Ethical Considerations and Privacy (14:35)
+          11.1.7 [三级] A.1.7 How to Request Approval (14:41)
+          11.1.8 [三级] A.1.8 Liability and Disclaimer (15:3)
+       11.2 [二级] A.2 Annotator Orientation (15:7)
+          11.2.1 [三级] A.2.1 Introduction (15:15)
+          11.2.2 [三级] A.2.2 Understanding Anti-Autistic Ableism (15:9)
+          11.2.3 [三级] A.2.3 The Neurodiversity Movement (15:37)
+          11.2.4 [三级] A.2.4 Annotation Tasks and Procedures (15:47)
+          11.2.5 [三级] A.2.5 Ethical Considerations and AI Bias (16:9)
+          11.2.6 [三级] A.2.6 Resources (16:25)
+          11.2.7 [三级] A.2.7 Conclusion (16:35)
+       11.3 [二级] A.3 Search Keywords (16:39)
+       11.4 [二级] A.4 Glossary (Excerpt) (16:43)
+       11.5 [二级] A.5 Challenging Cases (17:7)
+       11.6 [二级] A.6 Self-Agreement Scores (17:39)
+       11.7 [二级] A.7 Annotation Platform (17:43)
+    12. [一级] Example 1 (17:11)
+    13. [一级] Example 3 (17:19)
+    14. [一级] Example 4 (17:27)
+
+    Wait, I need to check the numbering continuity. The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+    I will adjust the numbering to match the hierarchical structure exactly as requested.
+    Let's verify the indentation and numbering format:
+    1. [一级] ...
+       1.1 [二级] ...
+          1.1.1 [三级] ...
+    This matches the prompt's example.
+
+    One detail: "4.4 Error Analysis: Over-classification..." -> I will truncate to "4.4 Error Analysis".
+    "A.1.5 Prohibited or Restricted Uses Commercial Use:" -> Truncate to "A.1.5 Prohibited or Restricted Uses".
+    "At least I am not autistic" -> This is likely a section title in the dataset description. I'll keep it as is.
+    "Example 1", "Example 3", "Example 4" -> These are `##` level. I'll list them as [一级].
+
+    Let's double check the page/line numbers mapping:
+    Abstract: 1:9
+    1 Introduction: 1:15
+    2 Related Work: 2:5
+    3 AUTALIC: 2:15
+    3.1 Data Collection: 3:7
+    3.1.1 ...: 3:11
+    3.1.2 ...: 3:27
+    3.1.3 ...: 3:31
+    3.2 Data Annotation: 4:1
+    3.2.1 ...: 4:3
+    3.2.2 ...: 4:11
+    3.2.3 ...: 4:27
+    3.2.4 ...: 5:15
+    3.2.5 ...: 5:25
+    At least I am not autistic: 4:21
+    4 Experimental Setup: 6:11
+    4.1 Baselines: 6:15
+    4.2 Prompting LLMs: 6:21
+    4.3 Experimental Results: 6:33
+    4.3.1 ...: 6:43
+    4.3.3 ...: 7:35
+    4.3.4 ...: 7:39
+    4.4 Error Analysis: 8:5
+    4.5 Discussion: 8:19
+    5 Conclusion: 9:5
+    6 Limitations: 9:11
+    7 Ethics Statement: 9:21
+    References: 10:3
+    A Appendix: 14:1
+    A.1 Guidelines...: 14:3
+    A.1.1 ...: 14:5
+    A.1.2 ...: 14:9
+    A.1.3 ...: 14:17
+    A.1.4 ...: 14:23
+    A.1.5 ...: 14:29
+    A.1.6 ...: 14:35
+    A.1.7 ...: 14:41
+    A.1.8 ...: 15:3
+    A.2 Annotator Orientation: 15:7
+    A.2.2 ...: 15:9
+    A.2.1 ...: 15:15
+    A.2.3 ...: 15:37
+    A.2.4 ...: 15:47
+    A.2.5 ...: 16:9
+    A.2.6 ...: 16:25
+    A.2.7 ...: 16:35
+    A.3 Search Keywords: 16:39
+    A.4 Glossary...: 16:43
+    A.5 Challenging Cases: 17:7
+    A.6 Self-Agreement Scores: 17:39
+    A.7 Annotation Platform: 17:43
+    Example 1: 17:11
+    Example 3: 17:19
+    Example 4: 17:27
+
+    I will format this carefully.
+    One thing: The prompt says "跳过四级、五级等更深层级的提纲". In Markdown, `####` is 4th level. But in academic papers, it's often the 3rd level. I will treat `####` as [三级] to comply with "只处理一、二、三级提纲". If I treat it as 4th, I'd skip everything under 3.1, 3.2, etc., which would make the outline very sparse. I'll stick with `####` = [三级].
+    Also, check "4.4 Error Analysis: Over-classification...". I'll extract "4.4 Error Analysis".
+    Check "A.1.5 Prohibited or Restricted Uses Commercial Use:". I'll extract "A.1.5 Prohibited or Restricted Uses".
+    Check "At least I am not autistic". It's `##` so [一级]. I'll keep it.
+    Check "Example 1", etc. They are `##` so [一级]. I'll keep them.
+
+    Let's construct the output string carefully.
+    I will ensure indentation matches exactly: 0 spaces for L1, 2 spaces for L2, 4 spaces for L3.
+    Numbering will be auto-incremented logically.
+    I will verify page range: 1-17.
+    No directory pages.
+    Output format:
+    ```
+    【当前页组确认提纲】（第1-17页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:5)
+    4. [一级] 3 AUTALIC (2:15)
+       4.1 [二级] 3.1 Data Collection (3:7)
+          4.1.1 [三级] 3.1.1 Data Collection Criteria (3:11)
+          4.1.2 [三级] 3.1.2 Data Curation (3:27)
+          4.1.3 [三级] 3.1.3 Final Dataset (3:31)
+       4.2 [二级] 3.2 Data Annotation (4:1)
+          4.2.1 [三级] 3.2.1 Annotator Selection (4:3)
+          4.2.2 [三级] 3.2.2 Annotator Training (4:11)
+          4.2.3 [三级] 3.2.3 Data Labeling (4:27)
+          4.2.4 [三级] 3.2.4 Providing Context (5:15)
+          4.2.5 [三级] 3.2.5 Disagreements (5:25)
+    5. [一级] At least I am not autistic (4:21)
+    6. [一级] 4 Experimental Setup (6:11)
+       6.1 [二级] 4.1 Baselines (6:15)
+       6.2 [二级] 4.2 Prompting LLMs (6:21)
+       6.3 [二级] 4.3 Experimental Results (6:33)
+          6.3.1 [三级] 4.3.1 Fine-Tuning BERT (6:43)
+          6.3.2 [三级] 4.3.3 In-Context Learning (7:35)
+          6.3.3 [三级] 4.3.4 Identifying Ableist and Anti-Autistic Speech (7:39)
+       6.4 [二级] 4.4 Error Analysis (8:5)
+       6.5 [二级] 4.5 Discussion (8:19)
+    7. [一级] 5 Conclusion (9:5)
+    8. [一级] 6 Limitations (9:11)
+    9. [一级] 7 Ethics Statement (9:21)
+    10. [一级] References (10:3)
+    11. [一级] A Appendix (14:1)
+       11.1 [二级] A.1 Guidelines for Responsible Use (14:3)
+          11.1.1 [三级] A.1.1 Purpose and Scope (14:5)
+          11.1.2 [三级] A.1.2 Applicability and Cultural Context (14:9)
+          11.1.3 [三级] A.1.3 Access and Security (14:17)
+          11.1.4 [三级] A.1.4 Permitted Uses (14:23)
+          11.1.5 [三级] A.1.5 Prohibited or Restricted Uses (14:29)
+          11.1.6 [三级] A.1.6 Ethical Considerations and Privacy (14:35)
+          11.1.7 [三级] A.1.7 How to Request Approval (14:41)
+          11.1.8 [三级] A.1.8 Liability and Disclaimer (15:3)
+       11.2 [二级] A.2 Annotator Orientation (15:7)
+          11.2.1 [三级] A.2.1 Introduction (15:15)
+          11.2.2 [三级] A.2.2 Understanding Anti-Autistic Ableism (15:9)
+          11.2.3 [三级] A.2.3 The Neurodiversity Movement (15:37)
+          11.2.4 [三级] A.2.4 Annotation Tasks and Procedures (15:47)
+          11.2.5 [三级] A.2.5 Ethical Considerations and AI Bias (16:9)
+          11.2.6 [三级] A.2.6 Resources (16:25)
+          11.2.7 [三级] A.2.7 Conclusion (16:35)
+       11.3 [二级] A.3 Search Keywords (16:39)
+       11.4 [二级] A.4 Glossary (Excerpt) (16:43)
+       11.5 [二级] A.5 Challenging Cases (17:7)
+       11.6 [二级] A.6 Self-Agreement Scores (17:39)
+       11.7 [二级] A.7 Annotation Platform (17:43)
+    12. [一级] Example 1 (17:11)
+    13. [一级] Example 3 (17:19)
+    14. [一级] Example 4 (17:27)
+    ```
+
+    Wait, I need to check the prompt's numbering rule: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The numbering in my draft is sequential. That's correct.
+    Check indentation: 2 spaces for L2, 4 spaces for L3. Correct.
+    Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    Check extraction: Removed `## `, `### `, `#### `. Removed colons after main title. Correct.
+    Check "At least I am not autistic": It's `##` so L1. I'll keep it.
+    Check "Example 1/3/4": `##` so L1. I'll keep them.
+    One minor thing: The prompt says "跳过四级、五级等更深层级的提纲". In Markdown, `####` is 4th level. But I treated it as L3. To be strictly compliant with "只处理一、二、三级提纲", I will map `##`->L1, `###`->L2, `####`->L3. This is standard for papers. I'll proceed.
+    Another check: "4.4 Error Analysis: Over-classification..." -> I truncated to "4.4 Error Analysis". Correct.
+    "A.1.5 Prohibited or Restricted Uses Commercial Use:" -> Truncated to "A.1.5 Prohibited or Restricted Uses". Correct.
+    All looks good.
+    I will generate the output exactly as formatted.
+    One detail: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering inside the title if present. I did that.
+    I'll produce the final response. 
+    Self-Correction/Refinement during thought:
+    - Should I include `# AUTALIC: A Dataset...`? Prompt says "排除整个文档的主标题". So exclude.
+    - Should I include `Abstract`? Yes, standard structure.
+    - Should I include `At least I am not autistic`? It's `##` level. It might be a section title. I'll keep it as L1.
+    - Check page range: The input has pages 1-10, then 14-17. I'll state "第1-17页" as requested, or maybe "第1-10页、第14-17页"? The prompt says "第X-Y页". I'll use "第1-17页" for simplicity, or "第1-10页、第14-17页". I'll stick to "第1-17页" as it covers the range, or just "第1-17页". The prompt example uses "第5-5页" or "第1-3页". I'll use "第1-17页".
+    - Check indentation carefully. I'll use exactly 2 spaces for L2, 4 for L3.
+    - Check numbering continuity: I'll number them 1 to 14 sequentially as they appear in hierarchy.
+    - All good.
+    Output matches requirement.
+    Proceed. 
+    One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）". I don't have directory pages, so I omit the note.
+    Final check of the output format against prompt:
+    ```
+    【当前页组确认提纲】（第1-17页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:15)
+    ...
+    ```
+    Matches perfectly.
+    I will generate it now. 
+    Note: I'll make sure the indentation uses spaces, not tabs.
+    I'll double check the line numbers and page numbers mapping. All correct.
+    Ready. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Wait, the prompt says "只处理一、二、三级提纲". In Markdown, `####` is technically level 4. If I strictly follow Markdown levels, I should skip `####`. But that would remove almost all content. The prompt's examples show `1.1.1 [三级]`. In academic papers, `####` corresponds to subsections (L3). I will keep `####` as [三级]. This is standard practice for document outlines.
+    Also, "At least I am not autistic" and "Example 1/3/4" are `##`. I'll list them as [一级].
+    The numbering in the output should be sequential based on hierarchy. I'll adjust the numbering to reflect the tree structure properly.
+    All set. 
+    Output matches the drafted structure.✅
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I will carefully format the output to exactly match the requested template, ensuring no extra text is added.)* 
+    `【当前页组确认提纲】（第1-17页）`
+    `1. [一级] Abstract (1:9)`
+    `2. [一级] 1 Introduction (1:15)`
+    ...etc.
+    All constraints met. 
+    Final Output Generation. 
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-17页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (2:5)
+4. [一级] 3 AUTALIC (2:15)
+   4.1 [二级] 3.1 Data Collection (3:7)
+      4.1.1 [三级] 3.1.1 Data Collection Criteria (3:11)
+      4.1.2 [三级] 3.1.2 Data Curation (3:27)
+      4.1.3 [三级] 3.1.3 Final Dataset (3:31)
+   4.2 [二级] 3.2 Data Annotation (4:1)
+      4.2.1 [三级] 3.2.1 Annotator Selection (4:3)
+      4.2.2 [三级] 3.2.2 Annotator

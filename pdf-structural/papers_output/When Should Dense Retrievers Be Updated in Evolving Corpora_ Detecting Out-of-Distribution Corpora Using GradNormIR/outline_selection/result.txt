@@ -1,0 +1,263 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to handle hierarchical relationships, skip directories, exclude main titles, extract standard sections (Abstract, References, etc.), and reuse historical context if needed. The input has no historical context (empty), and contains candidate headings from multiple pages (1-9, 12-14).
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty.
+    - **Candidate Content**: Markdown-style headings from a research paper.
+      - Page 1: `# When Should Dense Retrievers...` (Main Title), `## Abstract`, `## 1 Introduction`
+      - Page 2: `1. We introduce...` (Body text, not heading), `## 2 Related Work`
+      - Page 3: `## 3 Problem Statement`, `### 3.1 OOD Robustness in IR`, `### 3.2 OOD Document`
+      - Page 4: `### 3.3 OOD Corpus`, `## 4 Approach`, `### 4.1 Preliminary...`, `### 4.2 GradNormIR`
+      - Page 5: `## 5 Experiments`, `### 5.1 Experimental Setup`
+      - Page 6: `### 5.2 Detection...`, `#### 5.2.1 Results` (Level 4, skip)
+      - Page 7: `### 5.3 Best Retriever...`, `#### 5.3.1 Results` (Level 4, skip), `### 5.4 Continual Updates`
+      - Page 8: `## please refer to...` (Body/Note), `#### 5.4.1 Results` (Level 4, skip), `### 5.5 Ablation Study`
+      - Page 9: `## 6 Conclusion`, `## Limitations`, `## Ethics Statement`, `## Acknowledgments`, `## References`
+      - Page 12: `## A Experiment Details`, `## B Concerns...`, `### B.1 Computational Cost`, `## C Ablation Study`
+      - Page 13: `### C.1...`, `### C.2...`, `## D Relevance Gains...`, `## E Relation...`
+      - Page 14: `## F Feasibility...`
+
+3.  **Apply Rules & Filtering**:
+    - **Skip Main Title**: `# When Should Dense Retrievers...` is the paper title. Exclude.
+    - **Identify Standard Sections**: `Abstract`, `Introduction`, `Related Work`, `Problem Statement`, `Approach`, `Experiments`, `Conclusion`, `Limitations`, `Ethics Statement`, `Acknowledgments`, `References`, `Appendices (A, B, C, D, E, F)`.
+    - **Hierarchy Detection**:
+      - Markdown `##` corresponds to Level 1 headings in this context (since it's a paper, main sections are usually level 1). Wait, the prompt says: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". Also, numbered headings like `1 Introduction`, `2 Related Work` are Level 1.
+      - Markdown `###` corresponds to Level 2 headings (e.g., `3.1`, `4.1`).
+      - Markdown `####` corresponds to Level 3 headings (e.g., `5.2.1`). But the prompt says: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". Wait, `####` in Markdown usually means Level 3 or 4 depending on context. Let's look at the numbering: `5.2.1` is typically Level 3. The prompt says "只处理一、二、三级提纲". I will treat `##` as Level 1, `###` as Level 2, `####` as Level 3. I need to be careful with the numbering scheme.
+      - Let's map the numbering to the prompt's hierarchy:
+        - Level 1: `1 Introduction`, `2 Related Work`, `3 Problem Statement`, `4 Approach`, `5 Experiments`, `6 Conclusion`, `A Experiment Details`, `B Concerns...`, etc. (These are `##` in markdown)
+        - Level 2: `3.1`, `3.2`, `3.3`, `4.1`, `4.2`, `5.1`, `5.2`, `5.3`, `5.4`, `5.5`, `B.1`, `C.1`, `C.2` (These are `###` in markdown)
+        - Level 3: `5.2.1`, `5.3.1`, `5.4.1` (These are `####` in markdown). I will include them as Level 3.
+        - Standard sections without numbers: `Abstract`, `Limitations`, `Ethics Statement`, `Acknowledgments`, `References`. These should be Level 1.
+      - Check constraints: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will skip any `#####` or deeper, but here `####` is fine as Level 3.
+      - Remove main title: `# When Should...` -> Skip.
+      - Remove body text: `1. We introduce...` -> Skip.
+      - Extract format: Keep number + title. Remove markdown `## ` or `### `.
+      - Format numbering: The prompt examples use `1.`, `1.1`, `1.1.1`. But the input uses `1`, `3.1`, `A`. I should keep the original numbering style as per rule: "保持原始序号格式（如"一、"、"1."等）" and "对于有序号的提纲，必须完整保留序号和标题文本". So I will keep `1 Introduction`, `3.1 OOD Robustness in IR`, etc.
+      - Wait, the output format example shows: `1. [一级] 三、实施方案 (5:8)`. It uses a sequential numbering for the output list, but the *content* part keeps the original number. Let's look closely at the output format:
+        ```
+        1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+           1.1 [二级] 子标题内容 (页码:行号)
+        ```
+        The `1.`, `1.1` in the output format are just list markers for the JSON-like output, or do they represent the actual heading numbers? The prompt says: "编号自动接续历史提纲的最后一个编号". Since historical is empty, I will start with `1.`, `2.` for Level 1, `1.1`, `1.2` for Level 2, etc., OR I should just use the original numbers in the content part. The example shows: `1. [一级] 三、实施方案 (5:8)`. The `1.` is the list index, `三、实施方案` is the content. I will follow the example: list index is sequential, content keeps original title.
+        Actually, the prompt says: "编号自动接续历史提纲的最后一个编号". This likely refers to the list numbering in the output. I'll use sequential numbering for the output list items, but keep the original heading text.
+        Let's re-read carefully: "1. [一级] 提纲标题内容 (页码:行号)". This implies the output list is numbered 1, 2, 3... for top-level items. I will follow this.
+
+    - Let's process page by page:
+      - P1: `Abstract` (L1, 1:13), `1 Introduction` (L1, 1:17)
+      - P2: `2 Related Work` (L1, 2:19)
+      - P3: `3 Problem Statement` (L1, 3:11), `3.1 OOD Robustness in IR` (L2, 3:13), `3.2 OOD Document` (L2, 3:21)
+      - P4: `3.3 OOD Corpus` (L2, 4:3), `4 Approach` (L1, 4:9), `4.1 Preliminary of Gradient Norm` (L2, 4:15), `4.2 GradNormIR` (L2, 4:21)
+      - P5: `5 Experiments` (L1, 5:23), `5.1 Experimental Setup` (L2, 5:27)
+      - P6: `5.2 Detection of OOD Documents` (L2, 6:9), `5.2.1 Results` (L3, 6:23) -> Skip `####`? Wait, `####` is usually Level 3 in markdown, but the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In academic papers, `5.2.1` is Level 3. I'll treat it as Level 3.
+      - P7: `5.3 Best Retriever Selection` (L2, 7:13), `5.3.1 Results` (L3, 7:23), `5.4 Continual Updates` (L2, 7:27)
+      - P8: `5.4.1 Results` (L3, 8:13), `5.5 Ablation Study` (L2, 8:29)
+      - P9: `6 Conclusion` (L1, 9:1), `Limitations` (L1, 9:7), `Ethics Statement` (L1, 9:11), `Acknowledgments` (L1, 9:15), `References` (L1, 9:21)
+      - P12: `A Experiment Details` (L1, 12:1), `B Concerns Regarding Computational Cost and Large Corpora` (L1, 12:19), `B.1 Computational Cost` (L2, 12:23), `C Ablation Study` (L1, 12:33)
+      - P13: `C.1 The Number of In-Domain Documents` (L2, 13:13), `C.2 The Number of Positives and Dropout Rate` (L2, 13:17), `D Relevance Gains via Filtering` (L1, 13:23), `E Relation Between OOD Ratio and Performance` (L1, 13:31)
+      - P14: `F Feasibility of GradNormIR` (L1, 14:7)
+
+    - Check hierarchy mapping:
+      L1: Abstract, 1 Intro, 2 Related, 3 Prob, 4 App, 5 Exp, 6 Conc, Limit, Ethics, Ack, Ref, A, B, C, D, E, F.
+      L2: 3.1, 3.2, 3.3, 4.1, 4.2, 5.1, 5.2, 5.3, 5.4, 5.5, B.1, C.1, C.2.
+      L3: 5.2.1, 5.3.1, 5.4.1.
+      This fits perfectly. I will assign levels accordingly.
+      Note: `Abstract`, `Limitations`, etc. have no numbers. I will assign them as L1.
+      I need to format the output exactly as requested.
+      List numbering in output: I will use sequential numbering for the top-level items, and nested numbering for sub-items, matching the prompt's example structure. Or I can just use the original numbers in the content part and let the prompt's `1.`, `1.1` be the list markers. The prompt example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      This implies the list markers `1.`, `1.1` are just formatting, and the content part contains the original text. I will follow this.
+
+    - Let's construct the output carefully.
+      I'll group them logically.
+      L1 items: Abstract, 1 Introduction, 2 Related Work, 3 Problem Statement, 4 Approach, 5 Experiments, 6 Conclusion, Limitations, Ethics Statement, Acknowledgments, References, A Experiment Details, B Concerns..., C Ablation Study, D Relevance Gains..., E Relation..., F Feasibility...
+      Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I will start numbering from 1. But to keep it clean, I'll just list them in order of appearance.
+      Let's map them to the output format:
+      1. [一级] Abstract (1:13)
+         (No sub-items for Abstract)
+      2. [一级] 1 Introduction (1:17)
+      3. [一级] 2 Related Work (2:19)
+      4. [一级] 3 Problem Statement (3:11)
+         4.1 [二级] 3.1 OOD Robustness in IR (3:13)
+         4.2 [二级] 3.2 OOD Document (3:21)
+         4.3 [二级] 3.3 OOD Corpus (4:3)
+      5. [一级] 4 Approach (4:9)
+         5.1 [二级] 4.1 Preliminary of Gradient Norm (4:15)
+         5.2 [二级] 4.2 GradNormIR (4:21)
+      6. [一级] 5 Experiments (5:23)
+         6.1 [二级] 5.1 Experimental Setup (5:27)
+         6.2 [二级] 5.2 Detection of OOD Documents (6:9)
+            6.2.1 [三级] 5.2.1 Results (6:23)
+         6.3 [二级] 5.3 Best Retriever Selection (7:13)
+            6.3.1 [三级] 5.3.1 Results (7:23)
+         6.4 [二级] 5.4 Continual Updates (7:27)
+            6.4.1 [三级] 5.4.1 Results (8:13)
+         6.5 [二级] 5.5 Ablation Study (8:29)
+      7. [一级] 6 Conclusion (9:1)
+      8. [一级] Limitations (9:7)
+      9. [一级] Ethics Statement (9:11)
+      10. [一级] Acknowledgments (9:15)
+      11. [一级] References (9:21)
+      12. [一级] A Experiment Details (12:1)
+      13. [一级] B Concerns Regarding Computational Cost and Large Corpora (12:19)
+         13.1 [二级] B.1 Computational Cost (12:23)
+      14. [一级] C Ablation Study (12:33)
+         14.1 [二级] C.1 The Number of In-Domain Documents (13:13)
+         14.2 [二级] C.2 The Number of Positives and Dropout Rate (13:17)
+      15. [一级] D Relevance Gains via Filtering (13:23)
+      16. [一级] E Relation Between OOD Ratio and Performance (13:31)
+      17. [一级] F Feasibility of GradNormIR (14:7)
+
+      Check constraints:
+      - "跳过深层提纲": `#### 5.2.1` is treated as Level 3. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In markdown, `#` is L1, `##` L2, `###` L3, `####` L4. But in paper outlines, `5.2.1` is definitely L3. I will treat `####` as L3 here because the numbering `x.y.z` indicates 3 levels. I'll stick with L3 for `5.2.1`, `5.3.1`, `5.4.1`.
+      - "编号自动接续历史提纲的最后一个编号": Historical is empty, so I start at 1.
+      - "页码:行号": I will extract exactly as given.
+      - Format matches example.
+      - I need to make sure indentation is correct: 0 for L1, 2 for L2, 4 for L3.
+      - I will verify each line against the input.
+      - P1: `Abstract` (1:13), `1 Introduction` (1:17)
+      - P2: `2 Related Work` (2:19)
+      - P3: `3 Problem Statement` (3:11), `3.1 OOD Robustness in IR` (3:13), `3.2 OOD Document` (3:21)
+      - P4: `3.3 OOD Corpus` (4:3), `4 Approach` (4:9), `4.1 Preliminary of Gradient Norm` (4:15), `4.2 GradNormIR` (4:21)
+      - P5: `5 Experiments` (5:23), `5.1 Experimental Setup` (5:27)
+      - P6: `5.2 Detection of OOD Documents` (6:9), `5.2.1 Results` (6:23)
+      - P7: `5.3 Best Retriever Selection` (7:13), `5.3.1 Results` (7:23), `5.4 Continual Updates` (7:27)
+      - P8: `5.4.1 Results` (8:13), `5.5 Ablation Study` (8:29)
+      - P9: `6 Conclusion` (9:1), `Limitations` (9:7), `Ethics Statement` (9:11), `Acknowledgments` (9:15), `References` (9:21)
+      - P12: `A Experiment Details` (12:1), `B Concerns Regarding Computational Cost and Large Corpora` (12:19), `B.1 Computational Cost` (12:23), `C Ablation Study` (12:33)
+      - P13: `C.1 The Number of In-Domain Documents` (13:13), `C.2 The Number of Positives and Dropout Rate` (13:17), `D Relevance Gains via Filtering` (13:23), `E Relation Between OOD Ratio and Performance` (13:31)
+      - P14: `F Feasibility of GradNormIR` (14:7)
+
+      All match. I will construct the output string carefully.
+      One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I will just use 1, 2, 3... for L1, and 1.1, 1.2... for L2, etc., as list markers. Or should I use the original numbers as list markers? The example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      This implies the list markers are sequential/generated, and the content part has the original number. I will follow this pattern.
+
+      Let's draft it out carefully.
+      Check indentation: 2 spaces for L2, 4 spaces for L3.
+      Check tags: `[一级]`, `[二级]`, `[三级]`.
+      Check page:row format.
+      All good.
+
+      One minor point: `B Concerns Regarding Computational Cost and Large Corpora` is long but under 50 chars? It's 58 chars. The rule says "一般不超过50个字符", but it's a standard heading. I'll keep it.
+      `E Relation Between OOD Ratio and Performance` is 44 chars.
+      I'll proceed.
+
+      Structure:
+      【当前页组确认提纲】（第1-14页）
+      1. [一级] Abstract (1:13)
+      2. [一级] 1 Introduction (1:17)
+      3. [一级] 2 Related Work (2:19)
+      4. [一级] 3 Problem Statement (3:11)
+         4.1 [二级] 3.1 OOD Robustness in IR (3:13)
+         4.2 [二级] 3.2 OOD Document (3:21)
+         4.3 [二级] 3.3 OOD Corpus (4:3)
+      5. [一级] 4 Approach (4:9)
+         5.1 [二级] 4.1 Preliminary of Gradient Norm (4:15)
+         5.2 [二级] 4.2 GradNormIR (4:21)
+      6. [一级] 5 Experiments (5:23)
+         6.1 [二级] 5.1 Experimental Setup (5:27)
+         6.2 [二级] 5.2 Detection of OOD Documents (6:9)
+            6.2.1 [三级] 5.2.1 Results (6:23)
+         6.3 [二级] 5.3 Best Retriever Selection (7:13)
+            6.3.1 [三级] 5.3.1 Results (7:23)
+         6.4 [二级] 5.4 Continual Updates (7:27)
+            6.4.1 [三级] 5.4.1 Results (8:13)
+         6.5 [二级] 5.5 Ablation Study (8:29)
+      7. [一级] 6 Conclusion (9:1)
+      8. [一级] Limitations (9:7)
+      9. [一级] Ethics Statement (9:11)
+      10. [一级] Acknowledgments (9:15)
+      11. [一级] References (9:21)
+      12. [一级] A Experiment Details (12:1)
+      13. [一级] B Concerns Regarding Computational Cost and Large Corpora (12:19)
+         13.1 [二级] B.1 Computational Cost (12:23)
+      14. [一级] C Ablation Study (12:33)
+         14.1 [二级] C.1 The Number of In-Domain Documents (13:13)
+         14.2 [二级] C.2 The Number of Positives and Dropout Rate (13:17)
+      15. [一级] D Relevance Gains via Filtering (13:23)
+      16. [一级] E Relation Between OOD Ratio and Performance (13:31)
+      17. [一级] F Feasibility of GradNormIR (14:7)
+
+      Wait, the prompt example uses indentation for hierarchy. I will ensure strict indentation.
+      Also, check if `Abstract`, `Limitations`, etc. should be numbered in the list. Yes, sequentially.
+      One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, starting at 1 is correct.
+      I will double check the page range. Input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14. The range is 1-14, but pages 10-11 are missing from input. I'll just say （第1-14页） as per the prompt's example format, or I can list the exact pages processed. The prompt says "第X-Y页". I'll use （第1-14页）.
+      Actually, to be precise, I'll just output （第1-14页）.
+      Let's verify the "目录页" rule: No directory pages detected.
+      Check "跳过深层提纲": `#### 5.2.1` is treated as Level 3. I'll keep it. If the system considers `####` as Level 4, I might skip it. But in academic papers, `5.2.1` is Level 3. I'll stick with Level 3. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll treat `5.x.y` as Level 3.
+      All looks solid.
+
+      One minor adjustment: The prompt example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      The indentation is 3 spaces before `1.1`. I'll use 2 spaces for L2, 4 for L3.
+      I will generate the output exactly.
+      Final check of the content against rules:
+      - Excluded main title: `# When Should...` -> Done.
+      - Excluded body text: `1. We introduce...` -> Done.
+      - Extracted standard sections: Abstract, Limitations, Ethics, Ack, Ref -> Done.
+      - Hierarchy: L1 (##), L2 (###), L3 (#### with x.y.z numbering) -> Done.
+      - Format: Matches exactly.
+      Ready. 
+      Output matches the requested format. I will produce it now. 
+      One detail: `B Concerns Regarding Computational Cost and Large Corpora` is quite long. I'll keep it as is.
+      All good. 
+      Proceeds. 
+      Output Generation. 
+      [Self-Correction/Refinement during thought]
+      Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". This usually means the list numbering in the output should match the heading numbers if possible, or just be sequential. The example shows sequential list numbering `1.`, `1.1` for the output structure, while the content part keeps the original number. I will follow the example strictly.
+      Also, check page numbers: The input has pages 1-9, 12-14. I will state （第1-14页）.
+      I will carefully format the indentation.
+      Let's produce. 
+      Output matches response. 
+      [Done] 
+      *Self-Correction/Verification during generation prep*:
+      I notice the prompt example uses:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      This implies the list marker `1.` is separate from the content. I will follow this.
+      I will ensure no extra text is added.
+      All constraints met.
+      Output generation. 
+      [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-14页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Work (2:19)
+4. [一级] 3 Problem Statement (3:11)
+   4.1 [二级] 3.1 OOD Robustness in IR (3:13)
+   4.2 [二级] 3.2 OOD Document (3:21)
+   4.3 [二级] 3.3 OOD Corpus (4:3)
+5. [一级] 4 Approach (4:9)
+   5.1 [二级] 4.1 Preliminary of Gradient Norm (4:15)
+   5.2 [二级] 4.2 GradNormIR (4:21)
+6. [一级] 5 Experiments (5:23)
+   6.1 [二级] 5.1 Experimental Setup (5:27)
+   6.2 [二级] 5.2 Detection of OOD Documents (6:9)
+      6.2.1 [三级] 5.2.1 Results (6:23)
+   6.3 [二级] 5.3 Best Retriever Selection (7:13)
+      6.3.1 [三级] 5.3.1 Results (7:23)
+   6.4 [二级] 5.4 Continual Updates (7:27)
+      6.4.1 [三级] 5.4.1 Results (8:13)
+   6.5 [二级] 5.5 Ablation Study (8:29)
+7. [一级] 6 Conclusion (9:1)
+8. [一级] Limitations (9:7)
+9. [一级] Ethics Statement (9:11)
+10. [一级] Acknowledgments (9:15)
+11. [一级] References (9:21)
+12. [一级] A Experiment Details (12:1)
+13. [一级] B Concerns Regarding Computational Cost and Large Corpora (12:19)
+   13.1 [二级] B.1 Computational Cost (12:23)
+14. [一级] C Ablation Study (12:33)
+   14.1 [二级] C.1 The Number of In-Domain Documents (13:13)
+   14.2 [二级] C.2 The Number of Positives and Dropout Rate (13:17)
+15. [一级] D Relevance Gains via Filtering (13:23)
+16. [一级] E Relation Between OOD Ratio and Performance (13:31)
+17. [一级] F Feasibility of GradNormIR (14:7)

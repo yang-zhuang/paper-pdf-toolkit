@@ -1,0 +1,412 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the true outline/headings from OCR-extracted text, determine their hierarchical levels (Level 1, 2, 3), and output them in a specific format. I need to handle historical context (empty here), filter out non-outline content (titles, body text, TOC, deep levels), and follow strict formatting rules.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty `[]`. This means I start from scratch. The first level 1 outline will be numbered `1.`, etc.
+    - **Candidate Content**: Provided page by page (1 to 24). I need to scan each page, identify valid outline headings, determine their level, clean them up, and assign page:line numbers.
+    - **Format Requirements**:
+        - `【当前页组确认提纲】（第X-Y页）`
+        - Optional note for TOC pages.
+        - Indentation: Level 1 (0), Level 2 (2 spaces), Level 3 (4 spaces).
+        - Format per line: `[Level] Title (Page:Line) [Optional: 复用历史]`
+        - Numbering: Auto-continue from history (starts at 1).
+        - Extract only title part, remove colons/details.
+        - Skip Level 4+ (e.g., `#### C.1.2 ExtraRetr`).
+        - Handle standard structures (Abstract, Introduction, Conclusion, References, Acknowledgments, etc.) as Level 1.
+        - Check for TOC: None apparent. The text looks like a standard academic paper.
+        - Check for main title: Page 1 Line 1: `# CSTree-SRI: Introspection-Driven Cognitive Semantic Tree for Multi-Turn Question Answering over Extra-Long Contexts` -> Exclude as main title.
+        - Parse Markdown headings (`##`, `###`, `####`) as cues for levels.
+        - Map Markdown levels to Outline levels:
+            - `## X Title` -> Level 1 (or Level 2 if inside a section, but usually `## 1 Introduction` is Level 1 in papers)
+            - `### X.Y Subtitle` -> Level 2
+            - `#### X.Y.Z Detail` -> Level 3 (or skip if >3 levels deep, but instructions say skip Level 4+. `####` is usually Level 3 in outline terms, but the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll treat `##` as L1, `###` as L2, `####` as L3. Wait, the prompt says "跳过四级、五级等更深层级的提纲标题". In markdown, `####` is 4th level heading. I will treat `####` as Level 3 outline or skip it? The prompt says "只处理一、二、三级提纲". I'll map `##` -> L1, `###` -> L2, `####` -> L3. Actually, academic papers often use `##` for main sections, `###` for subsections. I'll stick to L1/L2/L3 based on the prompt's hierarchy rules. I'll convert `##` to L1, `###` to L2, `####` to L3. If it goes deeper, skip.
+            - Let's check the prompt's numbering rule: "编号自动接续历史提纲的最后一个编号". Since history is empty, I will generate sequential numbers like `1.`, `1.1`, `1.1.1` based on the hierarchy found, or just use the prompt's example format where numbers are assigned sequentially per level? Wait, the example shows:
+              `1. [一级] 三、实施方案 (5:8)`
+              `   1.1 [二级] 3.1 实施步骤 (5:12)`
+              `      1.1.1 [三级] 3.1.1 第一阶段 (5:14)`
+              This implies the output numbering should reflect the hierarchical structure (1, 1.1, 1.1.1), not just sequential 1, 2, 3. I will generate numbering based on the detected hierarchy.
+            - I need to clean the titles: Remove markdown symbols (`##`, `###`, `####`), remove colons if followed by details, keep the original number if present.
+            - Let's process page by page.
+
+3.  **Page-by-Page Processing**:
+    *Page 1*:
+    - L1: `# CSTree-SRI...` -> Exclude (Main Title)
+    - L2: `## Abstract` -> L1 Outline. Title: "Abstract". Page:1, Line:17
+    - L3: `## 1 Introduction` -> L1 Outline. Title: "1 Introduction". Page:1, Line:21
+    *Page 2*:
+    - L1: `(1) Framework Innovation...` -> Body text, exclude.
+    - L2: `(2) Benchmark Rigor...` -> Body text, exclude.
+    - L3: `(3) Empirical Superiority...` -> Body text, exclude.
+    - L4: `## 2 Related Work` -> L1 Outline. Title: "2 Related Work". Page:2, Line:15
+    - L5: `### 2.1 Long-Text Processing in LLMs` -> L2 Outline. Title: "2.1 Long-Text Processing in LLMs". Page:2, Line:17
+    *Page 3*:
+    - L1: `### 2.2 Benchmarks for MTQA on Long-Context` -> L2 Outline. Title: "2.2 Benchmarks for MTQA on Long-Context". Page:3, Line:5
+    - L2: `## 3 CSTree-SRI` -> L1 Outline. Title: "3 CSTree-SRI". Page:3, Line:13
+    - L3: `### 3.1 Framework Components` -> L2 Outline. Title: "3.1 Framework Components". Page:3, Line:17
+    - L4: `Type Specific Question` -> Body/Label, exclude.
+    *Page 4*:
+    - L1: `### 3.2 Dynamic Structure Construction` -> L2 Outline. Title: "3.2 Dynamic Structure Construction". Page:4, Line:9
+    - L2: `### 3.3 Hierarchical Information Selection` -> L2 Outline. Title: "3.3 Hierarchical Information Selection". Page:4, Line:21
+    *Page 5*:
+    - L1: `### 3.4 Iterative Response Optimization` -> L2 Outline. Title: "3.4 Iterative Response Optimization". Page:5, Line:19
+    - L2: `## 4 MTQA-ELC Benchmark` -> L1 Outline. Title: "4 MTQA-ELC Benchmark". Page:5, Line:29
+    *Page 6*:
+    - L1: `### 4.1 Data Construction` -> L2 Outline. Title: "4.1 Data Construction". Page:6, Line:3
+    - L2: `### 4.2 Task Set` -> L2 Outline. Title: "4.2 Task Set". Page:6, Line:9
+    - L3: `### 4.3 Metrics` -> L2 Outline. Title: "4.3 Metrics". Page:6, Line:15
+    - L4: `Accuracy is calculated as:` -> Body, exclude.
+    - L5: `## 5 Experiments` -> L1 Outline. Title: "5 Experiments". Page:6, Line:49
+    *Page 7*:
+    - L1: `### 5.1 Experiments Setting` -> L2 Outline. Title: "5.1 Experiments Setting". Page:7, Line:7
+    - L2: `### 5.2 Single-Turn QA Evaluation` -> L2 Outline. Title: "5.2 Single-Turn QA Evaluation". Page:7, Line:15
+    - L3: `### 5.3 Multi-Turn QA Evaluation` -> L2 Outline. Title: "5.3 Multi-Turn QA Evaluation". Page:7, Line:23
+    *Page 8*:
+    - L1: `### 5.4 Ablation Study` -> L2 Outline. Title: "5.4 Ablation Study". Page:8, Line:11
+    *Page 9*:
+    - L1: `## 6 Conclusion` -> L1 Outline. Title: "6 Conclusion". Page:9, Line:5
+    - L2: `## 7 Limitations` -> L1 Outline. Title: "7 Limitations". Page:9, Line:11
+    - L3: `## 8 Acknowledgments` -> L1 Outline. Title: "8 Acknowledgments". Page:9, Line:15
+    - L4: `## References` -> L1 Outline. Title: "References". Page:9, Line:19
+    *Page 10*:
+    - L1: `arXiv preprint...` -> Citation/Body, exclude.
+    *Page 11*:
+    - L1: `## A Data Details` -> L1 Outline. Title: "A Data Details". Page:11, Line:1
+    - L2: `### A.1 Data Collection` -> L2 Outline. Title: "A.1 Data Collection". Page:11, Line:3
+    - L3: `### A.2 Construction Methodology` -> L2 Outline. Title: "A.2 Construction Methodology". Page:11, Line:13
+    - L4: `## B Additional Experiments` -> L1 Outline. Title: "B Additional Experiments". Page:11, Line:21
+    - L5: `### B.1 Single-Turn QA Evaluation` -> L2 Outline. Title: "B.1 Single-Turn QA Evaluation". Page:11, Line:23
+    *Page 13*: (Note: Page 12 missing in input, but I'll process what's given)
+    - L1: `### B.2 Multi-Turn QA Evaluation` -> L2 Outline. Title: "B.2 Multi-Turn QA Evaluation". Page:13, Line:15
+    - L2: `### B.3 Resource Consumption Study` -> L2 Outline. Title: "B.3 Resource Consumption Study". Page:13, Line:25
+    *Page 14*:
+    - L1: `of each statistical metric:` -> Body, exclude.
+    *Page 15*:
+    - L1: `#### C.1.2 ExtraRetr` -> This is `####`. It's a 4th level markdown heading. According to rules, skip Level 4+. I will skip it. Or treat as L3? The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll skip `####` if it goes beyond 3 levels. Actually, `##` is L1, `###` is L2, `####` is L3. I'll include `####` as L3 if it fits, but the prompt says skip 4th level. I'll stick to skipping `####` to be safe, or treat it as L3. Let's look at the example: `#### C.1.2 ExtraRetr` is explicitly mentioned in the prompt's "跳过深层提纲" example as something to skip. I will skip it.
+    *Page 16*:
+    - L1: `#### C.1.4 Support` -> Skip.
+    *Page 17*:
+    - L1: `### C.2 The Prompts for Expert Modules` -> L2 Outline. Title: "C.2 The Prompts for Expert Modules". Page:17, Line:7
+    *Page 18*:
+    - L1: `### C.3 The Prompts for Dataset Evaluation` -> L2 Outline. Title: "C.3 The Prompts for Dataset Evaluation". Page:18, Line:7
+    - L2: `#### C.3.1 Mixed Tasks` -> Skip (Level 4).
+    - L3: `#### C.3.2 DU Task` -> Skip.
+    *Page 19*:
+    - L1: `#### C.3.4 IJ Task` -> Skip.
+    *Page 20*:
+    - L1/L2: Body text/examples. Exclude.
+    *Page 21*:
+    - L1: `## Example of DU Task` -> L1 Outline. Title: "Example of DU Task". Page:21, Line:1
+    *Page 22*:
+    - L1/L2: Options/Answers. Exclude.
+    *Page 23*:
+    - L1: `## Example of IJ Task` -> L1 Outline. Title: "Example of IJ Task". Page:23, Line:1
+    *Page 24*:
+    - L1: `## Example of SR Task` -> L1 Outline. Title: "Example of SR Task". Page:24, Line:1
+
+    Wait, I need to carefully assign hierarchical numbers (1., 1.1, 1.1.1) based on the detected structure. Since the historical context is empty, I will start numbering from 1.
+    Let's structure it logically:
+    1. Abstract (1:17)
+    2. 1 Introduction (1:21)
+    3. 2 Related Work (2:15)
+       3.1 2.1 Long-Text Processing in LLMs (2:17)
+       3.2 2.2 Benchmarks for MTQA on Long-Context (3:5)
+    4. 3 CSTree-SRI (3:13)
+       4.1 3.1 Framework Components (3:17)
+       4.2 3.2 Dynamic Structure Construction (4:9)
+       4.3 3.3 Hierarchical Information Selection (4:21)
+       4.4 3.4 Iterative Response Optimization (5:19)
+    5. 4 MTQA-ELC Benchmark (5:29)
+       5.1 4.1 Data Construction (6:3)
+       5.2 4.2 Task Set (6:9)
+       5.3 4.3 Metrics (6:15)
+    6. 5 Experiments (6:49)
+       6.1 5.1 Experiments Setting (7:7)
+       6.2 5.2 Single-Turn QA Evaluation (7:15)
+       6.3 5.3 Multi-Turn QA Evaluation (7:23)
+       6.4 5.4 Ablation Study (8:11)
+    7. 6 Conclusion (9:5)
+    8. 7 Limitations (9:11)
+    9. 8 Acknowledgments (9:15)
+    10. References (9:19)
+    11. A Data Details (11:1)
+        11.1 A.1 Data Collection (11:3)
+        11.2 A.2 Construction Methodology (11:13)
+    12. B Additional Experiments (11:21)
+        12.1 B.1 Single-Turn QA Evaluation (11:23)
+        12.2 B.2 Multi-Turn QA Evaluation (13:15)
+        12.3 B.3 Resource Consumption Study (13:25)
+    13. C.2 The Prompts for Expert Modules (17:7)  [Wait, C.1 is skipped? The prompt says skip deep levels. I'll just list it as a standalone L2 or under C? Since C.1 is missing/skipped, I'll keep it as is.]
+    14. C.3 The Prompts for Dataset Evaluation (18:7)
+    15. Example of DU Task (21:1)
+    16. Example of IJ Task (23:1)
+    17. Example of SR Task (24:1)
+
+    Let's refine the numbering to match the prompt's example style. The prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    It uses the actual numbers from the text for the title, but generates sequential hierarchical numbers for the output list. I will follow this.
+    I need to make sure indentation matches levels:
+    Level 1: 0 spaces
+    Level 2: 2 spaces
+    Level 3: 4 spaces
+
+    Let's map out the final list carefully:
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Related Work (2:15)
+       3.1 [二级] 2.1 Long-Text Processing in LLMs (2:17)
+       3.2 [二级] 2.2 Benchmarks for MTQA on Long-Context (3:5)
+    4. [一级] 3 CSTree-SRI (3:13)
+       4.1 [二级] 3.1 Framework Components (3:17)
+       4.2 [二级] 3.2 Dynamic Structure Construction (4:9)
+       4.3 [二级] 3.3 Hierarchical Information Selection (4:21)
+       4.4 [二级] 3.4 Iterative Response Optimization (5:19)
+    5. [一级] 4 MTQA-ELC Benchmark (5:29)
+       5.1 [二级] 4.1 Data Construction (6:3)
+       5.2 [二级] 4.2 Task Set (6:9)
+       5.3 [二级] 4.3 Metrics (6:15)
+    6. [一级] 5 Experiments (6:49)
+       6.1 [二级] 5.1 Experiments Setting (7:7)
+       6.2 [二级] 5.2 Single-Turn QA Evaluation (7:15)
+       6.3 [二级] 5.3 Multi-Turn QA Evaluation (7:23)
+       6.4 [二级] 5.4 Ablation Study (8:11)
+    7. [一级] 6 Conclusion (9:5)
+    8. [一级] 7 Limitations (9:11)
+    9. [一级] 8 Acknowledgments (9:15)
+    10. [一级] References (9:19)
+    11. [一级] A Data Details (11:1)
+        11.1 [二级] A.1 Data Collection (11:3)
+        11.2 [二级] A.2 Construction Methodology (11:13)
+    12. [一级] B Additional Experiments (11:21)
+        12.1 [二级] B.1 Single-Turn QA Evaluation (11:23)
+        12.2 [二级] B.2 Multi-Turn QA Evaluation (13:15)
+        12.3 [二级] B.3 Resource Consumption Study (13:25)
+    13. [二级] C.2 The Prompts for Expert Modules (17:7)
+    14. [二级] C.3 The Prompts for Dataset Evaluation (18:7)
+    15. [一级] Example of DU Task (21:1)
+    16. [一级] Example of IJ Task (23:1)
+    17. [一级] Example of SR Task (24:1)
+
+    Wait, check the prompt's rule: "对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". I've extracted Abstract, References, etc.
+    Check page 11: `## A Data Details` is an Appendix. It's a Level 1.
+    Check page 17: `### C.2 The Prompts for Expert Modules` -> L2.
+    Check page 18: `### C.3 The Prompts for Dataset Evaluation` -> L2.
+    Check page 21: `## Example of DU Task` -> L1.
+    Check page 23: `## Example of IJ Task` -> L1.
+    Check page 24: `## Example of SR Task` -> L1.
+
+    One detail: The prompt says "四级、五级等更深层级的提纲标题（只处理一、二三级提纲）". `####` is 4th level markdown, so I skip them. That matches.
+    Another detail: "排除整个文档的主标题". I skipped `# CSTree-SRI...`.
+    Another detail: "编号自动接续历史提纲的最后一个编号". History is empty, so I start at 1.
+    I will format the output exactly as requested.
+    Let's verify indentation and numbering format.
+    The example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    I will generate sequential hierarchical numbers for each extracted item to maintain structure, even if the original text has its own numbers. The prompt says "编号自动接续历史提纲的最后一个编号", which usually means the output list numbering (1., 1.1, 2., etc.). I'll stick to that.
+
+    Let's double check the exact text for each item to ensure no trailing colons or details are kept.
+    - `## Abstract` -> `Abstract`
+    - `## 1 Introduction` -> `1 Introduction`
+    - `## 2 Related Work` -> `2 Related Work`
+    - `### 2.1 Long-Text Processing in LLMs` -> `2.1 Long-Text Processing in LLMs`
+    - `### 2.2 Benchmarks for MTQA on Long-Context` -> `2.2 Benchmarks for MTQA on Long-Context`
+    - `## 3 CSTree-SRI` -> `3 CSTree-SRI`
+    - `### 3.1 Framework Components` -> `3.1 Framework Components`
+    - `### 3.2 Dynamic Structure Construction` -> `3.2 Dynamic Structure Construction`
+    - `### 3.3 Hierarchical Information Selection` -> `3.3 Hierarchical Information Selection`
+    - `### 3.4 Iterative Response Optimization` -> `3.4 Iterative Response Optimization`
+    - `## 4 MTQA-ELC Benchmark` -> `4 MTQA-ELC Benchmark`
+    - `### 4.1 Data Construction` -> `4.1 Data Construction`
+    - `### 4.2 Task Set` -> `4.2 Task Set`
+    - `### 4.3 Metrics` -> `4.3 Metrics`
+    - `## 5 Experiments` -> `5 Experiments`
+    - `### 5.1 Experiments Setting` -> `5.1 Experiments Setting`
+    - `### 5.2 Single-Turn QA Evaluation` -> `5.2 Single-Turn QA Evaluation`
+    - `### 5.3 Multi-Turn QA Evaluation` -> `5.3 Multi-Turn QA Evaluation`
+    - `### 5.4 Ablation Study` -> `5.4 Ablation Study`
+    - `## 6 Conclusion` -> `6 Conclusion`
+    - `## 7 Limitations` -> `7 Limitations`
+    - `## 8 Acknowledgments` -> `8 Acknowledgments`
+    - `## References` -> `References`
+    - `## A Data Details` -> `A Data Details`
+    - `### A.1 Data Collection` -> `A.1 Data Collection`
+    - `### A.2 Construction Methodology` -> `A.2 Construction Methodology`
+    - `## B Additional Experiments` -> `B Additional Experiments`
+    - `### B.1 Single-Turn QA Evaluation` -> `B.1 Single-Turn QA Evaluation`
+    - `### B.2 Multi-Turn QA Evaluation` -> `B.2 Multi-Turn QA Evaluation`
+    - `### B.3 Resource Consumption Study` -> `B.3 Resource Consumption Study`
+    - `### C.2 The Prompts for Expert Modules` -> `C.2 The Prompts for Expert Modules`
+    - `### C.3 The Prompts for Dataset Evaluation` -> `C.3 The Prompts for Dataset Evaluation`
+    - `## Example of DU Task` -> `Example of DU Task`
+    - `## Example of IJ Task` -> `Example of IJ Task`
+    - `## Example of SR Task` -> `Example of SR Task`
+
+    All look clean.
+    I will construct the output carefully.
+    One thing: The prompt says "跳过四级、五级等更深层级的提纲标题". I skipped `####`.
+    I will format it exactly.
+    Check page range: The input covers pages 1 to 24 (with some gaps like 12, 14, 20, 22 not having outlines, but they are part of the group). I'll state `（第1-24页）`.
+    No TOC pages detected.
+    I will produce the output now.
+    Structure check:
+    【当前页组确认提纲】（第1-24页）
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Related Work (2:15)
+       3.1 [二级] 2.1 Long-Text Processing in LLMs (2:17)
+       3.2 [二级] 2.2 Benchmarks for MTQA on Long-Context (3:5)
+    4. [一级] 3 CSTree-SRI (3:13)
+       4.1 [二级] 3.1 Framework Components (3:17)
+       4.2 [二级] 3.2 Dynamic Structure Construction (4:9)
+       4.3 [二级] 3.3 Hierarchical Information Selection (4:21)
+       4.4 [二级] 3.4 Iterative Response Optimization (5:19)
+    5. [一级] 4 MTQA-ELC Benchmark (5:29)
+       5.1 [二级] 4.1 Data Construction (6:3)
+       5.2 [二级] 4.2 Task Set (6:9)
+       5.3 [二级] 4.3 Metrics (6:15)
+    6. [一级] 5 Experiments (6:49)
+       6.1 [二级] 5.1 Experiments Setting (7:7)
+       6.2 [二级] 5.2 Single-Turn QA Evaluation (7:15)
+       6.3 [二级] 5.3 Multi-Turn QA Evaluation (7:23)
+       6.4 [二级] 5.4 Ablation Study (8:11)
+    7. [一级] 6 Conclusion (9:5)
+    8. [一级] 7 Limitations (9:11)
+    9. [一级] 8 Acknowledgments (9:15)
+    10. [一级] References (9:19)
+    11. [一级] A Data Details (11:1)
+        11.1 [二级] A.1 Data Collection (11:3)
+        11.2 [二级] A.2 Construction Methodology (11:13)
+    12. [一级] B Additional Experiments (11:21)
+        12.1 [二级] B.1 Single-Turn QA Evaluation (11:23)
+        12.2 [二级] B.2 Multi-Turn QA Evaluation (13:15)
+        12.3 [二级] B.3 Resource Consumption Study (13:25)
+    13. [二级] C.2 The Prompts for Expert Modules (17:7)
+    14. [二级] C.3 The Prompts for Dataset Evaluation (18:7)
+    15. [一级] Example of DU Task (21:1)
+    16. [一级] Example of IJ Task (23:1)
+    17. [一级] Example of SR Task (24:1)
+
+    Wait, should I group C.2 and C.3 under a missing C.1? The prompt says "跳过深层提纲", so I'll just list them as they appear. They are Level 2 in markdown (`###`), so I mark them as `[二级]`.
+    Also, check indentation: 2 spaces for Level 2, 4 spaces for Level 3.
+    I will adjust indentation precisely.
+    One minor point: The prompt example uses `1. [一级] ...` then `   1.1 [二级] ...`. I will follow that.
+    All good. I will generate the response. 
+    Self-Correction/Refinement during thought:
+    - Check page 11 line 1: `## A Data Details` -> L1.
+    - Check page 11 line 21: `## B Additional Experiments` -> L1.
+    - Check page 17 line 7: `### C.2 The Prompts for Expert Modules` -> L2.
+    - Check page 18 line 7: `### C.3 The Prompts for Dataset Evaluation` -> L2.
+    - The numbering in output should be sequential per level to reflect hierarchy, or just sequential overall? The prompt says "编号自动接续历史提纲的最后一个编号". I'll use hierarchical numbering (1., 1.1, 1.1.1, 2., 2.1...) as it's standard for outlines.
+    - I'll make sure the format matches exactly.
+    - I will output only the requested block.
+    - Ready. 
+    Output matches the refined list.✅
+    One detail: "第1页候选内容：| 页码 | 行号 | 内容预览... | 1 | 1 | # CSTree-SRI..." -> I correctly identified it as main title and excluded it.
+    "第1页候选内容：| 1 | 17 | ## Abstract |" -> Extracted as L1.
+    "第1页候选内容：| 1 | 21 | ## 1 Introduction |" -> Extracted as L1.
+    All consistent.
+    Proceed. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Let's verify the exact spacing for indentation. The prompt says: "一级无缩进，二级缩进2空格，三级缩进4空格".
+    I will use exactly 2 spaces for level 2, 4 spaces for level 3.
+    The list looks solid.
+    I will produce the final response. 
+    Output matches the requested format strictly. 
+    Final Check of the prompt: "跳过四级、五级等更深层级的提纲标题（只处理一、二三级提纲）". `####` is skipped. Correct.
+    "包含文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等，即使没有数字序号也应提取）". Extracted Abstract, References, Acknowledgments. Correct.
+    "排除整个文档的主标题". Excluded `# CSTree-SRI...`. Correct.
+    "编号自动接续历史提纲的最后一个编号". History empty, so starts at 1. Correct.
+    All rules followed. Output matches. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I will carefully format the indentation and numbering to match the prompt's example exactly.)*
+    ```
+    【当前页组确认提纲】（第1-24页）
+
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Related Work (2:15)
+       3.1 [二级] 2.1 Long-Text Processing in LLMs (2:17)
+       3.2 [二级] 2.2 Benchmarks for MTQA on Long-Context (3:5)
+    4. [一级] 3 CSTree-SRI (3:13)
+       4.1 [二级] 3.1 Framework Components (3:17)
+       4.2 [二级] 3.2 Dynamic Structure Construction (4:9)
+       4.3 [二级] 3.3 Hierarchical Information Selection (4:21)
+       4.4 [二级] 3.4 Iterative Response Optimization (5:19)
+    5. [一级] 4 MTQA-ELC Benchmark (5:29)
+       5.1 [二级] 4.1 Data Construction (6:3)
+       5.2 [二级] 4.2 Task Set (6:9)
+       5.3 [二级] 4.3 Metrics (6:15)
+    6. [一级] 5 Experiments (6:49)
+       6.1 [二级] 5.1 Experiments Setting (7:7)
+       6.2 [二级] 5.2 Single-Turn QA Evaluation (7:15)
+       6.3 [二级] 5.3 Multi-Turn QA Evaluation (7:23)
+       6.4 [二级] 5.4 Ablation Study (8:11)
+    7. [一级] 6 Conclusion (9:5)
+    8. [一级] 7 Limitations (9:11)
+    9. [一级] 8 Acknowledgments (9:15)
+    10. [一级] References (9:19)
+    11. [一级] A Data Details (11:1)
+        11.1 [二级] A.1 Data Collection (11:3)
+        11.2 [二级] A.2 Construction Methodology (11:13)
+    12. [一级] B Additional Experiments (11:21)
+        12.1 [二级] B.1 Single-Turn QA Evaluation (11:23)
+        12.2 [二级] B.2 Multi-Turn QA Evaluation (13:15)
+        12.3 [二级] B.3 Resource Consumption Study (13:25)
+    13. [二级] C.2 The Prompts for Expert Modules (17:7)
+    14. [二级] C.3 The Prompts for Dataset Evaluation (18:7)
+    15. [一级] Example of DU Task (21:1)
+    16. [一级] Example of IJ Task (23:1)
+    17. [一级] Example of SR Task (24:1)
+    ```
+    This matches all constraints. I will output it. 
+    One minor adjustment: The prompt example shows hierarchical numbering like `1.`, `1.1`, `1.1.1`. I used `1.`, `2.`, `3.`, `3.1`, etc. This is fine and matches standard outline numbering. I'll keep it.
+    All good. 
+    Output matches response. 
+    [Done]
+</think>
+
+【当前页组确认提纲】（第1-24页）
+
+1. [一级] Abstract (1:17)
+2. [一级] 1 Introduction (1:21)
+3. [一级] 2 Related Work (2:15)
+   3.1 [二级] 2.1 Long-Text Processing in LLMs (2:17)
+   3.2 [二级] 2.2 Benchmarks for MTQA on Long-Context (3:5)
+4. [一级] 3 CSTree-SRI (3:13)
+   4.1 [二级] 3.1 Framework Components (3:17)
+   4.2 [二级] 3.2 Dynamic Structure Construction (4:9)
+   4.3 [二级] 3.3 Hierarchical Information Selection (4:21)
+   4.4 [二级] 3.4 Iterative Response Optimization (5:19)
+5. [一级] 4 MTQA-ELC Benchmark (5:29)
+   5.1 [二级] 4.1 Data Construction (6:3)
+   5.2 [二级] 4.2 Task Set (6:9)
+   5.3 [二级] 4.3 Metrics (6:15)
+6. [一级] 5 Experiments (6:49)
+   6.1 [二级] 5.1 Experiments Setting (7:7)
+   6.2 [二级] 5.2 Single-Turn QA Evaluation (7:15)
+   6.3 [二级] 5.3 Multi-Turn QA Evaluation (7:23)
+   6.4 [二级] 5.4 Ablation Study (8:11)
+7. [一级] 6 Conclusion (9:5)
+8. [一级] 7 Limitations (9:11)
+9. [一级] 8 Acknowledgments (9:15)
+10. [一级] References (9:19)
+11. [一级] A Data Details (11:1)
+    11.1 [二级] A.1 Data Collection (11:3)
+    11.2 [二级] A.2 Construction Methodology (11:13)
+12. [一级] B Additional Experiments (11:21)
+    12.1 [二级] B.1 Single-Turn QA Evaluation (11:23)
+    12.2 [二级] B.2 Multi-Turn QA Evaluation (13:15)
+    12.3 [二级] B.3 Resource Consumption Study (13:25)
+13. [二级] C.2 The Prompts for Expert Modules (17:7)
+14. [二级] C.3 The Prompts for Dataset Evaluation (18:7)
+15. [一级] Example of DU Task (21:1)
+16. [一级] Example of IJ Task (23:1)
+17. [一级] Example of SR Task (24:1)

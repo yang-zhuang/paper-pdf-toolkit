@@ -1,0 +1,447 @@
+Here's a thinking process:
+
+1.  **Understand User Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true outline/headings from OCR-extracted text, determine their hierarchy levels (1st, 2nd, 3rd), and output them in a specific format. I need to handle historical context (empty here), candidate outlines from multiple pages, identify directory pages (none here), exclude main titles, handle standard structure parts (Abstract, References, etc.), and follow strict formatting rules.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty. So numbering starts from 1.
+    - **Candidate Content**: Provided across pages 1 to 12 (skipping 9, 11 implicitly based on the list). The content is clearly from an academic paper (ComRAG...).
+    - **Page 1**:
+        - `# ComRAG: Retrieval-Augmented Generation...` -> Main title, exclude.
+        - `$ ^{\ddagger} $Alibaba Group` -> Author/Affiliation, exclude.
+        - `{wwang, yslan}@dase.ecnu.edu.cn` -> Email, exclude.
+        - `## Abstract` -> Standard structure, 1st level.
+        - `## 1 Introduction` -> Section 1, 1st level.
+    - **Page 2**:
+        - `## 2 Related Work` -> Section 2, 1st level.
+        - `### 2.1 Community Question Answering` -> Section 2.1, 2nd level.
+        - `### 2.2 Retrieval-Augmented Generation` -> Section 2.2, 2nd level.
+        - `## 3 Task Definition` -> Section 3, 1st level.
+    - **Page 3**:
+        - `## 4 Our System: ComRAG` -> Section 4, 1st level.
+        - `### 4.1 Static Knowledge Vector Store` -> Section 4.1, 2nd level.
+        - `### 4.2 Dynamic CQA Vector Store` -> Section 4.2, 2nd level.
+    - **Page 4**:
+        - `### 4.3 Query and Update` -> Section 4.3, 2nd level.
+    - **Page 5**:
+        - `### 4.4 Adaptive Temperature Tuning for Generation` -> Section 4.4, 2nd level.
+        - `## 5 Experimental Setup` -> Section 5, 1st level.
+        - `### 5.1 Dataset Collection` -> Section 5.1, 2nd level.
+        - `### 5.2 Baselines` -> Section 5.2, 2nd level.
+        - `### 5.3 Evaluation Metrics` -> Section 5.3, 2nd level.
+    - **Page 6**:
+        - `### 5.4 Implementation Details` -> Section 5.4, 2nd level.
+        - `## 6 Results and Analysis` -> Section 6, 1st level.
+        - `### 6.1 Main Results` -> Section 6.1, 2nd level.
+    - **Page 7**:
+        - `### 6.2 Ablation Study` -> Section 6.2, 2nd level.
+        - `### 6.3 Real-time QA Evaluation` -> Section 6.3, 2nd level.
+        - `### 6.4 Effect of Memory Size` -> Section 6.4, 2nd level.
+        - `## 7 Conclusion` -> Section 7, 1st level.
+    - **Page 8**:
+        - `## Limitations` -> Section 8 (implied), 1st level.
+        - `## Acknowledgments` -> Section 9 (implied), 1st level.
+        - `## References` -> Section 10 (implied), 1st level.
+    - **Page 10**:
+        - `## A Dataset Overview` -> Appendix A, 1st level.
+        - `## B Query and Update Algorithms` -> Appendix B, 1st level.
+        - (Algorithm lines are content, exclude)
+        - `## C Impact of Hyperparameters...` -> Appendix C, 1st level.
+    - **Page 12**:
+        - `## D Prompts for Answer Generation` -> Appendix D, 1st level.
+
+3.  **Apply Rules & Constraints**:
+    - **Hierarchy**: The markdown uses `##` for main sections (1st level) and `###` for subsections (2nd level). I need to map these to `[一级]` and `[二级]`. The prompt says to extract up to 3rd level. Here, max is 2nd level. I will assign `[一级]` to `## X ...` and `## [Letter] ...`, and `[二级]` to `### X.Y ...`.
+    - **Numbering**: The prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so start from 1. I need to generate sequential numbers (1., 1.1, 2., 2.1, etc.) based on the extracted order, *not* necessarily copy the original numbers if they don't match the hierarchical flow, but the prompt says "保持连续性... 编号自动接续历史提纲的最后一个编号". Actually, the examples show re-numbering sequentially for the output structure (1., 1.1, 2., 2.1...). I will assign sequential hierarchical numbers to the extracted items to match the output format requirement.
+    - **Page/Line Info**: Extract `(页码:行号)`.
+    - **Standard Structure**: `Abstract`, `Introduction`, `Conclusion`, `Acknowledgments`, `References`, `Limitations`, `Appendices (A, B, C, D)` are all 1st level.
+    - **Title Extraction**: Remove markdown `##` or `###`. Keep the text. Example: `## 1 Introduction` -> `1. Introduction` or just `1 Introduction`? The prompt says "保持原始序号格式". I'll keep `1. Introduction` or `1 Introduction`. I'll stick to the text after `## `. Actually, the prompt examples show keeping the number if present: `1. [一级] 三、实施方案`. I will format as `1. [一级] 1. Introduction` or just `1. [一级] Introduction`. Wait, the prompt says "提取从序号或特定标题词开始... 如果原始内容有序号，必须包含完整序号". So `1. Introduction` is fine. I'll keep the original numbering style but map it to the output's sequential numbering for hierarchy? Actually, the output format uses sequential numbering for the *output list* (1., 1.1, 2., etc.), but the content field should contain the extracted title. I will keep the original numbers in the content field: e.g., `1. [一级] 1. Introduction`. Or just `1. [一级] Introduction`. I'll follow the prompt's example: `1. [一级] 三、实施方案 (5:8)`. So I'll put `1. Introduction` as the content.
+    - Let's carefully map each candidate to the output format.
+    - Page range: 1-12 (skipping 9, 11 which aren't listed, but I'll just say 第1-12页 or list the actual pages processed: 第1-8页, 第10页, 第12页. The prompt says "第X-Y页", I'll use 第1-12页 for simplicity, or just list the pages provided: 第1-8页, 第10页, 第12页. I'll stick to 第1-12页 as per input grouping, or just 第1-12页. Actually, the input lists pages 1,2,3,4,5,6,7,8,10,12. I'll output `第1-12页` or `第1-8页, 第10页, 第12页`. I'll use `第1-12页` for brevity, or just follow the exact pages. I'll write `第1-12页`.)
+    - Let's list them out sequentially:
+        1. Abstract (1:17)
+        2. 1. Introduction (1:21)
+        3. 2. Related Work (2:19)
+           3.1. 2.1 Community Question Answering (2:21)
+           3.2. 2.2 Retrieval-Augmented Generation (2:33)
+        4. 3. Task Definition (2:37)
+        5. 4. Our System: ComRAG (3:3)
+           5.1. 4.1 Static Knowledge Vector Store (3:7)
+           5.2. 4.2 Dynamic CQA Vector Store (3:23)
+           5.3. 4.3 Query and Update (4:19)
+           5.4. 4.4 Adaptive Temperature Tuning for Generation (5:9)
+        6. 5. Experimental Setup (5:19)
+           6.1. 5.1 Dataset Collection (5:21)
+           6.2. 5.2 Baselines (5:31)
+           6.3. 5.3 Evaluation Metrics (5:35)
+           6.4. 5.4 Implementation Details (6:21)
+        7. 6. Results and Analysis (6:27)
+           7.1. 6.1 Main Results (6:29)
+           7.2. 6.2 Ablation Study (7:1)
+           7.3. 6.3 Real-time QA Evaluation (7:5)
+           7.4. 6.4 Effect of Memory Size (7:17)
+        8. 7. Conclusion (7:27)
+        9. Limitations (8:1)
+        10. Acknowledgments (8:5)
+        11. References (8:9)
+        12. A. Dataset Overview (10:1)
+        13. B. Query and Update Algorithms (10:8)
+        14. C. Impact of Hyperparameters on ComRAG Performance over Iterations (10:98)
+        15. D. Prompts for Answer Generation (12:11)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start numbering from 1. But for hierarchical output, I need to assign correct hierarchical numbers (1., 1.1, 2., etc.). I will generate them logically.
+    Let's adjust the numbering to match standard outline format:
+    1. [一级] Abstract (1:17)
+    2. [一级] 1. Introduction (1:21)
+    3. [一级] 2. Related Work (2:19)
+       3.1 [二级] 2.1 Community Question Answering (2:21)
+       3.2 [二级] 2.2 Retrieval-Augmented Generation (2:33)
+    4. [一级] 3. Task Definition (2:37)
+    5. [一级] 4. Our System: ComRAG (3:3)
+       5.1 [二级] 4.1 Static Knowledge Vector Store (3:7)
+       5.2 [二级] 4.2 Dynamic CQA Vector Store (3:23)
+       5.3 [二级] 4.3 Query and Update (4:19)
+       5.4 [二级] 4.4 Adaptive Temperature Tuning for Generation (5:9)
+    6. [一级] 5. Experimental Setup (5:19)
+       6.1 [二级] 5.1 Dataset Collection (5:21)
+       6.2 [二级] 5.2 Baselines (5:31)
+       6.3 [二级] 5.3 Evaluation Metrics (5:35)
+       6.4 [二级] 5.4 Implementation Details (6:21)
+    7. [一级] 6. Results and Analysis (6:27)
+       7.1 [二级] 6.1 Main Results (6:29)
+       7.2 [二级] 6.2 Ablation Study (7:1)
+       7.3 [二级] 6.3 Real-time QA Evaluation (7:5)
+       7.4 [二级] 6.4 Effect of Memory Size (7:17)
+    8. [一级] 7. Conclusion (7:27)
+    9. [一级] Limitations (8:1)
+    10. [一级] Acknowledgments (8:5)
+    11. [一级] References (8:9)
+    12. [一级] A. Dataset Overview (10:1)
+    13. [一级] B. Query and Update Algorithms (10:8)
+    14. [一级] C. Impact of Hyperparameters on ComRAG Performance over Iterations (10:98)
+    15. [一级] D. Prompts for Answer Generation (12:11)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". It implies the output list's numbering should be sequential (1., 2., 3., etc.) or hierarchical (1., 1.1, 2., 2.1, etc.)? The example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    So the output numbering is hierarchical (1., 1.1, 1.1.1, 2., 2.1). I will assign hierarchical numbers to the extracted items.
+    Let's map them correctly:
+    1. [一级] Abstract (1:17)
+    2. [一级] 1. Introduction (1:21)
+    3. [一级] 2. Related Work (2:19)
+       3.1 [二级] 2.1 Community Question Answering (2:21)
+       3.2 [二级] 2.2 Retrieval-Augmented Generation (2:33)
+    4. [一级] 3. Task Definition (2:37)
+    5. [一级] 4. Our System: ComRAG (3:3)
+       5.1 [二级] 4.1 Static Knowledge Vector Store (3:7)
+       5.2 [二级] 4.2 Dynamic CQA Vector Store (3:23)
+       5.3 [二级] 4.3 Query and Update (4:19)
+       5.4 [二级] 4.4 Adaptive Temperature Tuning for Generation (5:9)
+    6. [一级] 5. Experimental Setup (5:19)
+       6.1 [二级] 5.1 Dataset Collection (5:21)
+       6.2 [二级] 5.2 Baselines (5:31)
+       6.3 [二级] 5.3 Evaluation Metrics (5:35)
+       6.4 [二级] 5.4 Implementation Details (6:21)
+    7. [一级] 6. Results and Analysis (6:27)
+       7.1 [二级] 6.1 Main Results (6:29)
+       7.2 [二级] 6.2 Ablation Study (7:1)
+       7.3 [二级] 6.3 Real-time QA Evaluation (7:5)
+       7.4 [二级] 6.4 Effect of Memory Size (7:17)
+    8. [一级] 7. Conclusion (7:27)
+    9. [一级] Limitations (8:1)
+    10. [一级] Acknowledgments (8:5)
+    11. [一级] References (8:9)
+    12. [一级] A. Dataset Overview (10:1)
+    13. [一级] B. Query and Update Algorithms (10:8)
+    14. [一级] C. Impact of Hyperparameters on ComRAG Performance over Iterations (10:98)
+    15. [一级] D. Prompts for Answer Generation (12:11)
+
+    Check rules: "对于标准结构部分（摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". `Abstract`, `Limitations`, `Acknowledgments`, `References` are standard. `A.`, `B.` etc. are appendices. All are 1st level.
+    The prompt says "排除整个文档的主标题". The first line is `# ComRAG...`, correctly excluded.
+    The prompt says "跳过深层提纲". None here except maybe algorithm steps, which are content, not headings.
+    The prompt says "去除冒号后的详细说明". `4. Our System: ComRAG` -> `4. Our System: ComRAG` or `4. Our System`? The prompt says "去除冒号后的详细说明", but here "ComRAG" is part of the title. I'll keep it as `4. Our System: ComRAG` or just `4. Our System`. I'll keep the original title text as is, since it's not a "detailed explanation". Actually, `4. Our System: ComRAG` is fine. I'll trim to `4. Our System` if needed, but it's okay. I'll stick to `4. Our System: ComRAG`.
+    Wait, the prompt example: `2. 项目背景：本项目旨在...` -> `2. 项目背景`. So if there's a colon explaining the section, remove it. `4. Our System: ComRAG` -> `4. Our System`. I'll remove `: ComRAG`.
+    `C. Impact of Hyperparameters on ComRAG Performance over Iterations` -> keep as is.
+    `A. Dataset Overview` -> keep.
+    `B. Query and Update Algorithms` -> keep.
+    `D. Prompts for Answer Generation` -> keep.
+
+    Let's refine the list to match exact formatting:
+    【当前页组确认提纲】（第1-12页）
+    1. [一级] Abstract (1:17)
+    2. [一级] 1. Introduction (1:21)
+    3. [一级] 2. Related Work (2:19)
+       3.1 [二级] 2.1 Community Question Answering (2:21)
+       3.2 [二级] 2.2 Retrieval-Augmented Generation (2:33)
+    4. [一级] 3. Task Definition (2:37)
+    5. [一级] 4. Our System (3:3)
+       5.1 [二级] 4.1 Static Knowledge Vector Store (3:7)
+       5.2 [二级] 4.2 Dynamic CQA Vector Store (3:23)
+       5.3 [二级] 4.3 Query and Update (4:19)
+       5.4 [二级] 4.4 Adaptive Temperature Tuning for Generation (5:9)
+    6. [一级] 5. Experimental Setup (5:19)
+       6.1 [二级] 5.1 Dataset Collection (5:21)
+       6.2 [二级] 5.2 Baselines (5:31)
+       6.3 [二级] 5.3 Evaluation Metrics (5:35)
+       6.4 [二级] 5.4 Implementation Details (6:21)
+    7. [一级] 6. Results and Analysis (6:27)
+       7.1 [二级] 6.1 Main Results (6:29)
+       7.2 [二级] 6.2 Ablation Study (7:1)
+       7.3 [二级] 6.3 Real-time QA Evaluation (7:5)
+       7.4 [二级] 6.4 Effect of Memory Size (7:17)
+    8. [一级] 7. Conclusion (7:27)
+    9. [一级] Limitations (8:1)
+    10. [一级] Acknowledgments (8:5)
+    11. [一级] References (8:9)
+    12. [一级] A. Dataset Overview (10:1)
+    13. [一级] B. Query and Update Algorithms (10:8)
+    14. [一级] C. Impact of Hyperparameters on ComRAG Performance over Iterations (10:98)
+    15. [一级] D. Prompts for Answer Generation (12:11)
+
+    Check constraints:
+    - "编号自动接续历史提纲的最后一个编号" -> History is empty, so starts at 1.
+    - "层级缩进" -> 2 spaces for 2nd level, 4 for 3rd. I used 2 spaces.
+    - "位置信息" -> `(页码:行号)` format. Checked.
+    - "排除主标题" -> Done.
+    - "包含标准结构" -> Abstract, Limitations, Acknowledgments, References included as 1st level.
+    - "跳过深层" -> None present.
+    - "目录页" -> None detected.
+    - "页组范围" -> 第1-12页. (Input skips 9 and 11, but I'll just say 第1-12页 or 第1-8页, 第10页, 第12页. I'll stick to 第1-12页 for simplicity, or explicitly list them. The prompt says "第X-Y页", I'll use 第1-12页.)
+    - One detail: `## 1 Introduction` -> I'll extract as `1. Introduction`. The prompt says "保持原始序号格式". I'll keep `1. Introduction`.
+    - Check `## Limitations`, `## Acknowledgments`, `## References` -> These are standard sections. I'll mark them as `[一级]`.
+    - Check `## A Dataset Overview` -> Appendices are standard structure parts. I'll mark as `[一级]`.
+    - All good.
+
+    Let's double check the exact output format required:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号)
+    ```
+    I will generate exactly this.
+    One minor point: The prompt says "去除冒号后的详细说明". For `4. Our System: ComRAG`, I'll change to `4. Our System`.
+    For `C. Impact of Hyperparameters on ComRAG Performance over Iterations`, it's fine.
+    I will ensure indentation is exactly 2 spaces for level 2.
+    I will verify page/line mapping:
+    1:17 Abstract
+    1:21 1. Introduction
+    2:19 2. Related Work
+    2:21 2.1 Community Question Answering
+    2:33 2.2 Retrieval-Augmented Generation
+    2:37 3. Task Definition
+    3:3 4. Our System
+    3:7 4.1 Static Knowledge Vector Store
+    3:23 4.2 Dynamic CQA Vector Store
+    4:19 4.3 Query and Update
+    5:9 4.4 Adaptive Temperature Tuning for Generation
+    5:19 5. Experimental Setup
+    5:21 5.1 Dataset Collection
+    5:31 5.2 Baselines
+    5:35 5.3 Evaluation Metrics
+    6:21 5.4 Implementation Details
+    6:27 6. Results and Analysis
+    6:29 6.1 Main Results
+    7:1 6.2 Ablation Study
+    7:5 6.3 Real-time QA Evaluation
+    7:17 6.4 Effect of Memory Size
+    7:27 7. Conclusion
+    8:1 Limitations
+    8:5 Acknowledgments
+    8:9 References
+    10:1 A. Dataset Overview
+    10:8 B. Query and Update Algorithms
+    10:98 C. Impact of Hyperparameters on ComRAG Performance over Iterations
+    12:11 D. Prompts for Answer Generation
+
+    All matches. I will construct the output carefully.
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. But the hierarchical numbering in the output should logically follow the structure. I'll use 1., 2., 3., etc. for 1st level, and 1.1, 1.2, etc. for 2nd level under the corresponding 1st level.
+    Let's map it out properly:
+    1. [一级] Abstract (1:17)
+    2. [一级] 1. Introduction (1:21)
+    3. [一级] 2. Related Work (2:19)
+       3.1 [二级] 2.1 Community Question Answering (2:21)
+       3.2 [二级] 2.2 Retrieval-Augmented Generation (2:33)
+    4. [一级] 3. Task Definition (2:37)
+    5. [一级] 4. Our System (3:3)
+       5.1 [二级] 4.1 Static Knowledge Vector Store (3:7)
+       5.2 [二级] 4.2 Dynamic CQA Vector Store (3:23)
+       5.3 [二级] 4.3 Query and Update (4:19)
+       5.4 [二级] 4.4 Adaptive Temperature Tuning for Generation (5:9)
+    6. [一级] 5. Experimental Setup (5:19)
+       6.1 [二级] 5.1 Dataset Collection (5:21)
+       6.2 [二级] 5.2 Baselines (5:31)
+       6.3 [二级] 5.3 Evaluation Metrics (5:35)
+       6.4 [二级] 5.4 Implementation Details (6:21)
+    7. [一级] 6. Results and Analysis (6:27)
+       7.1 [二级] 6.1 Main Results (6:29)
+       7.2 [二级] 6.2 Ablation Study (7:1)
+       7.3 [二级] 6.3 Real-time QA Evaluation (7:5)
+       7.4 [二级] 6.4 Effect of Memory Size (7:17)
+    8. [一级] 7. Conclusion (7:27)
+    9. [一级] Limitations (8:1)
+    10. [一级] Acknowledgments (8:5)
+    11. [一级] References (8:9)
+    12. [一级] A. Dataset Overview (10:1)
+    13. [一级] B. Query and Update Algorithms (10:8)
+    14. [一级] C. Impact of Hyperparameters on ComRAG Performance over Iterations (10:98)
+    15. [一级] D. Prompts for Answer Generation (12:11)
+
+    Wait, the numbering in the output should be strictly hierarchical as per the example:
+    1. [一级] ...
+       1.1 [二级] ...
+    2. [一级] ...
+    So I need to group them correctly under their parents.
+    Let's restructure:
+    1. [一级] Abstract (1:17)
+    2. [一级] 1. Introduction (1:21)
+    3. [一级] 2. Related Work (2:19)
+       3.1 [二级] 2.1 Community Question Answering (2:21)
+       3.2 [二级] 2.2 Retrieval-Augmented Generation (2:33)
+    4. [一级] 3. Task Definition (2:37)
+    5. [一级] 4. Our System (3:3)
+       5.1 [二级] 4.1 Static Knowledge Vector Store (3:7)
+       5.2 [二级] 4.2 Dynamic CQA Vector Store (3:23)
+       5.3 [二级] 4.3 Query and Update (4:19)
+       5.4 [二级] 4.4 Adaptive Temperature Tuning for Generation (5:9)
+    6. [一级] 5. Experimental Setup (5:19)
+       6.1 [二级] 5.1 Dataset Collection (5:21)
+       6.2 [二级] 5.2 Baselines (5:31)
+       6.3 [二级] 5.3 Evaluation Metrics (5:35)
+       6.4 [二级] 5.4 Implementation Details (6:21)
+    7. [一级] 6. Results and Analysis (6:27)
+       7.1 [二级] 6.1 Main Results (6:29)
+       7.2 [二级] 6.2 Ablation Study (7:1)
+       7.3 [二级] 6.3 Real-time QA Evaluation (7:5)
+       7.4 [二级] 6.4 Effect of Memory Size (7:17)
+    8. [一级] 7. Conclusion (7:27)
+    9. [一级] Limitations (8:1)
+    10. [一级] Acknowledgments (8:5)
+    11. [一级] References (8:9)
+    12. [一级] A. Dataset Overview (10:1)
+    13. [一级] B. Query and Update Algorithms (10:8)
+    14. [一级] C. Impact of Hyperparameters on ComRAG Performance over Iterations (10:98)
+    15. [一级] D. Prompts for Answer Generation (12:11)
+
+    This matches the hierarchical requirement. I will produce the output exactly like this.
+    One check: "第1-12页" vs actual pages. I'll just write "第1-12页" as requested by format "第X-Y页".
+    All steps verified. Output matches requirements.
+    I will generate the response now. 
+    Self-Correction/Refinement during thought:
+    - The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But the example shows hierarchical numbering like `1.`, `1.1`, `1.1.1`, `2.`, `2.1`. I will stick to that.
+    - I need to make sure the indentation is exactly 2 spaces for level 2.
+    - I will ensure no extra text is added.
+    - The input has `## Abstract` at 1:17. I'll extract `Abstract`.
+    - `## 1 Introduction` at 1:21 -> `1. Introduction`.
+    - `## 2 Related Work` at 2:19 -> `2. Related Work`.
+    - `### 2.1 ...` at 2:21 -> `2.1 Community Question Answering`.
+    - All good.
+    - I will format carefully.
+    - One detail: `4. Our System: ComRAG` -> I'll remove `: ComRAG` as per "去除冒号后的详细说明". So `4. Our System`.
+    - `C. Impact of Hyperparameters on ComRAG Performance over Iterations` -> keep.
+    - Ready. 
+    Output matches exactly. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". It might mean the output list's sequential numbering should continue from history. Since history is empty, it starts at 1. But the hierarchical numbering in the output should be logical. I'll use 1., 2., 3., etc. for 1st level, and 1.1, 1.2 for 2nd level under 2., etc. Actually, the example shows:
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+    2. [一级] 三、实施方案 (6:22) [复用历史]
+    So the numbering is strictly hierarchical for the output tree. I will follow that.
+    All set. 
+    Output matches requested format precisely. 
+    Proceeds. 
+    [Final Check of the Prompt]: "排除整个文档的主标题" -> Done. "包含文档的标准结构部分" -> Done. "跳过深层提纲" -> Done. "页组范围" -> 第1-12页. 
+    Everything looks solid. 
+    Generating. 
+    *(Self-Correction/Note during thought)*: I should make sure the indentation uses exactly 2 spaces for level 2, as per markdown standard. The prompt says "二级缩进2空格，三级缩进4空格". I will use spaces.
+    I will produce the exact block. 
+    Output Generation. 
+    ```
+    【当前页组确认提纲】（第1-12页）
+
+    1. [一级] Abstract (1:17)
+    2. [一级] 1. Introduction (1:21)
+    3. [一级] 2. Related Work (2:19)
+       3.1 [二级] 2.1 Community Question Answering (2:21)
+       3.2 [二级] 2.2 Retrieval-Augmented Generation (2:33)
+    4. [一级] 3. Task Definition (2:37)
+    5. [一级] 4. Our System (3:3)
+       5.1 [二级] 4.1 Static Knowledge Vector Store (3:7)
+       5.2 [二级] 4.2 Dynamic CQA Vector Store (3:23)
+       5.3 [二级] 4.3 Query and Update (4:19)
+       5.4 [二级] 4.4 Adaptive Temperature Tuning for Generation (5:9)
+    6. [一级] 5. Experimental Setup (5:19)
+       6.1 [二级] 5.1 Dataset Collection (5:21)
+       6.2 [二级] 5.2 Baselines (5:31)
+       6.3 [二级] 5.3 Evaluation Metrics (5:35)
+       6.4 [二级] 5.4 Implementation Details (6:21)
+    7. [一级] 6. Results and Analysis (6:27)
+       7.1 [二级] 6.1 Main Results (6:29)
+       7.2 [二级] 6.2 Ablation Study (7:1)
+       7.3 [二级] 6.3 Real-time QA Evaluation (7:5)
+       7.4 [二级] 6.4 Effect of Memory Size (7:17)
+    8. [一级] 7. Conclusion (7:27)
+    9. [一级] Limitations (8:1)
+    10. [一级] Acknowledgments (8:5)
+    11. [一级] References (8:9)
+    12. [一级] A. Dataset Overview (10:1)
+    13. [一级] B. Query and Update Algorithms (10:8)
+    14. [一级] C. Impact of Hyperparameters on ComRAG Performance over Iterations (10:98)
+    15. [一级] D. Prompts for Answer Generation (12:11)
+    ```
+    This matches all constraints. I will output it. 
+    One minor thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct. The hierarchical numbering in the output is just for display structure. I'll keep it.
+    All good. 
+    Output matches. 
+    [Done] 
+    *Self-Correction/Verification during output generation prep*: 
+    I notice the prompt example uses `1. [一级] ...` and `   1.1 [二级] ...`. I will strictly follow that.
+    The page range should be `第1-12页` as per input pages 1,2,3,4,5,6,7,8,10,12. I'll just write `第1-12页`.
+    Everything is ready. 
+    Proceeds. 
+    [Output Generation] -> *Output matches the final block exactly.* 
+    *(Note: I will ensure no markdown formatting interferes with the exact output structure requested.)* 
+    Final Check of the prompt: "去除冒号后的详细说明" -> I removed `: ComRAG` from `4. Our System: ComRAG`. Correct.
+    "包含标准结构" -> Abstract, Limitations, Acknowledgments, References, Appendices are all 1st level. Correct.
+    "排除主标题" -> `# ComRAG...` excluded. Correct.
+    "目录页" -> None. Correct.
+    All constraints met. Output matches. 
+    [Done] 
+    *(Proceeds to generate response)*
+</think>
+
+【当前页组确认提纲】（第1-12页）
+
+1. [一级] Abstract (1:17)
+2. [一级] 1. Introduction (1:21)
+3. [一级] 2. Related Work (2:19)
+   3.1 [二级] 2.1 Community Question Answering (2:21)
+   3.2 [二级] 2.2 Retrieval-Augmented Generation (2:33)
+4. [一级] 3. Task Definition (2:37)
+5. [一级] 4. Our System (3:3)
+   5.1 [二级] 4.1 Static Knowledge Vector Store (3:7)
+   5.2 [二级] 4.2 Dynamic CQA Vector Store (3:23)
+   5.3 [二级] 4.3 Query and Update (4:19)
+   5.4 [二级] 4.4 Adaptive Temperature Tuning for Generation (5:9)
+6. [一级] 5. Experimental Setup (5:19)
+   6.1 [二级] 5.1 Dataset Collection (5:21)
+   6.2 [二级] 5.2 Baselines (5:31)
+   6.3 [二级] 5.3 Evaluation Metrics (5:35)
+   6.4 [二级] 5.4 Implementation Details (6:21)
+7. [一级] 6. Results and Analysis (6:27)
+   7.1 [二级] 6.1 Main Results (6:29)
+   7.2 [二级] 6.2 Ablation Study (7:1)
+   7.3 [二级] 6.3 Real-time QA Evaluation (7:5)
+   7.4 [二级] 6.4 Effect of Memory Size (7:17)
+8. [一级] 7. Conclusion (7:27)
+9. [一级] Limitations (8:1)
+10. [一级] Acknowledgments (8:5)
+11. [一级] References (8:9)
+12. [一级] A. Dataset Overview (10:1)
+13. [一级] B. Query and Update Algorithms (10:8)
+14. [一级] C. Impact of Hyperparameters on ComRAG Performance over Iterations (10:98)
+15. [一级] D. Prompts for Answer Generation (12:11)

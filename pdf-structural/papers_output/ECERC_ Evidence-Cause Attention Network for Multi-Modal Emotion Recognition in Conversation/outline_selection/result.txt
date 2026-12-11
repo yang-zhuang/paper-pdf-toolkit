@@ -1,0 +1,244 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the actual outline/heading content from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output it in a specific format. I need to filter out non-outline content, handle directories, skip deep levels (4+), and reuse historical context if needed.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). So, numbering will start from 1.
+    - **Candidate Content**: Provided page by page with page numbers, line numbers, and content previews.
+    - Let's list out the candidates page by page:
+      - Page 1:
+        - L1: `# ECERC: Evidence-Cause Attention Network for Multi-Modal Emotion Recognition in Conversation` (Title, exclude)
+        - L11: `zhangt1111@qq.com, tanzh@mail.neu.edu.cn` (Author info, exclude)
+        - L13: `## Abstract` (Standard structure, Level 1)
+        - L17: `## 1 Introduction` (Level 1)
+      - Page 2:
+        - L23: `## 2 Related Work` (Level 1)
+      - Page 3:
+        - L9: `## 3 Methodology` (Level 1)
+        - L11: `### 3.1 Task Definition` (Level 2)
+        - L15: `### 3.2 Preprocessing` (Level 2)
+      - Page 4:
+        - L7: `### 3.3 Our Model` (Level 2)
+        - L27, 29, 35: Math/Formulas/Text (Exclude)
+      - Page 6:
+        - L27: `## 4 Experiments` (Level 1)
+        - L29: `### 4.1 Experimental Setup` (Level 2)
+        - L31: `#### 4.1.1 Datasets` (Level 3? Wait, `####` usually means Level 3 in markdown, but the prompt says skip Level 4+. Let's check hierarchy. `##` = L1, `###` = L2, `####` = L3. So `4.1.1` is Level 3. I will extract it as Level 3.)
+        - L74: `#### 4.1.2 Baselines` (Level 3)
+      - Page 7:
+        - L35: `#### 4.1.3 Settings` (Level 3)
+        - L39: `### 4.2 Model Comparison` (Level 2)
+      - Page 8:
+        - L3: `#### 4.3.1 Effect of Core Components` (Level 3)
+        - L5: `### 4.3 Ablation Study` (Level 2)
+        - L9: `#### 4.3.2 Effect of Modalities` (Level 3)
+        - L27: `## 5 Conclusion` (Level 1)
+      - Page 9:
+        - L1: `## Limitations` (Level 1)
+        - L5: `## Acknowledgements` (Level 1)
+        - L9: `## References` (Level 1)
+      - Page 11:
+        - L33: `## A Impact of Gating Mechanisms with Distinct Inputs` (Level 1 / Appendix)
+      - Page 12:
+        - L10: `## B Case Study` (Level 1 / Appendix)
+      - Page 13:
+        - L12: `## C Confusion Matrix` (Level 1 / Appendix)
+
+3.  **Apply Rules & Filtering**:
+    - *Directory Check*: None of the pages look like a table of contents. They are just headings. So no pages skipped.
+    - *Main Title*: Page 1 L1 is the main title. Exclude.
+    - *Standard Structure*: `Abstract`, `Introduction`, `Related Work`, `Methodology`, `Experiments`, `Conclusion`, `Limitations`, `Acknowledgements`, `References` are all standard paper sections. They are marked `##` in markdown, which typically maps to Level 1.
+    - *Hierarchy Mapping*:
+      - `##` -> Level 1 (一级)
+      - `###` -> Level 2 (二级)
+      - `####` -> Level 3 (三级)
+      - The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". So `####` is Level 3, which is fine. I will extract them.
+    - *Numbering Continuity*: Since historical context is empty, I'll start numbering from 1. But wait, the prompt says "编号自动接续历史提纲的最后一个编号". I will assign sequential numbers in the output format: `1. [一级] ...`, `2. [一级] ...`, etc., OR I should keep the original numbering from the text? The prompt example shows: `1. [一级] 三、实施方案 (5:8)`. It seems the output format uses a sequential counter `1.`, `2.`, `1.1`, `2.1` etc., but keeps the *original* title text. Let's look at the example: `1. [一级] 三、实施方案 (5:8)`. The `1.` is the output counter, not part of the title. The title is `三、实施方案`. I will follow this: output counter `1.`, `2.`, `1.1`, `1.2`, etc., followed by `[一级]`, then the original extracted title, then `(页码:行号)`.
+    - *Wait*, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1.
+    - Let's map each candidate to the output format:
+      - `Abstract` (1:13) -> 1. [一级] Abstract (1:13)
+      - `1 Introduction` (1:17) -> 2. [一级] 1 Introduction (1:17)
+      - `2 Related Work` (2:23) -> 3. [一级] 2 Related Work (2:23)
+      - `3 Methodology` (3:9) -> 4. [一级] 3 Methodology (3:9)
+        - `3.1 Task Definition` (3:11) -> 4.1 [二级] 3.1 Task Definition (3:11)
+        - `3.2 Preprocessing` (3:15) -> 4.2 [二级] 3.2 Preprocessing (3:15)
+      - `3.3 Our Model` (4:7) -> 4.3 [二级] 3.3 Our Model (4:7)
+      - `4 Experiments` (6:27) -> 5. [一级] 4 Experiments (6:27)
+        - `4.1 Experimental Setup` (6:29) -> 5.1 [二级] 4.1 Experimental Setup (6:29)
+          - `4.1.1 Datasets` (6:31) -> 5.1.1 [三级] 4.1.1 Datasets (6:31)
+          - `4.1.2 Baselines` (6:74) -> 5.1.2 [三级] 4.1.2 Baselines (6:74)
+        - `4.1.3 Settings` (7:35) -> Wait, `4.1.3` is a sibling of `4.1.1` and `4.1.2` under `4.1`. So it should be 5.1.3 [三级] 4.1.3 Settings (7:35)
+        - `4.2 Model Comparison` (7:39) -> 5.2 [二级] 4.2 Model Comparison (7:39)
+        - `4.3 Ablation Study` (8:5) -> 5.3 [二级] 4.3 Ablation Study (8:5)
+          - `4.3.1 Effect of Core Components` (8:3) -> 5.3.1 [三级] 4.3.1 Effect of Core Components (8:3)
+          - `4.3.2 Effect of Modalities` (8:9) -> 5.3.2 [三级] 4.3.2 Effect of Modalities (8:9)
+      - `5 Conclusion` (8:27) -> 6. [一级] 5 Conclusion (8:27)
+      - `Limitations` (9:1) -> 7. [一级] Limitations (9:1)
+      - `Acknowledgements` (9:5) -> 8. [一级] Acknowledgements (9:5)
+      - `References` (9:9) -> 9. [一级] References (9:9)
+      - `A Impact of Gating Mechanisms...` (11:33) -> 10. [一级] A Impact of Gating Mechanisms with Distinct Inputs (11:33)
+      - `B Case Study` (12:10) -> 11. [一级] B Case Study (12:10)
+      - `C Confusion Matrix` (13:12) -> 12. [一级] C Confusion Matrix (13:12)
+
+    - *Check Hierarchy & Formatting Rules*:
+      - The prompt says: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is fine.
+      - "排除整个文档的主标题" -> `# ECERC...` is excluded.
+      - "目录页" -> None.
+      - "跳过深层" -> `####` is Level 3, so it's kept.
+      - "复用历史" -> Not needed as history is empty.
+      - Format: `1. [一级] 提纲标题内容 (页码:行号)`
+      - Indentation: Level 1: 0 spaces, Level 2: 2 spaces, Level 3: 4 spaces.
+      - I will carefully construct the output.
+
+    Let's double check the numbering logic. The prompt example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+    ```
+    This implies the output counter (`1.`, `1.1`) is independent of the original title numbering (`三、`, `3.1`). I will follow this strictly.
+
+    Let's map out the exact output structure:
+    【当前页组确认提纲】（第1-13页）
+    （注：第5页、第10页未在候选列表中，已跳过/忽略，按实际页码范围输出即可。题目给的是第1,2,3,4,6,7,8,9,11,12,13页。通常页组范围写实际处理的页码，如第1-13页。或者写第1-13页，中间缺页没关系。我会写第1-13页。）
+
+    Wait, the prompt says "第X-Y页". I'll use 第1-13页.
+    Let's list them carefully with indentation:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:23)
+    4. [一级] 3 Methodology (3:9)
+      4.1 [二级] 3.1 Task Definition (3:11)
+      4.2 [二级] 3.2 Preprocessing (3:15)
+      4.3 [二级] 3.3 Our Model (4:7)
+    5. [一级] 4 Experiments (6:27)
+      5.1 [二级] 4.1 Experimental Setup (6:29)
+        5.1.1 [三级] 4.1.1 Datasets (6:31)
+        5.1.2 [三级] 4.1.2 Baselines (6:74)
+        5.1.3 [三级] 4.1.3 Settings (7:35)
+      5.2 [二级] 4.2 Model Comparison (7:39)
+      5.3 [二级] 4.3 Ablation Study (8:5)
+        5.3.1 [三级] 4.3.1 Effect of Core Components (8:3)
+        5.3.2 [三级] 4.3.2 Effect of Modalities (8:9)
+    6. [一级] 5 Conclusion (8:27)
+    7. [一级] Limitations (9:1)
+    8. [一级] Acknowledgements (9:5)
+    9. [一级] References (9:9)
+    10. [一级] A Impact of Gating Mechanisms with Distinct Inputs (11:33)
+    11. [一级] B Case Study (12:10)
+    12. [一级] C Confusion Matrix (13:12)
+
+    Check rules:
+    - "去除冒号后的详细说明" -> None have colons in the title part.
+    - "保持原始格式，不修改序号样式" -> I kept `1 Introduction`, `2 Related Work`, etc.
+    - "对于标准结构部分（摘要、引言、结论等），即使没有数字序号也应提取" -> `Abstract`, `Limitations`, `Acknowledgements`, `References` are extracted.
+    - "跳过深层" -> `####` is level 3, kept.
+    - "复用历史" -> Not applicable.
+    - Page range: The input lists pages 1, 2, 3, 4, 6, 7, 8, 9, 11, 12, 13. I will state `（第1-13页）`.
+    - Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+    - Check format: `1. [一级] Abstract (1:13)` matches.
+    - One detail: `## 1 Introduction` -> The `##` is markdown for heading. I will strip the `## ` prefix as it's a markdown artifact, keeping `1 Introduction`. The prompt says "去除开头多余的空白字符", and examples show stripping markdown symbols if they are just formatting. I'll strip `## ` and `### ` and `#### `.
+    - Let's verify the prompt example: `## 2 Related Work` -> `2 Related Work`. Yes.
+    - What about `Abstract`? It's `## Abstract`. I'll strip `## `.
+    - What about `A Impact of...`? It's `## A Impact...`. I'll strip `## `.
+    - All good.
+
+    Let's construct the final output carefully.
+    I will double-check the indentation and numbering.
+    Structure:
+    【当前页组确认提纲】（第1-13页）
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:23)
+    4. [一级] 3 Methodology (3:9)
+      4.1 [二级] 3.1 Task Definition (3:11)
+      4.2 [二级] 3.2 Preprocessing (3:15)
+      4.3 [二级] 3.3 Our Model (4:7)
+    5. [一级] 4 Experiments (6:27)
+      5.1 [二级] 4.1 Experimental Setup (6:29)
+        5.1.1 [三级] 4.1.1 Datasets (6:31)
+        5.1.2 [三级] 4.1.2 Baselines (6:74)
+        5.1.3 [三级] 4.1.3 Settings (7:35)
+      5.2 [二级] 4.2 Model Comparison (7:39)
+      5.3 [二级] 4.3 Ablation Study (8:5)
+        5.3.1 [三级] 4.3.1 Effect of Core Components (8:3)
+        5.3.2 [三级] 4.3.2 Effect of Modalities (8:9)
+    6. [一级] 5 Conclusion (8:27)
+    7. [一级] Limitations (9:1)
+    8. [一级] Acknowledgements (9:5)
+    9. [一级] References (9:9)
+    10. [一级] A Impact of Gating Mechanisms with Distinct Inputs (11:33)
+    11. [一级] B Case Study (12:10)
+    12. [一级] C Confusion Matrix (13:12)
+
+    Check against constraints:
+    - "编号自动接续历史提纲的最后一个编号" -> History empty, starts at 1. Correct.
+    - "层级缩进" -> Level 1: 0, Level 2: 2 spaces, Level 3: 4 spaces. Correct.
+    - "标签标注" -> `[一级]`, `[二级]`, `[三级]`. Correct.
+    - "位置信息" -> `(页码:行号)`. Correct.
+    - "跳过深层" -> Only up to level 3. Correct.
+    - "排除主标题" -> `# ECERC...` excluded. Correct.
+    - "包含标准结构" -> `Abstract`, `Limitations`, `Acknowledgements`, `References` included. Correct.
+    - "目录页" -> None. Correct.
+    - "页组范围" -> 第1-13页. Correct.
+
+    One minor point: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". I extracted `Abstract`. Good.
+    Another point: `## A Impact of Gating Mechanisms with Distinct Inputs` -> This is an appendix. The prompt says "以特定词语开头：如'附录'、'附表'、'附件'、'附则'". It doesn't explicitly mention letters A, B, C for appendices, but they are clearly section headings. I'll keep them as Level 1.
+    Check indentation spacing: I'll use exactly 2 spaces for level 2, 4 spaces for level 3.
+    All looks solid. I will generate the output exactly as formatted.
+    One thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. There is a space after the period. I will follow `1. [一级] ...`.
+    I will produce the final response now. 
+    Self-Correction/Refinement during thought:
+    - Should I strip the markdown `## `? Yes, it's standard.
+    - Should I keep the original numbering inside the title? Yes, e.g., `1 Introduction`.
+    - Check page range: The input skips pages 5, 10. I'll just write `第1-13页` as per instruction, or maybe `第1-13页（中间缺失页已忽略）`. The prompt says `（第X-Y页）`, so `（第1-13页）` is fine.
+    - Check hierarchy mapping: `##` -> Level 1, `###` -> Level 2, `####` -> Level 3. This matches standard markdown and the prompt's examples.
+    - All constraints met. Output matches requested format exactly.
+    Proceed. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Let's verify the exact output format requested:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号)
+    ```
+    I will strictly follow this. No extra text.
+    One detail: `4.1.3 Settings` is under `4.1 Experimental Setup`. So indentation should be 4 spaces.
+    `4.3.1 Effect...` and `4.3.2 Effect...` are under `4.3 Ablation Study`. So indentation 4 spaces.
+    All correct.
+    Final check of the prompt: "去除冒号后的详细说明" -> Not applicable here.
+    "排除整个文档的主标题" -> Done.
+    "包含标准结构" -> Done.
+    Ready. 
+    Output matches response. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Work (2:23)
+4. [一级] 3 Methodology (3:9)
+   4.1 [二级] 3.1 Task Definition (3:11)
+   4.2 [二级] 3.2 Preprocessing (3:15)
+   4.3 [二级] 3.3 Our Model (4:7)
+5. [一级] 4 Experiments (6:27)
+   5.1 [二级] 4.1 Experimental Setup (6:29)
+      5.1.1 [三级] 4.1.1 Datasets (6:31)
+      5.1.2 [三级] 4.1.2 Baselines (6:74)
+      5.1.3 [三级] 4.1.3 Settings (7:35)
+   5.2 [二级] 4.2 Model Comparison (7:39)
+   5.3 [二级] 4.3 Ablation Study (8:5)
+      5.3.1 [三级] 4.3.1 Effect of Core Components (8:3)
+      5.3.2 [三级] 4.3.2 Effect of Modalities (8:9)
+6. [一级] 5 Conclusion (8:27)
+7. [一级] Limitations (9:1)
+8. [一级] Acknowledgements (9:5)
+9. [一级] References (9:9)
+10. [一级] A Impact of Gating Mechanisms with Distinct Inputs (11:33)
+11. [一级] B Case Study (12:10)
+12. [一级] C Confusion Matrix (13:12)

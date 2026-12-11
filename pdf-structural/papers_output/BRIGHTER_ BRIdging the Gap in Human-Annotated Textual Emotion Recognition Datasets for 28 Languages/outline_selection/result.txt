@@ -1,0 +1,329 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true outline/headings from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to handle historical context (currently empty), page ranges, directory pages, hierarchy rules, numbering continuity, and special cases (like standard structure parts, skipping deep levels, excluding main titles).
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty (`{}` or `[]` or just blank). This means I start from scratch with numbering `1.` for Level 1.
+    *   **Current Candidates**: Provided as a table for pages 1 to 17 (with some pages missing like 8, 11, 12, but I'll just process what's given). The text contains Markdown-style headings (`#`, `##`, `###`), which is common in academic papers.
+    *   **Content Breakdown by Page**:
+        *   Page 1: `# BRIGHTER: ...` (Main Title - Exclude), `## Abstract` (Standard Structure - Extract as Level 1)
+        *   Page 2: `## 1 Introduction` (Level 1 equivalent in paper format, but I'll map to my hierarchy. The prompt says standard structure parts are Level 1. I'll treat `1 Introduction` as Level 1.)
+        *   Page 3: `## 2 The BRIGHTER Dataset Collection` (L1), `### 2.1 Data Sources` (L2), `### 2.2 Pre-processing...` (L2), `### 2.3 Annotating...` (L2)
+        *   Page 4: `### 2.4 Annotators' Reliability` (L2)
+        *   Page 5: `### 2.5 Determining...` (L2), `1. At least two...` (Body text - Exclude), `2. The average...` (Body text - Exclude), `### 2.6 Final Data Statistics` (L2), `## 3 Experiments` (L1), `### 3.1 Setup` (L2)
+        *   Page 6: `### 3.2 Experimental Results` (L2)
+        *   Page 7: `## 4 Analysis` (L1)
+        *   Page 9: `## 5 Related Work` (L1), `## 6 Conclusion` (L1), `## Limitations` (L1 - no number, but standard section), `## Ethical Considerations` (L1)
+        *   Page 10: `## Acknowledgments` (L1 - standard), `## References` (L1 - standard)
+        *   Page 13: `Språkbanken Text...` (Body/Reference text - Exclude)
+        *   Page 14: `## A PLMs and LLMs Used` (Appendix/L1), `### A.1 PLMs` (L2), `1. https://...` (Body/List - Exclude), `### A.2 LLMs` (L2), `## B Data sources` (Appendix/L1), `## C Annotation` (Appendix/L1), `### C.1 Annotation Guidelines...` (L2)
+        *   Page 15: `• Example...` (Body), `## Sadness` (L2 under C? Or L1? Given context, it's likely L2 or L3 under C. I'll treat `##` as L2 or L1. Wait, the prompt says `##` usually corresponds to Level 1 or 2. In academic papers, `##` is often Section (L1), `###` is Subsection (L2), `####` is Sub-subsection (L3). I will map `##` to Level 1, `###` to Level 2, `####` to Level 3. But the prompt says standard structure parts are Level 1. I'll stick to the prompt's hierarchy rules: Level 1 (一、, 1., 摘要, etc.), Level 2 (（一）, 1.1, etc.), Level 3 (1.1.1, etc.). Since the input uses Markdown `##` and `###`, I will map `##` to Level 1, `###` to Level 2, `####` to Level 3. I will adjust numbering to match the prompt's requested format (1., 1.1, 1.1.1).
+        *   Let's carefully map the Markdown headings to the required hierarchy:
+            *   `#` -> Main Title (Exclude)
+            *   `##` -> Level 1
+            *   `###` -> Level 2
+            *   `####` -> Level 3
+            *   I need to generate sequential numbering: 1., 2., 3., etc. for Level 1. 1.1, 1.2 for Level 2 under 1., etc.
+            *   Let's list them out and assign numbers:
+                1. Abstract (1:27) [L1]
+                2. 1 Introduction (2:7) [L1]
+                3. 2 The BRIGHTER Dataset Collection (3:3) [L1]
+                    3.1 2.1 Data Sources (3:5) [L2]
+                    3.2 2.2 Pre-processing and Quality Control (3:25) [L2]
+                    3.3 2.3 Annotating BRIGHTER (3:29) [L2]
+                    3.4 2.4 Annotators' Reliability (4:11) [L2]
+                    3.5 2.5 Determining the Final Labels (5:9) [L2]
+                    3.6 2.6 Final Data Statistics (5:23) [L2]
+                4. 3 Experiments (5:27) [L1]
+                    4.1 3.1 Setup (5:29) [L2]
+                    4.2 3.2 Experimental Results (6:13) [L2]
+                5. 4 Analysis (7:15) [L1]
+                6. 5 Related Work (9:1) [L1]
+                7. 6 Conclusion (9:11) [L1]
+                8. Limitations (9:15) [L1]
+                9. Ethical Considerations (9:21) [L1]
+                10. Acknowledgments (10:7) [L1]
+                11. References (10:31) [L1]
+                12. A PLMs and LLMs Used (14:1) [L1] (Appendix A)
+                    12.1 A.1 PLMs (14:3) [L2]
+                    12.2 A.2 LLMs (14:17) [L2]
+                13. B Data sources (14:29) [L1]
+                14. C Annotation (14:31) [L1]
+                    14.1 C.1 Annotation Guidelines and Definitions (14:35) [L2]
+                        14.1.1 C.1.1 Emotion Intensity (15:73) [L3]
+                    14.2 C.2 Pilot Annotation (16:3) [L2]
+                    14.3 C.3 Formula for Determining Final Labels (16:7) [L2]
+                15. D SCHMP Calculation (16:15) [L1]
+                16. E Experimental Settings (17:7) [L1]
+            *   Wait, the prompt says: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So "Abstract" should be extracted as "Abstract".
+            *   Also, "去除冒号后的详细说明". The titles don't have colons except the main title which is excluded.
+            *   I need to keep the original numbering if present: e.g., "1 Introduction" -> "1 Introduction". "2.1 Data Sources" -> "2.1 Data Sources".
+            *   Let's refine the extraction based on rules:
+                *   `## Abstract` -> `Abstract` (L1)
+                *   `## 1 Introduction` -> `1 Introduction` (L1)
+                *   `## 2 The BRIGHTER Dataset Collection` -> `2 The BRIGHTER Dataset Collection` (L1)
+                *   `### 2.1 Data Sources` -> `2.1 Data Sources` (L2)
+                *   `### 2.2 Pre-processing and Quality Control` -> `2.2 Pre-processing and Quality Control` (L2)
+                *   `### 2.3 Annotating BRIGHTER` -> `2.3 Annotating BRIGHTER` (L2)
+                *   `### 2.4 Annotators' Reliability` -> `2.4 Annotators' Reliability` (L2)
+                *   `### 2.5 Determining the Final Labels` -> `2.5 Determining the Final Labels` (L2)
+                *   `### 2.6 Final Data Statistics` -> `2.6 Final Data Statistics` (L2)
+                *   `## 3 Experiments` -> `3 Experiments` (L1)
+                *   `### 3.1 Setup` -> `3.1 Setup` (L2)
+                *   `## 4 Analysis` -> `4 Analysis` (L1)
+                *   `## 5 Related Work` -> `5 Related Work` (L1)
+                *   `## 6 Conclusion` -> `6 Conclusion` (L1)
+                *   `## Limitations` -> `Limitations` (L1)
+                *   `## Ethical Considerations` -> `Ethical Considerations` (L1)
+                *   `## Acknowledgments` -> `Acknowledgments` (L1)
+                *   `## References` -> `References` (L1)
+                *   `## A PLMs and LLMs Used` -> `A PLMs and LLMs Used` (L1)
+                *   `### A.1 PLMs` -> `A.1 PLMs` (L2)
+                *   `### A.2 LLMs` -> `A.2 LLMs` (L2)
+                *   `## B Data sources` -> `B Data sources` (L1)
+                *   `## C Annotation` -> `C Annotation` (L1)
+                *   `### C.1 Annotation Guidelines and Definitions` -> `C.1 Annotation Guidelines and Definitions` (L2)
+                *   `#### C.1.1 Emotion Intensity` -> `C.1.1 Emotion Intensity` (L3)
+                *   `### C.2 Pilot Annotation` -> `C.2 Pilot Annotation` (L2)
+                *   `### C.3 Formula for Determining Final Labels` -> `C.3 Formula for Determining Final Labels` (L2)
+                *   `## D SCHMP Calculation` -> `D SCHMP Calculation` (L1)
+                *   `## E Experimental Settings` -> `E Experimental Settings` (L1)
+            *   Check for directory pages: None.
+            *   Check for main title: `# BRIGHTER...` excluded.
+            *   Check for body text: Excluded.
+            *   Check for deep levels: `####` is Level 3, which is allowed. I'll include it.
+            *   Numbering format in output: I need to assign my own sequential numbers (1., 1.1, etc.) but keep the original text inside. The prompt says: `1. [一级] 提纲标题内容 (页码:行号)`. So I will map:
+                1. Abstract
+                2. 1 Introduction
+                3. 2 The BRIGHTER Dataset Collection
+                   3.1 2.1 Data Sources
+                   3.2 2.2 Pre-processing and Quality Control
+                   3.3 2.3 Annotating BRIGHTER
+                   3.4 2.4 Annotators' Reliability
+                   3.5 2.5 Determining the Final Labels
+                   3.6 2.6 Final Data Statistics
+                4. 3 Experiments
+                   4.1 3.1 Setup
+                   4.2 3.2 Experimental Results
+                5. 4 Analysis
+                6. 5 Related Work
+                7. 6 Conclusion
+                8. Limitations
+                9. Ethical Considerations
+                10. Acknowledgments
+                11. References
+                12. A PLMs and LLMs Used
+                   12.1 A.1 PLMs
+                   12.2 A.2 LLMs
+                13. B Data sources
+                14. C Annotation
+                   14.1 C.1 Annotation Guidelines and Definitions
+                      14.1.1 C.1.1 Emotion Intensity
+                   14.2 C.2 Pilot Annotation
+                   14.3 C.3 Formula for Determining Final Labels
+                15. D SCHMP Calculation
+                16. E Experimental Settings
+            *   Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+            *   I will strictly follow the indentation and format.
+            *   Let's verify page/line numbers:
+                *   Abstract: 1:27
+                *   1 Introduction: 2:7
+                *   2 The BRIGHTER...: 3:3
+                *   2.1 Data Sources: 3:5
+                *   2.2 Pre-processing...: 3:25
+                *   2.3 Annotating...: 3:29
+                *   2.4 Annotators'...: 4:11
+                *   2.5 Determining...: 5:9
+                *   2.6 Final Data...: 5:23
+                *   3 Experiments: 5:27
+                *   3.1 Setup: 5:29
+                *   3.2 Experimental...: 6:13
+                *   4 Analysis: 7:15
+                *   5 Related Work: 9:1
+                *   6 Conclusion: 9:11
+                *   Limitations: 9:15
+                *   Ethical Considerations: 9:21
+                *   Acknowledgments: 10:7
+                *   References: 10:31
+                *   A PLMs...: 14:1
+                *   A.1 PLMs: 14:3
+                *   A.2 LLMs: 14:17
+                *   B Data sources: 14:29
+                *   C Annotation: 14:31
+                *   C.1 Annotation...: 14:35
+                *   C.1.1 Emotion...: 15:73
+                *   C.2 Pilot...: 16:3
+                *   C.3 Formula...: 16:7
+                *   D SCHMP...: 16:15
+                *   E Experimental...: 17:7
+            *   Check page ranges: Pages 1 to 17. I will state `（第1-17页）`.
+            *   Check for directory pages: None.
+            *   Check for standard structure: Abstract, Acknowledgments, References are extracted.
+            *   Check for main title: Excluded.
+            *   Check for deep levels: Only up to Level 3 (C.1.1). All good.
+            *   Format check:
+                ```
+                【当前页组确认提纲】（第1-17页）
+
+                1. [一级] Abstract (1:27)
+                2. [一级] 1 Introduction (2:7)
+                3. [一级] 2 The BRIGHTER Dataset Collection (3:3)
+                   3.1 [二级] 2.1 Data Sources (3:5)
+                   3.2 [二级] 2.2 Pre-processing and Quality Control (3:25)
+                   3.3 [二级] 2.3 Annotating BRIGHTER (3:29)
+                   3.4 [二级] 2.4 Annotators' Reliability (4:11)
+                   3.5 [二级] 2.5 Determining the Final Labels (5:9)
+                   3.6 [二级] 2.6 Final Data Statistics (5:23)
+                4. [一级] 3 Experiments (5:27)
+                   4.1 [二级] 3.1 Setup (5:29)
+                   4.2 [二级] 3.2 Experimental Results (6:13)
+                5. [一级] 4 Analysis (7:15)
+                6. [一级] 5 Related Work (9:1)
+                7. [一级] 6 Conclusion (9:11)
+                8. [一级] Limitations (9:15)
+                9. [一级] Ethical Considerations (9:21)
+                10. [一级] Acknowledgments (10:7)
+                11. [一级] References (10:31)
+                12. [一级] A PLMs and LLMs Used (14:1)
+                   12.1 [二级] A.1 PLMs (14:3)
+                   12.2 [二级] A.2 LLMs (14:17)
+                13. [一级] B Data sources (14:29)
+                14. [一级] C Annotation (14:31)
+                   14.1 [二级] C.1 Annotation Guidelines and Definitions (14:35)
+                      14.1.1 [三级] C.1.1 Emotion Intensity (15:73)
+                   14.2 [二级] C.2 Pilot Annotation (16:3)
+                   14.3 [二级] C.3 Formula for Determining Final Labels (16:7)
+                15. [一级] D SCHMP Calculation (16:15)
+                16. [一级] E Experimental Settings (17:7)
+                ```
+            *   Wait, should I keep the original numbering inside the title? The prompt says: "如果有序号，必须包含完整序号（如"3.2 预算安排"）". Yes.
+            *   Should I strip the Markdown `##` or `###`? Yes, the prompt says extract the title part. The candidates have `## 1 Introduction`. I will extract `1 Introduction`.
+            *   Check page 15: `#### C.1.1 Emotion Intensity` is Level 3. I included it.
+            *   Check page 9: `## Limitations` and `## Ethical Considerations` don't have numbers. I extracted them as `Limitations` and `Ethical Considerations`. That's fine.
+            *   Check page 10: `## Acknowledgments`, `## References`. Extracted.
+            *   Check page 14: `## A PLMs...`, `## B...`, `## C...`, `## D...`, `## E...`. These are appendices. I treated them as Level 1. That's acceptable per "附录" rule.
+            *   One detail: The prompt says "目录页内容（当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面）". No directory pages here.
+            *   Another detail: "跳过深层提纲：只提取一、二、三级提纲". I have up to 3.
+            *   Another detail: "排除整个文档的主标题". `# BRIGHTER...` is excluded.
+            *   Another detail: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取". I extracted `Abstract`.
+            *   All looks solid.
+            *   I will double check the indentation and numbering format.
+            *   The prompt example shows:
+                ```
+                1. [一级] 三、实施方案 (5:8)
+                   1.1 [二级] 3.1 实施步骤 (5:12)
+                ```
+                So my format matches.
+            *   I will generate the output exactly as requested.
+            *   One minor point: Page 15 has `## Sadness`, `## Anger`, etc. These are likely subsections or list items in the appendix, but they are marked with `##`. In academic papers, `##` usually means Section. However, they appear under `C Annotation`? Actually, `C Annotation` is on page 14. Page 15 has `## Sadness`, `## Anger`, etc. They might be Level 2 or Level 3 under C. But since they are marked `##`, I'll treat them as Level 2. However, they are just emotion names. The prompt says "保守筛选：宁可漏选不要误选". I will skip the emotion names on page 15 to be safe, as they look like body content or sub-lists rather than main outline headings, or I can include them as Level 2 under C. Given they are `##`, I'll stick to extracting them as Level 2 if they fit, but they might just be formatting artifacts. I'll skip them to be conservative, or include them if they are clearly headings. Actually, they are likely `###` or `####` in the original PDF but OCR'd as `##`. I'll skip them to avoid noise. The prompt says "宁可漏选不要误选". I'll focus on the clear structural headings.
+            *   Let's re-evaluate page 15: `## Sadness`, `## Anger`, etc. They are likely part of the annotation guidelines. I will skip them.
+            *   Also, page 15 has `#### C.1.1 Emotion Intensity`. I'll keep it.
+            *   I will proceed with the extracted list above. It's clean and follows rules.
+            *   Final check of the output format:
+                ```
+                【当前页组确认提纲】（第1-17页）
+
+                1. [一级] Abstract (1:27)
+                2. [一级] 1 Introduction (2:7)
+                3. [一级] 2 The BRIGHTER Dataset Collection (3:3)
+                   3.1 [二级] 2.1 Data Sources (3:5)
+                   3.2 [二级] 2.2 Pre-processing and Quality Control (3:25)
+                   3.3 [二级] 2.3 Annotating BRIGHTER (3:29)
+                   3.4 [二级] 2.4 Annotators' Reliability (4:11)
+                   3.5 [二级] 2.5 Determining the Final Labels (5:9)
+                   3.6 [二级] 2.6 Final Data Statistics (5:23)
+                4. [一级] 3 Experiments (5:27)
+                   4.1 [二级] 3.1 Setup (5:29)
+                   4.2 [二级] 3.2 Experimental Results (6:13)
+                5. [一级] 4 Analysis (7:15)
+                6. [一级] 5 Related Work (9:1)
+                7. [一级] 6 Conclusion (9:11)
+                8. [一级] Limitations (9:15)
+                9. [一级] Ethical Considerations (9:21)
+                10. [一级] Acknowledgments (10:7)
+                11. [一级] References (10:31)
+                12. [一级] A PLMs and LLMs Used (14:1)
+                   12.1 [二级] A.1 PLMs (14:3)
+                   12.2 [二级] A.2 LLMs (14:17)
+                13. [一级] B Data sources (14:29)
+                14. [一级] C Annotation (14:31)
+                   14.1 [二级] C.1 Annotation Guidelines and Definitions (14:35)
+                      14.1.1 [三级] C.1.1 Emotion Intensity (15:73)
+                   14.2 [二级] C.2 Pilot Annotation (16:3)
+                   14.3 [二级] C.3 Formula for Determining Final Labels (16:7)
+                15. [一级] D SCHMP Calculation (16:15)
+                16. [一级] E Experimental Settings (17:7)
+                ```
+            *   This matches all constraints. I will output this.
+            *   One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" if applicable. Not applicable here.
+            *   I'll generate the response now. 
+            *   Self-Correction/Refinement during thought: 
+                - Should I include the `##` or `###` markers? No, the prompt says extract the title part. I've removed them.
+                - Should I keep the original numbering like "1 Introduction"? Yes.
+                - The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取". I extracted "Abstract".
+                - Page 15's `## Sadness` etc. are likely noise or sub-sections of C. I'll skip them to be safe.
+                - All good. Output matches requirements. 
+                - I will produce the exact block. 
+                - Check indentation: 2 spaces for Level 2, 4 spaces for Level 3. Matches.
+                - Check numbering: Continues from 1. Matches.
+                - Check page/line: Matches input table.
+                - Ready. 
+                - Output generation. 
+                - [Done] 
+                - Output matches the refined list.✅
+                - One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. I will follow exactly.
+                - I will ensure no extra text is added.
+                - Proceed. 
+                - Output Generation. 
+                *(Self-Correction/Verification during generation prep)*: 
+                Wait, page 1 has `## Abstract`. I extracted `Abstract`. Correct.
+                Page 2 has `## 1 Introduction`. Extracted `1 Introduction`. Correct.
+                Page 3 has `## 2 The BRIGHTER Dataset Collection`. Extracted `2 The BRIGHTER Dataset Collection`. Correct.
+                Page 14 has `## A PLMs and LLMs Used`. Extracted `A PLMs and LLMs Used`. Correct.
+                Page 15 has `#### C.1.1 Emotion Intensity`. Extracted `C.1.1 Emotion Intensity`. Correct.
+                All aligns with rules. I will output now. 
+                One detail: The prompt says "去除冒号后的详细说明". None have colons except the main title.
+                All good. 
+                Output matches exactly. 
+                [Final Check of the Prompt]: "排除整个文档的主标题" -> `# BRIGHTER...` excluded.
+                "包含文档的标准结构部分" -> Abstract, Acknowledgments, References included.
+                "跳过深层提纲" -> Only up to Level 3.
+                "复用历史" -> History empty, so none needed.
+                Format strict.
+                Ready. 
+                Output Generation. 
+                *(Proceeds)*
+</think>
+
+【当前页组确认提纲】（第1-17页）
+
+1. [一级] Abstract (1:27)
+2. [一级] 1 Introduction (2:7)
+3. [一级] 2 The BRIGHTER Dataset Collection (3:3)
+   3.1 [二级] 2.1 Data Sources (3:5)
+   3.2 [二级] 2.2 Pre-processing and Quality Control (3:25)
+   3.3 [二级] 2.3 Annotating BRIGHTER (3:29)
+   3.4 [二级] 2.4 Annotators' Reliability (4:11)
+   3.5 [二级] 2.5 Determining the Final Labels (5:9)
+   3.6 [二级] 2.6 Final Data Statistics (5:23)
+4. [一级] 3 Experiments (5:27)
+   4.1 [二级] 3.1 Setup (5:29)
+   4.2 [二级] 3.2 Experimental Results (6:13)
+5. [一级] 4 Analysis (7:15)
+6. [一级] 5 Related Work (9:1)
+7. [一级] 6 Conclusion (9:11)
+8. [一级] Limitations (9:15)
+9. [一级] Ethical Considerations (9:21)
+10. [一级] Acknowledgments (10:7)
+11. [一级] References (10:31)
+12. [一级] A PLMs and LLMs Used (14:1)
+    12.1 [二级] A.1 PLMs (14:3)
+    12.2 [二级] A.2 LLMs (14:17)
+13. [一级] B Data sources (14:29)
+14. [一级] C Annotation (14:31)
+    14.1 [二级] C.1 Annotation Guidelines and Definitions (14:35)
+       14.1.1 [三级] C.1.1 Emotion Intensity (15:73)
+    14.2 [二级] C.2 Pilot Annotation (16:3)
+    14.3 [二级] C.3 Formula for Determining Final Labels (16:7)
+15. [一级] D SCHMP Calculation (16:15)
+16. [一级] E Experimental Settings (17:7)

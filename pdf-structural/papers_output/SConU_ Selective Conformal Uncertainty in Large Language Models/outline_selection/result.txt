@@ -1,0 +1,277 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline (提纲) from OCR-extracted text candidates. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), format them strictly according to the provided template, handle special cases (directory pages, historical context reuse, standard sections like Abstract/References, skipping deep levels), and output only the requested format.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start fresh. I will assign Level 1 to the first major sections.
+    - **Candidate Pages**:
+        - Page 1: `# SConU...` (Title, exclude), `## Abstract` (Standard section, Level 1), `## 1 Introduction` (Level 1)
+        - Page 2: `actionable...` (Body text, exclude)
+        - Page 3: `## 2 Related Work`, `## 3 Method`, `### 3.1 Preliminaries`
+        - Page 4: `### 3.2 Selective Conformal Uncertainty`
+        - Page 5: `## 4 Experiments`, `### 4.1 Experimental Settings`
+        - Page 6: `### 4.2 Empirical Results`
+        - Page 9: `## 5 Conclusion`, `## Acknowledgments`, `## Limitations`
+        - Page 10: `## References`, `AI@Meta...` (Body/Ref list, exclude)
+        - Page 13: `## A An illustration...`, `1. Given...` (Body), `2. Define...` (Body), `3. Obtain...` (Body), `4. Create...` (Body), `5. The event...` (Body), `6. By the exchangeability...` (Body), `7. Then we conclude...` (Body), `## B Additional Experimental Settings`, `### B.1 Base LLMs`, `### B.2 Details of Datasets`
+        - Page 14: `### B.3 Prompt Engineering`, `### B.4 Hyperparameters`
+        - Page 15: `## C Conformal p-value`, `$ p_{N+1} $ as`, `Therefore,` (Body)
+        - Page 17: `## D Details of Conformal Procedures`, `## E Additional Experimental Results`
+        - Page 24: `## CoQA` (Looks like an appendix or section title, but likely Level 1 or 2? Given context, it's probably an appendix or section. I'll treat it as Level 1 since it follows the `## ` markdown pattern, but wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll stick to 1, 2, 3. `## CoQA` is likely Level 1.)
+
+    Let's map out the structure based on Markdown headings (`##` = Level 1, `###` = Level 2, `####` = Level 3, though the prompt uses `1.`, `（一）`, `1.1` etc. I need to adapt the markdown `##` and `###` to the prompt's hierarchy rules. The prompt says: "以数字序号开头... 以字母序号开头... 带有明显的层级标记...". Here we have `## 1 Introduction`, `### 3.1 Preliminaries`, `## A An illustration...`. I will treat `##` as Level 1, `###` as Level 2, `####` as Level 3. I will extract the text after `## ` or `### `, keeping the number/letter if present.
+    Wait, the prompt says: "提取完整标题：提取从序号或特定标题词开始...". I should keep the markdown markers? No, the prompt examples show plain text like `1. [一级] 三、实施方案`. I will strip the `##` and `###` but keep the numbering/lettering if present. Actually, the prompt says "保持原始序号格式（如"一、"、"1."等）". I'll keep `1 Introduction` as `1 Introduction` or `1. Introduction`? The input is `## 1 Introduction`. I'll extract `1 Introduction`. For `## Abstract`, I'll extract `Abstract`. For `## A An illustration...`, I'll extract `A An illustration of the SCP framework`.
+
+    Let's carefully list the candidates and filter them:
+    - P1L1: `# SConU...` -> Exclude (Document Title)
+    - P1L13: `## Abstract` -> Extract: `Abstract` (Level 1)
+    - P1L17: `## 1 Introduction` -> Extract: `1 Introduction` (Level 1)
+    - P3L11: `## 2 Related Work` -> Extract: `2 Related Work` (Level 1)
+    - P3L21: `## 3 Method` -> Extract: `3 Method` (Level 1)
+    - P3L23: `### 3.1 Preliminaries` -> Extract: `3.1 Preliminaries` (Level 2)
+    - P4L5: `### 3.2 Selective Conformal Uncertainty` -> Extract: `3.2 Selective Conformal Uncertainty` (Level 2)
+    - P5L25: `## 4 Experiments` -> Extract: `4 Experiments` (Level 1)
+    - P5L27: `### 4.1 Experimental Settings` -> Extract: `4.1 Experimental Settings` (Level 2)
+    - P6L21: `### 4.2 Empirical Results` -> Extract: `4.2 Empirical Results` (Level 2)
+    - P9L13: `## 5 Conclusion` -> Extract: `5 Conclusion` (Level 1)
+    - P9L17: `## Acknowledgments` -> Extract: `Acknowledgments` (Level 1)
+    - P9L21: `## Limitations` -> Extract: `Limitations` (Level 1)
+    - P10L1: `## References` -> Extract: `References` (Level 1)
+    - P13L1: `## A An illustration of the SCP framework` -> Extract: `A An illustration of the SCP framework` (Level 1)
+    - P13L13-25: Numbered list 1-7 -> Exclude (Body text/Appendix content)
+    - P13L25: `## B Additional Experimental Settings` -> Extract: `B Additional Experimental Settings` (Level 1)
+    - P13L27: `### B.1 Base LLMs` -> Extract: `B.1 Base LLMs` (Level 2)
+    - P13L33: `### B.2 Details of Datasets` -> Extract: `B.2 Details of Datasets` (Level 2)
+    - P14L19: `### B.3 Prompt Engineering` -> Extract: `B.3 Prompt Engineering` (Level 2)
+    - P14L23: `### B.4 Hyperparameters` -> Extract: `B.4 Hyperparameters` (Level 2)
+    - P15L9: `## C Conformal p-value` -> Extract: `C Conformal p-value` (Level 1)
+    - P17L3: `## D Details of Conformal Procedures` -> Extract: `D Details of Conformal Procedures` (Level 1)
+    - P17L19: `## E Additional Experimental Results` -> Extract: `E Additional Experimental Results` (Level 1)
+    - P24L1: `## CoQA` -> Extract: `CoQA` (Level 1)
+
+    Check hierarchy rules:
+    - `##` -> Level 1
+    - `###` -> Level 2
+    - `####` -> Level 3 (none here)
+    - Standard sections like Abstract, Introduction, Conclusion, Acknowledgments, Limitations, References, Appendices (A, B, C, D, E) are all Level 1.
+    - I need to format them with indentation and tags.
+    - I need to assign sequential numbering starting from 1 for Level 1, 1.1 for Level 2, etc., *or* keep the original numbering? The prompt says: "编号自动接续历史提纲的最后一个编号" and "保持原始序号格式". It also says "提取完整标题：提取从序号或特定标题词开始... 如果原始内容有序号，必须包含完整序号". So I will keep the original numbers/letters in the title text, but use the requested numbering format `1. [一级] 1 Introduction`? Wait, the example shows: `1. [一级] 三、实施方案 (5:8)`. The `1.` is the output counter, and `三、实施方案` is the extracted title. So I will output `1. [一级] Abstract (1:13)`, `2. [一级] 1 Introduction (1:17)`, etc. Or should I keep the original number inside the title? The prompt says: "提取完整标题：提取从序号或特定标题词开始... 如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So the title itself should be `1 Introduction` or `1. Introduction`? I'll stick to `1 Introduction` as extracted. The output counter `1.`, `2.` is separate.
+    Let's follow the exact format: `1. [一级] Abstract (1:13)`
+    Wait, the prompt example: `1. [一级] 三、实施方案 (5:8)`. So the extracted title is `三、实施方案`. I will extract `Abstract`, `1 Introduction`, `2 Related Work`, etc.
+    Let's verify the page and line numbers from the input table.
+    P1L13: Abstract
+    P1L17: 1 Introduction
+    P3L11: 2 Related Work
+    P3L21: 3 Method
+    P3L23: 3.1 Preliminaries
+    P4L5: 3.2 Selective Conformal Uncertainty
+    P5L25: 4 Experiments
+    P5L27: 4.1 Experimental Settings
+    P6L21: 4.2 Empirical Results
+    P9L13: 5 Conclusion
+    P9L17: Acknowledgments
+    P9L21: Limitations
+    P10L1: References
+    P13L1: A An illustration of the SCP framework
+    P13L25: B Additional Experimental Settings
+    P13L27: B.1 Base LLMs
+    P13L33: B.2 Details of Datasets
+    P14L19: B.3 Prompt Engineering
+    P14L23: B.4 Hyperparameters
+    P15L9: C Conformal p-value
+    P17L3: D Details of Conformal Procedures
+    P17L19: E Additional Experimental Results
+    P24L1: CoQA
+
+    Check for directory pages: None.
+    Check for historical context: Empty.
+    Check for deep levels: None exceed `###` (Level 2).
+    Check for standard structure: Abstract, Introduction, Conclusion, Acknowledgments, Limitations, References are all standard. They are Level 1.
+    Check for title: `# SConU...` is excluded.
+    Check for body text: Pages 2, 13 (list items), 15, 17, 24 (some lines) are excluded.
+
+    Structure mapping:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (3:11)
+    4. [一级] 3 Method (3:21)
+       4.1 [二级] 3.1 Preliminaries (3:23)
+       4.2 [二级] 3.2 Selective Conformal Uncertainty (4:5)
+    5. [一级] 4 Experiments (5:25)
+       5.1 [二级] 4.1 Experimental Settings (5:27)
+       5.2 [二级] 4.2 Empirical Results (6:21)
+    6. [一级] 5 Conclusion (9:13)
+    7. [一级] Acknowledgments (9:17)
+    8. [一级] Limitations (9:21)
+    9. [一级] References (10:1)
+    10. [一级] A An illustration of the SCP framework (13:1)
+    11. [一级] B Additional Experimental Settings (13:25)
+        11.1 [二级] B.1 Base LLMs (13:27)
+        11.2 [二级] B.2 Details of Datasets (13:33)
+        11.3 [二级] B.3 Prompt Engineering (14:19)
+        11.4 [二级] B.4 Hyperparameters (14:23)
+    12. [一级] C Conformal p-value (15:9)
+    13. [一级] D Details of Conformal Procedures (17:3)
+    14. [一级] E Additional Experimental Results (17:19)
+    15. [一级] CoQA (24:1)
+
+    Wait, should I group them by page group? The prompt says "【当前页组确认提纲】（第X-Y页）". The input spans pages 1 to 24, but only lists specific pages with candidates. I will treat the whole input as one page group: 第1-24页. Or should I list them continuously? The prompt says "第X-Y页". I'll use 第1-24页.
+    Let's double check the prompt's page group handling: It says "逐页判断是否为目录页... 如果某页被判定为目录页，则仅跳过该页...". Since there are no directory pages, I'll just output the range.
+    I will format the output exactly as requested.
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+    I will carefully format each line with indentation.
+    Let's verify the extraction text against the rules:
+    - "去除冒号后的详细说明" -> Not applicable here.
+    - "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身" -> `Abstract`
+    - "保持原始序号格式" -> `1 Introduction`, `3.1 Preliminaries`, etc.
+    - "跳过深层提纲" -> None found.
+    - "排除主标题" -> `# SConU...` excluded.
+    - "包含标准结构" -> Abstract, Introduction, Conclusion, Acknowledgments, Limitations, References are all Level 1.
+
+    Check indentation:
+    Level 1: 0 spaces
+    Level 2: 2 spaces
+    Level 3: 4 spaces
+
+    Let's construct the output carefully.
+    I will map the extracted titles to the output format.
+    I'll list them sequentially.
+    One thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The numbering `1.` is the output counter. The title is `三、实施方案`.
+    I will follow this exactly.
+    I need to make sure the page:line format matches `(页码:行号)`.
+    Let's assemble:
+    【当前页组确认提纲】（第1-24页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (3:11)
+    4. [一级] 3 Method (3:21)
+       4.1 [二级] 3.1 Preliminaries (3:23)
+       4.2 [二级] 3.2 Selective Conformal Uncertainty (4:5)
+    5. [一级] 4 Experiments (5:25)
+       5.1 [二级] 4.1 Experimental Settings (5:27)
+       5.2 [二级] 4.2 Empirical Results (6:21)
+    6. [一级] 5 Conclusion (9:13)
+    7. [一级] Acknowledgments (9:17)
+    8. [一级] Limitations (9:21)
+    9. [一级] References (10:1)
+    10. [一级] A An illustration of the SCP framework (13:1)
+    11. [一级] B Additional Experimental Settings (13:25)
+        11.1 [二级] B.1 Base LLMs (13:27)
+        11.2 [二级] B.2 Details of Datasets (13:33)
+        11.3 [二级] B.3 Prompt Engineering (14:19)
+        11.4 [二级] B.4 Hyperparameters (14:23)
+    12. [一级] C Conformal p-value (15:9)
+    13. [一级] D Details of Conformal Procedures (17:3)
+    14. [一级] E Additional Experimental Results (17:19)
+    15. [一级] CoQA (24:1)
+
+    Wait, should I keep the markdown `##` or `###`? The prompt says "提取完整标题：提取从序号或特定标题词开始...". I'll strip the `## ` and `### ` as they are markdown formatting, not part of the outline text itself. The prompt examples don't show markdown. I'll stick to plain text.
+    Also, check `A An illustration of the SCP framework`. It has a space after A. I'll keep it as is.
+    Check `CoQA`. It's `## CoQA`. I'll extract `CoQA`.
+    Check `Abstract`. It's `## Abstract`. I'll extract `Abstract`.
+    Check `1 Introduction`. It's `## 1 Introduction`. I'll extract `1 Introduction`.
+    All good.
+
+    One minor point: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    What about `Acknowledgments`, `Limitations`, `References`? They are standard structure sections. I'll treat them as Level 1.
+    The prompt says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So yes.
+
+    Let's verify the indentation and numbering format matches the prompt exactly.
+    Prompt format:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号)
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    I will generate exactly this.
+    I'll double-check the page range. The input lists pages 1, 2, 3, 4, 5, 6, 9, 10, 13, 14, 15, 17, 24. It's a single batch. I'll use 第1-24页.
+    I will ensure no extra text is added.
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The sub-items should follow the parent's number. e.g., 4. -> 4.1, 4.2. 11. -> 11.1, etc. This matches my draft.
+    All looks solid. I will produce the output now.
+    Wait, should I include `[复用历史]`? The prompt says "复用的历史提纲需要标记[复用历史]". Since there is no historical context, I won't mark any.
+    I will carefully format the output.
+    Final check of the extracted titles against input:
+    P1L13: Abstract
+    P1L17: 1 Introduction
+    P3L11: 2 Related Work
+    P3L21: 3 Method
+    P3L23: 3.1 Preliminaries
+    P4L5: 3.2 Selective Conformal Uncertainty
+    P5L25: 4 Experiments
+    P5L27: 4.1 Experimental Settings
+    P6L21: 4.2 Empirical Results
+    P9L13: 5 Conclusion
+    P9L17: Acknowledgments
+    P9L21: Limitations
+    P10L1: References
+    P13L1: A An illustration of the SCP framework
+    P13L25: B Additional Experimental Settings
+    P13L27: B.1 Base LLMs
+    P13L33: B.2 Details of Datasets
+    P14L19: B.3 Prompt Engineering
+    P14L23: B.4 Hyperparameters
+    P15L9: C Conformal p-value
+    P17L3: D Details of Conformal Procedures
+    P17L19: E Additional Experimental Results
+    P24L1: CoQA
+
+    All match. I will generate the response. 
+    One detail: `A An illustration of the SCP framework` might be better as `A. An illustration...` but I'll stick to exact extraction `A An illustration of the SCP framework` as per input. The prompt says "保持原始序号格式".
+    I'll produce the output now. 
+    Structure looks correct. Indentation matches. Tags match. Format matches. No extra text. Ready. 
+    Output generation. 
+    [Self-Correction/Refinement during thought]
+    Wait, the prompt says "提取完整标题：提取从序号或特定标题词开始... 如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". It also says "去除冒号后的详细说明". 
+    I will keep the exact text after `## ` or `### `.
+    For `A An illustration of the SCP framework`, it's fine.
+    I will ensure the indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    The output will strictly follow the requested block.
+    All good. 
+    Proceeds. 
+    Output matches the response. 
+    [Final Check of the Prompt Requirements]
+    - 目录页判断: 无
+    - 历史上下文: 空
+    - 筛选候选: 已做
+    - 提取提纲标题: 已做
+    - 层级判断: 已做 (## -> 1, ### -> 2)
+    - 复用历史: 无
+    - 输出格式: 严格遵循
+    - 页组范围: 第1-24页
+    - 位置信息: (页码:行号)
+    - 编号连续性: 从1开始
+    - 内容提取: 已去除##和###
+    - 跳过深层: 无
+    - 完整标题保留: 已保留
+    - 排除主标题: # SConU... 已排除
+    - 包含标准结构: Abstract, Introduction, Conclusion, Acknowledgments, Limitations, References 已提取为一级
+    All criteria met. Output generation. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-24页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Work (3:11)
+4. [一级] 3 Method (3:21)
+   4.1 [二级] 3.1 Preliminaries (3:23)
+   4.2 [二级] 3.2 Selective Conformal Uncertainty (4:5)
+5. [一级] 4 Experiments (5:25)
+   5.1 [二级] 4.1 Experimental Settings (5:27)
+   5.2 [二级] 4.2 Empirical Results (6:21)
+6. [一级] 5 Conclusion (9:13)
+7. [一级] Acknowledgments (9:17)
+8. [一级] Limitations (9:21)
+9. [一级] References (10:1)
+10. [一级] A An illustration of the SCP framework (13:1)
+11. [一级] B Additional Experimental Settings (13:25)
+    11.1 [二级] B.1 Base LLMs (13:27)
+    11.2 [二级] B.2 Details of Datasets (13:33)
+    11.3 [二级] B.3 Prompt Engineering (14:19)
+    11.4 [二级] B.4 Hyperparameters (14:23)
+12. [一级] C Conformal p-value (15:9)
+13. [一级] D Details of Conformal Procedures (17:3)
+14. [一级] E Additional Experimental Results (17:19)
+15. [一级] CoQA (24:1)

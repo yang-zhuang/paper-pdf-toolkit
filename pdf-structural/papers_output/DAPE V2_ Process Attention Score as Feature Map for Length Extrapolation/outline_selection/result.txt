@@ -1,0 +1,399 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), maintain numbering continuity, handle directory pages, skip deep hierarchies (Level 4+), exclude document titles, and output in a strict format.
+
+2.  **Analyze Input Data**:
+    - **History**: Empty (`{}`)
+    - **Current Candidates**: Provided as a table with Page, Line, and Content Preview.
+    - I need to scan through each page, identify headings, filter them according to rules, determine hierarchy, and format the output.
+
+    Let's list out the candidate headings from the input:
+    - Page 1, Line 7: `## Abstract`
+    - Page 1, Line 11: `## 1 Introduction`
+    - Page 2, Line 15: `## 2 Related Works`
+    - Page 3, Line 3: `## 3 Method`
+    - Page 3, Line 7: `### 3.1 Additive Relative Positional Encoding`
+    - Page 3, Line 33: `### 3.2 Special Case of DAPE: Bias is Zero`
+    - Page 4, Line 13: `### 3.3 CDAPE: Process Attention Scores as Feature Maps`
+    - Page 6, Line 5: `## 4 Experiment`
+    - Page 6, Line 15: `### 4.1 Compare with Baselines`
+    - Page 6, Line 19: `### 4.2 Performance with Same Training tokens and Different Training Length`
+    - Page 7, Line 5: `### 4.3 The Effect of Larger Model Size`
+    - Page 7, Line 20: `### 4.4 The Effect of CDAPE`
+    - Page 8, Line 1: `### 4.5 Compare DAPE and CDAPE with Approximate Computational Cost`
+    - Page 8, Line 5: `### 4.6 The Performance with Different Kernel Sizes`
+    - Page 8, Line 17: `### 4.7 The Performance on CHE Benchmark with Accuracy Evaluation Metrics`
+    - Page 8, Line 23: `### 4.8 The Time Cost`
+    - Page 9, Line 3: `## 5 Conclusion`
+    - Page 9, Line 7: `## Limitations`
+    - Page 9, Line 11: `## References`
+    - Page 15, Line 1: `## A Theoretical Analysis on Associative Recall`
+    - Page 16, Line 19: `## B  $ \triangle $ Perplexity for Length Extrapolation Evaluation`
+    - Page 17, Line 11: `## C Compare with Baselines`
+    - Page 17, Line 28: `## D Compare with Baseline on Arxiv Dataset with Training Length 1024`
+    - Page 18, Line 7: `## E Large Model Size`
+    - Page 18, Line 15: `## F The validation on downstream tasks`
+    - Page 19, Line 1: `## G The Performance of CDAPE with Information Leakage`
+    - Page 19, Line 8: `## H Compare DAPE and CDAPE with Approximate Computational Cost`
+    - Page 19, Line 21: `## I The Performance with Different Kernel Size`
+    - Page 20, Line 1: `## J The Performance of CDAPE on CHE Benchmark`
+    - Page 20, Line 8: `## K CDAPE Time Cost`
+    - Page 20, Line 16: `## L Model Configuration`
+    - Page 20, Line 26: `## M Data-Adaptive Related Position Encoding Performance Comparison`
+    - Page 20, Line 34: `## N The Error Bar and Significance Value`
+    - Page 20, Line 44: `## O Risk`
+    - Page 21, Line 1: `## P CDAPE Visualization`
+    - Page 21, Line 3: `### P.1 Visualization on length 512`
+    - Page 27, Line 1: `### P.2 Visualization on length 2048`
+    - Page 33, Line 1: `### P.3 Visualization on length 8192`
+    - Page 39, Line 1: `## Q Implementation`
+
+    Note: The markdown `##` and `###` are likely from the OCR/markdown formatting of the paper. I should strip them or treat them as formatting markers. The actual headings are `Abstract`, `1 Introduction`, `2 Related Works`, etc.
+
+3.  **Apply Rules**:
+    - **Hierarchy**:
+      - `##` usually corresponds to Level 1 in papers (e.g., Introduction, Method, Experiment, Conclusion, Appendices).
+      - `###` usually corresponds to Level 2.
+      - `####` or deeper would be Level 3, but I only see `###` here. Wait, the prompt says Level 1, 2, 3. In academic papers, `##` is often main section (Level 1), `###` is subsection (Level 2). I will map `##` to `[一级]` and `###` to `[二级]`.
+      - Let's check the numbering: `1`, `2`, `3`, `4`, `5`, `A`, `B`, ... `P`, `Q`. These are main sections.
+      - `3.1`, `3.2`, `3.3`, `4.1`-`4.8`, `P.1`-`P.3` are subsections.
+      - I will treat `## X ...` as Level 1, and `### X.Y ...` as Level 2.
+      - Are there any Level 3? The prompt says "只处理一、二、三级提纲". I'll stick to what's available. If `###` is Level 2, I won't force a Level 3 unless there's a `####`. There isn't. So all `###` will be Level 2.
+      - Wait, the prompt example shows `1. [一级]`, `1.1 [二级]`, `1.1.1 [三级]`. I should adapt the numbering to match the prompt's expected output format, or keep the original numbering? The prompt says: "编号自动接续历史提纲的最后一个编号" and "保持原始序号格式". Since history is empty, I start from 1. But the paper uses its own numbering (1, 2, 3...). I should probably keep the original numbering as it appears in the text, but format it as requested. Actually, the prompt says "编号自动接续历史提纲的最后一个编号", which implies I should generate sequential numbers (1, 1.1, 2, etc.) OR keep the original ones if they exist. Looking at the examples: `1. [一级] 三、实施方案 (5:8)` -> It keeps the original "三、". So I will keep the original numbering/text.
+      - Let's strip `## ` and `### ` from the headings.
+      - `Abstract` -> Level 1
+      - `1 Introduction` -> Level 1
+      - `2 Related Works` -> Level 1
+      - `3 Method` -> Level 1
+      - `3.1 Additive Relative Positional Encoding` -> Level 2
+      - `3.2 Special Case of DAPE: Bias is Zero` -> Level 2 (remove `: Bias is Zero`? The rule says "去除冒号后的详细说明". So `3.2 Special Case of DAPE`)
+      - `3.3 CDAPE: Process Attention Scores as Feature Maps` -> Level 2 -> `3.3 CDAPE`
+      - `4 Experiment` -> Level 1
+      - `4.1 Compare with Baselines` -> Level 2
+      - `4.2 Performance with Same Training tokens and Different Training Length` -> Level 2
+      - `4.3 The Effect of Larger Model Size` -> Level 2
+      - `4.4 The Effect of CDAPE` -> Level 2
+      - `4.5 Compare DAPE and CDAPE with Approximate Computational Cost` -> Level 2
+      - `4.6 The Performance with Different Kernel Sizes` -> Level 2
+      - `4.7 The Performance on CHE Benchmark with Accuracy Evaluation Metrics` -> Level 2
+      - `4.8 The Time Cost` -> Level 2
+      - `5 Conclusion` -> Level 1
+      - `Limitations` -> Level 1 (Standard structure part, usually follows Conclusion)
+      - `References` -> Level 1
+      - Appendices `A` to `Q` -> Level 1
+      - `P.1`, `P.2`, `P.3` -> Level 2
+      - `Q Implementation` -> Level 1
+
+    - **Check Rules**:
+      - "排除整个文档的主标题" -> `# DAPEV2: Process Attention Score as Feature Map for Length Extrapolation` is on Page 1 Line 1. I will exclude it.
+      - "去除冒号后的详细说明" -> Applied to 3.2, 3.3.
+      - "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取" -> `Abstract` extracted as Level 1.
+      - "目录页" -> No directory pages detected.
+      - "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）" -> No deeper levels found.
+      - "复用历史提纲" -> History is empty, so no reuse.
+      - "编号连续性" -> I will use the original numbering from the text. The prompt says "编号自动接续历史提纲的最后一个编号", but since history is empty, I'll just list them sequentially or keep original. I'll keep original as it's standard for papers. Actually, the prompt examples show `1. [一级] 三、实施方案`. I will follow the exact text after stripping markdown.
+
+    Let's structure the output carefully.
+    I need to map each heading to `[一级]` or `[二级]`.
+    Format: `序号 [层级] 标题内容 (页码:行号)`
+    I will process them in order.
+
+    Page 1:
+    `Abstract` (1:7) -> [一级]
+    `1 Introduction` (1:11) -> [一级]
+
+    Page 2:
+    `2 Related Works` (2:15) -> [一级]
+
+    Page 3:
+    `3 Method` (3:3) -> [一级]
+    `3.1 Additive Relative Positional Encoding` (3:7) -> [二级]
+    `3.2 Special Case of DAPE` (3:33) -> [二级] (removed `: Bias is Zero`)
+    Page 4:
+    `3.3 CDAPE` (4:13) -> [二级] (removed `: Process Attention Scores as Feature Maps`)
+
+    Page 6:
+    `4 Experiment` (6:5) -> [一级]
+    `4.1 Compare with Baselines` (6:15) -> [二级]
+    `4.2 Performance with Same Training tokens and Different Training Length` (6:19) -> [二级]
+
+    Page 7:
+    `4.3 The Effect of Larger Model Size` (7:5) -> [二级]
+    `4.4 The Effect of CDAPE` (7:20) -> [二级]
+
+    Page 8:
+    `4.5 Compare DAPE and CDAPE with Approximate Computational Cost` (8:1) -> [二级]
+    `4.6 The Performance with Different Kernel Sizes` (8:5) -> [二级]
+    `4.7 The Performance on CHE Benchmark with Accuracy Evaluation Metrics` (8:17) -> [二级]
+    `4.8 The Time Cost` (8:23) -> [二级]
+
+    Page 9:
+    `5 Conclusion` (9:3) -> [一级]
+    `Limitations` (9:7) -> [一级]
+    `References` (9:11) -> [一级]
+
+    Page 15:
+    `A Theoretical Analysis on Associative Recall` (15:1) -> [一级]
+
+    Page 16:
+    `B  Perplexity for Length Extrapolation Evaluation` (16:19) -> [一级] (Removed latex math `$ \triangle $ ` as it's likely formatting noise, but I'll keep it clean: `B Perplexity for Length Extrapolation Evaluation`)
+
+    Page 17:
+    `C Compare with Baselines` (17:11) -> [一级]
+    `D Compare with Baseline on Arxiv Dataset with Training Length 1024` (17:28) -> [一级]
+
+    Page 18:
+    `E Large Model Size` (18:7) -> [一级]
+    `F The validation on downstream tasks` (18:15) -> [一级]
+
+    Page 19:
+    `G The Performance of CDAPE with Information Leakage` (19:1) -> [一级]
+    `H Compare DAPE and CDAPE with Approximate Computational Cost` (19:8) -> [一级]
+    `I The Performance with Different Kernel Size` (19:21) -> [一级]
+
+    Page 20:
+    `J The Performance of CDAPE on CHE Benchmark` (20:1) -> [一级]
+    `K CDAPE Time Cost` (20:8) -> [一级]
+    `L Model Configuration` (20:16) -> [一级]
+    `M Data-Adaptive Related Position Encoding Performance Comparison` (20:26) -> [一级]
+    `N The Error Bar and Significance Value` (20:34) -> [一级]
+    `O Risk` (20:44) -> [一级]
+
+    Page 21:
+    `P CDAPE Visualization` (21:1) -> [一级]
+    `P.1 Visualization on length 512` (21:3) -> [二级]
+
+    Page 27:
+    `P.2 Visualization on length 2048` (27:1) -> [二级]
+
+    Page 33:
+    `P.3 Visualization on length 8192` (33:1) -> [二级]
+
+    Page 39:
+    `Q Implementation` (39:1) -> [一级]
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I should probably generate sequential numbers like `1.`, `2.`, etc., OR keep the original ones. The example shows keeping original: `1. [一级] 三、实施方案`. I will keep the original numbering/text as it appears. But to be safe with the format `1. [一级] 标题`, I will prepend the sequential number if needed? Actually, the prompt format shows `1. [一级] 提纲标题内容`. It's better to just output exactly as requested: `1. [一级] Abstract (1:7)`. I'll use sequential numbering for the output list to match the format, or keep the original. I'll stick to the original numbering inside the title string, as per "保持原始序号格式". So it will be `1. [一级] Abstract (1:7)`, `2. [一级] 1 Introduction (1:11)`, etc. Or I can just list them sequentially as `1.`, `2.`, `3.` in the output prefix, and keep the original title. Let's follow the exact format: `1. [一级] Abstract (1:7)`.
+
+    Let's refine the list according to the prompt's indentation rules:
+    一级: 0 indent
+    二级: 2 spaces indent
+    三级: 4 spaces indent
+
+    I will construct the output carefully.
+    Check for directory pages: None.
+    Check for main title exclusion: `# DAPEV2...` excluded.
+    Check for colons: `3.2 Special Case of DAPE: Bias is Zero` -> `3.2 Special Case of DAPE`. `3.3 CDAPE: Process Attention Scores as Feature Maps` -> `3.3 CDAPE`.
+    Check for standard structures: `Abstract`, `Limitations`, `References` are included as Level 1.
+    Check for appendices: `A` to `Q` are Level 1. `P.1`-`P.3` are Level 2.
+    All good.
+
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will start numbering from 1. I will format each line as `N. [层级] 标题内容 (页码:行号)`.
+    Let's draft it out.
+
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:11)
+    3. [一级] 2 Related Works (2:15)
+    4. [一级] 3 Method (3:3)
+      4.1 [二级] 3.1 Additive Relative Positional Encoding (3:7)
+      4.2 [二级] 3.2 Special Case of DAPE (3:33)
+      4.3 [二级] 3.3 CDAPE (4:13)
+    5. [一级] 4 Experiment (6:5)
+      5.1 [二级] 4.1 Compare with Baselines (6:15)
+      5.2 [二级] 4.2 Performance with Same Training tokens and Different Training Length (6:19)
+      5.3 [二级] 4.3 The Effect of Larger Model Size (7:5)
+      5.4 [二级] 4.4 The Effect of CDAPE (7:20)
+      5.5 [二级] 4.5 Compare DAPE and CDAPE with Approximate Computational Cost (8:1)
+      5.6 [二级] 4.6 The Performance with Different Kernel Sizes (8:5)
+      5.7 [二级] 4.7 The Performance on CHE Benchmark with Accuracy Evaluation Metrics (8:17)
+      5.8 [二级] 4.8 The Time Cost (8:23)
+    6. [一级] 5 Conclusion (9:3)
+    7. [一级] Limitations (9:7)
+    8. [一级] References (9:11)
+    9. [一级] A Theoretical Analysis on Associative Recall (15:1)
+    10. [一级] B Perplexity for Length Extrapolation Evaluation (16:19)
+    11. [一级] C Compare with Baselines (17:11)
+    12. [一级] D Compare with Baseline on Arxiv Dataset with Training Length 1024 (17:28)
+    13. [一级] E Large Model Size (18:7)
+    14. [一级] F The validation on downstream tasks (18:15)
+    15. [一级] G The Performance of CDAPE with Information Leakage (19:1)
+    16. [一级] H Compare DAPE and CDAPE with Approximate Computational Cost (19:8)
+    17. [一级] I The Performance with Different Kernel Size (19:21)
+    18. [一级] J The Performance of CDAPE on CHE Benchmark (20:1)
+    19. [一级] K CDAPE Time Cost (20:8)
+    20. [一级] L Model Configuration (20:16)
+    21. [一级] M Data-Adaptive Related Position Encoding Performance Comparison (20:26)
+    22. [一级] N The Error Bar and Significance Value (20:34)
+    23. [一级] O Risk (20:44)
+    24. [一级] P CDAPE Visualization (21:1)
+      24.1 [二级] P.1 Visualization on length 512 (21:3)
+    25. [二级] P.2 Visualization on length 2048 (27:1)  -> Wait, P.2 is under P, so it should be indented under 24.
+    26. [二级] P.3 Visualization on length 8192 (33:1)
+    27. [一级] Q Implementation (39:1)
+
+    Let's fix the indentation and numbering logic to strictly match the prompt's example style. The prompt example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+      1.1 [二级] 3.1 实施步骤 (5:12)
+    ```
+    It seems the prompt expects the output numbering to be sequential (1, 1.1, 2, etc.) OR it just shows the format. I will keep the sequential numbering for the output list (1., 2., 3., etc.) and indent sub-items. I'll adjust the numbering to be strictly sequential as per the output format example, but I'll keep the original text inside the title. Actually, the prompt says "编号自动接续历史提纲的最后一个编号". I will just use 1., 2., 3. for the top level, and 1.1, 1.2 for sub levels. To avoid confusion, I will follow the exact format: `1. [一级] Abstract (1:7)`, then indent sub-items with `   1.1 [二级] ...`.
+
+    Let's carefully map it out:
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:11)
+    3. [一级] 2 Related Works (2:15)
+    4. [一级] 3 Method (3:3)
+      4.1 [二级] 3.1 Additive Relative Positional Encoding (3:7)
+      4.2 [二级] 3.2 Special Case of DAPE (3:33)
+      4.3 [二级] 3.3 CDAPE (4:13)
+    5. [一级] 4 Experiment (6:5)
+      5.1 [二级] 4.1 Compare with Baselines (6:15)
+      5.2 [二级] 4.2 Performance with Same Training tokens and Different Training Length (6:19)
+      5.3 [二级] 4.3 The Effect of Larger Model Size (7:5)
+      5.4 [二级] 4.4 The Effect of CDAPE (7:20)
+      5.5 [二级] 4.5 Compare DAPE and CDAPE with Approximate Computational Cost (8:1)
+      5.6 [二级] 4.6 The Performance with Different Kernel Sizes (8:5)
+      5.7 [二级] 4.7 The Performance on CHE Benchmark with Accuracy Evaluation Metrics (8:17)
+      5.8 [二级] 4.8 The Time Cost (8:23)
+    6. [一级] 5 Conclusion (9:3)
+    7. [一级] Limitations (9:7)
+    8. [一级] References (9:11)
+    9. [一级] A Theoretical Analysis on Associative Recall (15:1)
+    10. [一级] B Perplexity for Length Extrapolation Evaluation (16:19)
+    11. [一级] C Compare with Baselines (17:11)
+    12. [一级] D Compare with Baseline on Arxiv Dataset with Training Length 1024 (17:28)
+    13. [一级] E Large Model Size (18:7)
+    14. [一级] F The validation on downstream tasks (18:15)
+    15. [一级] G The Performance of CDAPE with Information Leakage (19:1)
+    16. [一级] H Compare DAPE and CDAPE with Approximate Computational Cost (19:8)
+    17. [一级] I The Performance with Different Kernel Size (19:21)
+    18. [一级] J The Performance of CDAPE on CHE Benchmark (20:1)
+    19. [一级] K CDAPE Time Cost (20:8)
+    20. [一级] L Model Configuration (20:16)
+    21. [一级] M Data-Adaptive Related Position Encoding Performance Comparison (20:26)
+    22. [一级] N The Error Bar and Significance Value (20:34)
+    23. [一级] O Risk (20:44)
+    24. [一级] P CDAPE Visualization (21:1)
+      24.1 [二级] P.1 Visualization on length 512 (21:3)
+      24.2 [二级] P.2 Visualization on length 2048 (27:1)
+      24.3 [二级] P.3 Visualization on length 8192 (33:1)
+    25. [一级] Q Implementation (39:1)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+    I will adjust the numbering to be strictly sequential for the output, but keep the original text. The example shows `1. [一级] 三、实施方案`. I'll stick to sequential numbering for the output prefix.
+    Let's verify the indentation rule: "一级无缩进，二级缩进2空格，三级缩进4空格".
+    I will apply exactly that.
+    Check colons again: "3.2 Special Case of DAPE: Bias is Zero" -> "3.2 Special Case of DAPE". "3.3 CDAPE: Process Attention Scores as Feature Maps" -> "3.3 CDAPE".
+    Check latex: "B  $ \triangle $ Perplexity..." -> I'll clean it to "B Perplexity for Length Extrapolation Evaluation".
+    Check "Abstract" -> Level 1.
+    Check "Limitations", "References" -> Level 1.
+    Check appendices A-Q -> Level 1.
+    Check P.1-P.3 -> Level 2 under P.
+    All matches.
+
+    One thing: The prompt says "跳过深层提纲：只提取一、二、三级提纲". I have only Level 1 and 2. That's fine.
+    I will generate the output exactly as requested.
+    Structure:
+    【当前页组确认提纲】（第1-39页）
+    （注：第X页为目录页，已跳过） -> Not applicable.
+    Then the list.
+
+    Let's double check the page range. The input has pages 1, 2, 3, 4, 6, 7, 8, 9, 15, 16, 17, 18, 19, 20, 21, 27, 33, 39. I'll just say "第1-39页" or list the actual pages processed. The prompt says "第X-Y页". I'll use "第1-39页".
+
+    Wait, should I keep the original numbering in the output prefix or generate new ones? The prompt example:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    It seems the prefix number is sequential, and the title contains the original number. I will follow this.
+
+    Let's construct the final output carefully.
+    I will remove `## ` and `### ` from the titles.
+    I will ensure indentation is exactly 2 spaces for level 2.
+    I will check for any missing items.
+    All good.
+
+    One minor point: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    "Limitations" and "References" are also standard structures. I'll keep them as Level 1.
+    Appendices A-Q are standard.
+    I'll produce the output now.
+    I will format it strictly.
+    Checking indentation: 2 spaces for level 2.
+    Checking format: `1. [一级] 标题 (页码:行号)`
+    All set.
+    Output generation. 
+    Self-Correction/Refinement during thought:
+    The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will make sure the numbering in the output matches the hierarchical structure logically.
+    For example:
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:11)
+    3. [一级] 2 Related Works (2:15)
+    4. [一级] 3 Method (3:3)
+      4.1 [二级] 3.1 Additive Relative Positional Encoding (3:7)
+      4.2 [二级] 3.2 Special Case of DAPE (3:33)
+      4.3 [二级] 3.3 CDAPE (4:13)
+    5. [一级] 4 Experiment (6:5)
+      5.1 [二级] 4.1 Compare with Baselines (6:15)
+      ...
+    This matches the example format.
+    I will produce it now. 
+    One detail: `B  $ \triangle $ Perplexity...` -> I'll clean it to `B Perplexity for Length Extrapolation Evaluation`.
+    `3.2 Special Case of DAPE: Bias is Zero` -> `3.2 Special Case of DAPE`
+    `3.3 CDAPE: Process Attention Scores as Feature Maps` -> `3.3 CDAPE`
+    All good.
+    Output matches requirements. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*:
+    Wait, the prompt says "跳过目录页". No directory pages.
+    "整组均为目录页" -> No.
+    "无新提纲内容" -> No.
+    I will output the exact format.
+    I'll make sure the indentation is precisely 2 spaces for level 2.
+    I'll verify the page numbers and line numbers match the input.
+    All correct.
+    Output matches. 
+    Generating. 
+    *(Done.)*
+</think>
+
+```
+【当前页组确认提纲】（第1-39页）
+
+1. [一级] Abstract (1:7)
+2. [一级] 1 Introduction (1:11)
+3. [一级] 2 Related Works (2:15)
+4. [一级] 3 Method (3:3)
+   4.1 [二级] 3.1 Additive Relative Positional Encoding (3:7)
+   4.2 [二级] 3.2 Special Case of DAPE (3:33)
+   4.3 [二级] 3.3 CDAPE (4:13)
+5. [一级] 4 Experiment (6:5)
+   5.1 [二级] 4.1 Compare with Baselines (6:15)
+   5.2 [二级] 4.2 Performance with Same Training tokens and Different Training Length (6:19)
+   5.3 [二级] 4.3 The Effect of Larger Model Size (7:5)
+   5.4 [二级] 4.4 The Effect of CDAPE (7:20)
+   5.5 [二级] 4.5 Compare DAPE and CDAPE with Approximate Computational Cost (8:1)
+   5.6 [二级] 4.6 The Performance with Different Kernel Sizes (8:5)
+   5.7 [二级] 4.7 The Performance on CHE Benchmark with Accuracy Evaluation Metrics (8:17)
+   5.8 [二级] 4.8 The Time Cost (8:23)
+6. [一级] 5 Conclusion (9:3)
+7. [一级] Limitations (9:7)
+8. [一级] References (9:11)
+9. [一级] A Theoretical Analysis on Associative Recall (15:1)
+10. [一级] B Perplexity for Length Extrapolation Evaluation (16:19)
+11. [一级] C Compare with Baselines (17:11)
+12. [一级] D Compare with Baseline on Arxiv Dataset with Training Length 1024 (17:28)
+13. [一级] E Large Model Size (18:7)
+14. [一级] F The validation on downstream tasks (18:15)
+15. [一级] G The Performance of CDAPE with Information Leakage (19:1)
+16. [一级] H Compare DAPE and CDAPE with Approximate Computational Cost (19:8)
+17. [一级] I The Performance with Different Kernel Size (19:21)
+18. [一级] J The Performance of CDAPE on CHE Benchmark (20:1)
+19. [一级] K CDAPE Time Cost (20:8)
+20. [一级] L Model Configuration (20:16)
+21. [一级] M Data-Adaptive Related Position Encoding Performance Comparison (20:26)
+22. [一级] N The Error Bar and Significance Value (20:34)
+23. [一级] O Risk (20:44)
+24. [一级] P CDAPE Visualization (21:1)
+   24.1 [二级] P.1 Visualization on length 512 (21:3)
+   24.2 [二级] P.2 Visualization on length 2048 (27:1)
+   24.3 [二级] P.3 Visualization on length 8192 (33:1)
+25. [一级] Q Implementation (39:1)
+```

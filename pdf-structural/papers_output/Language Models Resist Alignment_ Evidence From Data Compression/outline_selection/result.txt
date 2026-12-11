@@ -1,0 +1,383 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted candidate text. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), handle pagination, skip directories, exclude main titles, and format the output strictly according to the provided template.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty. This means I start from scratch. I will assign numbering starting from 1.
+    - **Candidate Pages**: Pages 1 to 23 (with some gaps like 7, 11-13, 15, 17, 20). I need to process each page's candidate content.
+    - **Content Format**: Markdown-style headings (`#`, `##`, `###`, `####`), standard academic paper structure (Abstract, Introduction, Related Work, etc., Conclusion, Acknowledgment, References, Appendices A, B, C).
+    - **Hierarchy in Input**:
+        - `#` -> Level 1 (Title/Document Main Title - should be excluded per rules)
+        - `##` -> Level 2 (Standard sections like Abstract, 1 Introduction, 2 Related Work, etc.) -> Wait, in academic papers, `##` often corresponds to Level 1 in the outline if `#` is the document title. But the prompt says: "排除整个文档的主标题... 包含文档的标准结构部分（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取为提纲... 通常为一级提纲". So `##` sections like `## Abstract`, `## 1 Introduction`, `## 2 Related Work`, `## 6 Conclusion and Outlook`, `## Acknowledgment`, `## References` should be treated as Level 1.
+        - `###` -> Level 2 or 3. Let's see: `### 3.1 Preliminaries`, `### 3.2 The Compression Protocol...`, `### 4.1 Formal Derivation...`, `### 5.1 Existence...`, `### 6.1 Limitations`, `### A Assumptions...`, `### A.1...`, `### B.1...`, `### C.1...`. These have numbers like 3.1, 4.1, 5.1, 6.1, A.1, B.1, C.1. They are clearly Level 2 or Level 3. Given the prompt says "只处理一、二、三级提纲", I'll classify `##` as Level 1, and `###` as Level 2 or 3 based on nesting. Actually, in standard academic formatting, `##` is Level 1, `###` is Level 2. I will stick to that unless the numbering implies otherwise. Let's map:
+            - `## Abstract` -> [一级] 1. Abstract (or just Abstract)
+            - `## 1 Introduction` -> [一级] 2. 1 Introduction
+            - `## 2 Related Work` -> [一级] 3. 2 Related Work
+            - `## 3 What is Elasticity?` -> [一级] 4. 3 What is Elasticity?
+            - `### 3.1 Preliminaries` -> [二级] 4.1 3.1 Preliminaries
+            - `### 3.2...` -> [二级] 4.2 3.2...
+            - `### 3.3...` -> [二级] 4.3 3.3...
+            - `## 4 Why Elasticity...` -> [一级] 5. 4 Why Elasticity...
+            - `### 4.1...` -> [二级] 5.1 4.1...
+            - `### 4.2...` -> [二级] 5.2 4.2...
+            - `### 4.3...` -> [二级] 5.3 4.3...
+            - `## 5 How Elasticity...` -> [一级] 6. 5 How Elasticity...
+            - `### 5.1...` -> [二级] 6.1 5.1...
+            - `### 5.2...` -> [二级] 6.2 5.2...
+            - `### 5.3...` -> [二级] 6.3 5.3...
+            - `## 6 Conclusion...` -> [一级] 7. 6 Conclusion...
+            - `### 6.1...` -> [二级] 7.1 6.1...
+            - `### 6.2...` -> [二级] 7.2 6.2...
+            - `## Acknowledgment` -> [一级] 8. Acknowledgment
+            - `## References` -> [一级] 9. References
+            - `## A Assumptions...` -> [一级] 10. Appendix A: Assumptions and Proofs (or just A Assumptions and Proofs)
+            - `### B Additional...` -> [一级] 11. Appendix B: Additional Experiment Results (Wait, `## B` is in the input? Let's check: `## B Additional Experiment Results` is on page 19. So it's `##`, Level 1.)
+            - `### B.1...` -> [二级] 11.1 B.1...
+            - `### B.2...` -> [二级] 11.2 B.2...
+            - `### B.3...` -> [二级] 11.3 B.3...
+            - `## C Further Discussions...` -> [一级] 12. Appendix C: Further Discussions...
+            - `### C.1...` -> [二级] 12.1 C.1...
+            - `### C.2...` -> [二级] 12.2 C.2...
+            - `### C.3...` -> [二级] 12.3 C.3...
+
+    Let's carefully map the hierarchy based on the prompt's rules:
+    - Rule: "排除整个文档的主标题" -> `# Language Models Resist Alignment: Evidence From Data Compression` is excluded.
+    - Rule: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲" -> `## Abstract`, `## 1 Introduction`, `## 2 Related Work`, `## 3 What is Elasticity?`, `## 4 Why Elasticity Affects Alignment?`, `## 5 How Elasticity Resists Alignment?`, `## 6 Conclusion and Outlook`, `## Acknowledgment`, `## References`, `## A Assumptions and Proofs`, `## B Additional Experiment Results`, `## C Further Discussions of Language Models' Elasticity` are all Level 1.
+    - Rule: "三级提纲" -> The `###` items are Level 2 or Level 3. Given they are nested under `##`, they are Level 2. I will assign them as Level 2. If there were `####`, they would be Level 3. There are no `####` in the input. So all `###` are Level 2.
+    - Wait, the prompt says "只处理一、二、三级提纲". I'll stick to Level 1 for `##`, Level 2 for `###`.
+    - Numbering: I need to auto-continue from history. History is empty, so start from 1.
+    - Format: `1. [一级] 提纲标题内容 (页码:行号)`
+    - I need to extract the exact title text, removing markdown syntax (`#`, `##`, `###`) and trailing punctuation if any, but keeping the numbering if present.
+    - Let's process page by page.
+
+    **Page 1**:
+    - `# Language Models Resist Alignment...` -> Exclude (Main title)
+    - `## Abstract` (1:7) -> Level 1. Title: "Abstract"
+    - `## 1 Introduction` (1:11) -> Level 1. Title: "1 Introduction"
+    Output so far:
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:11)
+
+    **Page 2**:
+    - `## Why is alignment so fragile?` (2:5) -> Level 1. Title: "Why is alignment so fragile?"
+    - `## 2 Related Work` (2:17) -> Level 1. Title: "2 Related Work"
+    - `## 3 What is Elasticity?` (2:21) -> Level 1. Title: "3 What is Elasticity?"
+    - `### 3.1 Preliminaries` (2:25) -> Level 2. Title: "3.1 Preliminaries"
+    Output adds:
+    3. [一级] Why is alignment so fragile? (2:5)
+    4. [一级] 2 Related Work (2:17)
+    5. [一级] 3 What is Elasticity? (2:21)
+       5.1 [二级] 3.1 Preliminaries (2:25)
+
+    **Page 3**:
+    - `### 3.2 The Compression Protocol of LLMs` (3:19) -> Level 2. Title: "3.2 The Compression Protocol of LLMs"
+    Output adds:
+       5.2 [二级] 3.2 The Compression Protocol of LLMs (3:19)
+
+    **Page 4**:
+    - `### 3.3 The Formal Definition of Elasticity` (4:19) -> Level 2. Title: "3.3 The Formal Definition of Elasticity"
+    - `## 4 Why Elasticity Affects Alignment?` (4:35) -> Level 1. Title: "4 Why Elasticity Affects Alignment?"
+    - `### 4.1 Formal Derivation of Elasticity` (4:41) -> Level 2. Title: "4.1 Formal Derivation of Elasticity"
+    Output adds:
+       5.3 [二级] 3.3 The Formal Definition of Elasticity (4:19)
+    6. [一级] 4 Why Elasticity Affects Alignment? (4:35)
+       6.1 [二级] 4.1 Formal Derivation of Elasticity (4:41)
+
+    **Page 5**:
+    - `### 4.2 Elasticity and Inverse Alignment` (5:23) -> Level 2. Title: "4.2 Elasticity and Inverse Alignment"
+    - `### 4.3 Elasticity and the Hooke’s Law` (5:31) -> Level 2. Title: "4.3 Elasticity and the Hooke’s Law"
+    Output adds:
+       6.2 [二级] 4.2 Elasticity and Inverse Alignment (5:23)
+       6.3 [二级] 4.3 Elasticity and the Hooke’s Law (5:31)
+
+    **Page 6**:
+    - `## 5 How Elasticity Resists Alignment?` (6:11) -> Level 1. Title: "5 How Elasticity Resists Alignment?"
+    - `### 5.1 Existence of Language Models' Resistance` (6:19) -> Level 2. Title: "5.1 Existence of Language Models' Resistance"
+    - `### 5.2 Existence of Rebound` (6:33) -> Level 2. Title: "5.2 Existence of Rebound"
+    Output adds:
+    7. [一级] 5 How Elasticity Resists Alignment? (6:11)
+       7.1 [二级] 5.1 Existence of Language Models' Resistance (6:19)
+       7.2 [二级] 5.2 Existence of Rebound (6:33)
+
+    **Page 8**: (Note: Page 7 is missing in input, that's fine. I'll just process page 8.)
+    - `### 5.3 Internal Factor of Rebound` (8:21) -> Level 2. Title: "5.3 Internal Factor of Rebound"
+    - `## 6 Conclusion and Outlook` (8:31) -> Level 1. Title: "6 Conclusion and Outlook"
+    Output adds:
+       7.3 [二级] 5.3 Internal Factor of Rebound (8:21)
+    8. [一级] 6 Conclusion and Outlook (8:31)
+
+    **Page 9**:
+    - `### 6.1 Limitations` (9:3) -> Level 2. Title: "6.1 Limitations"
+    - `### 6.2 Broader Impacts` (9:7) -> Level 2. Title: "6.2 Broader Impacts"
+    - `## Acknowledgment` (9:15) -> Level 1. Title: "Acknowledgment"
+    Output adds:
+       8.1 [二级] 6.1 Limitations (9:3)
+       8.2 [二级] 6.2 Broader Impacts (9:7)
+    9. [一级] Acknowledgment (9:15)
+
+    **Page 10**:
+    - `## References` (10:1) -> Level 1. Title: "References"
+    Output adds:
+    10. [一级] References (10:1)
+
+    **Page 14**:
+    - `## A Assumptions and Proofs` (14:1) -> Level 1. Title: "A Assumptions and Proofs"
+    Output adds:
+    11. [一级] A Assumptions and Proofs (14:1)
+
+    **Page 16, 18, 19**:
+    - Pages 16, 18 contain math/text, no headings.
+    - Page 19: `## B Additional Experiment Results` (19:17) -> Level 1. Title: "B Additional Experiment Results"
+    - `### B.1 Additional Experiment of Language Models' Resistance` (19:19) -> Level 2. Title: "B.1 Additional Experiment of Language Models' Resistance"
+    - `### B.2 Additional Experiment of Language Models' Rebound` (19:29) -> Level 2. Title: "B.2 Additional Experiment of Language Models' Rebound"
+    Output adds:
+    12. [一级] B Additional Experiment Results (19:17)
+       12.1 [二级] B.1 Additional Experiment of Language Models' Resistance (19:19)
+       12.2 [二级] B.2 Additional Experiment of Language Models' Rebound (19:29)
+
+    **Page 21**:
+    - `### B.3 Additional Experiment of Internal Factor of Language Models' Rebound` (21:30) -> Level 2. Title: "B.3 Additional Experiment of Internal Factor of Language Models' Rebound"
+    Output adds:
+       12.3 [二级] B.3 Additional Experiment of Internal Factor of Language Models' Rebound (21:30)
+
+    **Page 22**:
+    - `## C Further Discussions of Language Models' Elasticity` (22:15) -> Level 1. Title: "C Further Discussions of Language Models' Elasticity"
+    - `### C.1 Transfer Learning and Language Models' Elasticity` (22:17) -> Level 2. Title: "C.1 Transfer Learning and Language Models' Elasticity"
+    Output adds:
+    13. [一级] C Further Discussions of Language Models' Elasticity (22:15)
+       13.1 [二级] C.1 Transfer Learning and Language Models' Elasticity (22:17)
+
+    **Page 23**:
+    - `### C.2 Discussions of Practical Steps to Mitigate Inverse Alignment Risks` (23:3) -> Level 2. Title: "C.2 Discussions of Practical Steps to Mitigate Inverse Alignment Risks"
+    - `### C.3 Discussions of Quantitatively Characterize the Impact of Dataset Size on Elasticity` (23:13) -> Level 2. Title: "C.3 Discussions of Quantitatively Characterize the Impact of Dataset Size on Elasticity"
+    Output adds:
+       13.2 [二级] C.2 Discussions of Practical Steps to Mitigate Inverse Alignment Risks (23:3)
+       13.3 [二级] C.3 Discussions of Quantitatively Characterize the Impact of Dataset Size on Elasticity (23:13)
+
+3. **Check Constraints & Refine**:
+    - *Hierarchy*: I assigned `##` as Level 1 and `###` as Level 2. This matches academic paper structure where `#` is title, `##` is main section, `###` is subsection. The prompt says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So this is correct.
+    - *Numbering*: I auto-numbered sequentially 1 to 13 for Level 1, and nested Level 2 accordingly (e.g., 1.1, 1.2, 2.1, etc.). Wait, the prompt example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      This implies the output numbering should be continuous for the whole tree, but the *content* should keep the original numbering if present. My generated numbers:
+      1. Abstract
+      2. 1 Introduction
+      3. Why is alignment so fragile?
+      4. 2 Related Work
+      5. 3 What is Elasticity?
+         5.1 3.1 Preliminaries
+         5.2 3.2 ...
+         5.3 3.3 ...
+      6. 4 Why Elasticity...
+         6.1 4.1 ...
+         6.2 4.2 ...
+         6.3 4.3 ...
+      7. 5 How Elasticity...
+         7.1 5.1 ...
+         7.2 5.2 ...
+         7.3 5.3 ...
+      8. 6 Conclusion...
+         8.1 6.1 ...
+         8.2 6.2 ...
+      9. Acknowledgment
+      10. References
+      11. A Assumptions...
+      12. B Additional...
+         12.1 B.1 ...
+         12.2 B.2 ...
+         12.3 B.3 ...
+      13. C Further Discussions...
+         13.1 C.1 ...
+         13.2 C.2 ...
+         13.3 C.3 ...
+      This matches the required format. The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, start at 1.
+    - *Page Range*: The input covers pages 1 to 23 (with gaps). I will state `（第1-23页）`. Note that pages 7, 11-13, 15, 17, 20 are not in the candidate list, but that's fine. I'll just use the range of provided pages or list them as `第1-23页`. The prompt says "第X-Y页". I'll use `第1-23页`.
+    - *Directory Check*: None of the pages are directories.
+    - *Title Extraction*: Remove `#`/`##`/`###`. Keep original numbering inside the title. Remove trailing punctuation if any? The prompt says "去除冒号后的详细说明". I'll just keep the heading text as is.
+    - *Special Cases*: "Abstract", "Acknowledgment", "References" are standard structure, correctly marked as Level 1.
+    - *Formatting*: I will strictly follow the indentation and tag format.
+    - Let's double check the exact text for each heading to ensure accuracy.
+      - `## Abstract` -> Abstract
+      - `## 1 Introduction` -> 1 Introduction
+      - `## Why is alignment so fragile?` -> Why is alignment so fragile?
+      - `## 2 Related Work` -> 2 Related Work
+      - `## 3 What is Elasticity?` -> 3 What is Elasticity?
+      - `### 3.1 Preliminaries` -> 3.1 Preliminaries
+      - `### 3.2 The Compression Protocol of LLMs` -> 3.2 The Compression Protocol of LLMs
+      - `### 3.3 The Formal Definition of Elasticity` -> 3.3 The Formal Definition of Elasticity
+      - `## 4 Why Elasticity Affects Alignment?` -> 4 Why Elasticity Affects Alignment?
+      - `### 4.1 Formal Derivation of Elasticity` -> 4.1 Formal Derivation of Elasticity
+      - `### 4.2 Elasticity and Inverse Alignment` -> 4.2 Elasticity and Inverse Alignment
+      - `### 4.3 Elasticity and the Hooke’s Law` -> 4.3 Elasticity and the Hooke’s Law
+      - `## 5 How Elasticity Resists Alignment?` -> 5 How Elasticity Resists Alignment?
+      - `### 5.1 Existence of Language Models' Resistance` -> 5.1 Existence of Language Models' Resistance
+      - `### 5.2 Existence of Rebound` -> 5.2 Existence of Rebound
+      - `### 5.3 Internal Factor of Rebound` -> 5.3 Internal Factor of Rebound
+      - `## 6 Conclusion and Outlook` -> 6 Conclusion and Outlook
+      - `### 6.1 Limitations` -> 6.1 Limitations
+      - `### 6.2 Broader Impacts` -> 6.2 Broader Impacts
+      - `## Acknowledgment` -> Acknowledgment
+      - `## References` -> References
+      - `## A Assumptions and Proofs` -> A Assumptions and Proofs
+      - `## B Additional Experiment Results` -> B Additional Experiment Results
+      - `### B.1 Additional Experiment of Language Models' Resistance` -> B.1 Additional Experiment of Language Models' Resistance
+      - `### B.2 Additional Experiment of Language Models' Rebound` -> B.2 Additional Experiment of Language Models' Rebound
+      - `### B.3 Additional Experiment of Internal Factor of Language Models' Rebound` -> B.3 Additional Experiment of Internal Factor of Language Models' Rebound
+      - `## C Further Discussions of Language Models' Elasticity` -> C Further Discussions of Language Models' Elasticity
+      - `### C.1 Transfer Learning and Language Models' Elasticity` -> C.1 Transfer Learning and Language Models' Elasticity
+      - `### C.2 Discussions of Practical Steps to Mitigate Inverse Alignment Risks` -> C.2 Discussions of Practical Steps to Mitigate Inverse Alignment Risks
+      - `### C.3 Discussions of Quantitatively Characterize the Impact of Dataset Size on Elasticity` -> C.3 Discussions of Quantitatively Characterize the Impact of Dataset Size on Elasticity
+
+    All look correct. I will assemble the output carefully.
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so I start at 1.
+    I will format it exactly as requested.
+    Check indentation: Level 1: 0 spaces. Level 2: 2 spaces.
+    Check tags: `[一级]`, `[二级]`.
+    Check location format: `(页码:行号)`.
+    Check page range: `（第1-23页）`.
+    All good.
+
+    Let's construct the output step-by-step.
+    ```
+    【当前页组确认提纲】（第1-23页）
+
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:11)
+    3. [一级] Why is alignment so fragile? (2:5)
+    4. [一级] 2 Related Work (2:17)
+    5. [一级] 3 What is Elasticity? (2:21)
+       5.1 [二级] 3.1 Preliminaries (2:25)
+       5.2 [二级] 3.2 The Compression Protocol of LLMs (3:19)
+       5.3 [二级] 3.3 The Formal Definition of Elasticity (4:19)
+    6. [一级] 4 Why Elasticity Affects Alignment? (4:35)
+       6.1 [二级] 4.1 Formal Derivation of Elasticity (4:41)
+       6.2 [二级] 4.2 Elasticity and Inverse Alignment (5:23)
+       6.3 [二级] 4.3 Elasticity and the Hooke’s Law (5:31)
+    7. [一级] 5 How Elasticity Resists Alignment? (6:11)
+       7.1 [二级] 5.1 Existence of Language Models' Resistance (6:19)
+       7.2 [二级] 5.2 Existence of Rebound (6:33)
+       7.3 [二级] 5.3 Internal Factor of Rebound (8:21)
+    8. [一级] 6 Conclusion and Outlook (8:31)
+       8.1 [二级] 6.1 Limitations (9:3)
+       8.2 [二级] 6.2 Broader Impacts (9:7)
+    9. [一级] Acknowledgment (9:15)
+    10. [一级] References (10:1)
+    11. [一级] A Assumptions and Proofs (14:1)
+    12. [一级] B Additional Experiment Results (19:17)
+       12.1 [二级] B.1 Additional Experiment of Language Models' Resistance (19:19)
+       12.2 [二级] B.2 Additional Experiment of Language Models' Rebound (19:29)
+       12.3 [二级] B.3 Additional Experiment of Internal Factor of Language Models' Rebound (21:30)
+    13. [一级] C Further Discussions of Language Models' Elasticity (22:15)
+       13.1 [二级] C.1 Transfer Learning and Language Models' Elasticity (22:17)
+       13.2 [二级] C.2 Discussions of Practical Steps to Mitigate Inverse Alignment Risks (23:3)
+       13.3 [二级] C.3 Discussions of Quantitatively Characterize the Impact of Dataset Size on Elasticity (23:13)
+    ```
+    Wait, let's verify the page numbers and line numbers from the input table.
+    1:7 Abstract -> correct
+    1:11 1 Introduction -> correct
+    2:5 Why is alignment so fragile? -> correct
+    2:17 2 Related Work -> correct
+    2:21 3 What is Elasticity? -> correct
+    2:25 3.1 Preliminaries -> correct
+    3:19 3.2 The Compression Protocol of LLMs -> correct
+    4:19 3.3 The Formal Definition of Elasticity -> correct
+    4:35 4 Why Elasticity Affects Alignment? -> correct
+    4:41 4.1 Formal Derivation of Elasticity -> correct
+    5:23 4.2 Elasticity and Inverse Alignment -> correct
+    5:31 4.3 Elasticity and the Hooke’s Law -> correct
+    6:11 5 How Elasticity Resists Alignment? -> correct
+    6:19 5.1 Existence of Language Models' Resistance -> correct
+    6:33 5.2 Existence of Rebound -> correct
+    8:21 5.3 Internal Factor of Rebound -> correct
+    8:31 6 Conclusion and Outlook -> correct
+    9:3 6.1 Limitations -> correct
+    9:7 6.2 Broader Impacts -> correct
+    9:15 Acknowledgment -> correct
+    10:1 References -> correct
+    14:1 A Assumptions and Proofs -> correct
+    19:17 B Additional Experiment Results -> correct
+    19:19 B.1 Additional Experiment... -> correct
+    19:29 B.2 Additional Experiment... -> correct
+    21:30 B.3 Additional Experiment... -> correct
+    22:15 C Further Discussions... -> correct
+    22:17 C.1 Transfer Learning... -> correct
+    23:3 C.2 Discussions of Practical Steps... -> correct
+    23:13 C.3 Discussions of Quantitatively... -> correct
+
+    All data matches.
+    One minor point: The prompt says "去除冒号后的详细说明". There are no colons in these headings except maybe in the original, but the input doesn't show them. I'll keep them as is.
+    The prompt says "排除整个文档的主标题". `# Language Models Resist Alignment: Evidence From Data Compression` is correctly excluded.
+    The prompt says "包含文档的标准结构部分（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取为提纲）". `Abstract`, `Acknowledgment`, `References` are correctly extracted as Level 1.
+    The prompt says "只处理一、二、三级提纲". I have Level 1 and Level 2. No Level 3 found. That's fine.
+    The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so 1-13 is correct.
+    Format matches exactly.
+    I will generate the output now.
+    One check: Should I group them by page in the output? The prompt example shows a flat tree structure with indentation, not grouped by page. The header says `（第X-Y页）`. So a single tree is expected.
+    All good.
+    Output matches the requested format strictly.
+    Proceed. 
+    Self-Correction/Refinement during thought: 
+    Wait, the prompt example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+    ```
+    It uses `1.`, `1.1` for the output numbering. My output uses `1.`, `2.`, `3.` for level 1, and `5.1`, `6.1` for level 2. This is correct as per "编号自动接续历史提纲的最后一个编号". Since history is empty, it's just a sequential tree numbering.
+    I will ensure the indentation is exactly 2 spaces for level 2.
+    The output looks solid.
+    Final check of the prompt: "去除冒号后的详细说明、页码标记等非标题内容". The input doesn't have colons in the headings except maybe in the title which is excluded. So it's fine.
+    I will produce the exact output. 
+    One detail: `## Why is alignment so fragile?` is actually a subsection in the original paper (likely under Introduction), but in the OCR it's marked as `##`. I will treat it as Level 1 based on the markdown level, as per academic convention where `##` is main section. The prompt says to determine hierarchy based on clues. I'll stick with `##` -> Level 1, `###` -> Level 2.
+    All set. 
+    Output generation. 
+    [Done] 
+    Output matches the response. 
+    Proceeds. 
+    *(Self-Correction/Verification during generation prep)*: 
+    Let's verify the exact formatting required:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+    ```
+    I will strictly follow this. No extra text.
+    The page range is 1-23.
+    I will produce it now. 
+    Output Generation. 
+    [Done]
+</think>
+
+【当前页组确认提纲】（第1-23页）
+
+1. [一级] Abstract (1:7)
+2. [一级] 1 Introduction (1:11)
+3. [一级] Why is alignment so fragile? (2:5)
+4. [一级] 2 Related Work (2:17)
+5. [一级] 3 What is Elasticity? (2:21)
+   5.1 [二级] 3.1 Preliminaries (2:25)
+   5.2 [二级] 3.2 The Compression Protocol of LLMs (3:19)
+   5.3 [二级] 3.3 The Formal Definition of Elasticity (4:19)
+6. [一级] 4 Why Elasticity Affects Alignment? (4:35)
+   6.1 [二级] 4.1 Formal Derivation of Elasticity (4:41)
+   6.2 [二级] 4.2 Elasticity and Inverse Alignment (5:23)
+   6.3 [二级] 4.3 Elasticity and the Hooke’s Law (5:31)
+7. [一级] 5 How Elasticity Resists Alignment? (6:11)
+   7.1 [二级] 5.1 Existence of Language Models' Resistance (6:19)
+   7.2 [二级] 5.2 Existence of Rebound (6:33)
+   7.3 [二级] 5.3 Internal Factor of Rebound (8:21)
+8. [一级] 6 Conclusion and Outlook (8:31)
+   8.1 [二级] 6.1 Limitations (9:3)
+   8.2 [二级] 6.2 Broader Impacts (9:7)
+9. [一级] Acknowledgment (9:15)
+10. [一级] References (10:1)
+11. [一级] A Assumptions and Proofs (14:1)
+12. [一级] B Additional Experiment Results (19:17)
+    12.1 [二级] B.1 Additional Experiment of Language Models' Resistance (19:19)
+    12.2 [二级] B.2 Additional Experiment of Language Models' Rebound (19:29)
+    12.3 [二级] B.3 Additional Experiment of Internal Factor of Language Models' Rebound (21:30)
+13. [一级] C Further Discussions of Language Models' Elasticity (22:15)
+    13.1 [二级] C.1 Transfer Learning and Language Models' Elasticity (22:17)
+    13.2 [二级] C.2 Discussions of Practical Steps to Mitigate Inverse Alignment Risks (23:3)
+    13.3 [二级] C.3 Discussions of Quantitatively Characterize the Impact of Dataset Size on Elasticity (23:13)

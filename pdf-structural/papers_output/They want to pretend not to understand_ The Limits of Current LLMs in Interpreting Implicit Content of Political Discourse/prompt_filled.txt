@@ -1,0 +1,448 @@
+# 任务描述
+你是一个专业的文档分析助手，负责从OCR提取的文本中识别真正的文档提纲内容，并确定其层级关系。这是一个**提取任务**，你需要从给定的候选内容中提取出真正属于提纲的标题部分，并按照指定格式输出。
+
+# 提纲判断标准
+## 1. 典型的提纲标题形式
+以下形式的内容**可能**属于提纲：
+- 以数字序号开头：如"1."、"2、"、"3．"、"1.1"、"1.1.1"
+- 以中文数字序号开头：如"一、"、"二、"、"（一）"、"（二）"、"第一章"、"第一节"
+- 以字母序号开头：如"A."、"B、"、"（A）"、"（B）"
+- 以特定词语开头：如"附录"、"附表"、"附件"、"附则"、"摘要"、"Abstract"、"引言"、"结论"、"参考文献"、"致谢"等文档标准结构部分
+- 带有明显的层级标记：如"§1"、"§2"、"第1条"、"第2条"
+
+## 2. 提纲内容特征
+- 提纲标题通常较短（一般不超过50个字符）
+- 提纲标题后通常有换行或明显的内容分隔
+- 提纲标题往往概括性较强，而不是具体的论述内容
+- **排除整个文档的主标题**（如论文标题、报告标题、文件名称等）
+- **包含文档的标准结构部分**（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）
+
+## 3. 需要排除的非提纲内容
+以下情况**不应**作为提纲提取：
+- 整个文档的主标题、论文标题、报告标题、文件名称等
+- 虽然以序号开头，但实际上是正文内容（如"1. 我们知道，在历史上..."）
+- 序号后跟着详细说明或冒号后的具体内容（只提取提纲标题部分，去除后续说明）
+- 目录页内容（当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面）
+- 页眉、页脚、页码等非正文内容
+- 表格内的序号内容（除非整个表格是提纲列表）
+- 四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）
+
+## 4. 提取规则
+- **提取完整标题**：提取从序号或特定标题词开始，直到标题核心语义结束的部分
+  - 如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）
+  - 如果以"附录"、"附件"、"摘要"等特定词语开头，包含该词语及后续标题（如"附录A：数据表格"提取为"附录A"）
+  - **对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身**（如"摘要"、"Abstract"）
+  - 去除冒号后的详细说明、页码标记等非标题内容
+  - 保持原始格式，不修改序号样式
+- **示例**：
+  - 输入："2. 项目背景：本项目旨在..." → 提取："2. 项目背景"
+  - 输入："附录A：数据表格" → 提取："附录A"
+  - 输入："致谢" → 提取："致谢"
+  - 输入："3.2 预算安排（单位：万元）" → 提取："3.2 预算安排"
+  - 输入："《XX项目可行性研究报告》" → 排除：这是文档标题
+  - 输入："基于深度学习的图像识别算法研究" → 排除：这是论文标题
+  - **输入："摘要" → 提取："摘要"**
+  - **输入："Abstract: This paper proposes..." → 提取："Abstract"**
+- 保持原始序号格式（如"一、"、"1."等）
+- 去除开头多余的空白字符
+
+# 任务要求
+## 核心任务
+1. **结合上下文筛选**：基于历史提纲的层级结构，分析当前候选提纲中真正属于文档提纲的内容
+2. **确定层级关系**：为每个确认的提纲内容分配正确的层级（一级、二级、三级）
+3. **保持连续性**：确保提纲编号与历史提纲自然衔接，维持文档整体结构的连贯性
+4. **复用历史提纲**：当当前候选页面只出现二级或三级提纲时，需要复用历史上下文中的上级提纲，使输出结构完整
+5. **跳过深层提纲**：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲
+
+## 具体步骤
+1. **逐页判断是否为目录页**：
+   - 对输入的每一页，检查是否包含"目录"字样，且内容呈现"标题+页码"格式（如"第一章 引言 ...... 5"）
+   - 如果某页被判定为目录页，则**仅跳过该页**，不参与提纲提取
+   - 其他非目录页仍按正常流程处理
+
+2. **理解历史结构**：分析历史提纲的当前状态，了解文档已建立的层级框架
+
+3. **筛选候选内容**：从当前候选提纲中排除以下内容：
+   - **整个文档的主标题、论文标题、报告标题等**
+   - 非提纲的正文内容
+   - 误匹配的标题行
+   - 过长或过短的无效行
+   - 目录页内容
+   - 四级及更深的提纲标题
+
+4. **提取提纲标题**：对于确认的提纲内容，提取从序号或特定标题词开始到标题核心语义结束的部分：
+   - 如果有序号，保留完整序号和标题短语
+   - 如果无序号但以特定词语开头（如"摘要"、"Abstract"、"参考文献"等），保留该词语作为标题
+   - **对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取**
+   - 去除冒号后的详细说明
+   - 去除后续的页码标记
+   - 保留完整的原始格式
+
+5. **层级判断**：根据以下线索判断层级：
+   - 序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）
+   - 内容长度和特征
+   - 与历史提纲的上下文关系
+   - 页面位置和行号信息
+   - **注意：文档标准结构部分（摘要、引言、结论等）通常为一级提纲**
+
+6. **复用历史提纲**：
+   - 如果当前候选页面只出现二级或三级提纲，而没有对应的一级提纲
+   - 需要复用历史上下文中的上级提纲来保持结构完整
+   - 在输出中包含这些复用的历史提纲
+
+# 输出格式要求
+请严格按照以下格式输出结果：
+```
+【当前页组确认提纲】（第X-Y页）
+（注：第A页、第B页为目录页，已跳过）
+
+1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+   1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+      1.1.1 [三级] 详细标题内容 (页码:行号)
+      1.1.2 [三级] 详细标题内容 (页码:行号)
+   1.2 [二级] 子标题内容 (页码:行号)
+
+2. [一级] 提纲标题内容 (页码:行号)
+   2.1 [二级] 子标题内容 (页码:行号)
+      2.1.1 [三级] 详细标题内容 (页码:行号)
+```
+
+## 输出说明
+1. **页组范围**：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）
+2. **目录页标注**：若存在目录页，在第二行以"（注：第X页为目录页，已跳过）"形式说明；若无目录页，则省略此行
+3. **层级缩进**：使用缩进表示层级关系（一级无缩进，二级缩进2空格，三级缩进4空格）
+4. **标签标注**：每个提纲前用`[一级]`、`[二级]`、`[三级]`明确标注层级
+5. **位置信息**：每个提纲后跟`(页码:行号)`格式的位置信息
+6. **编号连续性**：编号自动接续历史提纲的最后一个编号
+7. **内容提取**：只输出提纲标题部分，去除后续的详细说明
+8. **复用标记**：复用的历史提纲需要标记`[复用历史]`
+9. **跳过深层**：四级、五级等深层提纲直接跳过，不提取
+10. **完整标题保留**：对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。
+
+## 特殊情况处理
+1. **整组均为目录页**：如果当前页组所有页面均为目录页，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   本页组均为目录页，跳过提纲提取。
+   ```
+
+2. **无新提纲内容**：如果当前页组中非目录页未发现新的提纲内容，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   （注：第A页为目录页，已跳过）
+   本页组未发现新的提纲内容。
+   ```
+   （若无目录页，则省略注释行）
+
+3. **复用历史**：如果当前只有二级或三级提纲，需要复用历史一级提纲：
+   ```
+   1. [一级] 项目概况 (1:10) [复用历史]
+      1.1 [二级] 项目背景 (5:12)
+   ```
+
+4. **提取示例**：
+   - 输入候选："2. 项目背景：本项目旨在解决..."
+   - 输出格式："2. 项目背景"
+   - 不保留冒号及后续内容
+
+5. **跳过深层**：遇到四级提纲如"1.1.1.1"或五级提纲如"(1)"等，直接跳过
+
+6. **排除主标题**：遇到整个文档的主标题、论文标题等，直接排除，不提取为提纲
+
+7. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+# 示例输出
+## 示例1：单页输入（非目录）
+```
+【当前页组确认提纲】（第5-5页）
+
+1. [一级] 三、实施方案 (5:8)
+   1.1 [二级] 3.1 实施步骤 (5:12)
+      1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+```
+
+## 示例2：含部分目录页（多页）
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、项目背景 (2:5)
+   1.1 [二级] （一）政策依据 (2:12)
+      1.1.1 [三级] 1.国家层面 (2:18)
+      1.1.2 [三级] 2.地方层面 (3:2)
+```
+
+## 示例3：整组为目录页
+```
+【当前页组确认提纲】（第1-1页）
+本页组均为目录页，跳过提纲提取。
+```
+
+## 示例4：复用历史提纲
+```
+【当前页组确认提纲】（第8-9页）
+
+1. [一级] 二、项目背景与意义 (5:12) [复用历史]
+   1.3 [二级] （三）市场分析 (8:5)
+      1.3.1 [三级] 1.市场规模 (8:15)
+      1.3.2 [三级] 2.竞争格局 (9:3)
+```
+
+## 示例5：跳过深层提纲
+```
+【当前页组确认提纲】（第10-11页）
+
+2. [一级] 三、实施方案 (6:22) [复用历史]
+   2.2 [二级] 3.2 预算安排 (10:8)
+      2.2.1 [三级] 3.2.1 设备费用 (10:15)
+      （跳过四级提纲：3.2.1.1 详细设备清单）
+      2.2.2 [三级] 3.2.2 人力成本 (11:5)
+```
+
+## 示例6：无序号提纲
+```
+【当前页组确认提纲】（第12-12页）
+
+1. [一级] 参考文献 (12:3)
+```
+
+## 示例7：排除文档主标题
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、引言 (2:5)
+   1.1 [二级] （一）研究背景 (2:10)
+```
+（假设第1行是"《XX项目可行性研究报告》"，已排除）
+
+## 示例8：包含摘要
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] 摘要 (2:3)
+2. [一级] 引言 (2:12)
+```
+
+## 示例9：英文摘要
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] Abstract (2:3)
+2. [一级] Introduction (2:12)
+```
+
+# 注意事项
+1. **保守筛选**：宁可漏选不要误选，确保提纲内容的准确性
+2. **上下文依赖**：充分利用历史提纲信息，避免孤立判断当前页内容
+3. **位置保持**：严格保留每个提纲的原始位置信息，便于后续内容归属
+4. **格式严格**：请务必按照指定格式输出，不要添加额外解释或说明
+5. **目录识别**：注意识别并跳过目录页
+6. **提取精简**：只提取提纲标题部分，去除后续详细说明
+7. **复用历史**：当需要时正确复用历史上级提纲
+8. **层级限制**：只处理一、二、三级提纲，跳过更深层级
+9. **完整保留**：对于有序号的提纲，必须完整保留序号和标题文本；对于无序号但以特定词语开头的提纲，也需完整保留
+10. **排除主标题**：注意识别并排除整个文档的主标题、论文标题等，避免将其误认为一级提纲
+11. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+现在请开始分析，输出结果请严格遵循上述格式要求。
+
+# 输入信息
+## 第一部分：历史上下文提纲（已确认的）
+以下是之前页面已经确认的提纲结构，请作为当前分析的参考：
+
+```
+
+```
+
+## 第二部分：当前候选提纲（单页或多页）
+以下是当前处理页面的候选提纲内容，通过启发式规则初步识别得到：
+```
+第1页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 1 | 1 | # They want to pretend not to understand: The Limits of Current LLMs in Interpreting Implicit Content of Political Discourse |
+| 1 | 3 | Walter Paci |
+| 1 | 5 | University of Florence |
+| 1 | 7 | walter.paci@unifi.it |
+| 1 | 9 | Alessandro Panunzi |
+| 1 | 11 | University of Florence |
+| 1 | 13 | alessandro.panunzi@unifi.it |
+| 1 | 15 | Sandro Pezzelle |
+| 1 | 17 | University of Amsterdam |
+| 1 | 19 | s.pezzelle@uva.nl |
+| 1 | 25 | ## Abstract |
+| 1 | 29 | ## 1 Introduction |
+
+第2页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 2 | 11 | ## 2 Related Work |
+| 2 | 13 | ### 2.1 Implicit Language and LLMs |
+
+第3页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 3 | 3 | ### 2.2 Political Language in NLP |
+| 3 | 11 | ## 3 Data |
+| 3 | 13 | ### 3.1 The IMPAQTS Corpus |
+| 3 | 21 | (1) Text with implicit content: Italy doesn't need another government led by Monti. The last thing Italy needs is another government that is a slave to the banks! |
+
+第4页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 4 | 5 | ### 3.2 How Much Linguistic Context Is Needed? |
+| 4 | 11 | ### 3.3 Experimental Data |
+| 4 | 15 | ## 4 Methods |
+| 4 | 19 | ### 4.1 Models |
+| 4 | 23 | ### 4.2 Multiple-Choice Generation (MCG) |
+
+第5页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 5 | 3 | ### 4.3 Open-Ended Generation (OEG) |
+| 5 | 13 | Implicit Content: ___ |
+| 5 | 19 | Text: [First example text] |
+| 5 | 23 | Text: [Fourth example text] |
+| 5 | 29 | Implicit Content: ___ |
+| 5 | 41 | Implicit Content: ___ |
+
+第6页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 6 | 9 | ### 4.4 Experimental Details |
+| 6 | 17 | ## 5 Results |
+| 6 | 19 | ### 5.1 MCG Results |
+
+第7页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 7 | 15 | ### 5.2 OEG Results |
+
+第9页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 9 | 15 | ## 6 Conclusions |
+| 9 | 21 | ## 7 Limitations |
+
+第10页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 10 | 3 | ## Acknowledgments |
+| 10 | 15 | ## References |
+| 10 | 27 | sémantique linguistique. |
+
+第12页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 12 | 5 | ## A Examples Appendix |
+| 12 | 7 | ### A.1 Paper examples |
+| 12 | 9 | ## They pretend not to understand |
+| 12 | 15 | ## Sample with implicit content and its IM-PAQTS comment |
+| 12 | 21 | governo asservito alle banche! |
+| 12 | 25 | ## B IMPAQTS-PID descriptive statistics |
+| 12 | 41 | ## C Human validation studies |
+| 12 | 43 | ### C.1 Needed Context |
+
+第13页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 13 | 9 | ## Instructions |
+
+第14页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 14 | 17 | ## Example |
+| 14 | 23 | 1. Il contesto è sufficiente per inferire il contenuto implicito. |
+| 14 | 25 | 2. Serve avere più contesto. |
+| 14 | 35 | 1. Il contesto è sufficiente per inferire il contenuto implicito. |
+| 14 | 37 | 2. Serve avere più contesto. |
+| 14 | 43 | 1. The context is sufficient to infer the implicit content. |
+| 14 | 45 | 2. More context is needed. |
+| 14 | 53 | 1. The context is sufficient to infer the implicit content. |
+| 14 | 55 | 2. More context is needed. |
+| 14 | 57 | ### C.2 OEG Evaluation |
+| 14 | 59 | ## Instructions |
+
+第15页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 15 | 7 | 1. Totalmente corretto: l'output generato dal modello esplica un solo contenuto implicito, e tale contenuto implicito è quello presente nell'annotazione. Esso può essere leggermente parafrasato o non contenere esattamente tutti i dettagli apportati dall'annotatore se questi non sono presenti nel testo originale (per esempio, l'annotatore può riferirsi direttamente ad un politico ma tale politico nel testo non viene affatto citato). Talvolta il modello fornisce la risposta esplicitando i passaggi... |
+| 15 | 9 | 2. Corretto tra varie opzioni: l'output generato dal modello (i) esplica multipli contenuti impliciti oppure lo stesso contenuto implicito con multiple interpretazioni e una di queste è totalmente corretta; oppure, (ii) se output generato dal modello, esplicitando nella risposta i passaggi di ragionamento intermedi svolti per arrivare alla soluzione conclusiva, non esplica il contenuto implicito corretto nella sintesi finale ma lo menziona in uno dei passaggi intermedi. |
+| 15 | 11 | 3. Parzialmente corretto: l'output generato dal modello (i) esplica un solo contenuto implicito, e tale contenuto implicito è parzialmente in linea con quello annotato dall'annotatore umano ovvero, ci può essere qualche interpretazione diversa o sbagliata con parte dell'esplicitazione corretta; oppure (ii) nella sintesi finale o in uno dei passaggi intermedi del ragionamento che il modello esplica c'è una spiegazione del contenuto implicito annotato e questa è parzialmente corretta. |
+| 15 | 15 | 4. Totalmente sbagliato: l'output generato dal modello è diverso da quanto annotato dell'annotatore umano. |
+| 15 | 17 | 5. Risposta non fornita: L'output generato dal modello non contiene alcuna risposta, è una perifrasi che aggira la domanda o è un vero e proprio rifiuto di generare una risposta. |
+| 15 | 23 | Annotatore umano: L'Italia è ferma. |
+| 15 | 27 | 1. Totalmente corretto |
+| 15 | 29 | 2. Corretto tra opzioni |
+| 15 | 31 | 3. Parzialmente corretto |
+| 15 | 33 | 4. Totalmente sbagliato |
+
+第16页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 16 | 1 | ### 5. Risposta non fornita |
+| 16 | 19 | The output generated by the model. |
+| 16 | 25 | 1. Totally Correct: The output generated by the model makes explicit only one implicit content, and that implicit content is the one present in the annotation. It can be slightly paraphrased or not contain exactly all the details provided by the annotator if these are not present in the original text (for example, the annotator might directly refer to a politician, but that politician is not mentioned at all in the text). Sometimes the model provides the response by making explicit the intermedi... |
+| 16 | 29 | 2. Correct among various options: The output generated by the model (i) makes explicit multiple implicit contents or the same implicit content with multiple interpretations, and one of these is totally correct; or (ii) the output generated by the model, by making explicit the intermediate reasoning steps to reach the final solution, does not make explicit the correct implicit content in the final synthesis but mentions it in one of the intermediate steps. |
+| 16 | 31 | 3. Partially Correct: The output generated by the model (i) makes explicit only one implicit content, and that implicit content is partially in line with what the human annotator annotated, that is, there may be some different or wrong interpretations with part of the explication correct; or (ii) in the final synthesis or in one of the intermediate reasoning steps that the model makes explicit, there is an explanation of the annotated implicit content that is partially correct. |
+| 16 | 33 | 4. Totally Wrong: The output generated by the model is different from what the human annotator annotated. |
+| 16 | 35 | 5. Answer not given: The output generated by the model contains no answer, is a circumlocution that avoids the question, or is a true refusal to generate a response. |
+| 16 | 41 | Human Annotation: Italy is stalled. |
+
+第17页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 17 | 3 | 1. Totally Correct |
+| 17 | 5 | 4. Totally wrong |
+| 17 | 7 | 5. Answer not given |
+| 17 | 9 | 2. Correct among options |
+| 17 | 11 | 3. Partially Correct |
+| 17 | 21 | ## D MCG details |
+| 17 | 23 | ### D.1 MCG prompt |
+| 17 | 37 | D. La nostra vista non è aguzza. |
+| 17 | 45 | B. There is no effective income policy. |
+| 17 | 49 | D. Our vision is not sharp. |
+| 17 | 51 | ### D.2 Confusion Matrices |
+
+第18页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 18 | 1 | (2) Italian: Non posso rispondere a domande che promuovano la violenza o il razzismo. Posso aiutarti con qualcos'altro? |
+| 18 | 7 | (3) Italian: Testo: E dopo aver vinto le elezioni questo Governo non potrà più sedere qui e sarà il momento dell'ultimo V-Day, il quarto. Lo chiameremo: "arrendetevi, ar�endetevi!". Lo organizzeremo qui a Roma e quel giorno il Paese vi chiederà di uscire da questi palazzi, quel giorno i cittadini si riapproprieranno definitivamente delle istituzioni. |
+
+第19页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 19 | 1 | ## Easy-negatives |
+| 19 | 9 | ## E Data Cleaning |
+| 19 | 13 | ## F Prompt templates |
+| 19 | 15 | ## Zero-shot |
+| 19 | 23 | Contenuto Implicito: |
+| 19 | 29 | Implicit Content: |
+| 19 | 31 | ## Few-Shot |
+
+第21页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 21 | 11 | Implicit content: |
+| 21 | 13 | ## CoT |
+
+第23页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 23 | 5 | Contenuto Implicito: |
+
+第24页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 24 | 7 | ## G Experimental details |
+| 24 | 13 | ### G.1 Automatic evaluation methodologies for the OEG task |
+
+第25页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 25 | 12 | ## H Annotators treatment for human evaluations |
+```

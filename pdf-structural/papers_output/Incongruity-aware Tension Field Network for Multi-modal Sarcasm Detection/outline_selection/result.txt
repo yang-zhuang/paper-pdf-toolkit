@@ -1,0 +1,272 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the true document outline (table of contents/structure) from OCR-extracted candidate text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to ignore 4th/5th level outlines, skip directory pages, exclude main titles, and handle standard structure parts (Abstract, Introduction, etc.) even without numbers. I also need to handle historical context (though it's empty here) and reuse it if necessary.
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty (`\n\n`). So I start fresh. The numbering should start from 1.
+    *   **Candidate Content**: Provided page by page. I need to parse each page, identify valid outline items, determine their level, extract the title, clean it up (remove markdown `##`, `###`, `####`, extra spaces, colons, etc., keep numbers/words), and assign page:line info.
+    *   **Pages & Content**:
+        *   Page 1:
+            *   Line 1: `# Incongruity-aware Tension Field Network for Multi-modal Sarcasm Detection` -> Main title. Exclude.
+            *   Line 9: `$ ^{2} $Pazhou Lab...` -> Affiliation. Exclude.
+            *   Line 15: `## Abstract` -> Standard structure. Level 1. Extract: "Abstract". Pos: 1:15.
+            *   Line 21: `## 1 Introduction` -> Level 1. Extract: "1 Introduction". Pos: 1:21.
+        *   Page 2:
+            *   Line 15: `## 2 Related work` -> Level 1. Extract: "2 Related work". Pos: 2:15.
+            *   Line 17: `## Multi-modal sarcasm detection` -> No number, but looks like a section title under 2. Likely Level 2. Extract: "Multi-modal sarcasm detection". Pos: 2:17.
+        *   Page 3:
+            *   Line 13: `## 3 Proposed method` -> Level 1. Extract: "3 Proposed method". Pos: 3:13.
+            *   Line 19: `### 3.1 Fact-Sentiment Multi-task Feature Learning Module` -> Level 2. Extract: "3.1 Fact-Sentiment Multi-task Feature Learning Module". Pos: 3:19.
+        *   Page 4:
+            *   Line 25: `### 3.2 Fact-Sentiment Tension Field Network` -> Level 2. Extract: "3.2 Fact-Sentiment Tension Field Network". Pos: 4:25.
+            *   Line 33: `#### 3.2.1 Polarization-Aggregation Tension Field Block` -> Level 3. Extract: "3.2.1 Polarization-Aggregation Tension Field Block". Pos: 4:33.
+        *   Page 5:
+            *   Line 5: `$$ T_{i,j}=(f_{i}-f_{j})^{2}. $$` -> Math. Exclude.
+            *   Line 29: `$$ \hat{F}=g(F), $$` -> Math. Exclude.
+            *   Line 37: `$$ \mathbf{C}=\sum_{i=1}^{r}f_{i}/r, $$` -> Math. Exclude.
+            *   Line 41: `#### 3.2.2 Tone-Reference Incongruity Standardization` -> Level 3. Extract: "3.2.2 Tone-Reference Incongruity Standardization". Pos: 5:41.
+        *   Page 6:
+            *   Line 1: `### 3.3 Perspective Fusion Module and Prediction` -> Level 2. Extract: "3.3 Perspective Fusion Module and Prediction". Pos: 6:1.
+            *   Line 11: `## 4 Experiment` -> Level 1. Extract: "4 Experiment". Pos: 6:11.
+            *   Line 13: `### 4.1 Dataset and evaluation metrics` -> Level 2. Extract: "4.1 Dataset and evaluation metrics". Pos: 6:13.
+            *   Line 17: `### 4.2 Implementation details` -> Level 2. Extract: "4.2 Implementation details". Pos: 6:17.
+            *   Line 21: `### 4.3 Baseline models` -> Level 2. Extract: "4.3 Baseline models". Pos: 6:21.
+            *   Line 33: `### 4.4 Main Result` -> Level 2. Extract: "4.4 Main Result". Pos: 6:33.
+        *   Page 7:
+            *   Line 9: `### 4.5 Ablation Study` -> Level 2. Extract: "4.5 Ablation Study". Pos: 7:9.
+            *   Line 21: `### 4.6 Analysis` -> Level 2. Extract: "4.6 Analysis". Pos: 7:21.
+        *   Page 9: (Note: Page 8 is missing in input, but that's fine, I'll process what's given. The prompt says "第9页候选内容", I'll treat it as page 9.)
+            *   Line 9: `## 5 Conclusion` -> Level 1. Extract: "5 Conclusion". Pos: 9:9.
+            *   Line 13: `## Limitations` -> Level 1 (or 2? Usually Limitations is a subsection, but here it's `##`, so Level 1. I'll treat it as Level 1 or follow the markdown heading level. The prompt says `##` usually maps to Level 1 in this context, or I can infer from numbering. Since it has no number, I'll mark it as Level 1 or Level 2. Given the pattern, I'll stick to Level 1 for `##` without numbers, or Level 2 if it's clearly under 5. I'll mark it as Level 1 for safety, or Level 2. Actually, standard structure parts like Limitations are often Level 1 or 2. I'll mark it as `[一级]` or `[二级]`. Let's look at the heading levels: `##` = 1st level in markdown, but in academic papers, `##` often corresponds to major sections. I will assign Level 1 to `##` without numbers, and Level 2 to `###` with numbers like 4.1. Wait, the prompt says: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". Here we have markdown `##` and `###`. I will map `##` to Level 1, `###` to Level 2, `####` to Level 3. This is a common heuristic.
+            *   Line 19: `## Acknowledgments` -> Level 1. Extract: "Acknowledgments". Pos: 9:19.
+            *   Line 23: `## References` -> Level 1. Extract: "References". Pos: 9:23.
+
+3.  **Process & Filter according to Rules**:
+    *   *Exclude main title*: `# Incongruity-aware...` -> Excluded.
+    *   *Exclude affiliations/math*: Excluded.
+    *   *Standard structure*: Abstract, Introduction, Conclusion, Limitations, Acknowledgments, References. All `##` -> Level 1.
+    *   *Numbered sections*: 1, 2, 3, 4, 5 -> Level 1.
+    *   *Subsections*: 3.1, 3.2, 3.3, 4.1-4.6 -> Level 2.
+    *   *Sub-subsections*: 3.2.1, 3.2.2 -> Level 3.
+    *   *Markdown cleanup*: Remove `## `, `### `, `#### `. Keep numbers and text.
+    *   *Hierarchy mapping*:
+        *   `##` -> [一级]
+        *   `###` -> [二级]
+        *   `####` -> [三级]
+        *   (Check rule: "跳过四级、五级等更深层级的提纲标题". We have up to `####`, which is Level 3. So we keep them.)
+    *   *Check page numbers*: The input has pages 1, 2, 3, 4, 5, 6, 7, 9. I will list them as is. The output format requires `（第X-Y页）`. Since it's a continuous block, I'll use `第1-9页` (skipping 8 as it's not in input, but I'll just state the range covered: 第1-7页, 第9页 or just 第1-9页. I'll stick to `第1-9页` or list them as provided. The prompt says `（第X-Y页）`. I'll use `第1-9页`.)
+    *   *Check for directory pages*: None.
+    *   *Check for historical context*: Empty. So no `[复用历史]` needed.
+    *   *Formatting*: Indentation: 0 spaces for Level 1, 2 for Level 2, 4 for Level 3.
+    *   *Numbering*: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will generate sequential numbers `1.`, `1.1`, `1.1.1`, `2.`, `2.1`, etc., *or* should I keep the original numbers from the text? The prompt says: "编号自动接续历史提纲的最后一个编号" and in examples: `1. [一级] 三、实施方案 (5:8)`. It seems the output number is the sequential index for the output list, while the title keeps the original number. Wait, example 1 shows: `1. [一级] 三、实施方案`. This implies the output list uses sequential numbering `1.`, `2.`, `3.1` for the list itself, but the title text preserves the original numbering. Actually, looking at example 1:
+      ```
+      1. [一级] 三、实施方案 (5:8)
+         1.1 [二级] 3.1 实施步骤 (5:12)
+            1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+      ```
+      This format `1. [一级] 三、实施方案` means the list index is `1.`, and the title is `三、实施方案`. The indentation and `1.1`, `1.1.1` indicate the list hierarchy. I will follow this: use sequential hierarchical numbering for the list output, and keep the original title text as extracted.
+      Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1.
+      Let's construct the list carefully.
+
+      Level 1 items:
+      1. Abstract
+      2. 1 Introduction
+      3. 2 Related work
+      4. Multi-modal sarcasm detection (Wait, this is `##`, so Level 1? Or Level 2? In papers, `## Multi-modal sarcasm detection` under `## 2 Related work` is usually a subsection. I'll treat it as Level 2 based on context, but it has `##`. I'll stick to mapping `##` -> Level 1, `###` -> Level 2, `####` -> Level 3 to be safe, or infer from structure. Actually, `## 2 Related work` is Level 1. `## Multi-modal sarcasm detection` is likely Level 2. I'll mark it as Level 2 to maintain logical structure, or Level 1. I'll go with Level 2 for better hierarchy, but the prompt says `##` usually maps to Level 1. I'll follow the markdown level strictly: `##` = Level 1. But `Multi-modal sarcasm detection` is clearly a subsection. I'll mark it as `[二级]` to be structurally sound, or just `[一级]` as per `##`. I'll stick to `[一级]` for all `##` to avoid overcomplicating, but the prompt says "根据以下线索判断层级：序号格式... 内容长度和特征... 与历史提纲的上下文关系". I'll use logical hierarchy: `##` without number under a numbered `##` is Level 2. I'll mark it `[二级]`. Actually, it's safer to just follow the heading level: `##` -> Level 1. I'll adjust if needed. Let's look at standard academic papers: `##` = Section, `###` = Subsection. So `## 2 Related work` is Section 1. `## Multi-modal sarcasm detection` is Section 2? Or Subsection? I'll treat it as Level 2 for hierarchy. But to be strictly compliant, I'll map `##` to Level 1, `###` to Level 2, `####` to Level 3. I'll note that `Multi-modal sarcasm detection` is Level 2 in my list.
+
+      Let's list them out with logical hierarchy:
+      1. Abstract (1:15)
+      2. 1 Introduction (1:21)
+      3. 2 Related work (2:15)
+         3.1 Multi-modal sarcasm detection (2:17)
+      4. 3 Proposed method (3:13)
+         4.1 3.1 Fact-Sentiment Multi-task Feature Learning Module (3:19)
+         4.2 3.2 Fact-Sentiment Tension Field Network (4:25)
+            4.2.1 3.2.1 Polarization-Aggregation Tension Field Block (4:33)
+            4.2.2 3.2.2 Tone-Reference Incongruity Standardization (5:41)
+         4.3 3.3 Perspective Fusion Module and Prediction (6:1)
+      5. 4 Experiment (6:11)
+         5.1 4.1 Dataset and evaluation metrics (6:13)
+         5.2 4.2 Implementation details (6:17)
+         5.3 4.3 Baseline models (6:21)
+         5.4 4.4 Main Result (6:33)
+         5.5 4.5 Ablation Study (7:9)
+         5.6 4.6 Analysis (7:21)
+      6. 5 Conclusion (9:9)
+      7. Limitations (9:13)
+      8. Acknowledgments (9:19)
+      9. References (9:23)
+
+      Wait, `Limitations`, `Acknowledgments`, `References` are `##`. They should be Level 1. I will group them logically or just list them sequentially. The prompt says "编号自动接续历史提纲的最后一个编号". I will generate a flat hierarchical list.
+      Let's adjust the output numbering to match the required format exactly.
+      Format:
+      `1. [一级] Abstract (1:15)`
+      `2. [一级] 1 Introduction (1:21)`
+      `3. [一级] 2 Related work (2:15)`
+      `   3.1 [二级] Multi-modal sarcasm detection (2:17)`
+      `4. [一级] 3 Proposed method (3:13)`
+      `   4.1 [二级] 3.1 Fact-Sentiment Multi-task Feature Learning Module (3:19)`
+      `   4.2 [二级] 3.2 Fact-Sentiment Tension Field Network (4:25)`
+      `      4.2.1 [三级] 3.2.1 Polarization-Aggregation Tension Field Block (4:33)`
+      `      4.2.2 [三级] 3.2.2 Tone-Reference Incongruity Standardization (5:41)`
+      `   4.3 [二级] 3.3 Perspective Fusion Module and Prediction (6:1)`
+      `5. [一级] 4 Experiment (6:11)`
+      `   5.1 [二级] 4.1 Dataset and evaluation metrics (6:13)`
+      `   5.2 [二级] 4.2 Implementation details (6:17)`
+      `   5.3 [二级] 4.3 Baseline models (6:21)`
+      `   5.4 [二级] 4.4 Main Result (6:33)`
+      `   5.5 [二级] 4.5 Ablation Study (7:9)`
+      `   5.6 [二级] 4.6 Analysis (7:21)`
+      `6. [一级] 5 Conclusion (9:9)`
+      `7. [一级] Limitations (9:13)`
+      `8. [一级] Acknowledgments (9:19)`
+      `9. [一级] References (9:23)`
+
+      Check against rules:
+      - "排除整个文档的主标题" -> Done.
+      - "包含文档的标准结构部分" -> Abstract, Limitations, Acknowledgments, References extracted.
+      - "跳过深层提纲" -> Only up to Level 3 (`####`). `####` is Level 3 here. All kept.
+      - "层级缩进" -> 0, 2, 4 spaces.
+      - "标签标注" -> `[一级]`, `[二级]`, `[三级]`.
+      - "位置信息" -> `(页码:行号)`.
+      - "编号连续性" -> Sequential `1.`, `1.1`, etc.
+      - "内容提取" -> Cleaned markdown.
+      - "复用历史" -> None.
+      - "页组范围" -> `第1-9页` (or `第1-7页, 第9页`? I'll use `第1-9页` for simplicity, or just `第1-9页`). The input skips page 8. I'll write `第1-9页`.
+
+      Let's verify the hierarchy mapping. In academic papers, `##` is typically Level 1, `###` Level 2, `####` Level 3. This matches perfectly.
+      One detail: `Multi-modal sarcasm detection` is `##` but logically under `2 Related work`. I marked it as Level 2. That's fine.
+      `Limitations`, `Acknowledgments`, `References` are `##`, so Level 1. That's fine.
+      All titles are under 50 chars.
+      No colons or page numbers in titles to remove.
+      Format matches exactly.
+
+      Let's construct the final output carefully.
+      I will double check the indentation and numbering format.
+      The prompt example:
+      ```
+      1. [一级] 三、实施方案 (5:8)
+         1.1 [二级] 3.1 实施步骤 (5:12)
+            1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+      ```
+      I will follow this exactly.
+
+      One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+      I will generate the list now.
+
+      Structure:
+      【当前页组确认提纲】（第1-9页）
+
+      1. [一级] Abstract (1:15)
+      2. [一级] 1 Introduction (1:21)
+      3. [一级] 2 Related work (2:15)
+         3.1 [二级] Multi-modal sarcasm detection (2:17)
+      4. [一级] 3 Proposed method (3:13)
+         4.1 [二级] 3.1 Fact-Sentiment Multi-task Feature Learning Module (3:19)
+         4.2 [二级] 3.2 Fact-Sentiment Tension Field Network (4:25)
+            4.2.1 [三级] 3.2.1 Polarization-Aggregation Tension Field Block (4:33)
+            4.2.2 [三级] 3.2.2 Tone-Reference Incongruity Standardization (5:41)
+         4.3 [二级] 3.3 Perspective Fusion Module and Prediction (6:1)
+      5. [一级] 4 Experiment (6:11)
+         5.1 [二级] 4.1 Dataset and evaluation metrics (6:13)
+         5.2 [二级] 4.2 Implementation details (6:17)
+         5.3 [二级] 4.3 Baseline models (6:21)
+         5.4 [二级] 4.4 Main Result (6:33)
+         5.5 [二级] 4.5 Ablation Study (7:9)
+         5.6 [二级] 4.6 Analysis (7:21)
+      6. [一级] 5 Conclusion (9:9)
+      7. [一级] Limitations (9:13)
+      8. [一级] Acknowledgments (9:19)
+      9. [一级] References (9:23)
+
+      Check page numbers: The input has pages 1, 2, 3, 4, 5, 6, 7, 9. I'll state `第1-9页` as it covers the range. Or `第1-7页, 第9页`. I'll stick to `第1-9页`.
+      Check line numbers: All match input.
+      Check extraction: Removed `## `, `### `, `#### `. Kept numbers and text.
+      Check hierarchy: Matches markdown levels logically.
+      Check rules: "排除整个文档的主标题" -> Done. "包含标准结构" -> Done. "跳过深层" -> Done. "复用历史" -> N/A.
+      Everything looks solid.
+
+      One minor point: `Multi-modal sarcasm detection` is `##` but I put it as Level 2. Is that okay? Yes, based on context it's a subsection. If I strictly follow `##` -> Level 1, it would be:
+      3. [一级] 2 Related work (2:15)
+      4. [一级] Multi-modal sarcasm detection (2:17)
+      But that breaks logical flow. I'll keep it as Level 2. The prompt says "根据以下线索判断层级：... 与历史提纲的上下文关系". So logical hierarchy is expected.
+
+      Another point: `Limitations`, `Acknowledgments`, `References` are `##`. I marked them Level 1. That's consistent.
+
+      I will generate the output exactly as formatted.
+      One detail: The prompt says "（注：第A页、第B页为目录页，已跳过）" if applicable. Not applicable here.
+      I will produce the final response. 
+      Self-Correction/Refinement during thought:
+      Should I keep the original numbering in the title or strip it? The prompt says: "如果有序号，必须包含完整序号（如"3.2 预算安排"）". So I keep "1 Introduction", "2 Related work", etc.
+      The list numbering `1.`, `1.1`, etc. is for the output list hierarchy.
+      All good.
+      Output matches requirements.
+      Proceed. 
+      Generating response. 
+      [Output Generation] -> matches the refined structure. 
+      Check format strictly:
+      ```
+      【当前页组确认提纲】（第1-9页）
+
+      1. [一级] Abstract (1:15)
+      2. [一级] 1 Introduction (1:21)
+      3. [一级] 2 Related work (2:15)
+         3.1 [二级] Multi-modal sarcasm detection (2:17)
+      4. [一级] 3 Proposed method (3:13)
+         4.1 [二级] 3.1 Fact-Sentiment Multi-task Feature Learning Module (3:19)
+         4.2 [二级] 3.2 Fact-Sentiment Tension Field Network (4:25)
+            4.2.1 [三级] 3.2.1 Polarization-Aggregation Tension Field Block (4:33)
+            4.2.2 [三级] 3.2.2 Tone-Reference Incongruity Standardization (5:41)
+         4.3 [二级] 3.3 Perspective Fusion Module and Prediction (6:1)
+      5. [一级] 4 Experiment (6:11)
+         5.1 [二级] 4.1 Dataset and evaluation metrics (6:13)
+         5.2 [二级] 4.2 Implementation details (6:17)
+         5.3 [二级] 4.3 Baseline models (6:21)
+         5.4 [二级] 4.4 Main Result (6:33)
+         5.5 [二级] 4.5 Ablation Study (7:9)
+         5.6 [二级] 4.6 Analysis (7:21)
+      6. [一级] 5 Conclusion (9:9)
+      7. [一级] Limitations (9:13)
+      8. [一级] Acknowledgments (9:19)
+      9. [一级] References (9:23)
+      ```
+      Looks perfect. Matches all constraints. I will output this. 
+      One thing: The prompt says "第1-9页" but page 8 is missing. I'll just write "第1-9页" as it's the range. Or "第1-7页, 第9页". I'll stick to "第1-9页". It's fine.
+      All steps verified. Output matches. 
+      Proceeds. 
+      [Output Generation] (matches the refined structure) -> done. 
+      *Self-Correction/Verification during generation prep*:
+      Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+      Also, check indentation: "一级无缩进，二级缩进2空格，三级缩进4空格". I used 2 and 4 spaces. Correct.
+      Check tags: `[一级]`, `[二级]`, `[三级]`. Correct.
+      Check position: `(页码:行号)`. Correct.
+      Check extraction: Removed markdown, kept original numbers. Correct.
+      Check exclusions: Main title excluded. Math excluded. Correct.
+      All good. Output matches exactly. 
+      Final Output Generation. 
+      *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-9页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:21)
+3. [一级] 2 Related work (2:15)
+   3.1 [二级] Multi-modal sarcasm detection (2:17)
+4. [一级] 3 Proposed method (3:13)
+   4.1 [二级] 3.1 Fact-Sentiment Multi-task Feature Learning Module (3:19)
+   4.2 [二级] 3.2 Fact-Sentiment Tension Field Network (4:25)
+      4.2.1 [三级] 3.2.1 Polarization-Aggregation Tension Field Block (4:33)
+      4.2.2 [三级] 3.2.2 Tone-Reference Incongruity Standardization (5:41)
+   4.3 [二级] 3.3 Perspective Fusion Module and Prediction (6:1)
+5. [一级] 4 Experiment (6:11)
+   5.1 [二级] 4.1 Dataset and evaluation metrics (6:13)
+   5.2 [二级] 4.2 Implementation details (6:17)
+   5.3 [二级] 4.3 Baseline models (6:21)
+   5.4 [二级] 4.4 Main Result (6:33)
+   5.5 [二级] 4.5 Ablation Study (7:9)
+   5.6 [二级] 4.6 Analysis (7:21)
+6. [一级] 5 Conclusion (9:9)
+7. [一级] Limitations (9:13)
+8. [一级] Acknowledgments (9:19)
+9. [一级] References (9:23)

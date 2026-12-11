@@ -1,0 +1,318 @@
+Here's a thinking process:
+
+1.  **Understand User Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules regarding what to extract, what to exclude, how to handle hierarchy, page ranges, directory pages, historical context, and formatting.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`{}`)
+    - **Candidate Content**: Provided for pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 19, 20, 21. (Note: Pages 11, 12, 18 are missing from the input, which is fine, I just process what's given. The prompt says "当前候选提纲（单页或多页）", so I'll treat the whole set as one group or split logically if needed. The prompt format expects a single output block for the current page group. I'll assume the input covers pages 1-21 (with some gaps). I will treat it as one continuous page group for output, or I can just list the range as 1-21. Actually, the prompt says "第X-Y页", so I'll use 1-21.)
+    - **Content Format**: Markdown-like headings (`#`, `##`, `###`) with English titles.
+    - **Key Observations**:
+        - Page 1: `# EAC-MoE...` (Title, exclude), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`, `## 3 Preliminaries and Motivation`, `### 3.1 LLM Quantizaiton`
+        - Page 3: `### 3.2 Mixture-of-Experts`, `### 3.3 Expert-Selection (ES) Analysis`
+        - Page 4: `## 4 Quantization with ES Calibration`, `### 4.1 Importance of ES Calibration`, `### 4.2 Layer-by-layer Calibration Framework`
+        - Page 5: `### 4.3 TopK-MSE Loss`, `## 5 Pruning based on ES Frequency`
+        - Page 6: `## 6 Experiment`, `### 6.1 Setup`, `### 6.2 Experiment on Quantization`
+        - Page 7: `### 6.3 Experiment on Pruning`
+        - Page 8: `### 6.4 Experiment on Quantization + Pruning`, `### 6.5 Ablation Study of Loss Type`, `## 7 Conclusion`
+        - Page 9: `## 8 Expert Pruning for MoE-LLMs`, `## Limitations`, `## Ethics Statement`
+        - Page 10: `## Acknowledgments`, `## References`
+        - Page 13: `## A Appendix`, `### A.1 Time Consumption Analysis`, `### A.2 Performance on Challenging Tasks`, `### A.3 Overfitting Analysis...`
+        - Page 14: `### A.4 Search of Optimal Value of K...`
+        - Page 15: `### A.5 Quantization Bit-Width Settings`
+        - Page 16: `### A.6 Reproduction Details of Quantization`
+        - Page 17: `### A.7 Completed Results of Quantization`, `### A.8 Reproduction Details of Pruning`, `### A.9 Completed Results of Pruning`, `### A.10 Completed Results of QESC+PESF`
+        - Page 19: `### A.11 Task-Preference and Sparsity...`
+        - Page 20: `### A.12 Pruning on Mixtral-8x7B`
+        - Page 21: `### A.13 Datasets used in Expert-Selection Analysis`
+
+3.  **Apply Extraction Rules**:
+    - **Exclude**: Main title (`# EAC-MoE...`), page numbers/metadata, non-outline text.
+    - **Include**: Standard structure parts (`Abstract`, `Introduction`, `Conclusion`, `Acknowledgments`, `References`, `Limitations`, `Ethics Statement`, `Appendix`). Even without numbers, they are 1st level.
+    - **Hierarchy**:
+        - `##` corresponds to 1st level (or matches `# 1`, `# 2` etc.)
+        - `###` corresponds to 2nd level (or matches `# 1.1`, `# 1.1.1` etc.)
+        - Wait, the prompt says: "只处理一、二、三级提纲，跳过更深层级". In Markdown, `##` is usually section, `###` is subsection. I need to map them to [一级], [二级], [三级].
+        - Let's map based on the prompt's hierarchy rules and typical academic paper structure:
+            - `## Abstract`, `## 1 Introduction`, `## 2 Related Work`, `## 3 ...`, `## 4 ...`, `## 5 ...`, `## 6 ...`, `## 7 Conclusion`, `## 8 ...`, `## Limitations`, `## Ethics Statement`, `## Acknowledgments`, `## References`, `## A Appendix` -> These are [一级].
+            - `### 3.1 ...`, `### 4.1 ...`, `### 6.1 ...`, `### A.1 ...` -> These are [二级].
+            - Are there any `####`? No. So only 1st and 2nd levels exist in this input. I will assign [一级] to `##` headings and [二级] to `###` headings.
+        - Wait, the prompt says: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` -> [一级].
+        - I need to clean the text: remove `## ` or `### ` prefixes, keep the actual title.
+        - Format: `序号/标题 (页码:行号)`
+        - Numbering: Since historical context is empty, I will start numbering from 1. I will auto-generate sequential numbers (1., 1.1, etc.) or keep the original numbering if present? The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. I should probably keep the original numbers if they exist (e.g., "1 Introduction" -> "1. [一级] 1 Introduction" or just "1. [一级] Introduction"? The prompt example says: `1. [一级] 三、实施方案 (5:8)`. It keeps the original number inside the title. I will keep the original text after removing markdown symbols.
+        - Let's extract carefully:
+            - Page 1, Line 17: `## Abstract` -> `Abstract`
+            - Page 1, Line 21: `## 1 Introduction` -> `1 Introduction`
+            - Page 2, Line 11: `## 2 Related Work` -> `2 Related Work`
+            - Page 2, Line 17: `## 3 Preliminaries and Motivation` -> `3 Preliminaries and Motivation`
+            - Page 2, Line 19: `### 3.1 LLM Quantizaiton` -> `3.1 LLM Quantizaiton` (Note typo in OCR, keep as is)
+            - Page 3, Line 19: `### 3.2 Mixture-of-Experts` -> `3.2 Mixture-of-Experts`
+            - Page 3, Line 27: `### 3.3 Expert-Selection (ES) Analysis` -> `3.3 Expert-Selection (ES) Analysis`
+            - Page 4, Line 7: `## 4 Quantization with ES Calibration` -> `4 Quantization with ES Calibration`
+            - Page 4, Line 13: `### 4.1 Importance of ES Calibration` -> `4.1 Importance of ES Calibration`
+            - Page 4, Line 33: `### 4.2 Layer-by-layer Calibration Framework` -> `4.2 Layer-by-layer Calibration Framework`
+            - Page 5, Line 7: `### 4.3 TopK-MSE Loss` -> `4.3 TopK-MSE Loss`
+            - Page 5, Line 17: `## 5 Pruning based on ES Frequency` -> `5 Pruning based on ES Frequency`
+            - Page 6, Line 7: `## 6 Experiment` -> `6 Experiment`
+            - Page 6, Line 11: `### 6.1 Setup` -> `6.1 Setup`
+            - Page 6, Line 23: `### 6.2 Experiment on Quantization` -> `6.2 Experiment on Quantization`
+            - Page 7, Line 17: `### 6.3 Experiment on Pruning` -> `6.3 Experiment on Pruning`
+            - Page 8, Line 7: `### 6.4 Experiment on Quantization + Pruning` -> `6.4 Experiment on Quantization + Pruning`
+            - Page 8, Line 27: `### 6.5 Ablation Study of Loss Type` -> `6.5 Ablation Study of Loss Type`
+            - Page 8, Line 37: `## 7 Conclusion` -> `7 Conclusion`
+            - Page 9, Line 1: `## 8 Expert Pruning for MoE-LLMs` -> `8 Expert Pruning for MoE-LLMs`
+            - Page 9, Line 11: `## Limitations` -> `Limitations`
+            - Page 9, Line 19: `## Ethics Statement` -> `Ethics Statement`
+            - Page 10, Line 5: `## Acknowledgments` -> `Acknowledgments`
+            - Page 10, Line 7: `## References` -> `References`
+            - Page 13, Line 1: `## A Appendix` -> `A Appendix`
+            - Page 13, Line 3: `### A.1 Time Consumption Analysis` -> `A.1 Time Consumption Analysis`
+            - Page 13, Line 15: `### A.2 Performance on Challenging Tasks` -> `A.2 Performance on Challenging Tasks`
+            - Page 13, Line 29: `### A.3 Overfitting Analysis of Mixed-Precision Quantization Methods for MoE Models` -> `A.3 Overfitting Analysis of Mixed-Precision Quantization Methods for MoE Models`
+            - Page 14, Line 11: `### A.4 Search of Optimal Value of K in TopK-MSE Loss` -> `A.4 Search of Optimal Value of K in TopK-MSE Loss`
+            - Page 15, Line 47: `### A.5 Quantization Bit-Width Settings` -> `A.5 Quantization Bit-Width Settings`
+            - Page 16, Line 15: `### A.6 Reproduction Details of Quantization` -> `A.6 Reproduction Details of Quantization`
+            - Page 17, Line 15: `### A.7 Completed Results of Quantization` -> `A.7 Completed Results of Quantization`
+            - Page 17, Line 19: `### A.8 Reproduction Details of Pruning` -> `A.8 Reproduction Details of Pruning`
+            - Page 17, Line 29: `### A.9 Completed Results of Pruning` -> `A.9 Completed Results of Pruning`
+            - Page 17, Line 33: `### A.10 Completed Results of QESC+PESF` -> `A.10 Completed Results of QESC+PESF`
+            - Page 19, Line 21: `### A.11 Task-Preference and Sparsity in Experts-Selection` -> `A.11 Task-Preference and Sparsity in Experts-Selection`
+            - Page 20, Line 17: `### A.12 Pruning on Mixtral-8x7B` -> `A.12 Pruning on Mixtral-8x7B`
+            - Page 21, Line 9: `### A.13 Datasets used in Expert-Selection Analysis` -> `A.13 Datasets used in Expert-Selection Analysis`
+
+4.  **Structure & Formatting**:
+    - I need to assign sequential output numbers (1., 1.1, etc.) as per the output format example. The example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      So the output numbering (1., 1.1) is independent of the original numbering, but the original title is kept inside.
+    - I will list them in order of appearance.
+    - Hierarchy mapping:
+        - `##` -> [一级]
+        - `###` -> [二级]
+    - Let's draft the list:
+      1. [一级] Abstract (1:17)
+      2. [一级] 1 Introduction (1:21)
+      3. [一级] 2 Related Work (2:11)
+      4. [一级] 3 Preliminaries and Motivation (2:17)
+         4.1 [二级] 3.1 LLM Quantizaiton (2:19)
+      5. [一级] 4 Quantization with ES Calibration (4:7)
+         5.1 [二级] 3.2 Mixture-of-Experts (3:19) -> Wait, original is 3.2. I'll keep it as `3.2 Mixture-of-Experts`.
+         5.2 [二级] 3.3 Expert-Selection (ES) Analysis (3:27)
+      6. [一级] 4 Quantization with ES Calibration (4:7) -> Already listed. Wait, I need to be careful with numbering. I'll just list them sequentially with auto-incrementing output numbers, but keep the original title text.
+      Let's structure it properly according to hierarchy:
+      1. [一级] Abstract (1:17)
+      2. [一级] 1 Introduction (1:21)
+      3. [一级] 2 Related Work (2:11)
+      4. [一级] 3 Preliminaries and Motivation (2:17)
+         4.1 [二级] 3.1 LLM Quantizaiton (2:19)
+         4.2 [二级] 3.2 Mixture-of-Experts (3:19)
+         4.3 [二级] 3.3 Expert-Selection (ES) Analysis (3:27)
+      5. [一级] 4 Quantization with ES Calibration (4:7)
+         5.1 [二级] 4.1 Importance of ES Calibration (4:13)
+         5.2 [二级] 4.2 Layer-by-layer Calibration Framework (4:33)
+         5.3 [二级] 4.3 TopK-MSE Loss (5:7)
+      6. [一级] 5 Pruning based on ES Frequency (5:17)
+      7. [一级] 6 Experiment (6:7)
+         7.1 [二级] 6.1 Setup (6:11)
+         7.2 [二级] 6.2 Experiment on Quantization (6:23)
+         7.3 [二级] 6.3 Experiment on Pruning (7:17)
+         7.4 [二级] 6.4 Experiment on Quantization + Pruning (8:7)
+         7.5 [二级] 6.5 Ablation Study of Loss Type (8:27)
+      8. [一级] 7 Conclusion (8:37)
+      9. [一级] 8 Expert Pruning for MoE-LLMs (9:1)
+      10. [一级] Limitations (9:11)
+      11. [一级] Ethics Statement (9:19)
+      12. [一级] Acknowledgments (10:5)
+      13. [一级] References (10:7)
+      14. [一级] A Appendix (13:1)
+         14.1 [二级] A.1 Time Consumption Analysis (13:3)
+         14.2 [二级] A.2 Performance on Challenging Tasks (13:15)
+         14.3 [二级] A.3 Overfitting Analysis of Mixed-Precision Quantization Methods for MoE Models (13:29)
+         14.4 [二级] A.4 Search of Optimal Value of K in TopK-MSE Loss (14:11)
+         14.5 [二级] A.5 Quantization Bit-Width Settings (15:47)
+         14.6 [二级] A.6 Reproduction Details of Quantization (16:15)
+         14.7 [二级] A.7 Completed Results of Quantization (17:15)
+         14.8 [二级] A.8 Reproduction Details of Pruning (17:19)
+         14.9 [二级] A.9 Completed Results of Pruning (17:29)
+         14.10 [二级] A.10 Completed Results of QESC+PESF (17:33)
+         14.11 [二级] A.11 Task-Preference and Sparsity in Experts-Selection (19:21)
+         14.12 [二级] A.12 Pruning on Mixtral-8x7B (20:17)
+         14.13 [二级] A.13 Datasets used in Expert-Selection Analysis (21:9)
+
+    - Check rules: "只处理一、二、三级提纲，跳过更深层级". All are 1 or 2 level. Good.
+    - Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    - I will adjust the output numbering to match the exact format requested. The prompt example uses `1. [一级] ...`, `   1.1 [二级] ...`. I will follow that.
+    - I need to make sure I don't include the main title `# EAC-MoE...`. Excluded.
+    - I need to check for directory pages. None detected.
+    - Page range: 1-21.
+    - Historical context is empty, so no `[复用历史]` needed.
+    - I will carefully construct the output.
+
+    Let's verify the extraction against the prompt's specific rules:
+    - "去除冒号后的详细说明" -> Not applicable here, titles don't have colons.
+    - "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身" -> Handled.
+    - "排除整个文档的主标题" -> Handled.
+    - "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）" -> Handled.
+    - Format: `1. [一级] Abstract (1:17)`
+    - I will generate the output now.
+
+    One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+    I will structure it exactly as requested.
+    I'll double check the page numbers and line numbers from the input table.
+    P1 L17: Abstract
+    P1 L21: 1 Introduction
+    P2 L11: 2 Related Work
+    P2 L17: 3 Preliminaries and Motivation
+    P2 L19: 3.1 LLM Quantizaiton
+    P3 L19: 3.2 Mixture-of-Experts
+    P3 L27: 3.3 Expert-Selection (ES) Analysis
+    P4 L7: 4 Quantization with ES Calibration
+    P4 L13: 4.1 Importance of ES Calibration
+    P4 L33: 4.2 Layer-by-layer Calibration Framework
+    P5 L7: 4.3 TopK-MSE Loss
+    P5 L17: 5 Pruning based on ES Frequency
+    P6 L7: 6 Experiment
+    P6 L11: 6.1 Setup
+    P6 L23: 6.2 Experiment on Quantization
+    P7 L17: 6.3 Experiment on Pruning
+    P8 L7: 6.4 Experiment on Quantization + Pruning
+    P8 L27: 6.5 Ablation Study of Loss Type
+    P8 L37: 7 Conclusion
+    P9 L1: 8 Expert Pruning for MoE-LLMs
+    P9 L11: Limitations
+    P9 L19: Ethics Statement
+    P10 L5: Acknowledgments
+    P10 L7: References
+    P13 L1: A Appendix
+    P13 L3: A.1 Time Consumption Analysis
+    P13 L15: A.2 Performance on Challenging Tasks
+    P13 L29: A.3 Overfitting Analysis...
+    P14 L11: A.4 Search...
+    P15 L47: A.5 Quantization...
+    P16 L15: A.6 Reproduction...
+    P17 L15: A.7 Completed...
+    P17 L19: A.8 Reproduction...
+    P17 L29: A.9 Completed...
+    P17 L33: A.10 Completed...
+    P19 L21: A.11 Task-Preference...
+    P20 L17: A.12 Pruning...
+    P21 L9: A.13 Datasets...
+
+    All matches. I will format it carefully.
+    One thing: The prompt example shows indentation for sub-items. I will use 2 spaces for 2nd level, 4 spaces for 3rd level.
+    I will produce the final output.
+    Check format requirement:
+    ```
+    【当前页组确认提纲】（第1-21页）
+
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Related Work (2:11)
+    4. [一级] 3 Preliminaries and Motivation (2:17)
+       4.1 [二级] 3.1 LLM Quantizaiton (2:19)
+       4.2 [二级] 3.2 Mixture-of-Experts (3:19)
+       4.3 [二级] 3.3 Expert-Selection (ES) Analysis (3:27)
+    5. [一级] 4 Quantization with ES Calibration (4:7)
+       5.1 [二级] 4.1 Importance of ES Calibration (4:13)
+       5.2 [二级] 4.2 Layer-by-layer Calibration Framework (4:33)
+       5.3 [二级] 4.3 TopK-MSE Loss (5:7)
+    6. [一级] 5 Pruning based on ES Frequency (5:17)
+    7. [一级] 6 Experiment (6:7)
+       7.1 [二级] 6.1 Setup (6:11)
+       7.2 [二级] 6.2 Experiment on Quantization (6:23)
+       7.3 [二级] 6.3 Experiment on Pruning (7:17)
+       7.4 [二级] 6.4 Experiment on Quantization + Pruning (8:7)
+       7.5 [二级] 6.5 Ablation Study of Loss Type (8:27)
+    8. [一级] 7 Conclusion (8:37)
+    9. [一级] 8 Expert Pruning for MoE-LLMs (9:1)
+    10. [一级] Limitations (9:11)
+    11. [一级] Ethics Statement (9:19)
+    12. [一级] Acknowledgments (10:5)
+    13. [一级] References (10:7)
+    14. [一级] A Appendix (13:1)
+       14.1 [二级] A.1 Time Consumption Analysis (13:3)
+       14.2 [二级] A.2 Performance on Challenging Tasks (13:15)
+       14.3 [二级] A.3 Overfitting Analysis of Mixed-Precision Quantization Methods for MoE Models (13:29)
+       14.4 [二级] A.4 Search of Optimal Value of K in TopK-MSE Loss (14:11)
+       14.5 [二级] A.5 Quantization Bit-Width Settings (15:47)
+       14.6 [二级] A.6 Reproduction Details of Quantization (16:15)
+       14.7 [二级] A.7 Completed Results of Quantization (17:15)
+       14.8 [二级] A.8 Reproduction Details of Pruning (17:19)
+       14.9 [二级] A.9 Completed Results of Pruning (17:29)
+       14.10 [二级] A.10 Completed Results of QESC+PESF (17:33)
+       14.11 [二级] A.11 Task-Preference and Sparsity in Experts-Selection (19:21)
+       14.12 [二级] A.12 Pruning on Mixtral-8x7B (20:17)
+       14.13 [二级] A.13 Datasets used in Expert-Selection Analysis (21:9)
+    ```
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+    I will verify indentation: 2 spaces for 2nd level.
+    I will check if any line exceeds 50 chars? The rule says "提纲标题通常较短（一般不超过50个字符）", but A.3 is long. I'll keep it as is, it's a direct OCR extraction. The rule is a guideline for typical cases, not a strict filter to drop valid long titles unless specified. I'll keep it.
+    One detail: `## A Appendix` -> `A Appendix`. It's fine.
+    All looks solid. I will generate the output exactly as formatted.
+    I'll make sure the formatting matches the prompt's example precisely.
+    Output matches requirement. Proceed. 
+    Self-Correction/Refinement during thought:
+    - Check prompt: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    - Check prompt: "排除整个文档的主标题". `# EAC-MoE...` is excluded.
+    - Check prompt: "目录页标注". None.
+    - Check prompt: "页组范围". 1-21.
+    - I will produce the final response. 
+    One minor thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It uses `1.` as the output list number. I will follow that.
+    All good. 
+    Output Generation. 
+    [Done] 
+    Output matches the refined draft.✅
+    Note: I'll make sure the indentation uses exactly 2 spaces for level 2, as requested.
+    Final check of the prompt: "（注：第A页、第B页为目录页，已跳过）" - not needed.
+    "1. [一级] 提纲标题内容 (页码:行号) [复用历史]" - not needed here.
+    Ready. 
+    Output Generation. 
+    *(Self-Correction/Verification during drafting)*
+    Wait, the prompt says "只处理一、二、三级提纲，跳过更深层级". The input has `##` and `###`. In markdown, `##` is usually H2, `###` is H3. I mapped `##` to [一级] and `###` to [二级]. This is consistent with academic paper structure where Section is Level 1, Subsection is Level 2.
+    I will output exactly as structured.
+    All steps verified. Proceeds. 
+    Output Generation. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-21页）
+
+1. [一级] Abstract (1:17)
+2. [一级] 1 Introduction (1:21)
+3. [一级] 2 Related Work (2:11)
+4. [一级] 3 Preliminaries and Motivation (2:17)
+   4.1 [二级] 3.1 LLM Quantizaiton (2:19)
+   4.2 [二级] 3.2 Mixture-of-Experts (3:19)
+   4.3 [二级] 3.3 Expert-Selection (ES) Analysis (3:27)
+5. [一级] 4 Quantization with ES Calibration (4:7)
+   5.1 [二级] 4.1 Importance of ES Calibration (4:13)
+   5.2 [二级] 4.2 Layer-by-layer Calibration Framework (4:33)
+   5.3 [二级] 4.3 TopK-MSE Loss (5:7)
+6. [一级] 5 Pruning based on ES Frequency (5:17)
+7. [一级] 6 Experiment (6:7)
+   7.1 [二级] 6.1 Setup (6:11)
+   7.2 [二级] 6.2 Experiment on Quantization (6:23)
+   7.3 [二级] 6.3 Experiment on Pruning (7:17)
+   7.4 [二级] 6.4 Experiment on Quantization + Pruning (8:7)
+   7.5 [二级] 6.5 Ablation Study of Loss Type (8:27)
+8. [一级] 7 Conclusion (8:37)
+9. [一级] 8 Expert Pruning for MoE-LLMs (9:1)
+10. [一级] Limitations (9:11)
+11. [一级] Ethics Statement (9:19)
+12. [一级] Acknowledgments (10:5)
+13. [一级] References (10:7)
+14. [一级] A Appendix (13:1)
+   14.1 [二级] A.1 Time Consumption Analysis (13:3)
+   14.2 [二级] A.2 Performance on Challenging Tasks (13:15)
+   14.3 [二级] A.3 Overfitting Analysis of Mixed-Precision Quantization Methods for MoE Models (13:29)
+   14.4 [二级] A.4 Search of Optimal Value of K in TopK-MSE Loss (14:11)
+   14.5 [二级] A.5 Quantization Bit-Width Settings (15:47)
+   14.6 [二级] A.6 Reproduction Details of Quantization (16:15)
+   14.7 [二级] A.7 Completed Results of Quantization (17:15)
+   14.8 [二级] A.8 Reproduction Details of Pruning (17:19)
+   14.9 [二级] A.9 Completed Results of Pruning (17:29)
+   14.10 [二级] A.10 Completed Results of QESC+PESF (17:33)
+   14.11 [二级] A.11 Task-Preference and Sparsity in Experts-Selection (19:21)
+   14.12 [二级] A.12 Pruning on Mixtral-8x7B (20:17)
+   14.13 [二级] A.13 Datasets used in Expert-Selection Analysis (21:9)

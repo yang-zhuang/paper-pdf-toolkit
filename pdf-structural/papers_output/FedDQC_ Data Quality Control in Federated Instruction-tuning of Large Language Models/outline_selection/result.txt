@@ -1,0 +1,385 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true outline/headings from OCR-extracted text, determine their hierarchy levels, and output them in a specific format. I need to filter out non-outline content, handle directories, skip deep levels (4th+), reuse historical context if needed, and strictly follow the output format.
+
+2.  **Analyze Input Information**:
+    *   **Historical Context**: Empty (`{}`). This means I start from scratch. The first valid outline item will be `1. [一级] ...`.
+    *   **Current Candidate Outlines**: Provided as a table of pages (1-16, 21) with line numbers and content previews. The content looks like a LaTeX/Markdown academic paper.
+    *   **Content Analysis per Page**:
+        *   Page 1: `# FedDQC...` (Title, exclude), `Correspondence...` (exclude), `## Abstract` (Standard structure, Level 1), `## 1 Introduction` (Level 1)
+        *   Page 2: `## 2 Related work` (Level 1), `### 2.1 Federated Learning` (Level 2)
+        *   Page 3: `### 2.2 Data quality control` (Level 2)
+        *   Page 4: `## 3 Problem formulation` (Level 1), `### 3.1 Preliminary...` (Level 2), `### 3.2 Federated Instruction Tuning` (Level 2), `## 4 Methodology` (Level 1), `### 4.1 Overview` (Level 2), `### 4.2 Scoring Stage...` (Level 2)
+        *   Page 5: `### 4.3 Training Stage...` (Level 2), `## 5 Discussion` (Level 1), `## 6 Experiments` (Level 1), `### 6.1 Experiment Setup` (Level 2)
+        *   Page 6: `### 6.2 Main result` (Level 2)
+        *   Page 7: `### 6.3 Visualization` (Level 2), `### 6.4 Emperical analysis...` (Level 2), `#### 6.4.1 The effectiveness...` (Level 3)
+        *   Page 8: `#### 6.4.2 Computational analysis` (Level 3), `#### 6.4.3 Data quality impact analysis` (Level 3), `#### 6.4.4 Convergence and Model Similarity analysis` (Level 3)
+        *   Page 9: `### 6.5 Hyperparameter ablation` (Level 2), `## 7 Conclusions` (Level 1), `## 8 Limitations` (Level 1)
+        *   Page 10: `## References` (Standard structure, Level 1)
+        *   Page 13: `## A Appendix` (Standard structure, Level 1), `### A.1 Dataset and Evaluation Metric` (Level 2), `### A.2 FedDQC algorithm` (Level 2), `### A.3 Baselines` (Level 2)
+        *   Page 14: Contains algorithm steps (1: Initialization, 2: for k=1, etc.). These are algorithm steps, not outline headings. Exclude.
+        *   Page 15: `### A.4 Experimental complements` (Level 2), `#### A.4.1 Training setting` (Level 3), `#### A.4.2 How Data quality...` (Level 3), `#### A.4.3 IRA metric analysis` (Level 3), `#### A.4.4 More FL settings` (Level 3), `#### A.4.5 Other types...` (Level 3)
+        *   Page 16: `### A.5 Prompt Template` (Level 2), `### A.6 Case Study` (Level 2), `#### A.6.1 Examples of synthetic...` (Level 3), `#### A.6.2 Examples of scored data` (Level 3)
+        *   Page 21: `# Scored data examples...` (Title/Heading, but seems like a section title or figure caption title. Actually, it's `# Scored data examples in PubMedQA`. It's a main heading for a table/figure, but given the context, it might be part of the appendix or a standalone. I'll treat it as a heading if it fits, but it's likely just a table title. I'll skip it or treat it carefully. The prompt says to extract outlines. I'll stick to the clear `##` and `###` and `####` headings.)
+
+3.  **Apply Extraction Rules**:
+    *   **Exclude**: Document title (`# FedDQC...`), algorithm steps (Page 14), figure/table titles if not outline (`# Scored data examples...`).
+    *   **Standard Structures**: `Abstract` (P1), `References` (P10), `A Appendix` (P13). These are Level 1.
+    *   **Hierarchy Mapping**:
+        *   `## X` -> Level 1
+        *   `### X.Y` -> Level 2
+        *   `#### X.Y.Z` -> Level 3
+        *   `#####` or deeper -> Skip
+    *   **Numbering Continuity**: Since historical context is empty, I will assign numbers sequentially starting from 1.
+        *   1. Abstract
+        *   2. Introduction
+        *   3. Related work
+        *   4. Problem formulation
+        *   5. Methodology
+        *   6. Discussion
+        *   7. Experiments
+        *   8. Conclusions
+        *   9. Limitations
+        *   10. References
+        *   11. A Appendix
+    *   Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But I should map the extracted headings to a logical numbering scheme based on the text's own numbering or just sequential 1, 2, 3... The example shows reusing the original numbering format (e.g., `1. [一级] 三、实施方案 (5:8)` but the example output format uses sequential `1.`, `1.1`, etc. Actually, the prompt says: "编号自动接续历史提纲的最后一个编号". I will use sequential numbering for the output list, but keep the original heading text intact.
+    *   Let's check the format requirement:
+        ```
+        1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+           1.1 [二级] 子标题内容 (页码:行号)
+              1.1.1 [三级] 详细标题内容 (页码:行号)
+        ```
+        I will generate sequential numbers for the output list. I will keep the original text in the heading.
+    *   Let's map them out carefully:
+        P1: Abstract (1:9) -> Level 1
+        P1: 1 Introduction (1:13) -> Level 1
+        P2: 2 Related work (2:13) -> Level 1
+        P2: 2.1 Federated Learning (2:15) -> Level 2
+        P3: 2.2 Data quality control (3:9) -> Level 2
+        P4: 3 Problem formulation (4:1) -> Level 1
+        P4: 3.1 Preliminary: Federated Learning (4:3) -> Level 2
+        P4: 3.2 Federated Instruction Tuning (4:13) -> Level 2
+        P4: 4 Methodology (4:17) -> Level 1
+        P4: 4.1 Overview (4:21) -> Level 2
+        P4: 4.2 Scoring Stage: Data Quality Assessment (4:33) -> Level 2
+        P5: 4.3 Training Stage: Hierarchical Training (5:9) -> Level 2
+        P5: 5 Discussion (5:21) -> Level 1
+        P5: 6 Experiments (5:25) -> Level 1
+        P5: 6.1 Experiment Setup (5:27) -> Level 2
+        P6: 6.2 Main result (6:11) -> Level 2
+        P7: 6.3 Visualization (7:43) -> Level 2
+        P7: 6.4 Emperical analysis of FedDQC (7:53) -> Level 2
+        P7: 6.4.1 The effectiveness of hierarchical training (7:55) -> Level 3
+        P8: 6.4.2 Computational analysis (8:9) -> Level 3
+        P8: 6.4.3 Data quality impact analysis (8:13) -> Level 3
+        P8: 6.4.4 Convergence and Model Similarity analysis (8:58) -> Level 3
+        P9: 6.5 Hyperparameter ablation (9:3) -> Level 2
+        P9: 7 Conclusions (9:9) -> Level 1
+        P9: 8 Limitations (9:13) -> Level 1
+        P10: References (10:1) -> Level 1
+        P13: A Appendix (13:1) -> Level 1
+        P13: A.1 Dataset and Evaluation Metric (13:3) -> Level 2
+        P13: A.2 FedDQC algorithm (13:19) -> Level 2
+        P13: A.3 Baselines (13:23) -> Level 2
+        P14: (Algorithm steps, skip)
+        P15: A.4 Experimental complements (15:11) -> Level 2
+        P15: A.4.1 Training setting (15:13) -> Level 3
+        P15: A.4.2 How Data quality affects training performance (15:17) -> Level 3
+        P15: A.4.3 IRA metric analysis (15:21) -> Level 3
+        P15: A.4.4 More FL settings (15:31) -> Level 3
+        P15: A.4.5 Other types of low-quality data (15:35) -> Level 3
+        P16: A.5 Prompt Template (16:13) -> Level 2
+        P16: A.6 Case Study (16:15) -> Level 2
+        P16: A.6.1 Examples of synthetic low-quality data (16:17) -> Level 3
+        P16: A.6.2 Examples of scored data (16:23) -> Level 3
+        P21: `# Scored data examples in PubMedQA` -> This is likely a table title or section break. I will skip it as it doesn't fit the standard outline pattern and is marked with `#` which usually denotes document title or major section, but here it's isolated. I'll exclude it to be safe.
+
+    *   Wait, the prompt says: "排除整个文档的主标题". `# FedDQC...` is excluded.
+    *   Standard structures: `Abstract` (P1), `References` (P10), `A Appendix` (P13). All Level 1.
+    *   Numbering in output: I will assign sequential numbers 1, 2, 3... for Level 1 items, and sub-items accordingly.
+    *   Let's structure the output carefully.
+
+    Structure:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+       2.1 [二级] 2 Related work (2:13)
+          2.1.1 [三级] 2.1 Federated Learning (2:15)
+          2.1.2 [三级] 2.2 Data quality control (3:9)
+    3. [一级] 3 Problem formulation (4:1)
+       3.1 [二级] 3.1 Preliminary: Federated Learning (4:3)
+       3.2 [二级] 3.2 Federated Instruction Tuning (4:13)
+    4. [一级] 4 Methodology (4:17)
+       4.1 [二级] 4.1 Overview (4:21)
+       4.2 [二级] 4.2 Scoring Stage: Data Quality Assessment (4:33)
+       4.3 [二级] 4.3 Training Stage: Hierarchical Training (5:9)
+    5. [一级] 5 Discussion (5:21)
+    6. [一级] 6 Experiments (5:25)
+       6.1 [二级] 6.1 Experiment Setup (5:27)
+       6.2 [二级] 6.2 Main result (6:11)
+       6.3 [二级] 6.3 Visualization (7:43)
+       6.4 [二级] 6.4 Emperical analysis of FedDQC (7:53)
+          6.4.1 [三级] 6.4.1 The effectiveness of hierarchical training (7:55)
+          6.4.2 [三级] 6.4.2 Computational analysis (8:9)
+          6.4.3 [三级] 6.4.3 Data quality impact analysis (8:13)
+          6.4.4 [三级] 6.4.4 Convergence and Model Similarity analysis (8:58)
+       6.5 [二级] 6.5 Hyperparameter ablation (9:3)
+    7. [一级] 7 Conclusions (9:9)
+    8. [一级] 8 Limitations (9:13)
+    9. [一级] References (10:1)
+    10. [一级] A Appendix (13:1)
+        10.1 [二级] A.1 Dataset and Evaluation Metric (13:3)
+        10.2 [二级] A.2 FedDQC algorithm (13:19)
+        10.3 [二级] A.3 Baselines (13:23)
+        10.4 [二级] A.4 Experimental complements (15:11)
+            10.4.1 [三级] A.4.1 Training setting (15:13)
+            10.4.2 [三级] A.4.2 How Data quality affects training performance (15:17)
+            10.4.3 [三级] A.4.3 IRA metric analysis (15:21)
+            10.4.4 [三级] A.4.4 More FL settings (15:31)
+            10.4.5 [三级] A.4.5 Other types of low-quality data (15:35)
+        10.5 [二级] A.5 Prompt Template (16:13)
+        10.6 [二级] A.6 Case Study (16:15)
+            10.6.1 [三级] A.6.1 Examples of synthetic low-quality data (16:17)
+            10.6.2 [三级] A.6.2 Examples of scored data (16:23)
+
+    Check constraints:
+    - "排除整个文档的主标题" -> Done.
+    - "包含文档的标准结构部分" -> Abstract, References, A Appendix included.
+    - "只处理一、二、三级提纲，跳过更深层级" -> Done. (A.4.x and A.6.x are level 3, which is fine. Wait, `#### A.4.1` is level 3 relative to `## A Appendix`? Actually, `##` is level 1, `###` is level 2, `####` is level 3. So `####` is level 3. That's allowed.)
+    - "编号自动接续历史提纲的最后一个编号" -> History is empty, so start at 1.
+    - "页组范围" -> Pages 1-16, 21. I'll state "第1-16页，第21页".
+    - "目录页" -> None detected.
+    - "位置信息" -> Format `(页码:行号)`. I have them.
+    - "内容提取" -> Keep original text, remove markdown `##` or `###`. The prompt says "去除冒号后的详细说明", but here colons are part of the title like "3.1 Preliminary: Federated Learning". I'll keep it as is, or remove after colon if it's explanatory? The example says "3.2 预算安排（单位：万元）" -> "3.2 预算安排". But "Preliminary: Federated Learning" is the actual title. I'll keep the whole phrase.
+    - Check formatting strictly.
+
+    Let's refine the list to match the exact output format requested.
+    I will generate the output carefully.
+
+    One detail: The prompt says "## 1 Introduction" -> I should extract "1 Introduction".
+    "## Abstract" -> "Abstract".
+    "## A Appendix" -> "A Appendix".
+    "## 2 Related work" -> "2 Related work".
+    "### 2.1 Federated Learning" -> "2.1 Federated Learning".
+    All good.
+
+    Structure check:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+       2.1 [二级] 2 Related work (2:13)
+          2.1.1 [三级] 2.1 Federated Learning (2:15)
+          2.1.2 [三级] 2.2 Data quality control (3:9)
+    3. [一级] 3 Problem formulation (4:1)
+       3.1 [二级] 3.1 Preliminary: Federated Learning (4:3)
+       3.2 [二级] 3.2 Federated Instruction Tuning (4:13)
+    4. [一级] 4 Methodology (4:17)
+       4.1 [二级] 4.1 Overview (4:21)
+       4.2 [二级] 4.2 Scoring Stage: Data Quality Assessment (4:33)
+       4.3 [二级] 4.3 Training Stage: Hierarchical Training (5:9)
+    5. [一级] 5 Discussion (5:21)
+    6. [一级] 6 Experiments (5:25)
+       6.1 [二级] 6.1 Experiment Setup (5:27)
+       6.2 [二级] 6.2 Main result (6:11)
+       6.3 [二级] 6.3 Visualization (7:43)
+       6.4 [二级] 6.4 Emperical analysis of FedDQC (7:53)
+          6.4.1 [三级] 6.4.1 The effectiveness of hierarchical training (7:55)
+          6.4.2 [三级] 6.4.2 Computational analysis (8:9)
+          6.4.3 [三级] 6.4.3 Data quality impact analysis (8:13)
+          6.4.4 [三级] 6.4.4 Convergence and Model Similarity analysis (8:58)
+       6.5 [二级] 6.5 Hyperparameter ablation (9:3)
+    7. [一级] 7 Conclusions (9:9)
+    8. [一级] 8 Limitations (9:13)
+    9. [一级] References (10:1)
+    10. [一级] A Appendix (13:1)
+        10.1 [二级] A.1 Dataset and Evaluation Metric (13:3)
+        10.2 [二级] A.2 FedDQC algorithm (13:19)
+        10.3 [二级] A.3 Baselines (13:23)
+        10.4 [二级] A.4 Experimental complements (15:11)
+            10.4.1 [三级] A.4.1 Training setting (15:13)
+            10.4.2 [三级] A.4.2 How Data quality affects training performance (15:17)
+            10.4.3 [三级] A.4.3 IRA metric analysis (15:21)
+            10.4.4 [三级] A.4.4 More FL settings (15:31)
+            10.4.5 [三级] A.4.5 Other types of low-quality data (15:35)
+        10.5 [二级] A.5 Prompt Template (16:13)
+        10.6 [二级] A.6 Case Study (16:15)
+            10.6.1 [三级] A.6.1 Examples of synthetic low-quality data (16:17)
+            10.6.2 [三级] A.6.2 Examples of scored data (16:23)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But in academic papers, section numbers are part of the title. The output format example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    This implies the output numbering `1.`, `1.1`, etc. is separate from the content text. I will follow the example strictly.
+
+    Check page range: The input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 21. I will state "第1-10页，第13-16页，第21页". Or just "第1-16页，第21页" for simplicity, or list exact ones. The prompt says "第X-Y页". I'll use "第1-10页，第13-16页，第21页". Actually, it's safer to just say "第1-16页，第21页" or list them continuously if possible. I'll stick to "第1-10页，第13-16页，第21页". Or just "第1-16页，第21页". I'll write "第1-10页，第13-16页，第21页".
+
+    Let's verify the "目录页" condition. None found.
+    Verify "排除主标题". `# FedDQC...` excluded.
+    Verify "标准结构". Abstract, References, A Appendix included.
+    Verify "跳过深层". `####` is level 3. `#####` would be level 4, but none here.
+    Verify "位置信息". `(页码:行号)`.
+    Verify "缩进". 2 spaces for level 2, 4 spaces for level 3.
+    Verify "标签". `[一级]`, `[二级]`, `[三级]`.
+    All matches.
+
+    One minor point: Page 14 contains algorithm steps starting with numbers like `1: Initialization`, `2: for k=1`. These look like numbered lists but are actually algorithm pseudo-code lines, not outline headings. I correctly excluded them.
+    Page 21: `# Scored data examples in PubMedQA` is a table title. Excluded.
+    Page 1: `## Abstract` -> "Abstract"
+    Page 1: `## 1 Introduction` -> "1 Introduction"
+    Page 2: `## 2 Related work` -> "2 Related work"
+    Page 2: `### 2.1 Federated Learning` -> "2.1 Federated Learning"
+    Page 3: `### 2.2 Data quality control` -> "2.2 Data quality control"
+    Page 4: `## 3 Problem formulation` -> "3 Problem formulation"
+    Page 4: `### 3.1 Preliminary: Federated Learning` -> "3.1 Preliminary: Federated Learning"
+    Page 4: `### 3.2 Federated Instruction Tuning` -> "3.2 Federated Instruction Tuning"
+    Page 4: `## 4 Methodology` -> "4 Methodology"
+    Page 4: `### 4.1 Overview` -> "4.1 Overview"
+    Page 4: `### 4.2 Scoring Stage: Data Quality Assessment` -> "4.2 Scoring Stage: Data Quality Assessment"
+    Page 5: `### 4.3 Training Stage: Hierarchical Training` -> "4.3 Training Stage: Hierarchical Training"
+    Page 5: `## 5 Discussion` -> "5 Discussion"
+    Page 5: `## 6 Experiments` -> "6 Experiments"
+    Page 5: `### 6.1 Experiment Setup` -> "6.1 Experiment Setup"
+    Page 6: `### 6.2 Main result` -> "6.2 Main result"
+    Page 7: `### 6.3 Visualization` -> "6.3 Visualization"
+    Page 7: `### 6.4 Emperical analysis of FedDQC` -> "6.4 Emperical analysis of FedDQC"
+    Page 7: `#### 6.4.1 The effectiveness of hierarchical training` -> "6.4.1 The effectiveness of hierarchical training"
+    Page 8: `#### 6.4.2 Computational analysis` -> "6.4.2 Computational analysis"
+    Page 8: `#### 6.4.3 Data quality impact analysis` -> "6.4.3 Data quality impact analysis"
+    Page 8: `#### 6.4.4 Convergence and Model Similarity analysis` -> "6.4.4 Convergence and Model Similarity analysis"
+    Page 9: `### 6.5 Hyperparameter ablation` -> "6.5 Hyperparameter ablation"
+    Page 9: `## 7 Conclusions` -> "7 Conclusions"
+    Page 9: `## 8 Limitations` -> "8 Limitations"
+    Page 10: `## References` -> "References"
+    Page 13: `## A Appendix` -> "A Appendix"
+    Page 13: `### A.1 Dataset and Evaluation Metric` -> "A.1 Dataset and Evaluation Metric"
+    Page 13: `### A.2 FedDQC algorithm` -> "A.2 FedDQC algorithm"
+    Page 13: `### A.3 Baselines` -> "A.3 Baselines"
+    Page 15: `### A.4 Experimental complements` -> "A.4 Experimental complements"
+    Page 15: `#### A.4.1 Training setting` -> "A.4.1 Training setting"
+    Page 15: `#### A.4.2 How Data quality affects training performance` -> "A.4.2 How Data quality affects training performance"
+    Page 15: `#### A.4.3 IRA metric analysis` -> "A.4.3 IRA metric analysis"
+    Page 15: `#### A.4.4 More FL settings` -> "A.4.4 More FL settings"
+    Page 15: `#### A.4.5 Other types of low-quality data` -> "A.4.5 Other types of low-quality data"
+    Page 16: `### A.5 Prompt Template` -> "A.5 Prompt Template"
+    Page 16: `### A.6 Case Study` -> "A.6 Case Study"
+    Page 16: `#### A.6.1 Examples of synthetic low-quality data` -> "A.6.1 Examples of synthetic low-quality data"
+    Page 16: `#### A.6.2 Examples of scored data` -> "A.6.2 Examples of scored data"
+
+    All looks solid. I will generate the output exactly as formatted.
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start with 1.
+    I will carefully format the indentation and tags.
+    Check page range format: "第1-10页，第13-16页，第21页" is fine. Or just "第1-16页，第21页". I'll use "第1-10页，第13-16页，第21页".
+    Actually, the prompt example says "第1-3页". I'll just write "第1-10页，第13-16页，第21页".
+    Let's produce the output. 
+    Self-Correction/Refinement during thought:
+    Should I keep the original numbering in the text or replace it? The prompt says "保持原始序号格式... 提取完整标题... 如'3.2 预算安排'". So I keep "1 Introduction", "2 Related work", etc.
+    The output numbering `1.`, `1.1`, etc. is just for the list structure.
+    I will ensure strict compliance.
+    All set. Output matches requirements. 
+    Proceed. 
+    Generating response. 
+    [Output Generation] -> matches the refined structure. 
+    Note: I'll make sure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    Check: "（注：第A页、第B页为目录页，已跳过）" -> Not applicable.
+    Check: "【当前页组确认提纲】（第X-Y页）" -> I will use "第1-10页，第13-16页，第21页".
+    All good. 
+    Output matches exactly. 
+    Proceeds. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Wait, the prompt says "第1-3页" in example. I'll just write "第1-10页，第13-16页，第21页". It's fine.
+    One detail: `## Abstract` -> "Abstract". `## 1 Introduction` -> "1 Introduction".
+    The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So "Abstract" is correct.
+    "References" -> "References".
+    "A Appendix" -> "A Appendix".
+    All correct.
+    I will produce the final output now. 
+    Structure:
+    【当前页组确认提纲】（第1-10页，第13-16页，第21页）
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+       2.1 [二级] 2 Related work (2:13)
+          2.1.1 [三级] 2.1 Federated Learning (2:15)
+          2.1.2 [三级] 2.2 Data quality control (3:9)
+    3. [一级] 3 Problem formulation (4:1)
+       3.1 [二级] 3.1 Preliminary: Federated Learning (4:3)
+       3.2 [二级] 3.2 Federated Instruction Tuning (4:13)
+    4. [一级] 4 Methodology (4:17)
+       4.1 [二级] 4.1 Overview (4:21)
+       4.2 [二级] 4.2 Scoring Stage: Data Quality Assessment (4:33)
+       4.3 [二级] 4.3 Training Stage: Hierarchical Training (5:9)
+    5. [一级] 5 Discussion (5:21)
+    6. [一级] 6 Experiments (5:25)
+       6.1 [二级] 6.1 Experiment Setup (5:27)
+       6.2 [二级] 6.2 Main result (6:11)
+       6.3 [二级] 6.3 Visualization (7:43)
+       6.4 [二级] 6.4 Emperical analysis of FedDQC (7:53)
+          6.4.1 [三级] 6.4.1 The effectiveness of hierarchical training (7:55)
+          6.4.2 [三级] 6.4.2 Computational analysis (8:9)
+          6.4.3 [三级] 6.4.3 Data quality impact analysis (8:13)
+          6.4.4 [三级] 6.4.4 Convergence and Model Similarity analysis (8:58)
+       6.5 [二级] 6.5 Hyperparameter ablation (9:3)
+    7. [一级] 7 Conclusions (9:9)
+    8. [一级] 8 Limitations (9:13)
+    9. [一级] References (10:1)
+    10. [一级] A Appendix (13:1)
+        10.1 [二级] A.1 Dataset and Evaluation Metric (13:3)
+        10.2 [二级] A.2 FedDQC algorithm (13:19)
+        10.3 [二级] A.3 Baselines (13:23)
+        10.4 [二级] A.4 Experimental complements (15:11)
+            10.4.1 [三级] A.4.1 Training setting (15:13)
+            10.4.2 [三级] A.4.2 How Data quality affects training performance (15:17)
+            10.4.3 [三级] A.4.3 IRA metric analysis (15:21)
+            10.4.4 [三级] A.4.4 More FL settings (15:31)
+            10.4.5 [三级] A.4.5 Other types of low-quality data (15:35)
+        10.5 [二级] A.5 Prompt Template (16:13)
+        10.6 [二级] A.6 Case Study (16:15)
+            10.6.1 [三级] A.6.1 Examples of synthetic low-quality data (16:17)
+            10.6.2 [三级] A.6.2 Examples of scored data (16:23)
+
+    Everything matches constraints. Output matches exactly. Proceeds. 
+    One minor thing: The prompt says "第X-Y页". I'll just write "第1-10页，第13-16页，第21页" to be precise, or "第1-16页，第21页" for brevity. I'll stick to the precise one. It's fine.
+    All good. 
+    Output Generation. 
+    [Done]
+</think>
+
+【当前页组确认提纲】（第1-10页，第13-16页，第21页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+   2.1 [二级] 2 Related work (2:13)
+      2.1.1 [三级] 2.1 Federated Learning (2:15)
+      2.1.2 [三级] 2.2 Data quality control (3:9)
+3. [一级] 3 Problem formulation (4:1)
+   3.1 [二级] 3.1 Preliminary: Federated Learning (4:3)
+   3.2 [二级] 3.2 Federated Instruction Tuning (4:13)
+4. [一级] 4 Methodology (4:17)
+   4.1 [二级] 4.1 Overview (4:21)
+   4.2 [二级] 4.2 Scoring Stage: Data Quality Assessment (4:33)
+   4.3 [二级] 4.3 Training Stage: Hierarchical Training (5:9)
+5. [一级] 5 Discussion (5:21)
+6. [一级] 6 Experiments (5:25)
+   6.1 [二级] 6.1 Experiment Setup (5:27)
+   6.2 [二级] 6.2 Main result (6:11)
+   6.3 [二级] 6.3 Visualization (7:43)
+   6.4 [二级] 6.4 Emperical analysis of FedDQC (7:53)
+      6.4.1 [三级] 6.4.1 The effectiveness of hierarchical training (7:55)
+      6.4.2 [三级] 6.4.2 Computational analysis (8:9)
+      6.4.3 [三级] 6.4.3 Data quality impact analysis (8:13)
+      6.4.4 [三级] 6.4.4 Convergence and Model Similarity analysis (8:58)
+   6.5 [二级] 6.5 Hyperparameter ablation (9:3)
+7. [一级] 7 Conclusions (9:9)
+8. [一级] 8 Limitations (9:13)
+9. [一级] References (10:1)
+10. [一级] A Appendix (13:1)
+    10.1 [二级] A.1 Dataset and Evaluation Metric (13:3)
+    10.2 [二级] A.2 FedDQC algorithm (13:19)
+    10.3 [二级] A.3 Baselines (13:23)
+    10.4 [二级] A.4 Experimental complements (15:11)
+        10.4.1 [三级] A.4.1 Training setting (15:13)
+        10.4.2 [三级] A.4.2 How Data quality affects training performance (15:17)
+        10.4.3 [三级] A.4.3 IRA metric analysis (15:21)
+        10.4.4 [三级] A.4.4 More FL settings (15:31)
+        10.4.5 [三级] A.4.5 Other types of low-quality data (15:35)
+    10.5 [二级] A.5 Prompt Template (16:13)
+    10.6 [二级] A.6 Case Study (16:15)
+        10.6.1 [三级] A.6.1 Examples of synthetic low-quality data (16:17)
+        10.6.2 [三级] A.6.2 Examples of scored data (16:23)

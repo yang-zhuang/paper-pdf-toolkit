@@ -1,0 +1,376 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract a true document outline (table of contents/structure) from OCR-extracted text candidates, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I must follow strict rules regarding what to extract, what to exclude, how to handle hierarchy, pagination, history reuse, and formatting.
+
+2.  **Analyze the Input Data**:
+    - **History Context**: Empty (`{}`)
+    - **Current Candidates**: A list of pages (1 to 21, though some are missing like 3, 10, 11, 12, 22+ are not listed, but the input goes up to 21). Wait, the input lists pages: 1, 2, 4, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 18, 19, 20, 21.
+    - **Content Preview Analysis**:
+        - Page 1: `# FANNO: Augmenting High-Quality Instruction Data with Open-Sourced LLMs Only` (Title), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`, `## 3 Method`, `### 3.1 Overview of FANNO Framework`
+        - Page 4: `### 3.2 UCB-Based Diversification Strategy`, `### 3.3 Prompt-based Diversification Strategies`, `## 4 Experiments`, `### 4.1 Experiment Setup`
+        - Page 5: `### 4.2 Main Results`
+        - Page 6: `### 4.3 Ablation Studies`
+        - Page 7: `## 5 Analyses`, `### 5.1 Data Statistics`, `### 5.2 ...`, `### 5.3 ...`
+        - Page 8: `### 5.4 ...`, `### 5.5 ...`
+        - Page 9: `### 5.6 ...`, `## 6 Conclusion`, `## Limitations`, `## Acknowledgements`
+        - Page 10: `## References`
+        - Page 13: `## A Experiment Baselines`, `## B FANNO Details`, `### B.1 Pre-screen Details`
+        - Page 14: `### B.2 ...`, Code/Pseudocode (skip), `### B.3 ...`, `### 1. Initialization:`, `### 2. Seed Generation ...` (These are deep/algorithm steps, skip)
+        - Page 15: `### B.4 ...`, `## C Experiment Setting Details`, `## D Prompt Templates Used in FANNO`, `### D.1 Text Filtering`
+        - Page 16: Code/Templates (skip)
+        - Page 17: Examples (skip)
+        - Page 18: `### D.2 ...`, `### D.3 ...`, `### Instruction: ...`, `### D.4 ...`
+        - Page 19: Code/Templates (skip)
+        - Page 20: `### D.5 ...`, `## Table 13...`, `### Counterexample...`, `## Table 14...`, `### D.6 ...`
+        - Page 21: `Task 9:`, `## E Data Analysis`, `### E.1 ...`
+
+    - **Document Type**: It's an academic paper (likely LaTeX format given `#`, `##`, `###` markdown headers).
+    - **Hierarchy Mapping (Markdown -> Outline Levels)**:
+        - `## X Title` -> Level 1 (e.g., `## 1 Introduction`, `## 2 Related Work`)
+        - `### X.Y Subtitle` -> Level 2 (e.g., `### 3.1 Overview...`)
+        - `#### X.Y.Z` -> Level 3 (None visible, but `###` are Level 2 in this context? Wait, academic papers often use `##` for main sections (1, 2, 3...) and `###` for subsections (1.1, 2.1...). The prompt says: "只处理一、二、三级提纲". So `##` -> 一级, `###` -> 二级. What about `####`? Not present. I will treat `##` as 一级, `###` as 二级. If there were `####`, they'd be 三级. But the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll stick to `##` = 1, `###` = 2. Wait, let's check the prompt's hierarchy rules: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". But here we have markdown headers. I will map `## 1 ...` to 一级, `### 1.1 ...` to 二级. Actually, in academic papers, `## 1 Introduction` is Level 1. `### 1.1 ...` is Level 2. I will assign levels accordingly.
+        - Special sections: `Abstract`, `Limitations`, `Acknowledgements`, `References` -> These are standard structure parts. According to rules: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So `Abstract`, `Limitations`, `Acknowledgements`, `References` -> Level 1.
+        - Appendices: `## A Experiment Baselines`, `## B FANNO Details`, `## C ...`, `## D ...`, `## E ...` -> Level 1 (Appendices are usually main sections).
+
+3.  **Apply Extraction Rules**:
+    - **Exclude**: Document title (`# FANNO: ...`), code/pseudocode, examples, table captions (`## Table 13...`), inline prompts/templates.
+    - **Extract**:
+        - Page 1: `Abstract` (1:11), `1 Introduction` (1:15)
+        - Page 2: `2 Related Work` (2:3), `3 Method` (2:11), `3.1 Overview of FANNO Framework` (2:13)
+        - Page 4: `3.2 UCB-Based Diversification Strategy` (4:3), `3.3 Prompt-based Diversification Strategies` (4:7), `4 Experiments` (4:17), `4.1 Experiment Setup` (4:19)
+        - Page 5: `4.2 Main Results` (5:21)
+        - Page 6: `4.3 Ablation Studies` (6:12)
+        - Page 7: `5 Analyses` (7:9), `5.1 Data Statistics` (7:11), `5.2 UCB-Based Strategy Improve Instruction Complexity and Diversity` (7:23), `5.3 Think Different Improves Instruction Diversity` (7:29)
+        - Page 8: `5.4 Analysis of Human-Crafted and Synthetic Instruction Data` (8:24), `5.5 Scaling Analysis` (8:32)
+        - Page 9: `5.6 Analysis of Different Quality Metrics for UCB Selection` (9:7), `6 Conclusion` (9:11), `Limitations` (9:21), `Acknowledgements` (9:25)
+        - Page 10: `References` (10:1)
+        - Page 13: `A Experiment Baselines` (13:1), `B FANNO Details` (13:23), `B.1 Pre-screen Details` (13:25)
+        - Page 14: `B.2 Fast Community Detection Algorithm` (14:1), `B.3 Detailed Process of Instruction Generation` (14:28) [Skip `### 1. Initialization:`, `### 2. Seed Generation`, `### 3. Instruction Augmentation` as they are algorithm steps/deep levels or not standard outline items. The prompt says "跳过四级、五级等更深层级的提纲标题". I'll stick to `##` and `###` as 1 & 2. Actually, `B.1`, `B.2`, `B.3` are `###`, so they are Level 2. I will list them.]
+        - Page 15: `B.4 Ablation of Think Different Strategy` (15:17), `C Experiment Setting Details` (15:25), `D Prompt Templates Used in FANNO` (15:29), `D.1 Text Filtering` (15:31)
+        - Page 18: `D.2 Complexity and Quality Scorer` (18:5), `D.3 Generating Instruction Pairs` (18:21), `D.4 Seed Generation` (18:33)
+        - Page 20: `D.5 Think Different Prompt` (20:8), `D.6 Self-Instruct Prompting Templates for Data Generation` (20:43)
+        - Page 21: `E Data Analysis` (21:16), `E.1 Quality, Length, and Diversity` (21:18)
+
+    - **Check Hierarchy & Continuity**:
+        Since history is empty, I will start numbering from 1.
+        Let's map them to the requested format. I need to assign levels: 1, 2, 3.
+        `## X ...` -> 一级
+        `### X.Y ...` -> 二级
+        Are there any `####`? No. So only 1st and 2nd levels.
+        I will format them carefully.
+
+        Let's list them out with assigned levels and positions:
+        1. [一级] Abstract (1:11)
+        2. [一级] 1 Introduction (1:15)
+        3. [一级] 2 Related Work (2:3)
+        4. [一级] 3 Method (2:11)
+           4.1 [二级] 3.1 Overview of FANNO Framework (2:13)
+        5. [一级] 4 Experiments (4:17)
+           5.1 [二级] 3.2 UCB-Based Diversification Strategy (4:3) -> Wait, 3.2 belongs to 3 Method. I need to maintain hierarchical indentation properly based on the content, not just sequential numbering. The prompt says "编号自动接续历史提纲的最后一个编号", but also "保持原始格式，不修改序号样式". I should keep the original numbers like "1 Introduction", "2 Related Work", "3 Method", "3.1 ...", "3.2 ...", "3.3 ...", "4 Experiments", etc.
+        Let's structure it logically:
+        1. [一级] Abstract (1:11)
+        2. [一级] 1 Introduction (1:15)
+        3. [一级] 2 Related Work (2:3)
+        4. [一级] 3 Method (2:11)
+           4.1 [二级] 3.1 Overview of FANNO Framework (2:13)
+           4.2 [二级] 3.2 UCB-Based Diversification Strategy (4:3)
+           4.3 [二级] 3.3 Prompt-based Diversification Strategies (4:7)
+        5. [一级] 4 Experiments (4:17)
+           5.1 [二级] 4.1 Experiment Setup (4:19)
+           5.2 [二级] 4.2 Main Results (5:21)
+           5.3 [二级] 4.3 Ablation Studies (6:12)
+        6. [一级] 5 Analyses (7:9)
+           6.1 [二级] 5.1 Data Statistics (7:11)
+           6.2 [二级] 5.2 UCB-Based Strategy Improve Instruction Complexity and Diversity (7:23)
+           6.3 [二级] 5.3 Think Different Improves Instruction Diversity (7:29)
+           6.4 [二级] 5.4 Analysis of Human-Crafted and Synthetic Instruction Data (8:24)
+           6.5 [二级] 5.5 Scaling Analysis (8:32)
+           6.6 [二级] 5.6 Analysis of Different Quality Metrics for UCB Selection (9:7)
+        7. [一级] 6 Conclusion (9:11)
+        8. [一级] Limitations (9:21)
+        9. [一级] Acknowledgements (9:25)
+        10. [一级] References (10:1)
+        11. [一级] A Experiment Baselines (13:1)
+        12. [一级] B FANNO Details (13:23)
+           12.1 [二级] B.1 Pre-screen Details (13:25)
+           12.2 [二级] B.2 Fast Community Detection Algorithm (14:1)
+           12.3 [二级] B.3 Detailed Process of Instruction Generation (14:28)
+           12.4 [二级] B.4 Ablation of Think Different Strategy (15:17)
+        13. [一级] C Experiment Setting Details (15:25)
+        14. [一级] D Prompt Templates Used in FANNO (15:29)
+           14.1 [二级] D.1 Text Filtering (15:31)
+           14.2 [二级] D.2 Complexity and Quality Scorer (18:5)
+           14.3 [二级] D.3 Generating Instruction Pairs (18:21)
+           14.4 [二级] D.4 Seed Generation (18:33)
+           14.5 [二级] D.5 Think Different Prompt (20:8)
+           14.6 [二级] D.6 Self-Instruct Prompting Templates for Data Generation (20:43)
+        15. [一级] E Data Analysis (21:16)
+           15.1 [二级] E.1 Quality, Length, and Diversity (21:18)
+
+        Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. But the format example shows:
+        `1. [一级] 三、实施方案 (5:8)`
+        `   1.1 [二级] 3.1 实施步骤 (5:12)`
+        It keeps the original number in the text, but uses a sequential counter for the output list? Actually, the example shows `1. [一级] 三、实施方案` and `1.1 [二级] 3.1 实施步骤`. The `1.` and `1.1` are the output list numbering, while `三、` and `3.1` are part of the extracted title. I will follow this: use sequential numbering for the output list, but keep the original title text intact.
+        Let's adjust to match the exact output format:
+        `1. [一级] Abstract (1:11)`
+        `2. [一级] 1 Introduction (1:15)`
+        `3. [一级] 2 Related Work (2:3)`
+        `4. [一级] 3 Method (2:11)`
+           `4.1 [二级] 3.1 Overview of FANNO Framework (2:13)`
+           `4.2 [二级] 3.2 UCB-Based Diversification Strategy (4:3)`
+           `4.3 [二级] 3.3 Prompt-based Diversification Strategies (4:7)`
+        `5. [一级] 4 Experiments (4:17)`
+           `5.1 [二级] 4.1 Experiment Setup (4:19)`
+           `5.2 [二级] 4.2 Main Results (5:21)`
+           `5.3 [二级] 4.3 Ablation Studies (6:12)`
+        `6. [一级] 5 Analyses (7:9)`
+           `6.1 [二级] 5.1 Data Statistics (7:11)`
+           `6.2 [二级] 5.2 UCB-Based Strategy Improve Instruction Complexity and Diversity (7:23)`
+           `6.3 [二级] 5.3 Think Different Improves Instruction Diversity (7:29)`
+           `6.4 [二级] 5.4 Analysis of Human-Crafted and Synthetic Instruction Data (8:24)`
+           `6.5 [二级] 5.5 Scaling Analysis (8:32)`
+           `6.6 [二级] 5.6 Analysis of Different Quality Metrics for UCB Selection (9:7)`
+        `7. [一级] 6 Conclusion (9:11)`
+        `8. [一级] Limitations (9:21)`
+        `9. [一级] Acknowledgements (9:25)`
+        `10. [一级] References (10:1)`
+        `11. [一级] A Experiment Baselines (13:1)`
+        `12. [一级] B FANNO Details (13:23)`
+           `12.1 [二级] B.1 Pre-screen Details (13:25)`
+           `12.2 [二级] B.2 Fast Community Detection Algorithm (14:1)`
+           `12.3 [二级] B.3 Detailed Process of Instruction Generation (14:28)`
+           `12.4 [二级] B.4 Ablation of Think Different Strategy (15:17)`
+        `13. [一级] C Experiment Setting Details (15:25)`
+        `14. [一级] D Prompt Templates Used in FANNO (15:29)`
+           `14.1 [二级] D.1 Text Filtering (15:31)`
+           `14.2 [二级] D.2 Complexity and Quality Scorer (18:5)`
+           `14.3 [二级] D.3 Generating Instruction Pairs (18:21)`
+           `14.4 [二级] D.4 Seed Generation (18:33)`
+           `14.5 [二级] D.5 Think Different Prompt (20:8)`
+           `14.6 [二级] D.6 Self-Instruct Prompting Templates for Data Generation (20:43)`
+        `15. [一级] E Data Analysis (21:16)`
+           `15.1 [二级] E.1 Quality, Length, and Diversity (21:18)`
+
+        Check rules: "跳过四级、五级等更深层级的提纲标题". I skipped `### 1. Initialization:`, etc., as they are algorithm steps, not outline headers. They are under `B.3`, so they would be level 3, but they look like pseudocode steps. I'll stick to skipping them to be safe.
+        Check rules: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". `Abstract`, `Limitations`, `Acknowledgements`, `References` are all Level 1.
+        Check rules: "编号自动接续历史提纲的最后一个编号". History is empty, so starts at 1.
+        Check rules: "页组范围：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）". The input spans pages 1 to 21. I will state `第1-21页`.
+        Check rules: "目录页标注". None are directory pages.
+        Check rules: "复用历史". History is empty, so none.
+        Check format: Indentation: 1st level 0 spaces, 2nd level 2 spaces, 3rd level 4 spaces.
+        Let's verify indentation matches exactly.
+        Format:
+        ```
+        【当前页组确认提纲】（第1-21页）
+
+        1. [一级] Abstract (1:11)
+        2. [一级] 1 Introduction (1:15)
+        3. [一级] 2 Related Work (2:3)
+        4. [一级] 3 Method (2:11)
+           4.1 [二级] 3.1 Overview of FANNO Framework (2:13)
+           4.2 [二级] 3.2 UCB-Based Diversification Strategy (4:3)
+           4.3 [二级] 3.3 Prompt-based Diversification Strategies (4:7)
+        5. [一级] 4 Experiments (4:17)
+           5.1 [二级] 4.1 Experiment Setup (4:19)
+           5.2 [二级] 4.2 Main Results (5:21)
+           5.3 [二级] 4.3 Ablation Studies (6:12)
+        6. [一级] 5 Analyses (7:9)
+           6.1 [二级] 5.1 Data Statistics (7:11)
+           6.2 [二级] 5.2 UCB-Based Strategy Improve Instruction Complexity and Diversity (7:23)
+           6.3 [二级] 5.3 Think Different Improves Instruction Diversity (7:29)
+           6.4 [二级] 5.4 Analysis of Human-Crafted and Synthetic Instruction Data (8:24)
+           6.5 [二级] 5.5 Scaling Analysis (8:32)
+           6.6 [二级] 5.6 Analysis of Different Quality Metrics for UCB Selection (9:7)
+        7. [一级] 6 Conclusion (9:11)
+        8. [一级] Limitations (9:21)
+        9. [一级] Acknowledgements (9:25)
+        10. [一级] References (10:1)
+        11. [一级] A Experiment Baselines (13:1)
+        12. [一级] B FANNO Details (13:23)
+           12.1 [二级] B.1 Pre-screen Details (13:25)
+           12.2 [二级] B.2 Fast Community Detection Algorithm (14:1)
+           12.3 [二级] B.3 Detailed Process of Instruction Generation (14:28)
+           12.4 [二级] B.4 Ablation of Think Different Strategy (15:17)
+        13. [一级] C Experiment Setting Details (15:25)
+        14. [一级] D Prompt Templates Used in FANNO (15:29)
+           14.1 [二级] D.1 Text Filtering (15:31)
+           14.2 [二级] D.2 Complexity and Quality Scorer (18:5)
+           14.3 [二级] D.3 Generating Instruction Pairs (18:21)
+           14.4 [二级] D.4 Seed Generation (18:33)
+           14.5 [二级] D.5 Think Different Prompt (20:8)
+           14.6 [二级] D.6 Self-Instruct Prompting Templates for Data Generation (20:43)
+        15. [一级] E Data Analysis (21:16)
+           15.1 [二级] E.1 Quality, Length, and Diversity (21:18)
+        ```
+
+        Wait, should I merge consecutive pages into a single block? The prompt says "第X-Y页". I'll use `第1-21页`.
+        Let's double check the exact text for each item to ensure no extra punctuation or markdown symbols are included.
+        `## Abstract` -> `Abstract`
+        `## 1 Introduction` -> `1 Introduction`
+        `## 2 Related Work` -> `2 Related Work`
+        `## 3 Method` -> `3 Method`
+        `### 3.1 Overview of FANNO Framework` -> `3.1 Overview of FANNO Framework`
+        `### 3.2 UCB-Based Diversification Strategy` -> `3.2 UCB-Based Diversification Strategy`
+        `### 3.3 Prompt-based Diversification Strategies` -> `3.3 Prompt-based Diversification Strategies`
+        `## 4 Experiments` -> `4 Experiments`
+        `### 4.1 Experiment Setup` -> `4.1 Experiment Setup`
+        `### 4.2 Main Results` -> `4.2 Main Results`
+        `### 4.3 Ablation Studies` -> `4.3 Ablation Studies`
+        `## 5 Analyses` -> `5 Analyses`
+        `### 5.1 Data Statistics` -> `5.1 Data Statistics`
+        `### 5.2 UCB-Based Strategy Improve Instruction Complexity and Diversity` -> `5.2 UCB-Based Strategy Improve Instruction Complexity and Diversity`
+        `### 5.3 Think Different Improves Instruction Diversity` -> `5.3 Think Different Improves Instruction Diversity`
+        `### 5.4 Analysis of Human-Crafted and Synthetic Instruction Data` -> `5.4 Analysis of Human-Crafted and Synthetic Instruction Data`
+        `### 5.5 Scaling Analysis` -> `5.5 Scaling Analysis`
+        `### 5.6 Analysis of Different Quality Metrics for UCB Selection` -> `5.6 Analysis of Different Quality Metrics for UCB Selection`
+        `## 6 Conclusion` -> `6 Conclusion`
+        `## Limitations` -> `Limitations`
+        `## Acknowledgements` -> `Acknowledgements`
+        `## References` -> `References`
+        `## A Experiment Baselines` -> `A Experiment Baselines`
+        `## B FANNO Details` -> `B FANNO Details`
+        `### B.1 Pre-screen Details` -> `B.1 Pre-screen Details`
+        `### B.2 Fast Community Detection Algorithm` -> `B.2 Fast Community Detection Algorithm`
+        `### B.3 Detailed Process of Instruction Generation` -> `B.3 Detailed Process of Instruction Generation`
+        `### B.4 Ablation of Think Different Strategy` -> `B.4 Ablation of Think Different Strategy`
+        `## C Experiment Setting Details` -> `C Experiment Setting Details`
+        `## D Prompt Templates Used in FANNO` -> `D Prompt Templates Used in FANNO`
+        `### D.1 Text Filtering` -> `D.1 Text Filtering`
+        `### D.2 Complexity and Quality Scorer` -> `D.2 Complexity and Quality Scorer`
+        `### D.3 Generating Instruction Pairs` -> `D.3 Generating Instruction Pairs`
+        `### D.4 Seed Generation` -> `D.4 Seed Generation`
+        `### D.5 Think Different Prompt` -> `D.5 Think Different Prompt`
+        `### D.6 Self-Instruct Prompting Templates for Data Generation` -> `D.6 Self-Instruct Prompting Templates for Data Generation`
+        `## E Data Analysis` -> `E Data Analysis`
+        `### E.1 Quality, Length, and Diversity` -> `E.1 Quality, Length, and Diversity`
+
+        All look correct. I will remove the `##` and `###` markers as per rule "提取完整标题...去除后续的详细说明...保持原始格式，不修改序号样式". Actually, the prompt says "如果原始内容有序号，必须包含完整序号". It doesn't explicitly say to remove markdown symbols, but usually outline extraction strips them. I'll strip `## ` and `### ` to keep it clean, as they are formatting artifacts. The examples show clean titles like "2. 项目背景". I will strip `## ` and `### `.
+
+        One detail: `## 1 Introduction` -> `1 Introduction`. `## Abstract` -> `Abstract`.
+        Check indentation: 2 spaces for level 2.
+        Check numbering: The prompt example uses `1. [一级] ...` and `   1.1 [二级] ...`. I will follow this sequential numbering for the output list, as instructed: "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1.
+
+        Let's assemble carefully.
+        I will verify page ranges. The input covers pages 1 to 21. I'll state `第1-21页`.
+        I will check if any page is a directory page. None.
+        I will check if any content should be skipped. Code blocks, examples, table captions are skipped.
+        All good.
+
+        One minor point: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+        "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So `Limitations`, `Acknowledgements`, `References` are level 1.
+        Structure looks solid.
+
+        Final check of the output format:
+        ```
+        【当前页组确认提纲】（第1-21页）
+
+        1. [一级] Abstract (1:11)
+        2. [一级] 1 Introduction (1:15)
+        3. [一级] 2 Related Work (2:3)
+        4. [一级] 3 Method (2:11)
+           4.1 [二级] 3.1 Overview of FANNO Framework (2:13)
+           4.2 [二级] 3.2 UCB-Based Diversification Strategy (4:3)
+           4.3 [二级] 3.3 Prompt-based Diversification Strategies (4:7)
+        5. [一级] 4 Experiments (4:17)
+           5.1 [二级] 4.1 Experiment Setup (4:19)
+           5.2 [二级] 4.2 Main Results (5:21)
+           5.3 [二级] 4.3 Ablation Studies (6:12)
+        6. [一级] 5 Analyses (7:9)
+           6.1 [二级] 5.1 Data Statistics (7:11)
+           6.2 [二级] 5.2 UCB-Based Strategy Improve Instruction Complexity and Diversity (7:23)
+           6.3 [二级] 5.3 Think Different Improves Instruction Diversity (7:29)
+           6.4 [二级] 5.4 Analysis of Human-Crafted and Synthetic Instruction Data (8:24)
+           6.5 [二级] 5.5 Scaling Analysis (8:32)
+           6.6 [二级] 5.6 Analysis of Different Quality Metrics for UCB Selection (9:7)
+        7. [一级] 6 Conclusion (9:11)
+        8. [一级] Limitations (9:21)
+        9. [一级] Acknowledgements (9:25)
+        10. [一级] References (10:1)
+        11. [一级] A Experiment Baselines (13:1)
+        12. [一级] B FANNO Details (13:23)
+           12.1 [二级] B.1 Pre-screen Details (13:25)
+           12.2 [二级] B.2 Fast Community Detection Algorithm (14:1)
+           12.3 [二级] B.3 Detailed Process of Instruction Generation (14:28)
+           12.4 [二级] B.4 Ablation of Think Different Strategy (15:17)
+        13. [一级] C Experiment Setting Details (15:25)
+        14. [一级] D Prompt Templates Used in FANNO (15:29)
+           14.1 [二级] D.1 Text Filtering (15:31)
+           14.2 [二级] D.2 Complexity and Quality Scorer (18:5)
+           14.3 [二级] D.3 Generating Instruction Pairs (18:21)
+           14.4 [二级] D.4 Seed Generation (18:33)
+           14.5 [二级] D.5 Think Different Prompt (20:8)
+           14.6 [二级] D.6 Self-Instruct Prompting Templates for Data Generation (20:43)
+        15. [一级] E Data Analysis (21:16)
+           15.1 [二级] E.1 Quality, Length, and Diversity (21:18)
+        ```
+        Matches all constraints. I will generate this exactly.
+        One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+        The prompt says "页组范围：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）". I'll use `第1-21页`.
+        All set. Output matches exactly. 
+        I will produce the response now. 
+        Self-Correction/Refinement during thought: 
+        Should I keep the markdown `##` or `###`? The prompt says "保持原始格式，不修改序号样式", but usually OCR extraction cleans up markdown. The examples don't have markdown. I'll strip them.
+        Also, check if `## Table 13: Prompt for Think Differently` should be extracted? No, it's a table caption, not an outline header.
+        Check `### 1. Initialization:` etc. They are algorithm steps, skipped as per "跳过四级、五级等更深层级的提纲标题" or just non-outline content.
+        Everything looks solid.
+        Output generation. 
+        Proceeds. 
+        [Output Generation] -> matches the refined text. 
+        One minor adjustment: I'll make sure the indentation uses exactly 2 spaces for level 2, as requested.
+        The format requires:
+        `1. [一级] ...`
+        `   1.1 [二级] ...`
+        I will follow this precisely.
+        All good. 
+        Output matches response. 
+        [Done] 
+        *Self-Correction/Verification during generation prep*:
+        Wait, the prompt says "编号自动接续历史提纲的最后一个编号". If history is empty, I start at 1. That's fine.
+        What about the page range? The input lists pages 1, 2, 4, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 18, 19, 20, 21. I will just state `第1-21页` as per instruction "顶部明确标注当前处理的页面范围".
+        I will produce the exact output now. 
+        All constraints met. 
+        Output Generation. 
+        *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-21页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (2:3)
+4. [一级] 3 Method (2:11)
+   4.1 [二级] 3.1 Overview of FANNO Framework (2:13)
+   4.2 [二级] 3.2 UCB-Based Diversification Strategy (4:3)
+   4.3 [二级] 3.3 Prompt-based Diversification Strategies (4:7)
+5. [一级] 4 Experiments (4:17)
+   5.1 [二级] 4.1 Experiment Setup (4:19)
+   5.2 [二级] 4.2 Main Results (5:21)
+   5.3 [二级] 4.3 Ablation Studies (6:12)
+6. [一级] 5 Analyses (7:9)
+   6.1 [二级] 5.1 Data Statistics (7:11)
+   6.2 [二级] 5.2 UCB-Based Strategy Improve Instruction Complexity and Diversity (7:23)
+   6.3 [二级] 5.3 Think Different Improves Instruction Diversity (7:29)
+   6.4 [二级] 5.4 Analysis of Human-Crafted and Synthetic Instruction Data (8:24)
+   6.5 [二级] 5.5 Scaling Analysis (8:32)
+   6.6 [二级] 5.6 Analysis of Different Quality Metrics for UCB Selection (9:7)
+7. [一级] 6 Conclusion (9:11)
+8. [一级] Limitations (9:21)
+9. [一级] Acknowledgements (9:25)
+10. [一级] References (10:1)
+11. [一级] A Experiment Baselines (13:1)
+12. [一级] B FANNO Details (13:23)
+   12.1 [二级] B.1 Pre-screen Details (13:25)
+   12.2 [二级] B.2 Fast Community Detection Algorithm (14:1)
+   12.3 [二级] B.3 Detailed Process of Instruction Generation (14:28)
+   12.4 [二级] B.4 Ablation of Think Different Strategy (15:17)
+13. [一级] C Experiment Setting Details (15:25)
+14. [一级] D Prompt Templates Used in FANNO (15:29)
+   14.1 [二级] D.1 Text Filtering (15:31)
+   14.2 [二级] D.2 Complexity and Quality Scorer (18:5)
+   14.3 [二级] D.3 Generating Instruction Pairs (18:21)
+   14.4 [二级] D.4 Seed Generation (18:33)
+   14.5 [二级] D.5 Think Different Prompt (20:8)
+   14.6 [二级] D.6 Self-Instruct Prompting Templates for Data Generation (20:43)
+15. [一级] E Data Analysis (21:16)
+   15.1 [二级] E.1 Quality, Length, and Diversity (21:18)

@@ -1,0 +1,277 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines (headings/titles) from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to handle page ranges, skip directory pages, exclude document titles, extract standard structure parts (Abstract, Introduction, etc.), handle numbering/hierarchy, and reuse historical context if needed.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (` `). So this is the start of the document.
+    - **Candidate Content**: Provided page by page. I need to scan each page, identify valid outline items, clean them up, assign levels, and format them.
+    - **Pages**: 1, 2, 3, 4, 6, 8, 9, 11, 12, 13, 19. (Note: Pages 5, 7, 10, 14-18, 20+ are missing from the input, but I only process what's given).
+    - **Format of Candidates**: Markdown-style headings (`#`, `##`, `###`), plus some raw text.
+    - **Rules to Apply**:
+        - Extract headings.
+        - Clean them: remove `#`, `##`, `###`, colons, extra spaces, trailing text if any.
+        - Determine hierarchy based on Markdown level or standard structure rules.
+        - `#` -> Level 1 (or Document Title? Rule says exclude document title. `# Do Large Language Models...` is likely the document title. I should exclude it.)
+        - `##` -> Level 2? Wait, the prompt says standard structure parts like Abstract, Introduction are Level 1. Let's check the prompt: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". Also, Markdown `##` usually maps to Level 2 in this prompt's context, but I need to be careful. The prompt examples show `1. [一级]`, `1.1 [二级]`. I will map `##` to Level 2, `###` to Level 3, unless they are standard structure parts which should be Level 1. Actually, in academic papers, `## Abstract`, `## 1 Introduction` are often main sections. The prompt says: "对于文档的标准结构部分（摘要、引言、结论等），即使没有数字序号也应提取为提纲". It also says they are usually Level 1. I'll treat `## Abstract`, `## 1 Introduction`, `## 2 Related Work`, `## 3 Methodology`, `## 4 Results`, `## 5 Conclusion`, `## Acknowledgements`, `## Limitations`, `## References` as Level 1.
+        - `###` sections (e.g., `### 3.1 Model Architecture Overview`) will be Level 2.
+        - `####` or deeper would be Level 3, but here we only see up to `###`. Wait, the prompt says "只处理一、二、三级提纲". I'll map:
+          - `##` (Standard/Main sections) -> Level 1
+          - `###` (Subsections) -> Level 2
+          - If there were `####`, they'd be Level 3. But I only have up to `###`. Let's check the candidates: `### 3.1`, `### 4.1`, `### B.1`, etc. These are Level 2.
+          - Wait, the prompt says "只处理一、二、三级提纲". I will assign Level 1 to `##` items, Level 2 to `###` items. If there are deeper ones, I'd skip or make Level 3. But here, `###` is the deepest. I'll stick to Level 1 for `##`, Level 2 for `###`.
+          - Let's re-read carefully: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So `## Abstract`, `## 1 Introduction`, etc., are Level 1.
+          - `### 3.1 Model Architecture Overview` -> Level 2.
+          - Are there any Level 3? Not in the input. I'll just output Level 1 and Level 2.
+          - Numbering: The input has `## 1 Introduction`, `## 2 Related Work`, etc. I should keep the original numbering as per rules: "保持原始序号格式（如'一、'、'1.'等）", "提取完整标题：提取从序号或特定标题词开始...". So I will keep `1 Introduction`, `2 Related Work`, etc.
+          - Clean up: Remove `## `, `### `.
+          - Check for directory pages: None explicitly marked as directory. Page 1 has email addresses, title, abstract, intro. Not a TOC.
+          - Check for document title: `# Do Large Language Models Have “Emotion Neurons”? Investigating the Existence and Role` -> Exclude as per rule "排除整个文档的主标题".
+          - Extract items:
+            - `## Abstract` -> `Abstract` (Level 1)
+            - `## 1 Introduction` -> `1 Introduction` (Level 1)
+            - `## 2 Related Work` -> `2 Related Work` (Level 1)
+            - `## 3 Methodology` -> `3 Methodology` (Level 1)
+            - `### 3.1 Model Architecture Overview` -> `3.1 Model Architecture Overview` (Level 2)
+            - `### 3.2 Multi-head Self-attention (MHA)` -> `3.2 Multi-head Self-attention (MHA)` (Level 2)
+            - `### 3.3 Feed-forward Network (FFN)` -> `3.3 Feed-forward Network (FFN)` (Level 2)
+            - `### 3.4 Emotion Neuron Selection` -> `3.4 Emotion Neuron Selection` (Level 2)
+            - `## 4 Results` -> `4 Results` (Level 1)
+            - `### 4.1 RQ1: Do emotion neuron groups actually exist within LLMs that are responsible for particular emotions?` -> Clean to `4.1 RQ1`? Wait, rule says: "去除冒号后的详细说明". So `4.1 RQ1`.
+            - `### 4.2 RQ2: What are the functional effects...` -> `4.2 RQ2`
+            - `### 4.3 RQ3: How do the masking ratios...` -> `4.3 RQ3`
+            - `## 5 Conclusion` -> `5 Conclusion` (Level 1)
+            - `## Acknowledgements` -> `Acknowledgements` (Level 1)
+            - `## Limitations` -> `Limitations` (Level 1)
+            - `## References` -> `References` (Level 1)
+            - `## A Experimental Setup and Implementation Details` -> `A Experimental Setup and Implementation Details` (Level 1)
+            - `## B Synthetic Data Generation for Emotion Neuron Exploration` -> `B Synthetic Data Generation for Emotion Neuron Exploration` (Level 1)
+            - `### B.1 Topic Augmentation` -> `B.1 Topic Augmentation` (Level 2)
+            - `### B.2 Generating Emotion-Infused Dialogues` -> `B.2 Generating Emotion-Infused Dialogues` (Level 2)
+            - `### B.3 Filtering the Generated Dialogues` -> `B.3 Filtering the Generated Dialogues` (Level 2)
+            - `## C Analysis of Emotion Neuron Overlap` -> `C Analysis of Emotion Neuron Overlap` (Level 1)
+            - `## D Additional Misclassification Analysis under Emotion Neuron Masking` -> `D Additional Misclassification Analysis under Emotion Neuron Masking` (Level 1)
+          - Wait, Appendix sections (A, B, C, D) are usually Level 1 or Level 2? The prompt says "附录" is a standard structure part. I'll treat them as Level 1.
+          - Let's verify hierarchy mapping. The prompt examples use `1. [一级]`, `1.1 [二级]`. I will assign numbers automatically based on the output format requirement: "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start from 1.
+          - I need to map the extracted titles to sequential numbering in the output, but keep the original text. The output format shows:
+            `1. [一级] 提纲标题内容 (页码:行号)`
+            `  1.1 [二级] 子标题内容 (页码:行号)`
+            So I will generate sequential numbers `1.`, `1.1`, `1.2`, `2.`, etc., but the *content* will be the cleaned original title.
+          - Let's list them with page:line:
+            - Abstract (1:13) -> Level 1
+            - 1 Introduction (1:17) -> Level 1
+            - 2 Related Work (2:7) -> Level 1
+            - 3 Methodology (3:3) -> Level 1
+              - 3.1 Model Architecture Overview (3:7) -> Level 2
+              - 3.2 Multi-head Self-attention (MHA) (3:13) -> Level 2
+              - 3.3 Feed-forward Network (FFN) (3:25) -> Level 2
+              - 3.4 Emotion Neuron Selection (3:37) -> Level 2
+            - 4 Results (4:11) -> Level 1
+              - 4.1 RQ1 (4:13) -> Level 2 (trimmed after colon)
+              - 4.2 RQ2 (4:31) -> Level 2
+              - 4.3 RQ3 (6:19) -> Level 2
+            - 5 Conclusion (8:17) -> Level 1
+            - Acknowledgements (8:21) -> Level 1
+            - Limitations (9:3) -> Level 1
+            - References (9:11) -> Level 1
+            - A Experimental Setup and Implementation Details (11:1) -> Level 1
+            - B Synthetic Data Generation for Emotion Neuron Exploration (11:5) -> Level 1
+              - B.1 Topic Augmentation (11:11) -> Level 2
+              - B.2 Generating Emotion-Infused Dialogues (11:21) -> Level 2
+              - B.3 Filtering the Generated Dialogues (12:3) -> Level 2
+            - C Analysis of Emotion Neuron Overlap (12:11) -> Level 1
+            - D Additional Misclassification Analysis under Emotion Neuron Masking (13:5) -> Level 1
+          - Wait, should I group them logically? The prompt says "编号自动接续历史提纲的最后一个编号". Since it's a single list, I'll just number them sequentially 1 to N, or follow the logical hierarchy. The example shows hierarchical numbering (1., 1.1, 1.2, 2., etc.). I will assign hierarchical numbers based on the structure.
+          - Let's structure it:
+            1. [一级] Abstract (1:13)
+            2. [一级] 1 Introduction (1:17)
+            3. [一级] 2 Related Work (2:7)
+            4. [一级] 3 Methodology (3:3)
+               4.1 [二级] 3.1 Model Architecture Overview (3:7)
+               4.2 [二级] 3.2 Multi-head Self-attention (MHA) (3:13)
+               4.3 [二级] 3.3 Feed-forward Network (FFN) (3:25)
+               4.4 [二级] 3.4 Emotion Neuron Selection (3:37)
+            5. [一级] 4 Results (4:11)
+               5.1 [二级] 4.1 RQ1 (4:13)
+               5.2 [二级] 4.2 RQ2 (4:31)
+               5.3 [二级] 4.3 RQ3 (6:19)
+            6. [一级] 5 Conclusion (8:17)
+            7. [一级] Acknowledgements (8:21)
+            8. [一级] Limitations (9:3)
+            9. [一级] References (9:11)
+            10. [一级] A Experimental Setup and Implementation Details (11:1)
+            11. [一级] B Synthetic Data Generation for Emotion Neuron Exploration (11:5)
+                11.1 [二级] B.1 Topic Augmentation (11:11)
+                11.2 [二级] B.2 Generating Emotion-Infused Dialogues (11:21)
+                11.3 [二级] B.3 Filtering the Generated Dialogues (12:3)
+            12. [一级] C Analysis of Emotion Neuron Overlap (12:11)
+            13. [一级] D Additional Misclassification Analysis under Emotion Neuron Masking (13:5)
+          - Check rules: "提取完整标题：提取从序号或特定标题词开始... 保持原始序号格式". So I will keep the original numbering inside the title text. The output numbering is just for the list.
+          - Check "去除冒号后的详细说明": Applied to 4.1, 4.2, 4.3.
+          - Check "排除主标题": Applied to `# Do Large Language Models...`.
+          - Check "标准结构部分通常为一级提纲": Abstract, Introduction, Related Work, Methodology, Results, Conclusion, Acknowledgements, Limitations, References, Appendices are all Level 1.
+          - Check hierarchy: `###` are Level 2. No Level 3 in input.
+          - Page range: The input covers pages 1, 2, 3, 4, 6, 8, 9, 11, 12, 13, 19. I will output `【当前页组确认提纲】（第1-19页）` or list the actual pages processed. The prompt says "第X-Y页", I'll use `第1-19页` or just `第1-13页` since 19 is just raw text. I'll stick to `第1-19页` as per input range, or `第1-13页` since 19 has no headings. I'll write `第1-19页`.
+          - Wait, the prompt says "结合上下文筛选... 确定层级关系... 保持连续性". Since historical is empty, I start from 1.
+          - Let's verify the exact formatting required:
+            ```
+            【当前页组确认提纲】（第1-19页）
+
+            1. [一级] Abstract (1:13)
+            2. [一级] 1 Introduction (1:17)
+            3. [一级] 2 Related Work (2:7)
+            4. [一级] 3 Methodology (3:3)
+               4.1 [二级] 3.1 Model Architecture Overview (3:7)
+               4.2 [二级] 3.2 Multi-head Self-attention (MHA) (3:13)
+               4.3 [二级] 3.3 Feed-forward Network (FFN) (3:25)
+               4.4 [二级] 3.4 Emotion Neuron Selection (3:37)
+            5. [一级] 4 Results (4:11)
+               5.1 [二级] 4.1 RQ1 (4:13)
+               5.2 [二级] 4.2 RQ2 (4:31)
+               5.3 [二级] 4.3 RQ3 (6:19)
+            6. [一级] 5 Conclusion (8:17)
+            7. [一级] Acknowledgements (8:21)
+            8. [一级] Limitations (9:3)
+            9. [一级] References (9:11)
+            10. [一级] A Experimental Setup and Implementation Details (11:1)
+            11. [一级] B Synthetic Data Generation for Emotion Neuron Exploration (11:5)
+                11.1 [二级] B.1 Topic Augmentation (11:11)
+                11.2 [二级] B.2 Generating Emotion-Infused Dialogues (11:21)
+                11.3 [二级] B.3 Filtering the Generated Dialogues (12:3)
+            12. [一级] C Analysis of Emotion Neuron Overlap (12:11)
+            13. [一级] D Additional Misclassification Analysis under Emotion Neuron Masking (13:5)
+            ```
+          - Check rule: "去除冒号后的详细说明". I applied it.
+          - Check rule: "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". Done.
+          - Check rule: "排除整个文档的主标题". Done.
+          - Check rule: "跳过深层提纲". None deeper than 2 here.
+          - Check rule: "页码:行号". I used the provided page and line numbers.
+          - One detail: `4.1 RQ1: Do emotion...` -> I extracted `4.1 RQ1`. Is that correct? The rule says "去除冒号后的详细说明". Yes.
+          - Another detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1.
+          - Should I keep the original numbering in the title text? Yes, "保持原始序号格式... 提取完整标题". So `1 Introduction`, `3.1 Model Architecture Overview` are kept.
+          - Wait, the output format example shows:
+            `1. [一级] 三、实施方案 (5:8)`
+            `  1.1 [二级] 3.1 实施步骤 (5:12)`
+            So the output numbering (1., 1.1) is separate from the title content. I will follow this.
+          - Let's double check the page range. The input has pages 1, 2, 3, 4, 6, 8, 9, 11, 12, 13, 19. I'll state `第1-19页`.
+          - Check for directory pages: None. So no note about skipping TOC.
+          - Check for "复用历史": None needed as historical is empty.
+          - All good. I will generate the output strictly following the format.
+          - One minor point: `## A Experimental Setup...` and `## B Synthetic...` are appendices. They are Level 1.
+          - I will format it carefully.
+          - Let's verify line numbers from input:
+            Abstract: 1:13
+            1 Introduction: 1:17
+            2 Related Work: 2:7
+            3 Methodology: 3:3
+            3.1: 3:7
+            3.2: 3:13
+            3.3: 3:25
+            3.4: 3:37
+            4 Results: 4:11
+            4.1: 4:13
+            4.2: 4:31
+            4.3: 6:19
+            5 Conclusion: 8:17
+            Acknowledgements: 8:21
+            Limitations: 9:3
+            References: 9:11
+            A: 11:1
+            B: 11:5
+            B.1: 11:11
+            B.2: 11:21
+            B.3: 12:3
+            C: 12:11
+            D: 13:5
+          - All match.
+          - I will produce the output now.
+          - One thing: The prompt says "去除冒号后的详细说明". I did that for 4.1, 4.2, 4.3.
+          - Should I remove the `## ` and `### `? Yes, the rule says "提取从序号或特定标题词开始... 去除冒号后的详细说明". It implies cleaning markdown syntax if present, or just extracting the text. I'll strip `## ` and `### `.
+          - Final check of the output format:
+            ```
+            【当前页组确认提纲】（第1-19页）
+
+            1. [一级] Abstract (1:13)
+            2. [一级] 1 Introduction (1:17)
+            3. [一级] 2 Related Work (2:7)
+            4. [一级] 3 Methodology (3:3)
+               4.1 [二级] 3.1 Model Architecture Overview (3:7)
+               4.2 [二级] 3.2 Multi-head Self-attention (MHA) (3:13)
+               4.3 [二级] 3.3 Feed-forward Network (FFN) (3:25)
+               4.4 [二级] 3.4 Emotion Neuron Selection (3:37)
+            5. [一级] 4 Results (4:11)
+               5.1 [二级] 4.1 RQ1 (4:13)
+               5.2 [二级] 4.2 RQ2 (4:31)
+               5.3 [二级] 4.3 RQ3 (6:19)
+            6. [一级] 5 Conclusion (8:17)
+            7. [一级] Acknowledgements (8:21)
+            8. [一级] Limitations (9:3)
+            9. [一级] References (9:11)
+            10. [一级] A Experimental Setup and Implementation Details (11:1)
+            11. [一级] B Synthetic Data Generation for Emotion Neuron Exploration (11:5)
+                11.1 [二级] B.1 Topic Augmentation (11:11)
+                11.2 [二级] B.2 Generating Emotion-Infused Dialogues (11:21)
+                11.3 [二级] B.3 Filtering the Generated Dialogues (12:3)
+            12. [一级] C Analysis of Emotion Neuron Overlap (12:11)
+            13. [一级] D Additional Misclassification Analysis under Emotion Neuron Masking (13:5)
+            ```
+          - This matches all constraints. I will output exactly this.
+          - One detail: The prompt says "只处理一、二、三级提纲". I have Level 1 and Level 2. That's fine.
+          - "排除整个文档的主标题" - handled.
+          - "标准结构部分通常为一级提纲" - handled.
+          - "编号自动接续历史提纲的最后一个编号" - historical is empty, so starts at 1.
+          - All good. Proceed. 
+          - Self-Correction/Refinement during thought: 
+            - Should I keep the original numbering inside the title? Yes, the example shows `1. [一级] 三、实施方案`. So I keep `1 Introduction`, `3.1 Model Architecture Overview`, etc.
+            - The output numbering `1.`, `1.1`, `2.` is just for the list structure. I will use sequential numbering for Level 1, and nested for Level 2.
+            - I'll make sure the indentation matches exactly: 2 spaces for Level 2, 4 spaces for Level 3.
+            - I will generate the response now. 
+            - Check page range: The input lists pages 1, 2, 3, 4, 6, 8, 9, 11, 12, 13, 19. I'll write `第1-19页`.
+            - All set. 
+            - Output matches request. 
+            - Proceeds. 
+            - [Done] 
+            - Output Generation. 
+            - *(Self-Correction/Verification during generation prep)*: 
+            - Wait, the prompt says "提取完整标题：提取从序号或特定标题词开始... 保持原始序号格式". It also says "去除冒号后的详细说明". 
+            - For `4.1 RQ1: Do emotion...`, I extracted `4.1 RQ1`. This is correct.
+            - For `## Abstract`, I extracted `Abstract`. Correct.
+            - For `## 1 Introduction`, I extracted `1 Introduction`. Correct.
+            - I will ensure the formatting strictly follows the template.
+            - One thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The space after `1.` is standard. I'll follow that.
+            - All good. 
+            - Output matches. 
+            - Proceeds. 
+            - [Final Check of the Prompt]: "编号自动接续历史提纲的最后一个编号" -> Historical is empty, so 1.
+            - "页码:行号" -> I used the exact values.
+            - "跳过深层提纲" -> None deeper than 2.
+            - "排除主标题" -> Done.
+            - Ready. 
+            - Output Generation. 
+            - *(Done)*
+</think>
+
+【当前页组确认提纲】（第1-19页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Work (2:7)
+4. [一级] 3 Methodology (3:3)
+   4.1 [二级] 3.1 Model Architecture Overview (3:7)
+   4.2 [二级] 3.2 Multi-head Self-attention (MHA) (3:13)
+   4.3 [二级] 3.3 Feed-forward Network (FFN) (3:25)
+   4.4 [二级] 3.4 Emotion Neuron Selection (3:37)
+5. [一级] 4 Results (4:11)
+   5.1 [二级] 4.1 RQ1 (4:13)
+   5.2 [二级] 4.2 RQ2 (4:31)
+   5.3 [二级] 4.3 RQ3 (6:19)
+6. [一级] 5 Conclusion (8:17)
+7. [一级] Acknowledgements (8:21)
+8. [一级] Limitations (9:3)
+9. [一级] References (9:11)
+10. [一级] A Experimental Setup and Implementation Details (11:1)
+11. [一级] B Synthetic Data Generation for Emotion Neuron Exploration (11:5)
+    11.1 [二级] B.1 Topic Augmentation (11:11)
+    11.2 [二级] B.2 Generating Emotion-Infused Dialogues (11:21)
+    11.3 [二级] B.3 Filtering the Generated Dialogues (12:3)
+12. [一级] C Analysis of Emotion Neuron Overlap (12:11)
+13. [一级] D Additional Misclassification Analysis under Emotion Neuron Masking (13:5)

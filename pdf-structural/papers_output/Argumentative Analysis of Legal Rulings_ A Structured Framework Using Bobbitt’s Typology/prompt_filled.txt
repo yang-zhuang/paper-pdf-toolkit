@@ -1,0 +1,496 @@
+# 任务描述
+你是一个专业的文档分析助手，负责从OCR提取的文本中识别真正的文档提纲内容，并确定其层级关系。这是一个**提取任务**，你需要从给定的候选内容中提取出真正属于提纲的标题部分，并按照指定格式输出。
+
+# 提纲判断标准
+## 1. 典型的提纲标题形式
+以下形式的内容**可能**属于提纲：
+- 以数字序号开头：如"1."、"2、"、"3．"、"1.1"、"1.1.1"
+- 以中文数字序号开头：如"一、"、"二、"、"（一）"、"（二）"、"第一章"、"第一节"
+- 以字母序号开头：如"A."、"B、"、"（A）"、"（B）"
+- 以特定词语开头：如"附录"、"附表"、"附件"、"附则"、"摘要"、"Abstract"、"引言"、"结论"、"参考文献"、"致谢"等文档标准结构部分
+- 带有明显的层级标记：如"§1"、"§2"、"第1条"、"第2条"
+
+## 2. 提纲内容特征
+- 提纲标题通常较短（一般不超过50个字符）
+- 提纲标题后通常有换行或明显的内容分隔
+- 提纲标题往往概括性较强，而不是具体的论述内容
+- **排除整个文档的主标题**（如论文标题、报告标题、文件名称等）
+- **包含文档的标准结构部分**（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）
+
+## 3. 需要排除的非提纲内容
+以下情况**不应**作为提纲提取：
+- 整个文档的主标题、论文标题、报告标题、文件名称等
+- 虽然以序号开头，但实际上是正文内容（如"1. 我们知道，在历史上..."）
+- 序号后跟着详细说明或冒号后的具体内容（只提取提纲标题部分，去除后续说明）
+- 目录页内容（当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面）
+- 页眉、页脚、页码等非正文内容
+- 表格内的序号内容（除非整个表格是提纲列表）
+- 四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）
+
+## 4. 提取规则
+- **提取完整标题**：提取从序号或特定标题词开始，直到标题核心语义结束的部分
+  - 如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）
+  - 如果以"附录"、"附件"、"摘要"等特定词语开头，包含该词语及后续标题（如"附录A：数据表格"提取为"附录A"）
+  - **对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身**（如"摘要"、"Abstract"）
+  - 去除冒号后的详细说明、页码标记等非标题内容
+  - 保持原始格式，不修改序号样式
+- **示例**：
+  - 输入："2. 项目背景：本项目旨在..." → 提取："2. 项目背景"
+  - 输入："附录A：数据表格" → 提取："附录A"
+  - 输入："致谢" → 提取："致谢"
+  - 输入："3.2 预算安排（单位：万元）" → 提取："3.2 预算安排"
+  - 输入："《XX项目可行性研究报告》" → 排除：这是文档标题
+  - 输入："基于深度学习的图像识别算法研究" → 排除：这是论文标题
+  - **输入："摘要" → 提取："摘要"**
+  - **输入："Abstract: This paper proposes..." → 提取："Abstract"**
+- 保持原始序号格式（如"一、"、"1."等）
+- 去除开头多余的空白字符
+
+# 任务要求
+## 核心任务
+1. **结合上下文筛选**：基于历史提纲的层级结构，分析当前候选提纲中真正属于文档提纲的内容
+2. **确定层级关系**：为每个确认的提纲内容分配正确的层级（一级、二级、三级）
+3. **保持连续性**：确保提纲编号与历史提纲自然衔接，维持文档整体结构的连贯性
+4. **复用历史提纲**：当当前候选页面只出现二级或三级提纲时，需要复用历史上下文中的上级提纲，使输出结构完整
+5. **跳过深层提纲**：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲
+
+## 具体步骤
+1. **逐页判断是否为目录页**：
+   - 对输入的每一页，检查是否包含"目录"字样，且内容呈现"标题+页码"格式（如"第一章 引言 ...... 5"）
+   - 如果某页被判定为目录页，则**仅跳过该页**，不参与提纲提取
+   - 其他非目录页仍按正常流程处理
+
+2. **理解历史结构**：分析历史提纲的当前状态，了解文档已建立的层级框架
+
+3. **筛选候选内容**：从当前候选提纲中排除以下内容：
+   - **整个文档的主标题、论文标题、报告标题等**
+   - 非提纲的正文内容
+   - 误匹配的标题行
+   - 过长或过短的无效行
+   - 目录页内容
+   - 四级及更深的提纲标题
+
+4. **提取提纲标题**：对于确认的提纲内容，提取从序号或特定标题词开始到标题核心语义结束的部分：
+   - 如果有序号，保留完整序号和标题短语
+   - 如果无序号但以特定词语开头（如"摘要"、"Abstract"、"参考文献"等），保留该词语作为标题
+   - **对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取**
+   - 去除冒号后的详细说明
+   - 去除后续的页码标记
+   - 保留完整的原始格式
+
+5. **层级判断**：根据以下线索判断层级：
+   - 序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）
+   - 内容长度和特征
+   - 与历史提纲的上下文关系
+   - 页面位置和行号信息
+   - **注意：文档标准结构部分（摘要、引言、结论等）通常为一级提纲**
+
+6. **复用历史提纲**：
+   - 如果当前候选页面只出现二级或三级提纲，而没有对应的一级提纲
+   - 需要复用历史上下文中的上级提纲来保持结构完整
+   - 在输出中包含这些复用的历史提纲
+
+# 输出格式要求
+请严格按照以下格式输出结果：
+```
+【当前页组确认提纲】（第X-Y页）
+（注：第A页、第B页为目录页，已跳过）
+
+1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+   1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+      1.1.1 [三级] 详细标题内容 (页码:行号)
+      1.1.2 [三级] 详细标题内容 (页码:行号)
+   1.2 [二级] 子标题内容 (页码:行号)
+
+2. [一级] 提纲标题内容 (页码:行号)
+   2.1 [二级] 子标题内容 (页码:行号)
+      2.1.1 [三级] 详细标题内容 (页码:行号)
+```
+
+## 输出说明
+1. **页组范围**：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）
+2. **目录页标注**：若存在目录页，在第二行以"（注：第X页为目录页，已跳过）"形式说明；若无目录页，则省略此行
+3. **层级缩进**：使用缩进表示层级关系（一级无缩进，二级缩进2空格，三级缩进4空格）
+4. **标签标注**：每个提纲前用`[一级]`、`[二级]`、`[三级]`明确标注层级
+5. **位置信息**：每个提纲后跟`(页码:行号)`格式的位置信息
+6. **编号连续性**：编号自动接续历史提纲的最后一个编号
+7. **内容提取**：只输出提纲标题部分，去除后续的详细说明
+8. **复用标记**：复用的历史提纲需要标记`[复用历史]`
+9. **跳过深层**：四级、五级等深层提纲直接跳过，不提取
+10. **完整标题保留**：对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。
+
+## 特殊情况处理
+1. **整组均为目录页**：如果当前页组所有页面均为目录页，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   本页组均为目录页，跳过提纲提取。
+   ```
+
+2. **无新提纲内容**：如果当前页组中非目录页未发现新的提纲内容，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   （注：第A页为目录页，已跳过）
+   本页组未发现新的提纲内容。
+   ```
+   （若无目录页，则省略注释行）
+
+3. **复用历史**：如果当前只有二级或三级提纲，需要复用历史一级提纲：
+   ```
+   1. [一级] 项目概况 (1:10) [复用历史]
+      1.1 [二级] 项目背景 (5:12)
+   ```
+
+4. **提取示例**：
+   - 输入候选："2. 项目背景：本项目旨在解决..."
+   - 输出格式："2. 项目背景"
+   - 不保留冒号及后续内容
+
+5. **跳过深层**：遇到四级提纲如"1.1.1.1"或五级提纲如"(1)"等，直接跳过
+
+6. **排除主标题**：遇到整个文档的主标题、论文标题等，直接排除，不提取为提纲
+
+7. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+# 示例输出
+## 示例1：单页输入（非目录）
+```
+【当前页组确认提纲】（第5-5页）
+
+1. [一级] 三、实施方案 (5:8)
+   1.1 [二级] 3.1 实施步骤 (5:12)
+      1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+```
+
+## 示例2：含部分目录页（多页）
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、项目背景 (2:5)
+   1.1 [二级] （一）政策依据 (2:12)
+      1.1.1 [三级] 1.国家层面 (2:18)
+      1.1.2 [三级] 2.地方层面 (3:2)
+```
+
+## 示例3：整组为目录页
+```
+【当前页组确认提纲】（第1-1页）
+本页组均为目录页，跳过提纲提取。
+```
+
+## 示例4：复用历史提纲
+```
+【当前页组确认提纲】（第8-9页）
+
+1. [一级] 二、项目背景与意义 (5:12) [复用历史]
+   1.3 [二级] （三）市场分析 (8:5)
+      1.3.1 [三级] 1.市场规模 (8:15)
+      1.3.2 [三级] 2.竞争格局 (9:3)
+```
+
+## 示例5：跳过深层提纲
+```
+【当前页组确认提纲】（第10-11页）
+
+2. [一级] 三、实施方案 (6:22) [复用历史]
+   2.2 [二级] 3.2 预算安排 (10:8)
+      2.2.1 [三级] 3.2.1 设备费用 (10:15)
+      （跳过四级提纲：3.2.1.1 详细设备清单）
+      2.2.2 [三级] 3.2.2 人力成本 (11:5)
+```
+
+## 示例6：无序号提纲
+```
+【当前页组确认提纲】（第12-12页）
+
+1. [一级] 参考文献 (12:3)
+```
+
+## 示例7：排除文档主标题
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、引言 (2:5)
+   1.1 [二级] （一）研究背景 (2:10)
+```
+（假设第1行是"《XX项目可行性研究报告》"，已排除）
+
+## 示例8：包含摘要
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] 摘要 (2:3)
+2. [一级] 引言 (2:12)
+```
+
+## 示例9：英文摘要
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] Abstract (2:3)
+2. [一级] Introduction (2:12)
+```
+
+# 注意事项
+1. **保守筛选**：宁可漏选不要误选，确保提纲内容的准确性
+2. **上下文依赖**：充分利用历史提纲信息，避免孤立判断当前页内容
+3. **位置保持**：严格保留每个提纲的原始位置信息，便于后续内容归属
+4. **格式严格**：请务必按照指定格式输出，不要添加额外解释或说明
+5. **目录识别**：注意识别并跳过目录页
+6. **提取精简**：只提取提纲标题部分，去除后续详细说明
+7. **复用历史**：当需要时正确复用历史上级提纲
+8. **层级限制**：只处理一、二、三级提纲，跳过更深层级
+9. **完整保留**：对于有序号的提纲，必须完整保留序号和标题文本；对于无序号但以特定词语开头的提纲，也需完整保留
+10. **排除主标题**：注意识别并排除整个文档的主标题、论文标题等，避免将其误认为一级提纲
+11. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+现在请开始分析，输出结果请严格遵循上述格式要求。
+
+# 输入信息
+## 第一部分：历史上下文提纲（已确认的）
+以下是之前页面已经确认的提纲结构，请作为当前分析的参考：
+
+```
+
+```
+
+## 第二部分：当前候选提纲（单页或多页）
+以下是当前处理页面的候选提纲内容，通过启发式规则初步识别得到：
+```
+第1页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 1 | 1 | # Argumentative Analysis of Legal Rulings: A Structured Framework Using Bobbitt’s Typology |
+| 1 | 5 | Barbara Montini $ ^{3} $ |
+| 1 | 11 | ## Abstract |
+| 1 | 15 | ## 1 Introduction |
+| 1 | 27 | ## 2 Related Works |
+
+第2页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 2 | 11 | ## 3 Data Collection and Categories |
+| 2 | 15 | ### 3.1 Corpus Description |
+
+第3页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 3 | 1 | ### 3.2 Categories |
+| 3 | 7 | ## 4 Methodology |
+| 3 | 13 | ### 4.1 Text Segmentation into Paragraphs |
+| 3 | 21 | ### 4.2 LLM Annotations |
+
+第4页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 4 | 1 | ### 4.3 Human Annotation |
+| 4 | 9 | ## 5 Experimental Results |
+
+第5页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 5 | 15 | ## 6 Conclusion |
+| 5 | 17 | ## Limitations |
+| 5 | 27 | ## Acknowledgments |
+| 5 | 29 | ## References |
+
+第6页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 6 | 1 | ## A Categories |
+| 6 | 15 | ## B Annotation Pipeline and File Formatting |
+| 6 | 19 | 1. PDF to XML conversion: The raw PDF files are preprocessed to extract text, which is then segmented into paragraphs and stored in an XML structure. Each paragraph is enclosed within a <par> tag and assigned a unique identifier. |
+| 6 | 21 | 2. Paragraph classification: Using a language model, each paragraph is labeled as either a Premise, Conclusion, or Null, and wrapped in corresponding tags (<prem>, <conc>). |
+| 6 | 23 | 3. Semantic grouping and categorization: Related paragraphs are grouped semantically and assigned a group_id and a Category. A short explanation is generated for each group to justify both the grouping and the assigned category. These elements are stored in a structured JSON file and later used to augment the XML. |
+| 6 | 27 | 4. XML augmentation: The JSON-based annotations are reintegrated into the XML as new attributes: Group and Category are added to each paragraph node, while paragraph identifiers remain embedded as <ID> tags. |
+| 6 | 29 | 5. Export to Excel: For improved usability, the enriched XML is converted into an Excel spreadsheet in which each row represents a paragraph, and each column corresponds to one of the annotations (e.g., paragraph ID, group ID, argument role, Bobbitt category). |
+| 6 | 31 | ## C Human Annotation Protocol |
+
+第7页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 7 | 1 | ## D Prompt syntactic structure |
+| 7 | 5 | "You are an assistant skilled in |
+| 7 | 6 | → analyzing and structuring legal |
+| 7 | 7 | → texts." |
+| 7 | 8 | "Your task is to divide the given text |
+| 7 | 9 | → into coherent paragraphs and |
+| 7 | 10 | → annotate each paragraph as either a |
+| 7 | 11 | → 'premise' or a 'conclusion', " |
+| 7 | 12 | "as part of an argument chain. An |
+| 7 | 13 | → argument chain is defined as an |
+| 7 | 14 | → argument supporting the final |
+| 7 | 15 | → conclusion concerning a specific |
+| 7 | 16 | → ground of appeal, " |
+| 7 | 17 | "together with all counterarguments |
+| 7 | 18 | → considered by the Court. Multiple |
+| 7 | 19 | → argument chains may be present in a |
+| 7 | 20 | → single decision. " |
+| 7 | 21 | "Each premise and conclusion is denoted |
+| 7 | 22 | → through a unique identifier (ID), |
+| 7 | 23 | → composed of a letter (indicating |
+| 7 | 24 | → the argument chain, e.g., A or B) " |
+| 7 | 25 | "and a progressive number (indicating |
+| 7 | 26 | → the specific premise or conclusion |
+| 7 | 27 | → within that chain, e.g., A1, A2, B1, |
+| 7 | 28 | → B2).\\n\\n" |
+| 7 | 29 | "**Output Guidelines:**\\n" |
+| 7 | 30 | "1. **Structure:** Return the output as |
+| 7 | 31 | → a JSON array. Each element in the |
+| 7 | 32 | → array must have the following |
+| 7 | 33 | → structure:\n\\n" |
+| 7 | 34 | "{"\\n" |
+| 7 | 35 | " "ID": "A1", // A unique ID for |
+| 7 | 36 | → the paragraph (e.g., A1, A2, B1, |
+| 7 | 37 | → etc.)\\n" |
+| 7 | 38 | " "type": "premise" or |
+| 7 | 39 | → "conclusion", // Type of |
+| 7 | 40 | → paragraph\\n" |
+| 7 | 41 | " "content": "The actual text of the |
+| 7 | 42 | → paragraph\\"\\n" |
+| 7 | 43 | " }\\n\\n" |
+| 7 | 44 | "2. **Paragraph Coherence:** Ensure each |
+| 7 | 45 | → paragraph represents a single |
+| 7 | 46 | → logical unit.\n" |
+| 7 | 47 | "3. **Annotation:** Annotate paragraphs |
+| 7 | 48 | → accurately as 'premise' or |
+| 7 | 49 | → 'conclusion'. " |
+| 7 | 50 | "If a paragraph does not fit clearly as |
+| 7 | 51 | → a 'premise' or 'conclusion', leave |
+| 7 | 52 | → the 'type' field as null.\n" |
+| 7 | 53 | "4. **ID Assignment:** Assign IDs using |
+| 7 | 54 | → the following pattern:\n" |
+| 7 | 55 | " - Use a letter (e.g., A, B) to |
+| 7 | 56 | → indicate the argument chain the |
+| 7 | 57 | → paragraph belongs to.\n" |
+| 7 | 59 | " - Use a progressive number (e.g., A1, |
+| 7 | 60 | → A2, B1, B2) to denote the order |
+| 7 | 61 | → within the chain.\n" |
+| 7 | 62 | "5. **Ensure Consistency:** IDs must not |
+| 7 | 63 | → restart for each chunk of text. |
+| 7 | 64 | → Maintain continuity across all |
+| 7 | 65 | → chunks.\n\n" |
+| 7 | 66 | "**Example Output:****\n" |
+| 7 | 67 | "[\n" |
+| 7 | 68 | " {\"id\": \"A1\","type": |
+| 7 | 69 | → "premise", "content": \"The |
+| 7 | 70 | → court finds that...\\}\",\n" |
+| 7 | 71 | " {\"id\": \"A2\","type": |
+| 7 | 72 | → "conclusion", "content": |
+| 7 | 73 | → "Therefore, the appeal is |
+| 7 | 74 | → dismissed.\"}",\n" |
+| 7 | 75 | " {\"id\": \"B1\","type": |
+| 7 | 76 | → "premise", "content": \"A |
+| 7 | 77 | → counterargument is |
+| 7 | 78 | → presented...\\}\",\n" |
+| 7 | 79 | " {\"id\": \"B2\","type": null, |
+| 7 | 80 | → "content": "Background context |
+| 7 | 81 | → about the case.\"}\n" |
+| 7 | 82 | "]\n\n" |
+| 7 | 83 | "Now process the following text |
+| 7 | 84 | → according to these guidelines." |
+| 7 | 85 | }), |
+| 7 | 86 | }, |
+| 7 | 88 | "role": "user", |
+| 7 | 89 | "content": ( |
+| 7 | 90 | "Here is the text to process:\n\n" |
+| 7 | 91 | f.."text\n\n" |
+| 7 | 92 | "Please divide it into coherent |
+| 7 | 93 | → paragraphs, tag them as 'premise', |
+| 7 | 94 | → 'conclusion', or null, assign |
+| 7 | 95 | → unique IDs, and return the output in |
+| 7 | 96 | → JSON format." |
+| 7 | 97 | f"PAY ATTENTION: {self.state_message}" |
+| 7 | 98 | ), |
+| 7 | 103 | self.state_message = ( |
+| 7 | 104 | f"The current chain is '{}chain'". |
+| 7 | 105 | → " |
+| 7 | 106 | f"Ensure continuity of the chain |
+| 7 | 107 | → IDs {self.current_chain}{s} |
+| 7 | 108 | → elf.current_progressive}." |
+| 7 | 111 | ## E Prompt semantic grouping |
+| 7 | 116 | "role": "system", |
+| 7 | 117 | "content": ( |
+
+第8页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 8 | 1 | "You will receive sentences annotated |
+| 8 | 2 | → with an ID and various attributes." |
+| 8 | 3 | "Your task is to group the sentences |
+| 8 | 4 | → that share a common semantic logic |
+| 8 | 5 | → or address the same topic.\n\n" |
+| 8 | 6 | "Follow these **strict guidelines** when |
+| 8 | 7 | → grouping the sentences:\n" |
+| 8 | 8 | "1. **Do not exceed 7/8 sentences per |
+| 8 | 9 | → group**: Under no circumstances |
+| 8 | 10 | → should a group contain more than 8 |
+| 8 | 11 | → sentences.\n" |
+| 8 | 12 | "2. **Group by semantic meaning**: |
+| 8 | 13 | → Ignore the IDs and order. Base the |
+| 8 | 14 | → grouping purely on the meaning of |
+| 8 | 15 | → each sentence.\n" |
+| 8 | 16 | "3. **Leave unrelated sentences |
+| 8 | 17 | → ungrouped**: Assign them to |
+| 8 | 18 | → `group_id: null` with an |
+| 8 | 19 | → explanation.\n" |
+| 8 | 20 | "4. **Provide clear reasons for |
+| 8 | 21 | → grouping**: Explain why sentences |
+| 8 | 22 | → are grouped together, focusing on |
+| 8 | 23 | → their shared logic or theme.\n\n" |
+| 8 | 25 | "{"n" |
+| 8 | 34 | ## F Prompt semantic structure |
+| 8 | 36 | mex = ( |
+| 8 | 37 | f"PAY ATTENTION:" |
+| 8 | 38 | f"The past groups are |
+| 8 | 39 | ↔ '{output_file}'. " |
+| 8 | 40 | f"Ensure continuity of the groups |
+| 8 | 41 | ↔ IDs and don't change groups of |
+| 8 | 42 | ↔ senteces that were yet |
+| 8 | 43 | ↔ assigned." |
+| 8 | 46 | "role": "system", |
+| 8 | 47 | "content": ( |
+| 8 | 48 | "You are an expert assistant in |
+| 8 | 49 | → analyzing legal texts." |
+| 8 | 50 | "Your task is to classify a supporting |
+| 8 | 51 | → argument into one of the following |
+| 8 | 52 | → subcategories, |
+| 8 | 54 | → \n" |
+| 8 | 55 | "- **Historical Arguments**: |
+| 8 | 56 | → Interpretation based on the |
+| 8 | 57 | → original intentions of the framers |
+| 8 | 58 | → and ratifiers.\n" |
+| 8 | 60 | → the literal meaning of the words.\n" |
+| 8 | 61 | "- **Structural Arguments**: Analysis of |
+| 8 | 62 | → the overall constitutional system |
+| 8 | 63 | → and interactions among its parts.\n" |
+| 8 | 64 | "- **Prudential Arguments**: Evaluation |
+| 8 | 65 | → of practical pros and cons and |
+| 8 | 66 | → social consequences.\n" |
+| 8 | 67 | "- **Doctrinal Arguments**: Use of legal |
+| 8 | 68 | → precedents to resolve new cases.\n" |
+| 8 | 69 | "- **Ethical Arguments**: Based on moral |
+| 8 | 70 | → principles and shared societal |
+| 8 | 71 | → values.\n\n" |
+| 8 | 72 | "If none of the categories is suitable, |
+| 8 | 73 | → you may indicate that the text does |
+| 8 | 74 | → not fit into any of them.\n\n" |
+| 8 | 75 | "Please return the result in the |
+| 8 | 76 | → following JSON format:\n\n" |
+| 8 | 77 | "[\n" |
+| 8 | 78 | f" "Group\": "Group {group}\",\n" |
+| 8 | 79 | " "Category\": "[Name of Category or |
+| 8 | 80 | → 'None']",\n" |
+| 8 | 81 | " "Reason\": "[Explanation for the |
+| 8 | 82 | → classification]"\\n" |
+
+第9页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 9 | 2 | "role": "user", |
+| 9 | 3 | "content": ( |
+| 9 | 5 | f"Group: {group}" |
+```

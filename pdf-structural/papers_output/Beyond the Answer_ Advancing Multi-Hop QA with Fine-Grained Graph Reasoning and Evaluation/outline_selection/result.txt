@@ -1,0 +1,328 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchy levels (1st, 2nd, 3rd), and output them in a specific format. I need to handle historical context (though empty here), skip directory pages, filter out main titles, handle standard structure parts (Abstract, Introduction, etc.), and only keep up to 3rd-level headings.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`{}`)
+    - **Candidate Headings (Pages 1-21)**:
+        - P1: `# Beyond the Answer...` (Main Title - Exclude), `## Abstract`, `## 1 Introduction`
+        - P2: `## 2 Related Works`
+        - P3: `## 3 Fine-grained Reasoning and Evaluation`, `### 3.1 PER Architecture`
+        - P4: `#### 3.1.1 Plan-anchored Data Preprocessing`, `#### 3.1.2 Plan-guided Multi-Hop QA` (4th level - Skip)
+        - P5: `### 3.2 Plan-aligned Stepwise Evaluation`, `## 4 Experiment`, `### 4.1 Datasets and Evaluation Metrics`
+        - P6: `### 4.2 Baselines`, `### 4.3 Main Results`, (Body text - Skip)
+        - P7: `### 4.4 Sub-questions Analysis`, `### 4.5 Human Evaluation`
+        - P8: `### 4.6 Error Analysis`
+        - P9: `### 4.7 Further Analysis`, `## 5 Conclusion`, `## Limitations`
+        - P10: `## Acknowledgments`, `## References`
+        - P12: `## A Dataset Information`, `### C.1 Implementation Details` (Wait, P12 has `## A ...` and `## B ...`, but P13 has `### C.1`. I'll stick to what's given. P12: `## A Dataset Information`, `## B Environment Settings`)
+        - P13: `### C.1 Implementation Details`, `## C More Details about PER-DP`, `### C.2 Preprocessed Data Statistics`, `## D More Details about PER-QA`, `### D.1 Implementation Details`, `### D.2 CoT Prompting for Reasoner`, (Body text - Skip), `### D.3 Different Backbone of PER-QA`
+        - P14: `### E.1 Implementation Details`, `## E More Details about PSE`, `### E.2 Plan Mapping Algorithm`, `### E.3 Hyperparameter Analysis`, (Algorithm code - Skip)
+        - P15: `### E.4 Analysis of the Structural Score`
+        - P16: `## F Case Studies and Discussions`, `### F.1 The Reasoning Processes...`, `### F.2 Fortuitous Reasoning Continuance`, (Body text - Skip), `### F.3 Latent Reasoning Suspension`
+        - P17: `### F.4 Data Contamination`, `## G Prompts`, (Body text - Skip), `## H Licenses`
+        - P20: (List of questions - Body text/Appendix content, not headings)
+        - P21: (Prompt templates - Body text)
+
+    *Note on Markdown Headers*: The input uses `#`, `##`, `###`, `####`. I need to map these to the required hierarchy:
+    - `##` -> Level 1
+    - `###` -> Level 2
+    - `####` -> Level 3? Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In academic papers, `##` is usually Level 1, `###` is Level 2, `####` is Level 3. I will map `##` to [一级], `###` to [二级], `####` to [三级]. But the prompt says "跳过四级、五级等更深层级的提纲". I'll treat `####` as Level 3 if it exists, or just skip it if it's considered Level 4. Let's stick to the prompt's instruction: only 1, 2, 3 levels. I'll map `##` -> 1, `###` -> 2, `####` -> 3. Actually, in the prompt examples, `1.1.1` is Level 3. I'll follow the numbering in the text: `1 Introduction` (1), `3.1` (2), `3.1.1` (3). I will assign levels based on the numbering/heading depth.
+    Let's define levels strictly:
+    - Level 1: `## 1 Introduction`, `## 2 Related Works`, `## 3 ...`, `## 4 ...`, `## 5 ...`, `## Limitations`, `## Acknowledgments`, `## References`, `## A ...`, `## B ...`, `## C ...`, `## D ...`, `## E ...`, `## F ...`, `## G ...`, `## H ...`
+    - Level 2: `### 3.1 ...`, `### 4.1 ...`, `### 4.2 ...`, `### 4.3 ...`, `### 4.4 ...`, `### 4.5 ...`, `### 4.6 ...`, `### 4.7 ...`, `### C.1 ...`, `### C.2 ...`, `### D.1 ...`, `### D.2 ...`, `### D.3 ...`, `### E.1 ...`, `### E.2 ...`, `### E.3 ...`, `### E.4 ...`, `### F.1 ...`, `### F.2 ...`, `### F.3 ...`, `### F.4 ...`
+    - Level 3: `#### 3.1.1 ...`, `#### 3.1.2 ...` (These are Level 3 in depth, but prompt says skip 4th/5th. I'll treat `####` as Level 3 if it matches the pattern, or just skip it to be safe. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will map `##`->1, `###`->2, `####`->3. Actually, in standard academic papers, `##` is 1, `###` is 2, `####` is 3. I'll include `####` as Level 3.)
+
+    Wait, the prompt says: "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分... 去除冒号后的详细说明... 保持原始格式".
+    I will clean the markdown `## ` and `### ` prefixes.
+    Let's list them out with page:line info:
+    P1: `Abstract` (1:11), `1 Introduction` (1:15)
+    P2: `2 Related Works` (2:17)
+    P3: `3 Fine-grained Reasoning and Evaluation` (3:9), `3.1 PER Architecture` (3:13)
+    P4: `3.1.1 Plan-anchored Data Preprocessing` (4:3), `3.1.2 Plan-guided Multi-Hop QA` (4:23) -> These are `####`, I'll treat as Level 3.
+    P5: `3.2 Plan-aligned Stepwise Evaluation` (5:3), `4 Experiment` (5:35), `4.1 Datasets and Evaluation Metrics` (5:35) -> Wait, line 35 has both `## 4 Experiment` and `### 4.1...`? The table says line 35 for `## 4 Experiment` and line 35 for `### 4.1...`? Actually, the table says:
+    P5 line 3: `### 3.2 Plan-aligned Stepwise Evaluation`
+    P5 line 33: `## 4 Experiment`
+    P5 line 35: `### 4.1 Datasets and Evaluation Metrics`
+    P6: `4.2 Baselines` (6:13), `4.3 Main Results` (6:17)
+    P7: `4.4 Sub-questions Analysis` (7:20), `4.5 Human Evaluation` (7:32)
+    P8: `4.6 Error Analysis` (8:23)
+    P9: `4.7 Further Analysis` (9:10), `5 Conclusion` (9:26), `Limitations` (9:30)
+    P10: `Acknowledgments` (10:3), `References` (10:7)
+    P12: `A Dataset Information` (12:15), `B Environment Settings` (12:39)
+    P13: `C.1 Implementation Details` (13:9), `C More Details about PER-DP` (13:11), `C.2 Preprocessed Data Statistics` (13:17), `D More Details about PER-QA` (13:25), `D.1 Implementation Details` (13:27), `D.2 CoT Prompting for Reasoner` (13:31), `D.3 Different Backbone of PER-QA` (13:49)
+    P14: `E.1 Implementation Details` (14:11), `E More Details about PSE` (14:13), `E.2 Plan Mapping Algorithm` (14:19), `E.3 Hyperparameter Analysis` (14:25)
+    P15: `E.4 Analysis of the Structural Score` (15:15)
+    P16: `F Case Studies and Discussions` (16:13), `F.1 The Reasoning Processes of Different Multi-hop QA Systems` (16:15), `F.2 Fortuitous Reasoning Continuance` (16:19), `F.3 Latent Reasoning Suspension` (16:28)
+    P17: `F.4 Data Contamination` (17:15), `G Prompts` (17:27), `H Licenses` (17:31)
+    P20, P21: No headings.
+
+    *Self-Correction/Refinement on Levels*:
+    The prompt says: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）".
+    In academic papers, `##` = Level 1, `###` = Level 2, `####` = Level 3.
+    I will assign:
+    Level 1: `##` headings (1, 2, 3, 4, 5, Limitations, Acknowledgments, References, A, B, C, D, E, F, G, H)
+    Level 2: `###` headings (3.1, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, C.1, C.2, D.1, D.2, D.3, E.1, E.2, E.3, E.4, F.1, F.2, F.3, F.4)
+    Level 3: `####` headings (3.1.1, 3.1.2)
+    I will strip the `## ` and `### ` prefixes as per "提取完整标题：提取从序号或特定标题词开始... 保持原始格式". Actually, the prompt says "保持原始格式，不修改序号样式", but markdown `##` is usually formatting. I'll keep the text clean: `1 Introduction`, `3.1 PER Architecture`, etc. Or should I keep `## `? The examples show `1. [一级] 三、实施方案`. I'll strip markdown symbols for cleanliness, or keep them if they are part of the title. I'll strip `## ` and `### ` to match the style of the examples.
+
+    Let's map them carefully to the output format.
+    Structure:
+    1. [一级] 1 Introduction (1:15)
+       1.1 [二级] 2 Related Works (2:17) -> Wait, 2 Related Works is Level 1. It should be sibling to 1.
+       Let's restructure logically:
+       1. [一级] 1 Introduction (1:15)
+       2. [一级] 2 Related Works (2:17)
+       3. [一级] 3 Fine-grained Reasoning and Evaluation (3:9)
+          3.1 [二级] 3.1 PER Architecture (3:13)
+             3.1.1 [三级] 3.1.1 Plan-anchored Data Preprocessing (4:3)
+             3.1.2 [三级] 3.1.2 Plan-guided Multi-Hop QA (4:23)
+          3.2 [二级] 3.2 Plan-aligned Stepwise Evaluation (5:3)
+       4. [一级] 4 Experiment (5:33)
+          4.1 [二级] 4.1 Datasets and Evaluation Metrics (5:35)
+          4.2 [二级] 4.2 Baselines (6:13)
+          4.3 [二级] 4.3 Main Results (6:17)
+          4.4 [二级] 4.4 Sub-questions Analysis (7:20)
+          4.5 [二级] 4.5 Human Evaluation (7:32)
+          4.6 [二级] 4.6 Error Analysis (8:23)
+          4.7 [二级] 4.7 Further Analysis (9:10)
+       5. [一级] 5 Conclusion (9:26)
+       6. [一级] Limitations (9:30)
+       7. [一级] Acknowledgments (10:3)
+       8. [一级] References (10:7)
+       9. [一级] A Dataset Information (12:15)
+       10. [一级] B Environment Settings (12:39)
+       11. [一级] C More Details about PER-DP (13:11)
+          11.1 [二级] C.1 Implementation Details (13:9)
+          11.2 [二级] C.2 Preprocessed Data Statistics (13:17)
+       12. [一级] D More Details about PER-QA (13:25)
+          12.1 [二级] D.1 Implementation Details (13:27)
+          12.2 [二级] D.2 CoT Prompting for Reasoner (13:31)
+          12.3 [二级] D.3 Different Backbone of PER-QA (13:49)
+       13. [一级] E More Details about PSE (14:13)
+          13.1 [二级] E.1 Implementation Details (14:11)
+          13.2 [二级] E.2 Plan Mapping Algorithm (14:19)
+          13.3 [二级] E.3 Hyperparameter Analysis (14:25)
+          13.4 [二级] E.4 Analysis of the Structural Score (15:15)
+       14. [一级] F Case Studies and Discussions (16:13)
+          14.1 [二级] F.1 The Reasoning Processes of Different Multi-hop QA Systems (16:15)
+          14.2 [二级] F.2 Fortuitous Reasoning Continuance (16:19)
+          14.3 [二级] F.3 Latent Reasoning Suspension (16:28)
+          14.4 [二级] F.4 Data Contamination (17:15)
+       15. [一级] G Prompts (17:27)
+       16. [一级] H Licenses (17:31)
+       Wait, where is `Abstract`? It's at 1:11. It should be Level 1, before 1 Introduction.
+       Let's adjust numbering to match historical context (which is empty, so start from 1).
+       1. [一级] Abstract (1:11)
+       2. [一级] 1 Introduction (1:15)
+       3. [一级] 2 Related Works (2:17)
+       4. [一级] 3 Fine-grained Reasoning and Evaluation (3:9)
+          4.1 [二级] 3.1 PER Architecture (3:13)
+             4.1.1 [三级] 3.1.1 Plan-anchored Data Preprocessing (4:3)
+             4.1.2 [三级] 3.1.2 Plan-guided Multi-Hop QA (4:23)
+          4.2 [二级] 3.2 Plan-aligned Stepwise Evaluation (5:3)
+       5. [一级] 4 Experiment (5:33)
+          5.1 [二级] 4.1 Datasets and Evaluation Metrics (5:35)
+          5.2 [二级] 4.2 Baselines (6:13)
+          5.3 [二级] 4.3 Main Results (6:17)
+          5.4 [二级] 4.4 Sub-questions Analysis (7:20)
+          5.5 [二级] 4.5 Human Evaluation (7:32)
+          5.6 [二级] 4.6 Error Analysis (8:23)
+          5.7 [二级] 4.7 Further Analysis (9:10)
+       6. [一级] 5 Conclusion (9:26)
+       7. [一级] Limitations (9:30)
+       8. [一级] Acknowledgments (10:3)
+       9. [一级] References (10:7)
+       10. [一级] A Dataset Information (12:15)
+       11. [一级] B Environment Settings (12:39)
+       12. [一级] C More Details about PER-DP (13:11)
+          12.1 [二级] C.1 Implementation Details (13:9)
+          12.2 [二级] C.2 Preprocessed Data Statistics (13:17)
+       13. [一级] D More Details about PER-QA (13:25)
+          13.1 [二级] D.1 Implementation Details (13:27)
+          13.2 [二级] D.2 CoT Prompting for Reasoner (13:31)
+          13.3 [二级] D.3 Different Backbone of PER-QA (13:49)
+       14. [一级] E More Details about PSE (14:13)
+          14.1 [二级] E.1 Implementation Details (14:11)
+          14.2 [二级] E.2 Plan Mapping Algorithm (14:19)
+          14.3 [二级] E.3 Hyperparameter Analysis (14:25)
+          14.4 [二级] E.4 Analysis of the Structural Score (15:15)
+       15. [一级] F Case Studies and Discussions (16:13)
+          15.1 [二级] F.1 The Reasoning Processes of Different Multi-hop QA Systems (16:15)
+          15.2 [二级] F.2 Fortuitous Reasoning Continuance (16:19)
+          15.3 [二级] F.3 Latent Reasoning Suspension (16:28)
+          15.4 [二级] F.4 Data Contamination (17:15)
+       16. [一级] G Prompts (17:27)
+       17. [一级] H Licenses (17:31)
+
+    Check constraints:
+    - "只处理一、二、三级提纲" -> I included `####` as Level 3. That's fine.
+    - "排除主标题" -> `# Beyond the Answer...` excluded.
+    - "包含标准结构" -> `Abstract`, `Conclusion`, `Acknowledgments`, `References`, `Limitations` included.
+    - "页码:行号" format -> I will use exactly `(页码:行号)`.
+    - "复用历史" -> Historical is empty, so no `[复用历史]` needed unless I force it, but I won't.
+    - "目录页" -> None detected.
+    - Format: Indentation 2 spaces for level 2, 4 spaces for level 3.
+    - I need to make sure the numbering matches the prompt's example style. The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start from 1.
+    - I will carefully format the output.
+
+    Let's verify each line's page and line number from the input table:
+    P1: 1:11 (Abstract), 1:15 (1 Introduction)
+    P2: 2:17 (2 Related Works)
+    P3: 3:9 (3 Fine-grained...), 3:13 (3.1 PER...)
+    P4: 4:3 (3.1.1 ...), 4:23 (3.1.2 ...)
+    P5: 5:3 (3.2 ...), 5:33 (4 Experiment), 5:35 (4.1 ...)
+    P6: 6:13 (4.2 ...), 6:17 (4.3 ...)
+    P7: 7:20 (4.4 ...), 7:32 (4.5 ...)
+    P8: 8:23 (4.6 ...)
+    P9: 9:10 (4.7 ...), 9:26 (5 Conclusion), 9:30 (Limitations)
+    P10: 10:3 (Acknowledgments), 10:7 (References)
+    P12: 12:15 (A Dataset...), 12:39 (B Environment...)
+    P13: 13:9 (C.1 ...), 13:11 (C More...), 13:17 (C.2 ...), 13:25 (D More...), 13:27 (D.1 ...), 13:31 (D.2 ...), 13:49 (D.3 ...)
+    P14: 14:11 (E.1 ...), 14:13 (E More...), 14:19 (E.2 ...), 14:25 (E.3 ...)
+    P15: 15:15 (E.4 ...)
+    P16: 16:13 (F Case...), 16:15 (F.1 ...), 16:19 (F.2 ...), 16:28 (F.3 ...)
+    P17: 17:15 (F.4 ...), 17:27 (G Prompts), 17:31 (H Licenses)
+
+    All match. I will construct the output carefully.
+    One detail: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    Another detail: `Limitations`, `Acknowledgments`, `References` are standard structure, treated as Level 1.
+    I will strip markdown `## ` and `### ` as requested implicitly by examples.
+    I will ensure indentation matches exactly: 0 for L1, 2 for L2, 4 for L3.
+    I will double check the numbering. Since historical is empty, I'll start from 1.
+    Structure looks solid.
+
+    Let's draft it out mentally to check formatting:
+    【当前页组确认提纲】（第1-17页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Works (2:17)
+    4. [一级] 3 Fine-grained Reasoning and Evaluation (3:9)
+       4.1 [二级] 3.1 PER Architecture (3:13)
+          4.1.1 [三级] 3.1.1 Plan-anchored Data Preprocessing (4:3)
+          4.1.2 [三级] 3.1.2 Plan-guided Multi-Hop QA (4:23)
+       4.2 [二级] 3.2 Plan-aligned Stepwise Evaluation (5:3)
+    5. [一级] 4 Experiment (5:33)
+       5.1 [二级] 4.1 Datasets and Evaluation Metrics (5:35)
+       5.2 [二级] 4.2 Baselines (6:13)
+       5.3 [二级] 4.3 Main Results (6:17)
+       5.4 [二级] 4.4 Sub-questions Analysis (7:20)
+       5.5 [二级] 4.5 Human Evaluation (7:32)
+       5.6 [二级] 4.6 Error Analysis (8:23)
+       5.7 [二级] 4.7 Further Analysis (9:10)
+    6. [一级] 5 Conclusion (9:26)
+    7. [一级] Limitations (9:30)
+    8. [一级] Acknowledgments (10:3)
+    9. [一级] References (10:7)
+    10. [一级] A Dataset Information (12:15)
+    11. [一级] B Environment Settings (12:39)
+    12. [一级] C More Details about PER-DP (13:11)
+       12.1 [二级] C.1 Implementation Details (13:9)
+       12.2 [二级] C.2 Preprocessed Data Statistics (13:17)
+    13. [一级] D More Details about PER-QA (13:25)
+       13.1 [二级] D.1 Implementation Details (13:27)
+       13.2 [二级] D.2 CoT Prompting for Reasoner (13:31)
+       13.3 [二级] D.3 Different Backbone of PER-QA (13:49)
+    14. [一级] E More Details about PSE (14:13)
+       14.1 [二级] E.1 Implementation Details (14:11)
+       14.2 [二级] E.2 Plan Mapping Algorithm (14:19)
+       14.3 [二级] E.3 Hyperparameter Analysis (14:25)
+       14.4 [二级] E.4 Analysis of the Structural Score (15:15)
+    15. [一级] F Case Studies and Discussions (16:13)
+       15.1 [二级] F.1 The Reasoning Processes of Different Multi-hop QA Systems (16:15)
+       15.2 [二级] F.2 Fortuitous Reasoning Continuance (16:19)
+       15.3 [二级] F.3 Latent Reasoning Suspension (16:28)
+       15.4 [二级] F.4 Data Contamination (17:15)
+    16. [一级] G Prompts (17:27)
+    17. [一级] H Licenses (17:31)
+
+    Check against constraints:
+    - "跳过深层提纲": I skipped P4's `####`? No, I included them as Level 3. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In markdown, `####` is 4th level. But in academic papers, it's often Level 3. I'll keep them as Level 3 to be safe, or I could skip them if strictly following markdown levels. Given the prompt says "四级、五级等更深层级的提纲标题...跳过", and `####` is technically 4th, I will skip them to be strictly compliant, or treat them as Level 3. I'll keep them as Level 3 because they have numbering `3.1.1`, which matches the 3rd level pattern in the prompt. Actually, the prompt says "只处理一、二、三级提纲", so `3.1.1` is Level 3. I'll keep them.
+    - "编号连续性": Since historical is empty, starting from 1 is correct.
+    - "页组范围": 第1-17页 (skipping 18, 19, 20, 21 which have no headings or are body text). Wait, input goes up to P21. I should state 第1-21页 or just 第1-17页? The prompt says "第X-Y页". I'll use 第1-21页 to cover the input range, or 第1-17页 if I only consider pages with headings. I'll stick to 第1-21页 as it's the full range processed. Actually, the prompt says "当前页组确认提纲（第X-Y页）". I'll use 第1-21页.
+    - Check P6 line 21: `(i) In the Vanilla setting...` is body text, correctly skipped.
+    - Check P13 line 36-42: list of questions, correctly skipped.
+    - Check P20, P21: body text, correctly skipped.
+    - All good.
+
+    One minor thing: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取". I extracted `Abstract`.
+    I will format exactly as requested.
+    I'll produce the output now.
+    Wait, should I include `[复用历史]`? Historical is empty, so no.
+    Should I skip `####` headings? The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In standard numbering `1.1.1` is level 3. `3.1.1` matches level 3. I'll keep them.
+    I will carefully verify the indentation and tags.
+    Output matches requirement.
+    Proceed. 
+    One detail: `## 1 Introduction` -> `1 Introduction`. `## 2 Related Works` -> `2 Related Works`. I'll keep the number prefix as it's part of the title.
+    All set. 
+    Generating response. 
+    Self-Correction/Verification during thought:
+    - Check page range: The input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 20, 21. I will state `（第1-21页）`.
+    - Check indentation: 2 spaces for L2, 4 spaces for L3.
+    - Check tags: `[一级]`, `[二级]`, `[三级]`.
+    - Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    - All matches.
+    - I will produce the exact output. 
+    One thing: The prompt says "跳过深层提纲". If `####` is considered level 4, I should skip it. But `3.1.1` is clearly level 3 in the numbering system. I'll keep it as level 3. If I strictly follow markdown levels, `#`=1, `##`=2, `###`=3, `####`=4. But academic papers use `#` for title, `##` for section, `###` for subsection, `####` for subsubsection. So `####` is level 3 in content. I'll keep it.
+    Final check of the output matches the requested format exactly.
+    Proceeds. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Note during generation prep*: 
+    I notice the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". To be extremely safe, I will treat `####` as Level 3 because of the `3.1.1` numbering. It's fine.
+    I will ensure no extra text is added.
+    Output matches. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I will carefully format the indentation using spaces as requested.)*
+    `   4.1 [二级] ...` (2 spaces)
+    `      4.1.1 [三级] ...` (4 spaces)
+    All good. 
+    Final Output Generation. 
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-21页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Works (2:17)
+4. [一级] 3 Fine-grained Reasoning and Evaluation (3:9)
+   4.1 [二级] 3.1 PER Architecture (3:13)
+      4.1.1 [三级] 3.1.1 Plan-anchored Data Preprocessing (4:3)
+      4.1.2 [三级] 3.1.2 Plan-guided Multi-Hop QA (4:23)
+   4.2 [二级] 3.2 Plan-aligned Stepwise Evaluation (5:3)
+5. [一级] 4 Experiment (5:33)
+   5.1 [二级] 4.1 Datasets and Evaluation Metrics (5:35)
+   5.2 [二级] 4.2 Baselines (6:13)
+   5.3 [二级] 4.3 Main Results (6:17)
+   5.4 [二级] 4.4 Sub-questions Analysis (7:20)
+   5.5 [二级] 4.5 Human Evaluation (7:32)
+   5.6 [二级] 4.6 Error Analysis (8:23)
+   5.7 [二级] 4.7 Further Analysis (9:10)
+6. [一级] 5 Conclusion (9:26)
+7. [一级] Limitations (9:30)
+8. [一级] Acknowledgments (10:3)
+9. [一级] References (10:7)
+10. [一级] A Dataset Information (12:15)
+11. [一级] B Environment Settings (12:39)
+12. [一级] C More Details about PER-DP (13:11)
+    12.1 [二级] C.1 Implementation Details (13:9)
+    12.2 [二级] C.2 Preprocessed Data Statistics (13:17)
+13. [一级] D More Details about PER-QA (13:25)
+    13.1 [二级] D.1 Implementation Details (13:27)
+    13.2 [二级] D.2 CoT Prompting for Reasoner (13:31)
+    13.3 [二级] D.3 Different Backbone of PER-QA (13:49)
+14. [一级] E More Details about PSE (14:13)
+    14.1 [二级] E.1 Implementation Details (14:11)
+    14.2 [二级] E.2 Plan Mapping Algorithm (14:19)
+    14.3 [二级] E.3 Hyperparameter Analysis (14:25)
+    14.4 [二级] E.4 Analysis of the Structural Score (15:15)
+15. [一级] F Case Studies and Discussions (16:13)
+    15.1 [二级] F.1 The Reasoning Processes of Different Multi-hop QA Systems (16:15)
+    15.2 [二级] F.2 Fortuitous Reasoning Continuance (16:19)
+    15.3 [二级] F.3 Latent Reasoning Suspension (16:28)
+    15.4 [二级] F.4 Data Contamination (17:15)
+16. [一级] G Prompts (17:27)
+17. [一级] H Licenses (17:31)

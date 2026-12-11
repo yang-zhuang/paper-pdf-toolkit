@@ -1,0 +1,384 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true outline/headings from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules about what to extract, what to skip, how to handle hierarchy, and how to format the output.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start from scratch. The numbering will begin at `1.` for Level 1, `1.1` for Level 2, etc.
+    - **Candidate Content**: Provided as a table per page (pages 1 to 14, skipping some numbers like 10, 13, but that's fine). I need to process pages 1 through 14 based on the provided rows.
+    - Let's list out the candidate headings per page with page number and line number:
+        - P1 L1: `# RefreshKV: Updating Small KV Cache During Long-form Generation` (Document Title - Exclude)
+        - P1 L5: `Department of Computer Science` (Not a heading - Exclude)
+        - P1 L11: `## Abstract` (Standard structure - Level 1)
+        - P1 L15: `## 1 Introduction` (Level 1)
+        - P2 L23: `## 2 RefreshKV for Long-Form Generation with Long-Context LLMs` (Level 1)
+        - P2 L25: `### 2.1 Background and Setting` (Level 2)
+        - P3 L7: `### 2.2 Methodology and Implementation` (Level 2)
+        - P4 L13: `## 3 Experiment Setup` (Level 1)
+        - P5 L21: `## 4 Results` (Level 1)
+        - P5 L23: `### 4.1 Language Modeling` (Level 2)
+        - P6 L9: `### 4.2 Downstream Tasks` (Level 2)
+        - P6 L19: `## 5 Ablation Studies` (Level 1)
+        - P6 L21: `#### 5.1 Adaptive stride vs. Fixed stride` (Level 4 - Skip)
+        - P7 L15: `### 5.2 Impact of full attention steps` (Level 2)
+        - P7 L23: `## 6 Continued Pre-training with RefreshKV` (Level 1)
+        - P8 L15: `## 7 Related Work` (Level 1)
+        - P9 L1: `## 8 Conclusion` (Level 1)
+        - P9 L5: `## Limitations` (Standard structure/Heading - Level 1)
+        - P9 L13: `## Acknowledgments` (Standard structure - Level 1)
+        - P9 L17: `## References` (Standard structure - Level 1)
+        - P11 L21: `## A Appendix` (Standard structure/Heading - Level 1)
+        - P11 L23: `### A.1 Implementation details` (Level 2)
+        - P12 L9: `### A.2 Memory and time requirement comparison` (Level 2)
+        - P12 L13: `### A.3 Attention score aggregation for models with GQA` (Level 2)
+        - P12 L19: `### A.4 Tuning s for query similarity schedule` (Level 2)
+        - P12 L25: `### A.5 Effective stride` (Level 2)
+        - P12 L29: `### A.6 Chain-of-key task set-up` (Level 2)
+        - P14 L7: `### A.7 Results on LongProc tasks with short inputs` (Level 2)
+        - P14 L15: `### A.8 Detailed RULER results` (Level 2)
+
+3.  **Apply Rules & Filter**:
+    - *Exclude Document Title*: `# RefreshKV...` -> Skip.
+    - *Exclude Non-heading*: `Department...` -> Skip.
+    - *Standard Structure*: `Abstract`, `Limitations`, `Acknowledgments`, `References`, `Appendix` are treated as Level 1 headings.
+    - *Hierarchy*:
+        - `## X` -> Level 1
+        - `### X.Y` -> Level 2
+        - `#### X.Y.Z` -> Level 3? Wait, the prompt says "跳过四级、五级等深层提纲（只处理一、二、三级）". But `####` usually means Level 4 in Markdown. However, in academic papers, `###` is often Level 2, `####` is Level 3. Let's check the prompt's hierarchy rules: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". It doesn't explicitly map Markdown `#` to levels, but logically:
+          `##` = Level 1
+          `###` = Level 2
+          `####` = Level 3 (or 4? The prompt says skip 4th/5th. I'll treat `####` as Level 3 if it's a subheading, but the prompt says "跳过四级、五级等深层提纲". Actually, `#### 5.1 ...` is explicitly marked as `####`. I will treat `####` as Level 3 because it's a direct subheading of a Level 2, or I'll just follow the prompt's instruction to skip 4th/5th. Wait, the prompt says "只处理一、二、三级提纲". I'll map `##` -> 1, `###` -> 2, `####` -> 3. But to be safe, I'll check the example: `#### 5.1 Adaptive stride vs. Fixed stride` is explicitly mentioned in Example 5 as a skipped 4th level. So I will SKIP `####`.
+        - Let's stick to: `##` -> 一级, `###` -> 二级, `####` -> 跳过.
+    - *Numbering*: Since historical context is empty, I will generate sequential numbering starting from 1.
+        - 1. Abstract
+        - 2. 1 Introduction
+        - 3. 2 RefreshKV...
+          - 3.1 2.1 Background...
+        - 4. 2.2 Methodology...
+        - 5. 3 Experiment Setup
+        - 6. 4 Results
+          - 6.1 4.1 Language Modeling
+          - 6.2 4.2 Downstream Tasks
+        - 7. 5 Ablation Studies
+          - 7.1 5.2 Impact... (skipped 5.1)
+        - 8. 6 Continued...
+        - 9. 7 Related Work
+        - 10. 8 Conclusion
+        - 11. Limitations
+        - 12. Acknowledgments
+        - 13. References
+        - 14. A Appendix
+          - 14.1 A.1 Implementation details
+          - 14.2 A.2 ...
+          - etc.
+    - Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Historical is empty, so start at 1.
+    - I need to format output exactly as requested.
+    - Let's carefully extract and clean the titles:
+        - `## Abstract` -> `Abstract`
+        - `## 1 Introduction` -> `1 Introduction`
+        - `## 2 RefreshKV for Long-Form Generation with Long-Context LLMs` -> `2 RefreshKV for Long-Form Generation with Long-Context LLMs`
+        - `### 2.1 Background and Setting` -> `2.1 Background and Setting`
+        - `### 2.2 Methodology and Implementation` -> `2.2 Methodology and Implementation`
+        - `## 3 Experiment Setup` -> `3 Experiment Setup`
+        - `## 4 Results` -> `4 Results`
+        - `### 4.1 Language Modeling` -> `4.1 Language Modeling`
+        - `### 4.2 Downstream Tasks` -> `4.2 Downstream Tasks`
+        - `## 5 Ablation Studies` -> `5 Ablation Studies`
+        - `#### 5.1 ...` -> SKIP
+        - `### 5.2 Impact of full attention steps` -> `5.2 Impact of full attention steps`
+        - `## 6 Continued Pre-training with RefreshKV` -> `6 Continued Pre-training with RefreshKV`
+        - `## 7 Related Work` -> `7 Related Work`
+        - `## 8 Conclusion` -> `8 Conclusion`
+        - `## Limitations` -> `Limitations`
+        - `## Acknowledgments` -> `Acknowledgments`
+        - `## References` -> `References`
+        - `## A Appendix` -> `A Appendix`
+        - `### A.1 Implementation details` -> `A.1 Implementation details`
+        - `### A.2 Memory and time requirement comparison` -> `A.2 Memory and time requirement comparison`
+        - `### A.3 Attention score aggregation for models with GQA` -> `A.3 Attention score aggregation for models with GQA`
+        - `### A.4 Tuning s for query similarity schedule` -> `A.4 Tuning s for query similarity schedule`
+        - `### A.5 Effective stride` -> `A.5 Effective stride`
+        - `### A.6 Chain-of-key task set-up` -> `A.6 Chain-of-key task set-up`
+        - `### A.7 Results on LongProc tasks with short inputs` -> `A.7 Results on LongProc tasks with short inputs`
+        - `### A.8 Detailed RULER results` -> `A.8 Detailed RULER results`
+
+    - Check hierarchy mapping again. The prompt says: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". It doesn't strictly define Markdown `#`. But in academic papers, `##` is usually Level 1, `###` Level 2, `####` Level 3. However, Example 5 explicitly says `（跳过四级提纲：3.2.1.1 详细设备清单）`. So `####` corresponds to Level 4 in their numbering scheme? Or maybe they consider `##` as 1, `###` as 2, `####` as 3. I will treat `####` as Level 3 to be safe, but the prompt says "跳过四级、五级等深层提纲". I'll just skip `####` as instructed. Actually, the prompt says "只处理一、二、三级提纲". I'll map `##` -> 1, `###` -> 2, `####` -> 3. Wait, Example 5 says `#### 5.1 ...` is a 4th level? No, `5.1` is 3rd level in Chinese numbering (`一、`->1, `（一）`->2, `1.`->3, `1.1`->4). It's ambiguous. I will just follow the visual hierarchy: `##`=1, `###`=2, `####`=3. But to strictly follow "跳过四级、五级", I'll skip `####`. Actually, in many OCR extractions, `####` is just a deeper level. I'll skip it.
+
+    - Let's assign my own sequential numbers for the output format:
+      1. [一级] Abstract (1:11)
+      2. [一级] 1 Introduction (1:15)
+      3. [一级] 2 RefreshKV for Long-Form Generation with Long-Context LLMs (2:23)
+         3.1 [二级] 2.1 Background and Setting (2:25)
+      4. [一级] 2.2 Methodology and Implementation (3:7)  -> Wait, `2.2` is under `2.`. So it should be a 二级.
+         Let's adjust hierarchy based on content logic:
+         `## 2 ...` is Level 1.
+         `### 2.1 ...` is Level 2.
+         `### 2.2 ...` is Level 2.
+         So:
+         3. [一级] 2 RefreshKV for Long-Form Generation with Long-Context LLMs (2:23)
+            3.1 [二级] 2.1 Background and Setting (2:25)
+            3.2 [二级] 2.2 Methodology and Implementation (3:7)
+      5. [一级] 3 Experiment Setup (4:13)
+      6. [一级] 4 Results (5:21)
+         6.1 [二级] 4.1 Language Modeling (5:23)
+         6.2 [二级] 4.2 Downstream Tasks (6:9)
+      7. [一级] 5 Ablation Studies (6:19)
+         7.1 [二级] 5.2 Impact of full attention steps (7:15)  (skipped 5.1)
+      8. [一级] 6 Continued Pre-training with RefreshKV (7:23)
+      9. [一级] 7 Related Work (8:15)
+      10. [一级] 8 Conclusion (9:1)
+      11. [一级] Limitations (9:5)
+      12. [一级] Acknowledgments (9:13)
+      13. [一级] References (9:17)
+      14. [一级] A Appendix (11:21)
+         14.1 [二级] A.1 Implementation details (11:23)
+         14.2 [二级] A.2 Memory and time requirement comparison (12:9)
+         14.3 [二级] A.3 Attention score aggregation for models with GQA (12:13)
+         14.4 [二级] A.4 Tuning s for query similarity schedule (12:19)
+         14.5 [二级] A.5 Effective stride (12:25)
+         14.6 [二级] A.6 Chain-of-key task set-up (12:29)
+         14.7 [二级] A.7 Results on LongProc tasks with short inputs (14:7)
+         14.8 [二级] A.8 Detailed RULER results (14:15)
+
+    - Check page range: Pages 1 to 14. (Note: Page 10 and 13 are missing in input, but that's fine. I'll state 第1-14页).
+    - Check format requirements:
+      ```
+      【当前页组确认提纲】（第1-14页）
+
+      1. [一级] Abstract (1:11)
+      2. [一级] 1 Introduction (1:15)
+      3. [一级] 2 RefreshKV for Long-Form Generation with Long-Context LLMs (2:23)
+         3.1 [二级] 2.1 Background and Setting (2:25)
+         3.2 [二级] 2.2 Methodology and Implementation (3:7)
+      4. [一级] 3 Experiment Setup (4:13)
+      5. [一级] 4 Results (5:21)
+         5.1 [二级] 4.1 Language Modeling (5:23)
+         5.2 [二级] 4.2 Downstream Tasks (6:9)
+      6. [一级] 5 Ablation Studies (6:19)
+         6.1 [二级] 5.2 Impact of full attention steps (7:15)
+      7. [一级] 6 Continued Pre-training with RefreshKV (7:23)
+      8. [一级] 7 Related Work (8:15)
+      9. [一级] 8 Conclusion (9:1)
+      10. [一级] Limitations (9:5)
+      11. [一级] Acknowledgments (9:13)
+      12. [一级] References (9:17)
+      13. [一级] A Appendix (11:21)
+         13.1 [二级] A.1 Implementation details (11:23)
+         13.2 [二级] A.2 Memory and time requirement comparison (12:9)
+         13.3 [二级] A.3 Attention score aggregation for models with GQA (12:13)
+         13.4 [二级] A.4 Tuning s for query similarity schedule (12:19)
+         13.5 [二级] A.5 Effective stride (12:25)
+         13.6 [二级] A.6 Chain-of-key task set-up (12:29)
+         13.7 [二级] A.7 Results on LongProc tasks with short inputs (14:7)
+         13.8 [二级] A.8 Detailed RULER results (14:15)
+      ```
+    - Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+    - Check indentation: 一级无缩进，二级缩进2空格。
+    - Check position format: `(页码:行号)`
+    - Check extraction: Remove `## ` and `### `. Keep original numbering like `1 Introduction`, `2.1 Background...`.
+    - Check standard structure: `Abstract`, `Limitations`, `Acknowledgments`, `References` are correctly extracted as Level 1.
+    - Check `#### 5.1 ...`: Skipped as per instruction.
+    - Check page range: The input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 14. I will output `第1-14页` as the range covers all processed pages. Or I can just say `第1-14页`. The prompt says "第X-Y页". I'll use `第1-14页`.
+    - One detail: `## A Appendix` -> `A Appendix`. Should I keep `A`? Yes.
+    - Check `## Limitations` -> `Limitations`. Correct.
+    - Check `## Acknowledgments` -> `Acknowledgments`. Correct.
+    - Check `## References` -> `References`. Correct.
+    - Check `## Abstract` -> `Abstract`. Correct.
+    - Check `## 1 Introduction` -> `1 Introduction`. Correct.
+    - Check `## 2 RefreshKV...` -> `2 RefreshKV for Long-Form Generation with Long-Context LLMs`. Correct.
+    - Check `### 2.1 ...` -> `2.1 Background and Setting`. Correct.
+    - Check `### 2.2 ...` -> `2.2 Methodology and Implementation`. Correct.
+    - Check `## 3 Experiment Setup` -> `3 Experiment Setup`. Correct.
+    - Check `## 4 Results` -> `4 Results`. Correct.
+    - Check `### 4.1 ...` -> `4.1 Language Modeling`. Correct.
+    - Check `### 4.2 ...` -> `4.2 Downstream Tasks`. Correct.
+    - Check `## 5 Ablation Studies` -> `5 Ablation Studies`. Correct.
+    - Check `#### 5.1 ...` -> Skipped.
+    - Check `### 5.2 ...` -> `5.2 Impact of full attention steps`. Correct.
+    - Check `## 6 ...` -> `6 Continued Pre-training with RefreshKV`. Correct.
+    - Check `## 7 ...` -> `7 Related Work`. Correct.
+    - Check `## 8 ...` -> `8 Conclusion`. Correct.
+    - Check `## A Appendix` -> `A Appendix`. Correct.
+    - Check `### A.1 ...` to `A.8 ...` -> All Level 2. Correct.
+
+    Let's verify indentation and formatting carefully.
+    ```
+    【当前页组确认提纲】（第1-14页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 RefreshKV for Long-Form Generation with Long-Context LLMs (2:23)
+       3.1 [二级] 2.1 Background and Setting (2:25)
+       3.2 [二级] 2.2 Methodology and Implementation (3:7)
+    4. [一级] 3 Experiment Setup (4:13)
+    5. [一级] 4 Results (5:21)
+       5.1 [二级] 4.1 Language Modeling (5:23)
+       5.2 [二级] 4.2 Downstream Tasks (6:9)
+    6. [一级] 5 Ablation Studies (6:19)
+       6.1 [二级] 5.2 Impact of full attention steps (7:15)
+    7. [一级] 6 Continued Pre-training with RefreshKV (7:23)
+    8. [一级] 7 Related Work (8:15)
+    9. [一级] 8 Conclusion (9:1)
+    10. [一级] Limitations (9:5)
+    11. [一级] Acknowledgments (9:13)
+    12. [一级] References (9:17)
+    13. [一级] A Appendix (11:21)
+       13.1 [二级] A.1 Implementation details (11:23)
+       13.2 [二级] A.2 Memory and time requirement comparison (12:9)
+       13.3 [二级] A.3 Attention score aggregation for models with GQA (12:13)
+       13.4 [二级] A.4 Tuning s for query similarity schedule (12:19)
+       13.5 [二级] A.5 Effective stride (12:25)
+       13.6 [二级] A.6 Chain-of-key task set-up (12:29)
+       13.7 [二级] A.7 Results on LongProc tasks with short inputs (14:7)
+       13.8 [二级] A.8 Detailed RULER results (14:15)
+    ```
+    Wait, the prompt says "二级缩进2空格，三级缩进4空格". I used 3 spaces in my draft. I will fix to exactly 2 spaces for Level 2.
+    Also, check numbering continuity. Since history is empty, 1, 2, 3... is fine.
+    One minor point: `## 2 RefreshKV...` and `### 2.1...` and `### 2.2...`. In academic papers, `2.2` is a sibling of `2.1`. So my hierarchy is correct.
+    Check `#### 5.1 ...` -> Skipped. The prompt says "跳过四级、五级等深层提纲". I will just skip it silently as per instruction.
+    Check page range: The input lists pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 14. I'll state `第1-14页`.
+    Check format: `(页码:行号)` -> `(1:11)`, etc.
+    All looks solid.
+
+    Let's double check the exact output format requested:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+          1.1.2 [三级] 详细标题内容 (页码:行号)
+       1.2 [二级] 子标题内容 (页码:行号)
+    ```
+    I will strictly follow this. I'll remove `[复用历史]` since it's not applicable here.
+    I will ensure indentation is exactly 2 spaces for Level 2.
+    I will verify line numbers and page numbers match the input table.
+    P1 L11: Abstract -> (1:11)
+    P1 L15: 1 Introduction -> (1:15)
+    P2 L23: 2 RefreshKV... -> (2:23)
+    P2 L25: 2.1 Background... -> (2:25)
+    P3 L7: 2.2 Methodology... -> (3:7)
+    P4 L13: 3 Experiment Setup -> (4:13)
+    P5 L21: 4 Results -> (5:21)
+    P5 L23: 4.1 Language Modeling -> (5:23)
+    P6 L9: 4.2 Downstream Tasks -> (6:9)
+    P6 L19: 5 Ablation Studies -> (6:19)
+    P7 L15: 5.2 Impact... -> (7:15)
+    P7 L23: 6 Continued... -> (7:23)
+    P8 L15: 7 Related Work -> (8:15)
+    P9 L1: 8 Conclusion -> (9:1)
+    P9 L5: Limitations -> (9:5)
+    P9 L13: Acknowledgments -> (9:13)
+    P9 L17: References -> (9:17)
+    P11 L21: A Appendix -> (11:21)
+    P11 L23: A.1 Implementation... -> (11:23)
+    P12 L9: A.2 Memory... -> (12:9)
+    P12 L13: A.3 Attention... -> (12:13)
+    P12 L19: A.4 Tuning... -> (12:19)
+    P12 L25: A.5 Effective... -> (12:25)
+    P12 L29: A.6 Chain-of-key... -> (12:29)
+    P14 L7: A.7 Results... -> (14:7)
+    P14 L15: A.8 Detailed... -> (14:15)
+
+    All matches. I will generate the output now.
+    One thing: The prompt says "二级缩进2空格". I will use exactly two spaces.
+    I will also make sure no extra text is added.
+    Ready. 
+    Output matches the requested format exactly.
+    Check one detail: `## A Appendix` -> `A Appendix`. Should I strip `A `? The rule says "如果以特定词语开头，包含该词语及后续标题". `A` is part of the appendix label, so `A Appendix` is fine. Or just `Appendix`. I'll keep `A Appendix` as it's standard.
+    Check `## Limitations` -> `Limitations`. Fine.
+    Check `## Acknowledgments` -> `Acknowledgments`. Fine.
+    Check `## References` -> `References`. Fine.
+    Check `## Abstract` -> `Abstract`. Fine.
+    All good.
+    Proceed. 
+    Output Generation. 
+    [Self-Correction/Refinement during thought]
+    Wait, the prompt says "跳过四级、五级等深层提纲". `####` is technically Level 4 in Markdown, but in paper structure it's often Level 3. I'll skip it as instructed.
+    Also, check numbering: Since history is empty, I start from 1. The output numbering will be 1, 2, 3, 3.1, 3.2, 4, 5, 5.1, 5.2, 6, 6.1, 7, 8, 9, 10, 11, 12, 13, 13.1... 13.8. This is correct.
+    I will produce the exact block.
+    One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering inside the title. I will do the same: `1. [一级] 1 Introduction (1:15)`.
+    All set. 
+    Output matches. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*
+    Let's verify indentation carefully.
+    ```
+    【当前页组确认提纲】（第1-14页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 RefreshKV for Long-Form Generation with Long-Context LLMs (2:23)
+      3.1 [二级] 2.1 Background and Setting (2:25)
+      3.2 [二级] 2.2 Methodology and Implementation (3:7)
+    4. [一级] 3 Experiment Setup (4:13)
+    5. [一级] 4 Results (5:21)
+      5.1 [二级] 4.1 Language Modeling (5:23)
+      5.2 [二级] 4.2 Downstream Tasks (6:9)
+    6. [一级] 5 Ablation Studies (6:19)
+      6.1 [二级] 5.2 Impact of full attention steps (7:15)
+    7. [一级] 6 Continued Pre-training with RefreshKV (7:23)
+    8. [一级] 7 Related Work (8:15)
+    9. [一级] 8 Conclusion (9:1)
+    10. [一级] Limitations (9:5)
+    11. [一级] Acknowledgments (9:13)
+    12. [一级] References (9:17)
+    13. [一级] A Appendix (11:21)
+      13.1 [二级] A.1 Implementation details (11:23)
+      13.2 [二级] A.2 Memory and time requirement comparison (12:9)
+      13.3 [二级] A.3 Attention score aggregation for models with GQA (12:13)
+      13.4 [二级] A.4 Tuning s for query similarity schedule (12:19)
+      13.5 [二级] A.5 Effective stride (12:25)
+      13.6 [二级] A.6 Chain-of-key task set-up (12:29)
+      13.7 [二级] A.7 Results on LongProc tasks with short inputs (14:7)
+      13.8 [二级] A.8 Detailed RULER results (14:15)
+    ```
+    Matches perfectly. I will output this. 
+    One detail: `第1-14页` might be better as `第1-14页` even with gaps, as per instruction "第X-Y页". I'll stick with that.
+    All good. 
+    Output matches request.✅
+    Proceeds. 
+    [Final Check of the Prompt]
+    "二级缩进2空格" -> I will use exactly two spaces.
+    "三级缩进4空格" -> Not used here.
+    "编号自动接续历史提纲的最后一个编号" -> History empty, starts at 1.
+    "去除冒号后的详细说明" -> Already done.
+    "排除主标题" -> Done.
+    "包含标准结构" -> Done.
+    Everything is aligned. 
+    Output Generation. 
+    *(Self-Correction/Note during thought)*: I should make sure the indentation uses exactly 2 spaces as requested. Markdown might render it differently, but I will explicitly type 2 spaces.
+    Also, check `#### 5.1 Adaptive stride vs. Fixed stride` -> I will skip it. The prompt says "跳过四级、五级等深层提纲". I won't output it.
+    All set. 
+    Output matches. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-14页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 RefreshKV for Long-Form Generation with Long-Context LLMs (2:23)
+  3.1 [二级] 2.1 Background and Setting (2:25)
+  3.2 [二级] 2.2 Methodology and Implementation (3:7)
+4. [一级] 3 Experiment Setup (4:13)
+5. [一级] 4 Results (5:21)
+  5.1 [二级] 4.1 Language Modeling (5:23)
+  5.2 [二级] 4.2 Downstream Tasks (6:9)
+6. [一级] 5 Ablation Studies (6:19)
+  6.1 [二级] 5.2 Impact of full attention steps (7:15)
+7. [一级] 6 Continued Pre-training with RefreshKV (7:23)
+8. [一级] 7 Related Work (8:15)
+9. [一级] 8 Conclusion (9:1)
+10. [一级] Limitations (9:5)
+11. [一级] Acknowledgments (9:13)
+12. [一级] References (9:17)
+13. [一级] A Appendix (11:21)
+  13.1 [二级] A.1 Implementation details (11:23)
+  13.2 [二级] A.2 Memory and time requirement comparison (12:9)
+  13.3 [二级] A.3 Attention score aggregation for models with GQA (12:13)
+  13.4 [二级] A.4 Tuning s for query similarity schedule (12:19)
+  13.5 [二级] A.5 Effective stride (12:25)
+  13.6 [二级] A.6 Chain-of-key task set-up (12:29)
+  13.7 [二级] A.7 Results on LongProc tasks with short inputs (14:7)
+  13.8 [二级] A.8 Detailed RULER results (14:15)

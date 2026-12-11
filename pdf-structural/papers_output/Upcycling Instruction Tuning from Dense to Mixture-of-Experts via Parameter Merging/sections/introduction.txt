@@ -1,0 +1,77 @@
+Large Language Models (LLMs) have demonstrated remarkable performance on various NLP tasks and are gradually becoming part of our daily lives through chatbot applications such as ChatGPT, Copilot, etc (Ouyang et al., 2022; Touvron et al., 2023; OpenAI, 2024). As LLMs become increasingly prevalent, the high computational of traditional dense architecture with high computational costs in the inference phase poses significant obstacles to downstream deployment. How to improve the model performance without proportionally increasing computing resources become a hot topic in the field (Muennighoff et al., 2024; Xue et al., 2024). In response to this challenge, Mixture-of-Experts (MoE) receives extensive attention due to its excellent scalability, which expands model capacity with almost no extra inference overhead (Fedus et al., 2022; Zoph et al., 2022). Recently, many MoE-based LLMs have emerged in various scenarios with outstanding effectiveness and efficiency (Dai et al., 2024; Jiang et al., 2024; Zhu et al., 2024a).
+
+
+
+Upcycling is garnering increasing attention for converting dense LLMs through a series of processes, including expanding experts, integrating routers, and subsequent post-training, ultimately yielding MoE-style models. As depicted in Figure 1, current solutions are broadly classified into two categories: (a) Vanilla Upcycling, which directly upcycle a dense model to a MoE model by replicating FFN layers, followed by a large-scale post-training to optimize the additional experts and corresponding routers (Komatsuzaki et al., 2023). Due to the homogeneity of experts in the initial stage, a large amount of post-training data is usually necessary, such as ~1T tokens for full parameter training or ~5M instruction data for parameter efficient fine-tuning (Dou et al., 2024; Zhu et al., 2024a). (b) Specialized Upcycling, which first trains specialized experts based on meticulously designed domain-specific datasets and then proceeds with upcycling and post-training (Sukhbaatar et al., 2024). Despite having superior performance, it still requires hundreds of billions of elaborately constructed domain data and lacks flexibility in scaling the number of domain-specific experts. To sum up, although expert specialization slightly reduces data requirements, the current approach to upcycling from dense to MoE heavily relies on a large amount of training data, how to efficiently and flexibly train a MoE instruction model based on a dense
+pre-trained model is still an open problem.
+
+To answer this question, we first conduct a pilot experiment on dense models to observe the characteristics of models at different epochs during standard instruction tuning. Figure 2 shows checkpoints saved at different epochs exhibit interleaved performance across benchmarks in various domains. In practical terms, we categorize nine benchmarks into four domains: factual knowledge, reasoning, coding, and world knowledge, where the performance on each benchmark generally shows an upward trend followed by a downward trend, but the position of the maximum value varies. For example, the model trained at epoch 2 demonstrates superior performance on HellaSwag and Natural Question, whereas the model trained at epoch 0.25 performs best on MMLU. In other words, models with different training steps demonstrate varying expertise in handling distinct domains. This phenomenon inspires us to consider that different checkpoints during instruction tuning are inherently suitable for constructing specialized experts.
+
+In light of the above findings, we propose  $ \underline{\text{Upcycling Instruction Tuning (UpIT), which starts from a dense pre-trained model and trains a MoE}} $ instruction model with a flexible number of experts, following the basic thought of specialized upcycling. Figure 1 illustrates the four stages of UpIT. Specifically, (1) Expert Preparation. Considering the differences among checkpoints in the pilot experiment, it is sufficient to fine-tune the dense pre-trained model and save checkpoints at fixed intervals to prepare for specialized experts, without undertaking meticulous checkpoint selection. (2) Expert Expansion. Given the fixed checkpoints, we extend a flexible number of new experts based on genetic algorithms. In each iteration, we select two experts with the greatest differences, merge their parameters and obtain a new expert. We also perform parameter scaling and dropping before merging to simulate the mutation and further promote the discrepancy of experts. (3) Router Initialization. Traditional routers are randomly initialized and insensitive to expert capabilities. Here, we assign each expert their skilled data and introduce an auxiliary binary classification loss to pre-optimize the corresponding routing vector, ensuring that all experts are capable of fully exhibiting their strengths in the MoE model. (4) Model Upcycling. Before post-training, we merge the parameters of multiple dense models into a MoE model. Unlike existing methods, the pre-optimized routing
+
+Algorithm 1: Workflow of UpIT
+
+Input: Dense pre-trained model $\Theta_d$, training dataset $\mathcal{D}$, target number of experts $n$.
+
+1 // Expert Preparation
+
+2 Fine-tune the dense model $\Theta_d$ on $\mathcal{D}$ and obtain a series of checkpoints $\mathcal{C} = \{\Theta_d^1, \ldots, \Theta_d^m\}$.
+
+3 Initialize expert models $\mathcal{E} = \{\mathbf{E}_1, \ldots, \mathbf{E}_m\}$ from checkpoints $\mathcal{C}$.
+
+4 // Expert Expansion
+
+5 Merge new expert model with Algorithm 2 and put them into the set $\mathcal{E} = \{\mathbf{E}_1, \ldots, \mathbf{E}_m, \ldots, \mathbf{E}_n\}$.
+
+6 // Router Initialization
+
+7 Initialize routing vectors $\mathcal{R} = \{\mathbf{r}_1, \ldots, \mathbf{r}_n\}$ for expert models $\mathcal{E}$.
+
+8 Construct expert-specific data $\mathcal{D}_s = \{\mathcal{D}_s^1, \ldots, \mathcal{D}_s^m\}$ with Algorithm 3.
+
+9 for $i = 1$ to $n$ do
+
+10    Fine-tune expert layer $\mathbf{e}_i$ in $\mathbf{E}_i$ and corresponding routing vector $\mathbf{r}_i$ on $\mathcal{D}_s^i$ with Equation 1.
+
+11 // Model Upcycling
+
+12 Initialize router $\mathbf{R}$ by concatenating all routing vectors $\mathcal{R}$.
+
+13 Initialize the MoE model $\Theta_m$ with expert models $\mathcal{E}$ and router $\mathbf{R}$.
+
+14 Fine-tune the MoE model $\Theta_m$ on $\mathcal{D}$.
+
+Output: MoE Instruction model $\Theta_m$.
+
+vectors are merged into a routing matrix, serving as the final router.
+
+Overall, by leveraging the differences in existing dense checkpoints and introducing the expert expansion stage, UpIT comprehensively reduces the cost of acquiring specialized experts and improves the flexibility of expert numbers. Router initialization further maintains expert diversity, thereby encouraging more effective utilization of data characteristics during the post-training of the MoE model. From an implementation perspective, UpIT divides standard instruction tuning into two parts, where the first part is responsible for expert preparation, and the second is post-training after upcycling. Between these two stages, we find that only 1% of the training data (approximately 500 to 5,000 samples) is enough to pre-optimize the routing vectors, which means that UpIT efficiently upcycles from dense to MoE without significantly increasing the overall data requirements.
+
+We conduct extensive experiments under LoRA and FFN-based upcycling settings, with LoRA and FFN as experts. For a fair comparison, we train all models on IDEA dataset (Wu et al., 2024a), considering data sizes ranging from 50K to 500K, and evaluate the performance of nine benchmarks. Experimental results show that UpIT is consistently better under both settings than dense instruction
+<div style="text-align: center;"><img src="imgs/img_in_image_box_145_144_1045_503.jpg" alt="Image" width="75%" /></div>
+
+
+<div style="text-align: center;">Figure 1: Workflow of vanilla upcycling, specialized upcycling, and the proposed upcycling instruction tuning (UpIT) solutions. UpIT achieves specialized experts with various checkpoints, increases the expert number during the expert expansion stage, and maintains discrepancy among experts through router initialization, thereby achieving efficient and flexible upcycling.</div>
+
+
+<div style="text-align: center;"><img src="imgs/img_in_chart_box_141_648_438_852.jpg" alt="Image" width="24%" /></div>
+
+
+<div style="text-align: center;"><img src="imgs/img_in_chart_box_447_648_742_852.jpg" alt="Image" width="24%" /></div>
+
+
+<div style="text-align: center;"><img src="imgs/img_in_chart_box_752_648_1046_851.jpg" alt="Image" width="24%" /></div>
+
+
+<div style="text-align: center;">Figure 2: The performance of various checkpoints saved during an instruction tuning process, with a red star indicating the best performance on each benchmark. Checkpoints saved at different epochs excel in different benchmarks, demonstrating the potential as specialized experts.</div>
+
+
+tuning and other upcycling baselines. Especially in situations with small amounts of training data, existing upcycling methods often can not work well, while UpIT utilizes the discrepancy of experts and achieves better results than dense baselines. Moreover, UpIT exhibits excellent scalability, with expected performance improvements when increasing training data, total expert number, or activated expert number. The router visualization and ablation study also verify the overall promoting effect of expert diversity on upcycled MoE models. In summary, the main contributions are as follows:
+
+(1) We propose UpIT, an efficient specialized upcycling method via parameter merging, which can achieve an instruction model with a flexible number of experts. To best of our knowledge, it is the first attempt to utilize intermediate dense checkpoints for model upcycling.
+
+(2) We emphasize the importance of expert discrepancy in upcycling and incorporate the idea into the entire design of UpIT. The innovative router initialization stage ensures that all specialized experts play to their strengths in the final MoE model.
+
+
+
+(3) Extensive experiments under LoRA and FFN-based settings show that UpIT significantly outperforms existing methods in scenarios with sufficient and insufficient data, exhibiting outstanding flexibility, scalability, and performance upper bound.

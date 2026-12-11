@@ -1,0 +1,36 @@
+LLMs have demonstrated impressive performance on various downstream tasks (e.g., text generation, question & answering, and sentiment analysis) using various evaluation protocols such as zero-shot, few-shot, and fine-tuning (Touvron et al., 2023). Notably, In-context learning ability allows LLMs to adapt to tasks using input-output examples without parameter updates (Brown et al., 2020; Todd et al., 2024). However, their inference phases are very expensive due to the large number of parameters (Liu et al., 2023). LLMs employ multi-layer
+
+<div style="text-align: center;"><img src="imgs/img_in_chart_box_609_436_1049_636.jpg" alt="Image" width="36%" /></div>
+
+
+<div style="text-align: center;">Figure 1:  $ D^{3} $'s generation process vs. (a) standard implementation, (b) Early Exit, and (c) SkipDecode.</div>
+
+
+Transformers, focusing much of the computation on decoder blocks. For LLMs like Llama, inference complexity is  $ LSd(d + S) $ per single inference, where d is the word vector dimension, S is the sequence length, and L represents the number of decoder blocks (Narayanan et al., 2021). This shows that computational cost scales linearly with the number of decoder blocks. Therefore, many works explore the possibility of achieving dynamic depth in LLMs during inference (Schuster et al., 2022; Ma et al., 2023).
+
+Early studies in visual neural networks (Bolukbasi et al., 2017; Huang et al., 2017) show that "Easy" instance activates at shallower layers while "hard" ones at deeper layers. Dynamic depth was then widely used in classification tasks with encoder-only LLM like BERT (Li et al., 2020; Liu et al., 2020; Kong et al., 2022), mainly through early exiting and skipping layers. The rise of generation tasks in decoder-only LLMs, prompts us to question: "Can we allocate different computational resources for generating tokens at different positions?" However, extending dynamic depth to generation tasks such as autoregressive decoding in Transformers presents challenges, as it requires computing the entire Transformer stack for each token (Schuster et al., 2022). This introduces two key challenges:
+
+(i) Handling Missing State. Managing the miss-
+ing hidden state and key-value cache for the current token  $ T_{i} $ becomes challenging if the previous token  $ T_{i-1} $ exited at a lower layer than  $ T_{i} $. The common approach (Corro et al., 2024; Schuster et al., 2022) is adding the missing state by copying. However, there are many variable factors affecting this copy operation are unclear (e.g., when to add the missing state).
+
+(ii) Decision on Skipping Layer Number and Direction. While the concept of “easy” instances activate at shallower layers and “hard” ones at deeper layers is appealing, this approach is incompatible with batching (Huang et al., 2017). The recent SkipDecode (Corro et al., 2024) addresses this by controlling the computational budget with batched exit points. However, choosing which layers to skip remains an open question. Currently, there are differing views on whether to skip head or tail layers at different timesteps. CALM (Schuster et al., 2022) uses a confidence measure to skip tail layers, while SkipDecode designs a batch exit function to skip head layers, but the reason behind this choice is unclear (Figure 1).
+
+In this paper, we propose Position-Aware Depth Decay Decoding ( $ D^{3} $) to address the above challenges.  $ D^{3} $ dynamically reduces the number of activated layers per token.
+
+We find that generation performance is sensitive to early decoding steps, as shown by Llama perplexity (PPL) decrease per token. We hypothesize that “During LLM generation, tokens predicted later have lower perplexity and thus require less computation.” Previous work also (Schuster et al., 2022; Corro et al., 2024) supports this, noting that early incorrect predictions affect subsequent tokens and that average loss decreases over time. These findings guide the design of  $ D^{3} $.
+
+The core of  $ D^3 $ lies in decision-making strategy for each token (i.e., skip layer number and skip direction). Inspired by the decreasing behavior of Llama PPL per token, we design a power law decay function  $ \left[L \times (\alpha^i)\right] $ to decide how many layers to keep when generating token  $ T_i $ at i time step. Here, L is the total number of layers in the model, and  $ \alpha $ is a hyperparameter that controls the decay rate. For the skip direction, previous works like (Men et al., 2024; Yang et al., 2024) suggest skipping middle layers based on cosine similarity of hidden states. We further validate this by analyzing the information flow (e.g., MLP, attention activations) across each block during pretraining.
+
+Subsequently, we can perform  $ D^{3} $ to achieve efficient inference without additional learning. It involves only two hyperparameters: the flex layer start ID and the decay rate ( $ \alpha $). These can be determined through grid search on a validation set on a small model and then directly transferred to larger models. Moreover, the task-specific nature of these hyperparameters allows for adaptive inference, with different parameter settings reflecting the model's ability to adjust to specific tasks.
+
+
+
+Experiments on well-known large language models (i.e., the Llama series) with 7 ~ 70 billion parameters show that our proposed  $ D^3 $ can achieve 1.07x to 1.94x speedup compared with full-inference pipeline (i.e., HuggingFace implementation) on the GSM8K and BBH benchmarks while maintaining comparable performance with nearly no performance drop (< 1%). More importantly,  $ D^3 $ is orthogonal to other model acceleration techniques (batch processing and KV caching), offering the potential for further enhancing inference efficiency. We argue that  $ D^3 $ unlocks a new paradigm for efficient inference alongside existing effective methods.
+
+In summary, our main contributions are as follows:
+
+• A simple but effective framework ( $ D^{3} $) to decide computation resource per token for LLM generation without any model retraining.
+
+• A complement analysis of the token-position wise decoding that motivates the design of power law decay function.
+
+• Experiments demonstrate  $ D^{3} $ achieve average 1.5x speedup on two benchmarks while maintaining comparable performance.

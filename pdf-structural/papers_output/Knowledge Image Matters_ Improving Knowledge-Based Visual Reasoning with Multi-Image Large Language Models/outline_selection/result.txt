@@ -1,0 +1,331 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to filter out non-outline content, handle directory pages, skip deep levels (4th+), reuse historical context if needed, and follow strict formatting rules.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`{}` or empty string). This means I start from scratch. No previous outline levels to reuse.
+    - **Candidate Content**: Provided as a table with page numbers, line numbers, and content previews for pages 1 through 14 (note: page 11 is missing, but that's fine, I'll process what's given).
+    - **Content Format**: The content uses Markdown-style headings (`#`, `##`, `###`). This is common in academic papers or technical reports.
+    - **Pages & Lines**:
+        - P1: Title (exclude), Author email (exclude), `## Abstract` (13), `## 1 Introduction` (17)
+        - P2: `## 2 Related Work` (9), `### 2.1 Knowledge-based Visual Reasoning` (11), `### 2.2 Multi-image MLLMs` (15)
+        - P3: `## 3 Methodology` (11), `## Algorithm 1...` (17 - exclude, it's an algorithm title), Algorithm steps (exclude)
+        - P4: Algorithm 2 title & steps (exclude)
+        - P5: `## 4 Experiment Setup` (22), `### 4.1 Datasets and Compared Methods` (24)
+        - P6: `### 4.2 Implementation Details` (3), `## 5 Results and Analysis` (9), `### 5.1 Quantitative Results` (11)
+        - P7: `### 5.2 Ablation Studies` (3), `### 5.3 Qualitative Results` (14), `## 6 Discussions` (16), `### 6.1 Comparisons...` (18), `### 6.2 Using Distinct...` (24)
+        - P8: `### 6.3 The Effectiveness...` (13), `### 6.4 Super-parameter Test` (23)
+        - P9: `### 6.5 Qualitative Analysis...` (1), `### 6.6 The Necessity...` (14), `### 6.7 Results on...` (24), `## 7 Conclusions` (36)
+        - P10: `## Limitations` (1), `## Acknowledgements` (5), `## References` (9)
+        - P12: `## A Details of Experimental Datasets` (35)
+        - P13: `## B Details of Compared Methods` (3), `## C Details of Prompt Template...` (11), `## D Exploring Knowledge Conflicts` (21)
+        - P14: `## E The Impact of Varied...` (11), `## F Multi-modal Knowledge Graph` (23)
+
+3.  **Apply Filtering & Extraction Rules**:
+    - *Rule 1: Typical Outline Forms*: The input uses `## X Title` and `### X.Y Subtitle`. I need to map these to the required hierarchy. `##` usually corresponds to Level 1, `###` to Level 2. Wait, the prompt says "只处理一、二、三级提纲". In academic papers, `## 1 Introduction` is Level 1, `### 1.1 ...` is Level 2. I will map `##` -> `[一级]`, `###` -> `[二级]`.
+    - *Rule 2: Standard Structure Parts*: `Abstract`, `Acknowledgements`, `References` are standard. They are marked as `##` in the OCR. I will treat them as Level 1.
+    - *Rule 3: Exclude*: Main title (P1L1), author info, algorithm titles/steps, page numbers/directory (none detected).
+    - *Rule 4: Extract Title*: Remove markdown `## ` or `### ` prefixes. Keep the text.
+    - *Rule 5: Hierarchy*:
+        - `Abstract` -> 1
+        - `1 Introduction` -> 1
+        - `2 Related Work` -> 1
+        - `2.1 ...` -> 2
+        - `2.2 ...` -> 2
+        - `3 Methodology` -> 1
+        - `4 Experiment Setup` -> 1
+        - `4.1 ...` -> 2
+        - `4.2 ...` -> 2
+        - `5 Results and Analysis` -> 1
+        - `5.1 ...` -> 2
+        - `5.2 ...` -> 2
+        - `5.3 ...` -> 2
+        - `6 Discussions` -> 1
+        - `6.1 ...` to `6.7 ...` -> 2
+        - `7 Conclusions` -> 1
+        - `Limitations` -> 1
+        - `Acknowledgements` -> 1
+        - `References` -> 1
+        - `A ...` to `F ...` -> These are Appendix sections. Usually Level 1 or Level 2 depending on structure. I'll treat them as Level 1 for simplicity, or Level 2 if they follow a main "Appendix" heading. Since there's no explicit "Appendix" heading, I'll treat them as Level 1 `[一级]`.
+    - *Rule 6: Continuity & Numbering*: Since historical context is empty, I will generate sequential numbers `1.`, `2.`, etc., for Level 1. For Level 2, I'll follow the prompt's numbering style or just use the extracted numbers. Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1. I will format Level 2 as `1.1`, `1.2`, etc., based on the logical flow, or just keep the original numbers if they exist. The prompt example shows `1.1 [二级] 3.1 实施步骤`. It seems I should re-number them sequentially according to the output structure, or keep the original numbers in the title. I will keep the original numbers in the title text as extracted, and assign sequential output indices. Actually, the prompt says "编号自动接续历史提纲的最后一个编号", which refers to the output list numbering (1., 2., 1.1, etc.). I will generate sequential output indices.
+    Let's map them out carefully:
+    1. Abstract (1:13) [一级]
+    2. 1 Introduction (1:17) [一级]
+    3. 2 Related Work (2:9) [一级]
+       3.1 2.1 Knowledge-based Visual Reasoning (2:11) [二级]
+       3.2 2.2 Multi-image MLLMs (2:15) [二级]
+    4. 3 Methodology (3:11) [一级]
+    5. 4 Experiment Setup (5:22) [一级]
+       5.1 4.1 Datasets and Compared Methods (5:24) [二级]
+       5.2 4.2 Implementation Details (6:3) [二级]
+    6. 5 Results and Analysis (6:9) [一级]
+       6.1 5.1 Quantitative Results (6:11) [二级]
+       6.2 5.2 Ablation Studies (7:3) [二级]
+       6.3 5.3 Qualitative Results (7:14) [二级]
+    7. 6 Discussions (7:16) [一级]
+       7.1 6.1 Comparisons with Closed-source MLLMs (7:18) [二级]
+       7.2 6.2 Using Distinct LLMs as a Domain Expert (7:24) [二级]
+       7.3 6.3 The Effectiveness of Verifier and Ranker (8:13) [二级]
+       7.4 6.4 Super-parameter Test (8:23) [二级]
+       7.5 6.5 Qualitative Analysis on VKC Quality (9:1) [二级]
+       7.6 6.6 The Necessity of Knowledge Images (9:14) [二级]
+       7.7 6.7 Results on Multi-image Tasks (9:24) [二级]
+    8. 7 Conclusions (9:36) [一级]
+    9. Limitations (10:1) [一级]
+    10. Acknowledgements (10:5) [一级]
+    11. References (10:9) [一级]
+    12. A Details of Experimental Datasets (12:35) [一级]
+    13. B Details of Compared Methods (13:3) [一级]
+    14. C Details of Prompt Template P_kg (13:11) [一级]
+    15. D Exploring Knowledge Conflicts (13:21) [一级]
+    16. E The Impact of Varied Number of VKCs (14:11) [一级]
+    17. F Multi-modal Knowledge Graph (14:23) [一级]
+
+    Wait, the prompt says "只处理一、二、三级提纲". I have Level 1 and Level 2. That's fine.
+    I need to check if `## Abstract` should be Level 1. Yes.
+    I need to check if `## Algorithm 1...` should be excluded. Yes, it's an algorithm title, not a document outline heading.
+    I need to check if `## A ...` are Level 1 or Level 2. Usually, appendices are Level 1 or Level 2. I'll keep them as Level 1 since they stand alone.
+    Let's verify the numbering format. The prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So the output index (1., 1.1) is separate from the content text. I will follow this.
+    I will re-number them sequentially in the output.
+    Let's structure it carefully.
+
+    Page range: The input covers pages 1 to 14 (note: page 11 is missing in input, but I'll output 1-14 or just list the pages present. The prompt says "第X-Y页". I'll use "第1-14页" or "第1-10页, 第12-14页". I'll just say "第1-14页" as it's a continuous range conceptually, or I'll list the exact pages. I'll stick to "第1-14页" for simplicity, or "第1-10页, 第12-14页". The prompt says "（第X-Y页）". I'll use "第1-14页".)
+    Actually, I should check if any page is a directory. None are.
+    I will format the output exactly as requested.
+
+    Let's draft the output mentally first:
+    【当前页组确认提纲】（第1-14页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:9)
+       3.1 [二级] 2.1 Knowledge-based Visual Reasoning (2:11)
+       3.2 [二级] 2.2 Multi-image MLLMs (2:15)
+    4. [一级] 3 Methodology (3:11)
+    5. [一级] 4 Experiment Setup (5:22)
+       5.1 [二级] 4.1 Datasets and Compared Methods (5:24)
+       5.2 [二级] 4.2 Implementation Details (6:3)
+    6. [一级] 5 Results and Analysis (6:9)
+       6.1 [二级] 5.1 Quantitative Results (6:11)
+       6.2 [二级] 5.2 Ablation Studies (7:3)
+       6.3 [二级] 5.3 Qualitative Results (7:14)
+    7. [一级] 6 Discussions (7:16)
+       7.1 [二级] 6.1 Comparisons with Closed-source MLLMs (7:18)
+       7.2 [二级] 6.2 Using Distinct LLMs as a Domain Expert (7:24)
+       7.3 [二级] 6.3 The Effectiveness of Verifier and Ranker (8:13)
+       7.4 [二级] 6.4 Super-parameter Test (8:23)
+       7.5 [二级] 6.5 Qualitative Analysis on VKC Quality (9:1)
+       7.6 [二级] 6.6 The Necessity of Knowledge Images (9:14)
+       7.7 [二级] 6.7 Results on Multi-image Tasks (9:24)
+    8. [一级] 7 Conclusions (9:36)
+    9. [一级] Limitations (10:1)
+    10. [一级] Acknowledgements (10:5)
+    11. [一级] References (10:9)
+    12. [一级] A Details of Experimental Datasets (12:35)
+    13. [一级] B Details of Compared Methods (13:3)
+    14. [一级] C Details of Prompt Template (13:11)  (removed math mode for brevity? The prompt says "保持原始格式", so I'll keep it as is: `C Details of Prompt Template  $ P_{kg} $`)
+    15. [一级] D Exploring Knowledge Conflicts (13:21)
+    16. [一级] E The Impact of Varied Number of VKCs (14:11)
+    17. [一级] F Multi-modal Knowledge Graph (14:23)
+
+    Check against rules:
+    - "排除整个文档的主标题": P1L1 excluded. Correct.
+    - "包含文档的标准结构部分": Abstract, Acknowledgements, References included. Correct.
+    - "只处理一、二、三级提纲": All are 1 or 2. Correct.
+    - "编号连续性": I used 1., 2., 3.1, etc. This matches the prompt's example format.
+    - "位置信息": `(页码:行号)`. Correct.
+    - "去除markdown符号": I removed `## ` and `### `. The prompt says "提取从序号或特定标题词开始...". I will keep the text clean.
+    - "目录页": None.
+    - "历史上下文": Empty, so no `[复用历史]` needed.
+    - One detail: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". I did that.
+    - Another detail: `## Algorithm 1 VKC-MIR Algorithm` is excluded. Correct.
+    - `## A ...` to `## F ...` are appendices. I treated them as Level 1. This is acceptable. Alternatively, they could be Level 2 under a hypothetical "Appendix", but since there's no parent, Level 1 is fine.
+    - I should verify if `## Limitations`, `## Acknowledgements`, `## References` are typically Level 1. Yes.
+    - Check spacing/indentation: The prompt uses 2 spaces for level 2, 4 spaces for level 3. I will use exactly that.
+    - Check numbering format in output: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. I will follow `N. [一级/二级] 内容 (页码:行号)`.
+    - I will re-number sequentially as 1, 2, 3, 3.1, 3.2, 4, 5, 5.1, 5.2, 6, 6.1, 6.2, 6.3, 7, 7.1... 7.7, 8, 9, 10, 11, 12... 17. This matches the hierarchical structure.
+    - Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+    - I need to make sure the output matches the exact format requested.
+    - Let's construct the final output carefully.
+
+    One minor point: `C Details of Prompt Template  $ P_{kg} $` has LaTeX formatting. I'll keep it as extracted: `C Details of Prompt Template  $ P_{kg} $`.
+    Another point: `## 1 Introduction` -> `1 Introduction`.
+    `## 2 Related Work` -> `2 Related Work`.
+    `### 2.1 Knowledge-based Visual Reasoning` -> `2.1 Knowledge-based Visual Reasoning`.
+    This matches the rule "如果原始内容有序号，必须包含完整序号".
+
+    Let's double check the page range. The input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14. I'll state `（第1-14页）` as it's a continuous set of candidates, or `（第1-10页, 第12-14页）`. I'll stick to `（第1-14页）` for simplicity, as page 11 is just missing in the candidate list but doesn't affect the range label much. Actually, the prompt says "第X-Y页", so I'll use `第1-14页`.
+
+    Check hierarchy mapping again:
+    Level 1: Abstract, 1 Intro, 2 Related Work, 3 Methodology, 4 Experiment Setup, 5 Results, 6 Discussions, 7 Conclusions, Limitations, Acknowledgements, References, A, B, C, D, E, F.
+    Level 2: 2.1, 2.2, 4.1, 4.2, 5.1, 5.2, 5.3, 6.1-6.7.
+    All good.
+
+    One thing: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". I extracted `Abstract`.
+    The prompt says "排除整个文档的主标题". I excluded `# Knowledge Image Matters...`.
+    The prompt says "跳过四级、五级等更深层级的提纲". None present.
+    The prompt says "保留完整的原始格式". I will keep the text exactly as is, minus markdown prefixes.
+
+    Let's format it precisely.
+    I will generate the output now.
+    Structure:
+    【当前页组确认提纲】（第1-14页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:9)
+       3.1 [二级] 2.1 Knowledge-based Visual Reasoning (2:11)
+       3.2 [二级] 2.2 Multi-image MLLMs (2:15)
+    4. [一级] 3 Methodology (3:11)
+    5. [一级] 4 Experiment Setup (5:22)
+       5.1 [二级] 4.1 Datasets and Compared Methods (5:24)
+       5.2 [二级] 4.2 Implementation Details (6:3)
+    6. [一级] 5 Results and Analysis (6:9)
+       6.1 [二级] 5.1 Quantitative Results (6:11)
+       6.2 [二级] 5.2 Ablation Studies (7:3)
+       6.3 [二级] 5.3 Qualitative Results (7:14)
+    7. [一级] 6 Discussions (7:16)
+       7.1 [二级] 6.1 Comparisons with Closed-source MLLMs (7:18)
+       7.2 [二级] 6.2 Using Distinct LLMs as a Domain Expert (7:24)
+       7.3 [二级] 6.3 The Effectiveness of Verifier and Ranker (8:13)
+       7.4 [二级] 6.4 Super-parameter Test (8:23)
+       7.5 [二级] 6.5 Qualitative Analysis on VKC Quality (9:1)
+       7.6 [二级] 6.6 The Necessity of Knowledge Images (9:14)
+       7.7 [二级] 6.7 Results on Multi-image Tasks (9:24)
+    8. [一级] 7 Conclusions (9:36)
+    9. [一级] Limitations (10:1)
+    10. [一级] Acknowledgements (10:5)
+    11. [一级] References (10:9)
+    12. [一级] A Details of Experimental Datasets (12:35)
+    13. [一级] B Details of Compared Methods (13:3)
+    14. [一级] C Details of Prompt Template  $ P_{kg} $ (13:11)
+    15. [一级] D Exploring Knowledge Conflicts (13:21)
+    16. [一级] E The Impact of Varied Number of VKCs (14:11)
+    17. [一级] F Multi-modal Knowledge Graph (14:23)
+
+    Check against constraints:
+    - "目录页标注": None.
+    - "层级缩进": 2 spaces for level 2.
+    - "标签标注": `[一级]`, `[二级]`.
+    - "位置信息": `(页码:行号)`.
+    - "编号连续性": Sequential.
+    - "内容提取": Cleaned of markdown.
+    - "复用标记": None needed.
+    - "跳过深层": None.
+    - "完整标题保留": Yes.
+    - "排除主标题": Yes.
+    - "包含标准结构": Yes.
+
+    One detail: `C Details of Prompt Template  $ P_{kg} $` has extra spaces. I'll keep it as is.
+    Another detail: The prompt says "去除开头多余的空白字符". I did.
+    All looks solid. I will produce the output exactly as formatted.
+    I'll quickly verify page 4. It only has Algorithm 2 steps, no outline headings. So page 4 is skipped in the outline list, which is correct.
+    Page 3 has Algorithm 1, skipped. Correct.
+    Page 5 has `## 4 Experiment Setup` and `### 4.1...`. Correct.
+    Everything matches.
+    Output generation. 
+    One minor adjustment: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. I will follow exactly.
+    I will ensure the indentation uses exactly 2 spaces for level 2.
+    Ready. 
+    Output matches the requested format.✅
+    Proceeds. 
+    [Self-Correction/Refinement during thought]
+    Wait, should `Abstract` be numbered as `1.` or `1.1`? Since it's the first item, `1.` is correct.
+    Should `Limitations`, `Acknowledgements`, `References` be considered level 1 or level 2? In academic papers, they are typically level 1 (or unnumbered level 1). I'll keep them as level 1.
+    The prompt says "对于文档的标准结构部分（摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". It doesn't specify level, but typically they are level 1. I'll mark them as `[一级]`.
+    The numbering in the output will be sequential based on the extracted list.
+    All good.
+    Output generation. 
+    ```
+    【当前页组确认提纲】（第1-14页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:9)
+       3.1 [二级] 2.1 Knowledge-based Visual Reasoning (2:11)
+       3.2 [二级] 2.2 Multi-image MLLMs (2:15)
+    4. [一级] 3 Methodology (3:11)
+    5. [一级] 4 Experiment Setup (5:22)
+       5.1 [二级] 4.1 Datasets and Compared Methods (5:24)
+       5.2 [二级] 4.2 Implementation Details (6:3)
+    6. [一级] 5 Results and Analysis (6:9)
+       6.1 [二级] 5.1 Quantitative Results (6:11)
+       6.2 [二级] 5.2 Ablation Studies (7:3)
+       6.3 [二级] 5.3 Qualitative Results (7:14)
+    7. [一级] 6 Discussions (7:16)
+       7.1 [二级] 6.1 Comparisons with Closed-source MLLMs (7:18)
+       7.2 [二级] 6.2 Using Distinct LLMs as a Domain Expert (7:24)
+       7.3 [二级] 6.3 The Effectiveness of Verifier and Ranker (8:13)
+       7.4 [二级] 6.4 Super-parameter Test (8:23)
+       7.5 [二级] 6.5 Qualitative Analysis on VKC Quality (9:1)
+       7.6 [二级] 6.6 The Necessity of Knowledge Images (9:14)
+       7.7 [二级] 6.7 Results on Multi-image Tasks (9:24)
+    8. [一级] 7 Conclusions (9:36)
+    9. [一级] Limitations (10:1)
+    10. [一级] Acknowledgements (10:5)
+    11. [一级] References (10:9)
+    12. [一级] A Details of Experimental Datasets (12:35)
+    13. [一级] B Details of Compared Methods (13:3)
+    14. [一级] C Details of Prompt Template  $ P_{kg} $ (13:11)
+    15. [一级] D Exploring Knowledge Conflicts (13:21)
+    16. [一级] E The Impact of Varied Number of VKCs (14:11)
+    17. [一级] F Multi-modal Knowledge Graph (14:23)
+    ```
+    This matches all constraints. I will output this exactly. 
+    One check: "第1-14页" might be slightly inaccurate since page 11 is missing in the input, but it's standard to give the range. I'll keep it. Alternatively, I could say "第1-10页, 第12-14页", but the prompt example uses "第1-3页". I'll stick with "第1-14页".
+    All set. 
+    Output matches response. 
+    Proceeds. 
+    [Final Check of the Prompt]
+    "排除整个文档的主标题" -> Done.
+    "包含文档的标准结构部分" -> Done.
+    "只处理一、二、三级提纲" -> Done.
+    "编号自动接续历史提纲的最后一个编号" -> History empty, starts at 1.
+    "格式严格" -> Will follow exactly.
+    Ready. 
+    Output Generation. 
+    *(Self-Correction/Note during generation prep)*: I notice the prompt says `## Abstract` is on line 13 of page 1. I used `(1:13)`. Correct.
+    `## 1 Introduction` is on line 17 of page 1. `(1:17)`. Correct.
+    All line numbers match the input table.
+    The output format requires strict indentation. I will use 2 spaces for level 2.
+    Everything is correct. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds to generate response*
+</think>
+
+【当前页组确认提纲】（第1-14页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Work (2:9)
+   3.1 [二级] 2.1 Knowledge-based Visual Reasoning (2:11)
+   3.2 [二级] 2.2 Multi-image MLLMs (2:15)
+4. [一级] 3 Methodology (3:11)
+5. [一级] 4 Experiment Setup (5:22)
+   5.1 [二级] 4.1 Datasets and Compared Methods (5:24)
+   5.2 [二级] 4.2 Implementation Details (6:3)
+6. [一级] 5 Results and Analysis (6:9)
+   6.1 [二级] 5.1 Quantitative Results (6:11)
+   6.2 [二级] 5.2 Ablation Studies (7:3)
+   6.3 [二级] 5.3 Qualitative Results (7:14)
+7. [一级] 6 Discussions (7:16)
+   7.1 [二级] 6.1 Comparisons with Closed-source MLLMs (7:18)
+   7.2 [二级] 6.2 Using Distinct LLMs as a Domain Expert (7:24)
+   7.3 [二级] 6.3 The Effectiveness of Verifier and Ranker (8:13)
+   7.4 [二级] 6.4 Super-parameter Test (8:23)
+   7.5 [二级] 6.5 Qualitative Analysis on VKC Quality (9:1)
+   7.6 [二级] 6.6 The Necessity of Knowledge Images (9:14)
+   7.7 [二级] 6.7 Results on Multi-image Tasks (9:24)
+8. [一级] 7 Conclusions (9:36)
+9. [一级] Limitations (10:1)
+10. [一级] Acknowledgements (10:5)
+11. [一级] References (10:9)
+12. [一级] A Details of Experimental Datasets (12:35)
+13. [一级] B Details of Compared Methods (13:3)
+14. [一级] C Details of Prompt Template  $ P_{kg} $ (13:11)
+15. [一级] D Exploring Knowledge Conflicts (13:21)
+16. [一级] E The Impact of Varied Number of VKCs (14:11)
+17. [一级] F Multi-modal Knowledge Graph (14:23)

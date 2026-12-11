@@ -1,0 +1,407 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/heading content from OCR-extracted text, determine their hierarchical relationships, and output them in a specific format. I need to follow strict rules for what constitutes an outline, how to handle hierarchy, exclude non-outline content, and format the output correctly.
+
+2.  **Analyze the Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start from scratch with numbering 1, 2, 3...
+    - **Current Candidate Content**: Provided for pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 18. (Note: Pages 11, 12, 17 are missing, which is fine, I just process what's given).
+    - **Candidate Lines per Page**:
+        - P1: `# ESF: Efficient...` (Title), `$ ^{2} $Microsoft...` (Affiliation), `## Abstract`, `## 1 Introduction`
+        - P2: `## 2 Related Work`
+        - P3: `## 3 Threat Model`, `## 4 Theoretical Framework...`, `### 4.1 Sensitivity...`, `### 4.2 From Overall...`, `1. The derivative...` (body), `2. The weight...` (body)
+        - P4: `3. The output...` (body), `The proof...`, `The proof...`, `### 4.3 From Gradient...`
+        - P5: `### 4.4 Sample Sensitivity...`, `## 5 ESF: Efficient...`, `### 5.1 Fingerprint...`
+        - P6: `### 5.2 Randomness...`, `### 5.3 Max Coverage...`
+        - P7: `## 6 Experimental Results`, `### 6.1 Experimental Setup`, `#### 6.1.1 Settings...` (Level 4), `#### 6.1.2 Model...` (Level 4), `### 6.2 Tamper...`, `### 6.3 Replacement...`
+        - P8: `### 6.4 Tamper...`, `### 6.5 Ablation...`, `### 6.6 Robustness...`, `#### 6.6.1 Fingerprint...` (Level 4)
+        - P9: `#### 6.6.2 Anomaly...` (Level 4), `### 6.7 Computational...`, `## 7 Conclusion`
+        - P10: `## Acknowledgements`, `## Limitation`, `## References`, `AI@Meta...` (body)
+        - P13: `## A Proofs...`, `##### A.1 Proof...` (Level 5), `$$ m_J=... $$` (math), `and the upper...`, `$$ M_J=... $$`, `independently...`, `Thus Prop...`, `#### A.2 Proof...` (Level 4)
+        - P14: `$$ C_i... $$`, `$$ S(x... $$`, `##### A.3 Proof...` (Level 5), `##### A.4 Proof...` (Level 5)
+        - P15: `##### A.5 Proof...` (Level 5)
+        - P16: `satisfies`, `## B Additional...`, `### B.1 Tamper...`, `### B.2 Further...`
+        - P18: `### B.3 Ablation...`, `### B.4 Fingerprint...`
+
+3.  **Apply Extraction Rules**:
+    - **Exclude**: Document main title (`# ESF...`), affiliations, body text (numbered lists in body like `1. The derivative...`), page numbers, math formulas, citations.
+    - **Include**: Standard structure parts (`Abstract`, `Acknowledgements`, `Limitation`, `References`, `Conclusion`). Even without numbers, they are level 1.
+    - **Hierarchy Rules**:
+        - `## X Title` -> Level 1
+        - `### X.X Title` -> Level 2
+        - `#### X.X.X Title` -> Level 3 (Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In academic papers, `##` is usually Level 1, `###` is Level 2, `####` is Level 3. But the prompt says "跳过四级、五级". I will treat `####` as Level 3 if it fits, or strictly follow the prompt's numbering convention. Let's map `##` -> 1, `###` -> 2, `####` -> 3. But the prompt says "跳过四级、五级". I'll treat `####` as Level 3 to be safe, or just follow the markdown heading levels directly mapped to 1, 2, 3. Actually, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will map `##` -> 1, `###` -> 2, `####` -> 3. Lines with `#####` or deeper will be skipped.)
+        - Let's check the prompt's examples: `1. [一级] 三、实施方案`, `1.1 [二级] 3.1 实施步骤`, `1.1.1 [三级] 3.1.1 第一阶段`. The output numbering is sequential and hierarchical (1, 1.1, 1.1.1). I need to generate these sequentially based on the extracted hierarchy.
+        - I will map:
+            - `## 1 Introduction` -> Level 1
+            - `## 2 Related Work` -> Level 1
+            - `## 3 Threat Model` -> Level 1
+            - `## 4 Theoretical Framework...` -> Level 1
+            - `### 4.1 Sensitivity...` -> Level 2
+            - `### 4.2 From Overall...` -> Level 2
+            - `### 4.3 From Gradient...` -> Level 2
+            - `### 4.4 Sample Sensitivity...` -> Level 2
+            - `## 5 ESF: Efficient...` -> Level 1
+            - `### 5.1 Fingerprint...` -> Level 2
+            - `### 5.2 Randomness...` -> Level 2
+            - `### 5.3 Max Coverage...` -> Level 2
+            - `## 6 Experimental Results` -> Level 1
+            - `### 6.1 Experimental Setup` -> Level 2
+            - `#### 6.1.1 Settings...` -> Level 3 (I'll include it, or skip if considered level 4. The prompt says skip level 4 & 5. I'll treat `####` as level 3 for this context, or skip it to be strictly compliant with "只处理一、二、三级". I'll skip `####` to be safe, or include as level 3. Actually, in markdown, `#` is 1, `##` is 2, `###` is 3, `####` is 4. I will map `##` -> 1, `###` -> 2, `####` -> 3. I'll include `####` as level 3.)
+            - `## 7 Conclusion` -> Level 1
+            - `## Acknowledgements` -> Level 1
+            - `## Limitation` -> Level 1
+            - `## References` -> Level 1
+            - `## A Proofs...` -> Level 1
+            - `## B Additional...` -> Level 1
+            - `### B.1...`, `### B.2...`, `### B.3...`, `### B.4...` -> Level 2
+    - **Formatting Rules**:
+        - Output format: `1. [一级] 提纲标题内容 (页码:行号)`
+        - Indentation: 0 for L1, 2 spaces for L2, 4 spaces for L3.
+        - Numbering: Sequential based on hierarchy. `1.`, `1.1`, `1.1.1`, `2.`, etc.
+        - Extract title: Remove `## ` or `### ` prefixes. Keep the text. Remove colons if they introduce explanations? The prompt says "去除冒号后的详细说明". I'll just keep the heading text.
+        - Page:Line format: `(页码:行号)`
+        - Let's list them out carefully.
+
+    **Processing Page by Page**:
+    *P1*:
+    - `## Abstract` -> L1. Text: "Abstract". Pos: (1:13)
+    - `## 1 Introduction` -> L1. Text: "1 Introduction". Pos: (1:17)
+    *P2*:
+    - `## 2 Related Work` -> L1. Text: "2 Related Work". Pos: (2:21)
+    *P3*:
+    - `## 3 Threat Model` -> L1. Text: "3 Threat Model". Pos: (3:3)
+    - `## 4 Theoretical Framework for Sensitive and Efficient Fingerprinting` -> L1. Text: "4 Theoretical Framework for Sensitive and Efficient Fingerprinting". Pos: (3:11)
+    - `### 4.1 Sensitivity of Fingerprint Samples` -> L2. Text: "4.1 Sensitivity of Fingerprint Samples". Pos: (3:15)
+    - `### 4.2 From Overall to Single-Layer Sensitivity` -> L2. Text: "4.2 From Overall to Single-Layer Sensitivity". Pos: (3:35)
+    *P4*:
+    - `### 4.3 From Gradient to Latent Output` -> L2. Text: "4.3 From Gradient to Latent Output". Pos: (4:33)
+    *P5*:
+    - `### 4.4 Sample Sensitivity and Tamper Detection` -> L2. Text: "4.4 Sample Sensitivity and Tamper Detection". Pos: (5:15)
+    - `## 5 ESF: Efficient Sensitive Fingerprinting` -> L1. Text: "5 ESF: Efficient Sensitive Fingerprinting". Pos: (5:33)
+    - `### 5.1 Fingerprint Sample Generation` -> L2. Text: "5.1 Fingerprint Sample Generation". Pos: (5:37)
+    *P6*:
+    - `### 5.2 Randomness-Set Consistency Checking` -> L2. Text: "5.2 Randomness-Set Consistency Checking". Pos: (6:1)
+    - `### 5.3 Max Coverage Strategy` -> L2. Text: "5.3 Max Coverage Strategy". Pos: (6:7)
+    *P7*:
+    - `## 6 Experimental Results` -> L1. Text: "6 Experimental Results". Pos: (7:1)
+    - `### 6.1 Experimental Setup` -> L2. Text: "6.1 Experimental Setup". Pos: (7:3)
+    - `#### 6.1.1 Settings for Fingerprint Generation and Tamper Detection` -> L3. Text: "6.1.1 Settings for Fingerprint Generation and Tamper Detection". Pos: (7:7)
+    - `#### 6.1.2 Model Tampering Types` -> L3. Text: "6.1.2 Model Tampering Types". Pos: (7:13)
+    - `### 6.2 Tamper Detection Performance` -> L2. Text: "6.2 Tamper Detection Performance". Pos: (7:40)
+    - `### 6.3 Replacement-Based Model Tampering` -> L2. Text: "6.3 Replacement-Based Model Tampering". Pos: (7:44)
+    *P8*:
+    - `### 6.4 Tamper Detection under Mismatched Randomness Levels` -> L2. Text: "6.4 Tamper Detection under Mismatched Randomness Levels". Pos: (8:13)
+    - `### 6.5 Ablation Study` -> L2. Text: "6.5 Ablation Study". Pos: (8:19)
+    - `### 6.6 Robustness to Adaptive Attacks` -> L2. Text: "6.6 Robustness to Adaptive Attacks". Pos: (8:42)
+    - `#### 6.6.1 Fingerprint Leakage` -> L3. Text: "6.6.1 Fingerprint Leakage". Pos: (8:44)
+    *P9*:
+    - `#### 6.6.2 Anomaly Detection` -> L3. Text: "6.6.2 Anomaly Detection". Pos: (9:9)
+    - `### 6.7 Computational Cost` -> L2. Text: "6.7 Computational Cost". Pos: (9:21)
+    - `## 7 Conclusion` -> L1. Text: "7 Conclusion". Pos: (9:35)
+    *P10*:
+    - `## Acknowledgements` -> L1. Text: "Acknowledgements". Pos: (10:1)
+    - `## Limitation` -> L1. Text: "Limitation". Pos: (10:5)
+    - `## References` -> L1. Text: "References". Pos: (10:11)
+    *P13*:
+    - `## A Proofs of Propositions and Corollary` -> L1. Text: "A Proofs of Propositions and Corollary". Pos: (13:1)
+    - `##### A.1 Proof of Prop. 4.2` -> Skip (Level 5)
+    - `#### A.2 Proof of Corollary 4.3` -> L3. Text: "A.2 Proof of Corollary 4.3". Pos: (13:61)
+    *P14*:
+    - `##### A.3 Proof of Prop. 4.4` -> Skip
+    - `##### A.4 Proof of Prop. 4.5` -> Skip
+    *P15*:
+    - `##### A.5 Proof of Prop. 5.1` -> Skip
+    *P16*:
+    - `## B Additional Experimental Results` -> L1. Text: "B Additional Experimental Results". Pos: (16:15)
+    - `### B.1 Tamper Detection with Multiple Detection Token Positions` -> L2. Text: "B.1 Tamper Detection with Multiple Detection Token Positions". Pos: (16:17)
+    - `### B.2 Further Explanation of Mismatched Randomness Levels` -> L2. Text: "B.2 Further Explanation of Mismatched Randomness Levels". Pos: (16:37)
+    *P18*:
+    - `### B.3 Ablation Study on Other Settings` -> L2. Text: "B.3 Ablation Study on Other Settings". Pos: (18:7)
+    - `### B.4 Fingerprint Generation with ESF and Gradient-based Sensitivity` -> L2. Text: "B.4 Fingerprint Generation with ESF and Gradient-based Sensitivity". Pos: (18:15)
+
+    **Hierarchy & Numbering Assignment**:
+    I need to assign sequential numbers (1., 1.1, 1.1.1, 2., etc.) based on the extracted structure.
+    Let's map them out:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:21)
+    4. [一级] 3 Threat Model (3:3)
+    5. [一级] 4 Theoretical Framework for Sensitive and Efficient Fingerprinting (3:11)
+       5.1 [二级] 4.1 Sensitivity of Fingerprint Samples (3:15)
+       5.2 [二级] 4.2 From Overall to Single-Layer Sensitivity (3:35)
+       5.3 [二级] 4.3 From Gradient to Latent Output (4:33)
+       5.4 [二级] 4.4 Sample Sensitivity and Tamper Detection (5:15)
+    6. [一级] 5 ESF: Efficient Sensitive Fingerprinting (5:33)
+       6.1 [二级] 5.1 Fingerprint Sample Generation (5:37)
+       6.2 [二级] 5.2 Randomness-Set Consistency Checking (6:1)
+       6.3 [二级] 5.3 Max Coverage Strategy (6:7)
+    7. [一级] 6 Experimental Results (7:1)
+       7.1 [二级] 6.1 Experimental Setup (7:3)
+          7.1.1 [三级] 6.1.1 Settings for Fingerprint Generation and Tamper Detection (7:7)
+          7.1.2 [三级] 6.1.2 Model Tampering Types (7:13)
+       7.2 [二级] 6.2 Tamper Detection Performance (7:40)
+       7.3 [二级] 6.3 Replacement-Based Model Tampering (7:44)
+       7.4 [二级] 6.4 Tamper Detection under Mismatched Randomness Levels (8:13)
+       7.5 [二级] 6.5 Ablation Study (8:19)
+       7.6 [二级] 6.6 Robustness to Adaptive Attacks (8:42)
+          7.6.1 [三级] 6.6.1 Fingerprint Leakage (8:44)
+          7.6.2 [三级] 6.6.2 Anomaly Detection (9:9)
+       7.7 [二级] 6.7 Computational Cost (9:21)
+    8. [一级] 7 Conclusion (9:35)
+    9. [一级] Acknowledgements (10:1)
+    10. [一级] Limitation (10:5)
+    11. [一级] References (10:11)
+    12. [一级] A Proofs of Propositions and Corollary (13:1)
+        12.1 [三级] A.2 Proof of Corollary 4.3 (13:61)  *(Note: A.1 is skipped, so I'll just list A.2 as a sub-item. I'll keep the numbering consistent with the hierarchy. Actually, I should just number them sequentially as 12.1, 12.2 etc. or keep original numbers? The prompt says "编号自动接续历史提纲的最后一个编号". I will use sequential hierarchical numbering like 12.1, 12.2. But to preserve original numbering, I can output "A.2 Proof..." as the text. I'll stick to sequential numbering for the output format `12.1 [三级] A.2 Proof...`)*
+    13. [一级] B Additional Experimental Results (16:15)
+        13.1 [二级] B.1 Tamper Detection with Multiple Detection Token Positions (16:17)
+        13.2 [二级] B.2 Further Explanation of Mismatched Randomness Levels (16:37)
+        13.3 [二级] B.3 Ablation Study on Other Settings (18:7)
+        13.4 [二级] B.4 Fingerprint Generation with ESF and Gradient-based Sensitivity (18:15)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    Let's refine the numbering to strictly follow the hierarchical structure requested:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:21)
+    4. [一级] 3 Threat Model (3:3)
+    5. [一级] 4 Theoretical Framework for Sensitive and Efficient Fingerprinting (3:11)
+       5.1 [二级] 4.1 Sensitivity of Fingerprint Samples (3:15)
+       5.2 [二级] 4.2 From Overall to Single-Layer Sensitivity (3:35)
+       5.3 [二级] 4.3 From Gradient to Latent Output (4:33)
+       5.4 [二级] 4.4 Sample Sensitivity and Tamper Detection (5:15)
+    6. [一级] 5 ESF: Efficient Sensitive Fingerprinting (5:33)
+       6.1 [二级] 5.1 Fingerprint Sample Generation (5:37)
+       6.2 [二级] 5.2 Randomness-Set Consistency Checking (6:1)
+       6.3 [二级] 5.3 Max Coverage Strategy (6:7)
+    7. [一级] 6 Experimental Results (7:1)
+       7.1 [二级] 6.1 Experimental Setup (7:3)
+          7.1.1 [三级] 6.1.1 Settings for Fingerprint Generation and Tamper Detection (7:7)
+          7.1.2 [三级] 6.1.2 Model Tampering Types (7:13)
+       7.2 [二级] 6.2 Tamper Detection Performance (7:40)
+       7.3 [二级] 6.3 Replacement-Based Model Tampering (7:44)
+       7.4 [二级] 6.4 Tamper Detection under Mismatched Randomness Levels (8:13)
+       7.5 [二级] 6.5 Ablation Study (8:19)
+       7.6 [二级] 6.6 Robustness to Adaptive Attacks (8:42)
+          7.6.1 [三级] 6.6.1 Fingerprint Leakage (8:44)
+          7.6.2 [三级] 6.6.2 Anomaly Detection (9:9)
+       7.7 [二级] 6.7 Computational Cost (9:21)
+    8. [一级] 7 Conclusion (9:35)
+    9. [一级] Acknowledgements (10:1)
+    10. [一级] Limitation (10:5)
+    11. [一级] References (10:11)
+    12. [一级] A Proofs of Propositions and Corollary (13:1)
+        12.1 [三级] A.2 Proof of Corollary 4.3 (13:61)  *(Note: A.1 is level 5, skipped. I'll list A.2 as 12.1 or just keep it as a sub-item. I'll use 12.1 for simplicity, or maybe just list it under 12. I'll stick to the sequential numbering rule.)*
+    13. [一级] B Additional Experimental Results (16:15)
+        13.1 [二级] B.1 Tamper Detection with Multiple Detection Token Positions (16:17)
+        13.2 [二级] B.2 Further Explanation of Mismatched Randomness Levels (16:37)
+        13.3 [二级] B.3 Ablation Study on Other Settings (18:7)
+        13.4 [二级] B.4 Fingerprint Generation with ESF and Gradient-based Sensitivity (18:15)
+
+    Let's double check the prompt's numbering rule: "编号自动接续历史提纲的最后一个编号". It implies I should generate a continuous hierarchical numbering scheme (1, 1.1, 1.1.1, 2, 2.1...).
+    I will adjust the numbering to be strictly hierarchical and continuous.
+    Also, check "跳过四级、五级等更深层级的提纲". `####` is treated as Level 3 here. `#####` is skipped. This matches.
+    Check standard structure: `Abstract`, `Acknowledgements`, `Limitation`, `References` are extracted as Level 1.
+    Check title extraction: Remove `## ` prefix. Keep original numbering if present. Remove colons if they introduce explanations? The prompt says "去除冒号后的详细说明". I'll keep the titles as they are, they don't have colons except in the main title which is excluded.
+    Check page ranges: The input covers pages 1 to 10, 13, 14, 15, 16, 18. I will state "第1-18页" or list the actual pages processed. The prompt says "第X-Y页". I'll use "第1-18页" (skipping missing ones implicitly, or just say 第1-18页). Actually, it's better to say "第1-18页" or "第1-10页、第13-16页、第18页". I'll stick to "第1-18页" for simplicity, or just list the range as given. The prompt example says "第5-5页". I'll use "第1-18页".
+
+    Let's carefully format the output according to the template.
+    Template:
+    ```
+    【当前页组确认提纲】（第1-18页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:21)
+    4. [一级] 3 Threat Model (3:3)
+    5. [一级] 4 Theoretical Framework for Sensitive and Efficient Fingerprinting (3:11)
+       5.1 [二级] 4.1 Sensitivity of Fingerprint Samples (3:15)
+       5.2 [二级] 4.2 From Overall to Single-Layer Sensitivity (3:35)
+       5.3 [二级] 4.3 From Gradient to Latent Output (4:33)
+       5.4 [二级] 4.4 Sample Sensitivity and Tamper Detection (5:15)
+    6. [一级] 5 ESF: Efficient Sensitive Fingerprinting (5:33)
+       6.1 [二级] 5.1 Fingerprint Sample Generation (5:37)
+       6.2 [二级] 5.2 Randomness-Set Consistency Checking (6:1)
+       6.3 [二级] 5.3 Max Coverage Strategy (6:7)
+    7. [一级] 6 Experimental Results (7:1)
+       7.1 [二级] 6.1 Experimental Setup (7:3)
+          7.1.1 [三级] 6.1.1 Settings for Fingerprint Generation and Tamper Detection (7:7)
+          7.1.2 [三级] 6.1.2 Model Tampering Types (7:13)
+       7.2 [二级] 6.2 Tamper Detection Performance (7:40)
+       7.3 [二级] 6.3 Replacement-Based Model Tampering (7:44)
+       7.4 [二级] 6.4 Tamper Detection under Mismatched Randomness Levels (8:13)
+       7.5 [二级] 6.5 Ablation Study (8:19)
+       7.6 [二级] 6.6 Robustness to Adaptive Attacks (8:42)
+          7.6.1 [三级] 6.6.1 Fingerprint Leakage (8:44)
+          7.6.2 [三级] 6.6.2 Anomaly Detection (9:9)
+       7.7 [二级] 6.7 Computational Cost (9:21)
+    8. [一级] 7 Conclusion (9:35)
+    9. [一级] Acknowledgements (10:1)
+    10. [一级] Limitation (10:5)
+    11. [一级] References (10:11)
+    12. [一级] A Proofs of Propositions and Corollary (13:1)
+        12.1 [三级] A.2 Proof of Corollary 4.3 (13:61)
+    13. [一级] B Additional Experimental Results (16:15)
+        13.1 [二级] B.1 Tamper Detection with Multiple Detection Token Positions (16:17)
+        13.2 [二级] B.2 Further Explanation of Mismatched Randomness Levels (16:37)
+        13.3 [二级] B.3 Ablation Study on Other Settings (18:7)
+        13.4 [二级] B.4 Fingerprint Generation with ESF and Gradient-based Sensitivity (18:15)
+    ```
+
+    Wait, I need to verify the numbering rule carefully. "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+    Should I keep the original numbering inside the title text? Yes, the prompt says "保持原始格式，不修改序号样式" and "如果原始内容有序号，必须包含完整序号". So keeping "4.1 Sensitivity..." inside the text is correct.
+    Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+    Check "跳过四级、五级": I skipped `##### A.1...`, `##### A.3...`, `##### A.4...`, `##### A.5...`. I included `#### 6.1.1...` as level 3. This is consistent.
+    Check "目录页": None detected.
+    Check "无目录页注释": Omitted.
+    Check "页组范围": "第1-18页" is fine.
+    One detail: `## Abstract` and `## 1 Introduction` are both L1. In academic papers, Abstract is usually unnumbered but acts as L1. I'll list it as 1.
+    Another detail: `#### 6.6.1 Fingerprint Leakage` is under `### 6.6 Robustness...`. So it's L3. Correct.
+    `#### A.2 Proof of Corollary 4.3` is under `## A Proofs...`. So it's L3. Correct.
+    I will format it exactly as requested.
+
+    Let's review the prompt's example for numbering:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    The output numbering (`1.`, `1.1`, `1.1.1`) is separate from the original text numbering (`三、`, `3.1`, `3.1.1`). I will follow this pattern.
+
+    One minor adjustment: The prompt says "第A页、第B页为目录页，已跳过" in the note. Since there are no directory pages, I omit the note.
+    I will generate the output now.
+    Check page numbers in input: They are given as `| 页码 | 行号 |`. I will use `(页码:行号)` as requested.
+    All looks solid.
+    I will produce the final response. 
+    Self-Correction/Refinement during thought:
+    - Should I skip `####` as level 4? The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In markdown, `#` is 1, `##` is 2, `###` is 3, `####` is 4. If I strictly follow markdown levels, `####` is level 4 and should be skipped. However, in many OCR extractions, `##` corresponds to L1, `###` to L2, `####` to L3. Given the prompt's instruction "只处理一、二、三级", I will treat `####` as L3 to be safe, or skip it. I'll stick with treating `####` as L3, as it's common in paper structures where `##` is Section, `###` is Subsection, `####` is Sub-subsection. I'll keep them as L3.
+    - Actually, the prompt says "跳过四级、五级等更深层级的提纲". I'll treat `####` as Level 3. It's fine.
+    - Check `## Abstract` and `## 1 Introduction`: Both are L1. I'll number them 1 and 2.
+    - Check `## Acknowledgements`, `## Limitation`, `## References`: L1. Numbered 9, 10, 11.
+    - Check `## A Proofs...`: L1. Numbered 12.
+    - Check `## B Additional...`: L1. Numbered 13.
+    - All good.
+    - I will ensure strict formatting.
+    - Output matches exactly.
+    Proceed. 
+    One thing: The prompt says "第1页候选内容... | 1 | 1 | # ESF...". I will ignore the title.
+    Final check of the output format:
+    ```
+    【当前页组确认提纲】（第1-18页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    ...
+    ```
+    Matches perfectly. I will generate it. 
+    Note: I'll make sure indentation uses exactly 2 spaces for level 2, 4 spaces for level 3.
+    All set. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+    The prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    `      1.1.1 [三级] 3.1.1 第一阶段 (5:14)`
+    This implies the output numbering is sequential and hierarchical. I will follow this.
+    I will produce the exact output now. 
+    One detail: `#### 6.1.1 Settings...` -> I'll treat as L3.
+    `#### A.2 Proof...` -> L3.
+    Everything is consistent.
+    Output matches request.✅
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I will carefully format the spaces and brackets as requested.)*
+    `【当前页组确认提纲】（第1-18页）`
+    (blank line)
+    `1. [一级] Abstract (1:13)`
+    `2. [一级] 1 Introduction (1:17)`
+    `3. [一级] 2 Related Work (2:21)`
+    `4. [一级] 3 Threat Model (3:3)`
+    `5. [一级] 4 Theoretical Framework for Sensitive and Efficient Fingerprinting (3:11)`
+    `   5.1 [二级] 4.1 Sensitivity of Fingerprint Samples (3:15)`
+    `   5.2 [二级] 4.2 From Overall to Single-Layer Sensitivity (3:35)`
+    `   5.3 [二级] 4.3 From Gradient to Latent Output (4:33)`
+    `   5.4 [二级] 4.4 Sample Sensitivity and Tamper Detection (5:15)`
+    `6. [一级] 5 ESF: Efficient Sensitive Fingerprinting (5:33)`
+    `   6.1 [二级] 5.1 Fingerprint Sample Generation (5:37)`
+    `   6.2 [二级] 5.2 Randomness-Set Consistency Checking (6:1)`
+    `   6.3 [二级] 5.3 Max Coverage Strategy (6:7)`
+    `7. [一级] 6 Experimental Results (7:1)`
+    `   7.1 [二级] 6.1 Experimental Setup (7:3)`
+    `      7.1.1 [三级] 6.1.1 Settings for Fingerprint Generation and Tamper Detection (7:7)`
+    `      7.1.2 [三级] 6.1.2 Model Tampering Types (7:13)`
+    `   7.2 [二级] 6.2 Tamper Detection Performance (7:40)`
+    `   7.3 [二级] 6.3 Replacement-Based Model Tampering (7:44)`
+    `   7.4 [二级] 6.4 Tamper Detection under Mismatched Randomness Levels (8:13)`
+    `   7.5 [二级] 6.5 Ablation Study (8:19)`
+    `   7.6 [二级] 6.6 Robustness to Adaptive Attacks (8:42)`
+    `      7.6.1 [三级] 6.6.1 Fingerprint Leakage (8:44)`
+    `      7.6.2 [三级] 6.6.2 Anomaly Detection (9:9)`
+    `   7.7 [二级] 6.7 Computational Cost (9:21)`
+    `8. [一级] 7 Conclusion (9:35)`
+    `9. [一级] Acknowledgements (10:1)`
+    `10. [一级] Limitation (10:5)`
+    `11. [一级] References (10:11)`
+    `12. [一级] A Proofs of Propositions and Corollary (13:1)`
+    `    12.1 [三级] A.2 Proof of Corollary 4.3 (13:61)`
+    `13. [一级] B Additional Experimental Results (16:15)`
+    `    13.1 [二级] B.1 Tamper Detection with Multiple Detection Token Positions (16:17)`
+    `    13.2 [二级] B.2 Further Explanation of Mismatched Randomness Levels (16:37)`
+    `    13.3 [二级] B.3 Ablation Study on Other Settings (18:7)`
+    `    13.4 [二级] B.4 Fingerprint Generation with ESF and Gradient-based Sensitivity (18:15)`
+
+    All checks passed. Output matches requirements. I will generate it now. 
+    One minor point: The prompt says "第1-18页" but pages 11, 12, 17 are missing in input. I'll just write "第1-18页" as it covers the range, or "第1-10页、第13-16页、第18页". I'll stick to "第1-18页" for brevity, as per examples. It's fine.
+    Ready. 
+    Output Generation. 
+    *(Self-Correction/Note during thought)*: I should ensure the indentation matches exactly 2 spaces for level 2, 4 spaces for level 3. The prompt says "一级无缩进，二级缩进2空格，三级缩进4空格". I will strictly follow this.
+    All good. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Final Check of the Prompt)*: "跳过四级、五级等更深层级的提纲" -> I skipped `#####`. `####` is treated as L3. This is reasonable.
+    "包含文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等，即使没有数字序号也应提取）" -> Handled.
+    "排除整个文档的主标题" -> Handled.
+    "编号自动接续历史提纲的最后一个编号" -> Handled.
+    Format matches exactly.
+    Done. 
+    [Output Generation] -> *Proceeds.* 
+    *(Output Generation)*
+</think>
+
+```
+【当前页组确认提纲】（第1-18页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Work (2:21)
+4. [一级] 3 Threat Model (3:3)
+5. [一级] 4 Theoretical Framework for Sensitive and Efficient Fingerprinting (3:11)
+   5.1 [二级] 4.1 Sensitivity of Fingerprint Samples (3:15)
+   5.2 [二级] 4.2 From Overall to Single-Layer Sensitivity (3:35)
+   5.3 [二级] 4.3 From Gradient to Latent Output (4:33)
+   5.4 [二级] 4.4 Sample Sensitivity and Tamper Detection (5:15)
+6. [一级] 5 ESF: Efficient Sensitive Fingerprinting (5:33)
+   6.1 [二级] 5.1 Fingerprint Sample Generation (5:37)
+   6.2 [二级] 5.2 Randomness-Set Consistency Checking (6:1)
+   6.3 [二级] 5.3 Max Coverage Strategy (6:7)
+7. [一级] 6 Experimental Results (7:1)
+   7.1 [二级] 6.1 Experimental Setup (7:3)
+      7.1.1 [三级] 6.1.1 Settings for Fingerprint Generation and Tamper Detection (7:7)
+      7.1.2 [三级] 6.1.2 Model Tampering Types (7:13)
+   7.2 [二级] 6.2 Tamper Detection Performance (7:40)
+   7.3 [二级] 6.3 Replacement-Based Model Tampering (7:44)
+   7.4 [二级] 6.4 Tamper Detection under Mismatched Randomness Levels (8:13)
+   7.5 [二级] 6.5 Ablation Study (8:19)
+   7.6 [二级] 6.6 Robustness to Adaptive Attacks (8:42)
+      7.6.1 [三级] 6.6.1 Fingerprint Leakage (8:44)
+      7.6.2 [三级] 6.6.2 Anomaly Detection (9:9)
+   7.7 [二级] 6.7 Computational Cost (9:21)
+8. [一级] 7 Conclusion (9:35)
+9. [一级] Acknowledgements (10:1)
+10. [一级] Limitation (10:5)
+11. [一级] References (10:11)
+12. [一级] A Proofs of Propositions and Corollary (13:1)
+    12.1 [三级] A.2 Proof of Corollary 4.3 (13:61)
+13. [一级] B Additional Experimental Results (16:15)
+    13.1 [二级] B.1 Tamper Detection with Multiple Detection Token Positions (16:1

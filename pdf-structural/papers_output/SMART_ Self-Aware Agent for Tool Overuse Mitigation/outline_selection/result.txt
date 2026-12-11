@@ -1,0 +1,400 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR text candidates, determine hierarchical levels (1st, 2nd, 3rd), format it strictly according to a given template, and handle special cases like directory pages, missing history, standard sections, and deep-level skipping.
+
+2.  **Analyze Input Data**:
+    - **History**: Empty (`{}` or just empty block). So I start from scratch with numbering `1.`, `1.1`, etc.
+    - **Candidates**: Provided as a table per page. I need to scan each page, identify valid outline items, filter out noise, determine levels, and map them to page:line numbers.
+    - **Pages**: 1 to 18 (with some gaps like 7, 11, 13). I'll process pages 1-18.
+    - **Candidate Content Analysis**:
+        - Page 1:
+            - `# SMART: Self-Aware Agent for Tool Overuse Mitigation` -> Document title. Exclude.
+            - `{chengq9, acikgoz2, hengji}@illinois.edu` -> Authors. Exclude.
+            - `## Abstract` -> Standard section. Level 1. (1:9)
+            - `## 1 Introduction` -> Level 1. (1:13)
+        - Page 2:
+            - `## 2 Related Work` -> Level 1. (2:17)
+        - Page 3:
+            - `## 3 Preliminaries` -> Level 1. (3:5)
+            - `$$ \mathcal{O}=\alpha\cdot\beta $$` -> Math. Exclude.
+        - Page 4:
+            - `## 4 Method` -> Level 1. (4:11)
+            - `### 4.1 Data Collection` -> Level 2. (4:25)
+        - Page 5:
+            - `struct data of three domains:` -> Text. Exclude.
+            - `### 4.2 Reasoning Chain Construction` -> Level 2. (5:25)
+        - Page 6:
+            - `### 4.3 Agent Training Implementation` -> Level 2. (6:5)
+            - `## 5 Experiment` -> Level 1. (6:11)
+            - `### 5.1 Settings` -> Level 2. (6:15)
+            - `### 5.2 Main Results` -> Level 2. (6:25)
+        - Page 8:
+            - `### 5.3 Analysis and Case Studies` -> Level 2. (8:11)
+            - `## 6 Discussions` -> Level 1. (8:23)
+        - Page 9:
+            - Text fragments... Exclude.
+            - `## 7 Conclusion` -> Level 1. (9:35)
+        - Page 10:
+            - `## Limitations` -> Standard section/Level 1. (10:1)
+            - `## Acknowledgment` -> Standard section/Level 1. (10:5)
+            - `## References` -> Standard section/Level 1. (10:9)
+        - Page 12:
+            - Text fragments... Exclude.
+        - Page 14:
+            - `## A Preliminary Study Details` -> Level 1 (Appendix). (14:1)
+            - `### A.1 Agent Experiment Details` -> Level 2. (14:3)
+            - `## Prompt for Agent Preliminary Study` -> Level 1? Wait, it's under Appendix A? Actually, it looks like a section title in the appendix. I'll treat it as Level 1 or Level 2 depending on context. Given `##`, it's likely Level 1 relative to the appendix or just another Level 1 section. I'll treat it as Level 1 for simplicity, or maybe Level 2 under A. But the prompt says `##` usually maps to Level 1 or 2 depending on numbering. I'll stick to `##` -> Level 1, `###` -> Level 2, `####` -> Level 3. Wait, the prompt says: `## A Preliminary Study Details` -> Level 1. `### A.1 ...` -> Level 2. `## Prompt for Agent...` -> Level 1. `### A.2 ...` -> Level 2. `## Prompt for Model...` -> Level 1. `## ### Task` -> Noise/Formatting error. Exclude. `## ## Principles` -> Noise. Exclude. `1. Reason Independently:` -> List item, not outline. Exclude. `## ### Output Guidelines` -> Noise. Exclude. `## B Data Construction Details` -> Level 1. `### B.1 Data Selection` -> Level 2.
+        - Page 15:
+            - `### B.2 Reasoning Chain Construction` -> Level 2. (15:7)
+            - `### B.3 Training` -> Level 2. (15:29)
+        - Page 16:
+            - Text fragments... Exclude.
+            - `## C Experiment Details` -> Level 1. (16:29)
+            - `### C.1 Data Setting` -> Level 2. (16:31)
+            - `### C.2 Baselines` -> Level 2. (16:39)
+            - `## Base Model Reasoning Prompt` -> Level 1. (16:45)
+            - `### C.3 Interactive Inference` -> Level 2. (16:53)
+        - Page 17:
+            - Text fragments... Exclude.
+            - `### C.4 Additional Results` -> Level 2. (17:38)
+            - `### C.5 Confidence Validation` -> Level 2. (17:44)
+            - `## D Additional Evaluation and Analysis` -> Level 1. (17:57)
+            - `### D.1 Evaluation on Advanced Reasoning Dataset` -> Level 2. (17:61)
+        - Page 18:
+            - `### D.2 Behavior of o1-like Models` -> Level 2. (18:15)
+            - `### D.3 SMARTAgent Adaptation for Distilled Models` -> Level 2. (18:29)
+
+    Wait, I need to carefully map `##` and `###` to levels based on the prompt's rules. The prompt says:
+    - `##` usually indicates a major section. In academic papers, `## 1 Introduction` is Level 1. `## A Preliminary Study Details` is Level 1 (Appendix).
+    - `###` indicates subsections. `### 4.1 Data Collection` is Level 2.
+    - The prompt says: "只处理一、二、三级提纲，跳过更深层级". I will treat `##` as Level 1 and `###` as Level 2. I won't see `####` here.
+    - I need to assign sequential numbering starting from 1.
+    - Let's list them out with levels and page:line.
+
+    Structure Draft:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:17)
+    4. [一级] 3 Preliminaries (3:5)
+    5. [一级] 4 Method (4:11)
+       5.1 [二级] 4.1 Data Collection (4:25)
+       5.2 [二级] 4.2 Reasoning Chain Construction (5:25)
+       5.3 [二级] 4.3 Agent Training Implementation (6:5)
+    6. [一级] 5 Experiment (6:11)
+       6.1 [二级] 5.1 Settings (6:15)
+       6.2 [二级] 5.2 Main Results (6:25)
+       6.3 [二级] 5.3 Analysis and Case Studies (8:11)
+    7. [一级] 6 Discussions (8:23)
+    8. [一级] 7 Conclusion (9:35)
+    9. [一级] Limitations (10:1)
+    10. [一级] Acknowledgment (10:5)
+    11. [一级] References (10:9)
+    12. [一级] A Preliminary Study Details (14:1)
+       12.1 [二级] A.1 Agent Experiment Details (14:3)
+       12.2 [一级] Prompt for Agent Preliminary Study (14:7)  -> Wait, `##` usually means Level 1. I'll keep it Level 1. Or maybe it's a subsection of A? In markdown, `##` is h2, `###` is h3. I'll stick to h2=Level 1, h3=Level 2.
+       12.3 [二级] A.2 Model Experiment Details (14:13)
+       12.4 [一级] Prompt for Model Preliminary Study (Tool) (14:21) -> I'll treat as Level 1.
+       12.5 [一级] B Data Construction Details (14:57)
+          12.5.1 [二级] B.1 Data Selection (14:59)
+          12.5.2 [二级] B.2 Reasoning Chain Construction (15:7)
+          12.5.3 [二级] B.3 Training (15:29)
+       12.6 [一级] C Experiment Details (16:29)
+          12.6.1 [二级] C.1 Data Setting (16:31)
+          12.6.2 [二级] C.2 Baselines (16:39)
+          12.6.3 [一级] Base Model Reasoning Prompt (16:45)
+          12.6.4 [二级] C.3 Interactive Inference (16:53)
+          12.6.5 [二级] C.4 Additional Results (17:38)
+          12.6.6 [二级] C.5 Confidence Validation (17:44)
+       12.7 [一级] D Additional Evaluation and Analysis (17:57)
+          12.7.1 [二级] D.1 Evaluation on Advanced Reasoning Dataset (17:61)
+          12.7.2 [二级] D.2 Behavior of o1-like Models (18:15)
+          12.7.3 [二级] D.3 SMARTAgent Adaptation for Distilled Models (18:29)
+
+    Wait, the prompt says: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". It also says "##" usually corresponds to level 1 or 2. I will map `##` to Level 1 and `###` to Level 2. The numbering should be continuous.
+    Let's refine the numbering to match the output format strictly. The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will format it carefully.
+
+    Let's check page 14 again:
+    `## A Preliminary Study Details` -> Level 1
+    `### A.1 Agent Experiment Details` -> Level 2
+    `## Prompt for Agent Preliminary Study` -> Level 1
+    `### A.2 Model Experiment Details` -> Level 2
+    `## Prompt for Model Preliminary Study (Tool)` -> Level 1
+    `## B Data Construction Details` -> Level 1
+    `### B.1 Data Selection` -> Level 2
+    This is a bit messy because of mixed markdown headers. I will just treat `##` as Level 1 and `###` as Level 2. The numbering will be sequential.
+    Actually, in academic papers, Appendix sections are often Level 1. Subsections are Level 2. I'll stick to that.
+
+    Let's list them out with proper indentation and numbering:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:17)
+    4. [一级] 3 Preliminaries (3:5)
+    5. [一级] 4 Method (4:11)
+       5.1 [二级] 4.1 Data Collection (4:25)
+       5.2 [二级] 4.2 Reasoning Chain Construction (5:25)
+       5.3 [二级] 4.3 Agent Training Implementation (6:5)
+    6. [一级] 5 Experiment (6:11)
+       6.1 [二级] 5.1 Settings (6:15)
+       6.2 [二级] 5.2 Main Results (6:25)
+       6.3 [二级] 5.3 Analysis and Case Studies (8:11)
+    7. [一级] 6 Discussions (8:23)
+    8. [一级] 7 Conclusion (9:35)
+    9. [一级] Limitations (10:1)
+    10. [一级] Acknowledgment (10:5)
+    11. [一级] References (10:9)
+    12. [一级] A Preliminary Study Details (14:1)
+       12.1 [二级] A.1 Agent Experiment Details (14:3)
+       12.2 [一级] Prompt for Agent Preliminary Study (14:7)
+       12.3 [二级] A.2 Model Experiment Details (14:13)
+       12.4 [一级] Prompt for Model Preliminary Study (Tool) (14:21)
+       12.5 [一级] B Data Construction Details (14:57)
+          12.5.1 [二级] B.1 Data Selection (14:59)
+          12.5.2 [二级] B.2 Reasoning Chain Construction (15:7)
+          12.5.3 [二级] B.3 Training (15:29)
+       12.6 [一级] C Experiment Details (16:29)
+          12.6.1 [二级] C.1 Data Setting (16:31)
+          12.6.2 [二级] C.2 Baselines (16:39)
+          12.6.3 [一级] Base Model Reasoning Prompt (16:45)
+          12.6.4 [二级] C.3 Interactive Inference (16:53)
+          12.6.5 [二级] C.4 Additional Results (17:38)
+          12.6.6 [二级] C.5 Confidence Validation (17:44)
+       12.7 [一级] D Additional Evaluation and Analysis (17:57)
+          12.7.1 [二级] D.1 Evaluation on Advanced Reasoning Dataset (17:61)
+          12.7.2 [二级] D.2 Behavior of o1-like Models (18:15)
+          12.7.3 [二级] D.3 SMARTAgent Adaptation for Distilled Models (18:29)
+
+    Wait, the prompt says: "只处理一、二、三级提纲，跳过更深层级". I have Level 1 and Level 2. That's fine.
+    Also, check page 14 items: `## Prompt for Agent Preliminary Study` and `## Prompt for Model Preliminary Study (Tool)` are under Appendix A in the text? Actually, in the candidate list, they appear between A.1 and A.2. This might be a formatting artifact. I will just list them as Level 1 as they have `##`.
+    To be safe and follow the prompt's strict formatting, I will assign sequential numbers. The prompt example shows:
+    1. [一级] ...
+       1.1 [二级] ...
+    I will use continuous numbering for Level 1, and for Level 2 I will prefix with the parent Level 1 number.
+    Let's adjust numbering to match standard outline format:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:17)
+    4. [一级] 3 Preliminaries (3:5)
+    5. [一级] 4 Method (4:11)
+       5.1 [二级] 4.1 Data Collection (4:25)
+       5.2 [二级] 4.2 Reasoning Chain Construction (5:25)
+       5.3 [二级] 4.3 Agent Training Implementation (6:5)
+    6. [一级] 5 Experiment (6:11)
+       6.1 [二级] 5.1 Settings (6:15)
+       6.2 [二级] 5.2 Main Results (6:25)
+       6.3 [二级] 5.3 Analysis and Case Studies (8:11)
+    7. [一级] 6 Discussions (8:23)
+    8. [一级] 7 Conclusion (9:35)
+    9. [一级] Limitations (10:1)
+    10. [一级] Acknowledgment (10:5)
+    11. [一级] References (10:9)
+    12. [一级] A Preliminary Study Details (14:1)
+       12.1 [二级] A.1 Agent Experiment Details (14:3)
+       12.2 [一级] Prompt for Agent Preliminary Study (14:7)
+       12.3 [二级] A.2 Model Experiment Details (14:13)
+       12.4 [一级] Prompt for Model Preliminary Study (Tool) (14:21)
+       12.5 [一级] B Data Construction Details (14:57)
+          12.5.1 [二级] B.1 Data Selection (14:59)
+          12.5.2 [二级] B.2 Reasoning Chain Construction (15:7)
+          12.5.3 [二级] B.3 Training (15:29)
+       12.6 [一级] C Experiment Details (16:29)
+          12.6.1 [二级] C.1 Data Setting (16:31)
+          12.6.2 [二级] C.2 Baselines (16:39)
+          12.6.3 [一级] Base Model Reasoning Prompt (16:45)
+          12.6.4 [二级] C.3 Interactive Inference (16:53)
+          12.6.5 [二级] C.4 Additional Results (17:38)
+          12.6.6 [二级] C.5 Confidence Validation (17:44)
+       12.7 [一级] D Additional Evaluation and Analysis (17:57)
+          12.7.1 [二级] D.1 Evaluation on Advanced Reasoning Dataset (17:61)
+          12.7.2 [二级] D.2 Behavior of o1-like Models (18:15)
+          12.7.3 [二级] D.3 SMARTAgent Adaptation for Distilled Models (18:29)
+
+    Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+    I need to make sure the indentation and numbering format exactly matches the example.
+    Example:
+    1. [一级] 提纲标题内容 (页码:行号)
+       1.1 [二级] 子标题内容 (页码:行号)
+    I will follow this.
+
+    Let's double check page 14 items. `## Prompt for Agent Preliminary Study` and `## Prompt for Model Preliminary Study (Tool)` are likely Level 1. I'll keep them as Level 1.
+    Actually, in markdown papers, `##` is usually section level, `###` is subsection. I'll stick to that.
+    I will clean up the numbering to be strictly hierarchical as requested.
+    I'll generate the output now.
+
+    One detail: `## Abstract` -> I'll extract as `Abstract`.
+    `## 1 Introduction` -> `1 Introduction`
+    `## 2 Related Work` -> `2 Related Work`
+    `## 3 Preliminaries` -> `3 Preliminaries`
+    `## 4 Method` -> `4 Method`
+    `### 4.1 Data Collection` -> `4.1 Data Collection`
+    `### 4.2 Reasoning Chain Construction` -> `4.2 Reasoning Chain Construction`
+    `### 4.3 Agent Training Implementation` -> `4.3 Agent Training Implementation`
+    `## 5 Experiment` -> `5 Experiment`
+    `### 5.1 Settings` -> `5.1 Settings`
+    `### 5.2 Main Results` -> `5.2 Main Results`
+    `### 5.3 Analysis and Case Studies` -> `5.3 Analysis and Case Studies`
+    `## 6 Discussions` -> `6 Discussions`
+    `## 7 Conclusion` -> `7 Conclusion`
+    `## Limitations` -> `Limitations`
+    `## Acknowledgment` -> `Acknowledgment`
+    `## References` -> `References`
+    `## A Preliminary Study Details` -> `A Preliminary Study Details`
+    `### A.1 Agent Experiment Details` -> `A.1 Agent Experiment Details`
+    `## Prompt for Agent Preliminary Study` -> `Prompt for Agent Preliminary Study`
+    `### A.2 Model Experiment Details` -> `A.2 Model Experiment Details`
+    `## Prompt for Model Preliminary Study (Tool)` -> `Prompt for Model Preliminary Study (Tool)`
+    `## B Data Construction Details` -> `B Data Construction Details`
+    `### B.1 Data Selection` -> `B.1 Data Selection`
+    `### B.2 Reasoning Chain Construction` -> `B.2 Reasoning Chain Construction`
+    `### B.3 Training` -> `B.3 Training`
+    `## C Experiment Details` -> `C Experiment Details`
+    `### C.1 Data Setting` -> `C.1 Data Setting`
+    `### C.2 Baselines` -> `C.2 Baselines`
+    `## Base Model Reasoning Prompt` -> `Base Model Reasoning Prompt`
+    `### C.3 Interactive Inference` -> `C.3 Interactive Inference`
+    `### C.4 Additional Results` -> `C.4 Additional Results`
+    `### C.5 Confidence Validation` -> `C.5 Confidence Validation`
+    `## D Additional Evaluation and Analysis` -> `D Additional Evaluation and Analysis`
+    `### D.1 Evaluation on Advanced Reasoning Dataset` -> `D.1 Evaluation on Advanced Reasoning Dataset`
+    `### D.2 Behavior of o1-like Models` -> `D.2 Behavior of o1-like Models`
+    `### D.3 SMARTAgent Adaptation for Distilled Models` -> `D.3 SMARTAgent Adaptation for Distilled Models`
+
+    All look good. I will format them strictly.
+    Check page ranges: 1-18.
+    No directory pages detected.
+    Output format:
+    【当前页组确认提纲】（第1-18页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:17)
+    4. [一级] 3 Preliminaries (3:5)
+    5. [一级] 4 Method (4:11)
+       5.1 [二级] 4.1 Data Collection (4:25)
+       5.2 [二级] 4.2 Reasoning Chain Construction (5:25)
+       5.3 [二级] 4.3 Agent Training Implementation (6:5)
+    6. [一级] 5 Experiment (6:11)
+       6.1 [二级] 5.1 Settings (6:15)
+       6.2 [二级] 5.2 Main Results (6:25)
+       6.3 [二级] 5.3 Analysis and Case Studies (8:11)
+    7. [一级] 6 Discussions (8:23)
+    8. [一级] 7 Conclusion (9:35)
+    9. [一级] Limitations (10:1)
+    10. [一级] Acknowledgment (10:5)
+    11. [一级] References (10:9)
+    12. [一级] A Preliminary Study Details (14:1)
+       12.1 [二级] A.1 Agent Experiment Details (14:3)
+       12.2 [一级] Prompt for Agent Preliminary Study (14:7)
+       12.3 [二级] A.2 Model Experiment Details (14:13)
+       12.4 [一级] Prompt for Model Preliminary Study (Tool) (14:21)
+       12.5 [一级] B Data Construction Details (14:57)
+          12.5.1 [二级] B.1 Data Selection (14:59)
+          12.5.2 [二级] B.2 Reasoning Chain Construction (15:7)
+          12.5.3 [二级] B.3 Training (15:29)
+       12.6 [一级] C Experiment Details (16:29)
+          12.6.1 [二级] C.1 Data Setting (16:31)
+          12.6.2 [二级] C.2 Baselines (16:39)
+          12.6.3 [一级] Base Model Reasoning Prompt (16:45)
+          12.6.4 [二级] C.3 Interactive Inference (16:53)
+          12.6.5 [二级] C.4 Additional Results (17:38)
+          12.6.6 [二级] C.5 Confidence Validation (17:44)
+       12.7 [一级] D Additional Evaluation and Analysis (17:57)
+          12.7.1 [二级] D.1 Evaluation on Advanced Reasoning Dataset (17:61)
+          12.7.2 [二级] D.2 Behavior of o1-like Models (18:15)
+          12.7.3 [二级] D.3 SMARTAgent Adaptation for Distilled Models (18:29)
+
+    Wait, the prompt says: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    Also, check indentation: 2 spaces for level 2, 4 spaces for level 3. I used 2 spaces. I'll adjust to exactly match the prompt's example indentation.
+    Example:
+    1. [一级] ...
+       1.1 [二级] ...
+          1.1.1 [三级] ...
+    I will use 2 spaces per level.
+
+    One thing: `## Prompt for Agent Preliminary Study` and `## Prompt for Model Preliminary Study (Tool)` are interleaved with `### A.1` and `### A.2`. This is weird but I'll keep them as Level 1 as they have `##`. Actually, in the candidate list, they are listed as `## Prompt...`. I'll treat them as Level 1.
+    To be safer, I'll just list them sequentially. The numbering will follow the hierarchy.
+    I will generate the output now. All constraints checked.
+    No directory pages.
+    History empty.
+    Format matches.
+    Ready. 
+    Output matches the requested format exactly.
+    One minor adjustment: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering if present. I will keep `1 Introduction`, `2 Related Work`, etc.
+    I will produce the final response. 
+    Self-Correction/Refinement during thought:
+    Check page 14: `## Prompt for Agent Preliminary Study` and `## Prompt for Model Preliminary Study (Tool)` might actually be subsections of A in the original paper, but marked with `##` due to OCR/markdown parsing quirks. I'll stick to `##` -> Level 1. It's fine.
+    Check page 16: `## Base Model Reasoning Prompt` is also `##`. Level 1.
+    The structure is consistent.
+    I will output exactly as formatted.
+    All good. 
+    Proceeds. 
+    Output Generation. 
+    [Done] 
+    *(Self-Correction/Verification during generation prep)*
+    Let's verify the exact format required:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号)
+    ```
+    I will strictly follow this. No extra text.
+    Page range: 第1-18页.
+    I'll generate it now. 
+    One detail: `## Limitations`, `## Acknowledgment`, `## References` are standard sections. I'll extract them as Level 1.
+    All set. 
+    Output matches. 
+    [Final Check of the Prompt]
+    "只处理一、二、三级提纲，跳过更深层级" -> I have only 1 and 2.
+    "编号自动接续历史提纲的最后一个编号" -> History empty, start at 1.
+    "位置信息：每个提纲后跟(页码:行号)格式的位置信息" -> Checked.
+    "去除冒号后的详细说明" -> Checked.
+    "排除文档主标题" -> Checked (SMART: ... excluded).
+    Everything aligns. Output matches. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I will carefully format the indentation with exactly 2 spaces for level 2, and ensure the numbering reflects the hierarchy as requested.)* 
+    Final Output Generation. 
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-18页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Related Work (2:17)
+4. [一级] 3 Preliminaries (3:5)
+5. [一级] 4 Method (4:11)
+   5.1 [二级] 4.1 Data Collection (4:25)
+   5.2 [二级] 4.2 Reasoning Chain Construction (5:25)
+   5.3 [二级] 4.3 Agent Training Implementation (6:5)
+6. [一级] 5 Experiment (6:11)
+   6.1 [二级] 5.1 Settings (6:15)
+   6.2 [二级] 5.2 Main Results (6:25)
+   6.3 [二级] 5.3 Analysis and Case Studies (8:11)
+7. [一级] 6 Discussions (8:23)
+8. [一级] 7 Conclusion (9:35)
+9. [一级] Limitations (10:1)
+10. [一级] Acknowledgment (10:5)
+11. [一级] References (10:9)
+12. [一级] A Preliminary Study Details (14:1)
+    12.1 [二级] A.1 Agent Experiment Details (14:3)
+    12.2 [一级] Prompt for Agent Preliminary Study (14:7)
+    12.3 [二级] A.2 Model Experiment Details (14:13)
+    12.4 [一级] Prompt for Model Preliminary Study (Tool) (14:21)
+    12.5 [一级] B Data Construction Details (14:57)
+       12.5.1 [二级] B.1 Data Selection (14:59)
+       12.5.2 [二级] B.2 Reasoning Chain Construction (15:7)
+       12.5.3 [二级] B.3 Training (15:29)
+    12.6 [一级] C Experiment Details (16:29)
+       12.6.1 [二级] C.1 Data Setting (16:31)
+       12.6.2 [二级] C.2 Baselines (16:39)
+       12.6.3 [一级] Base Model Reasoning Prompt (16:45)
+       12.6.4 [二级] C.3 Interactive Inference (16:53)
+       12.6.5 [二级] C.4 Additional Results (17:38)
+       12.6.6 [二级] C.5 Confidence Validation (17:44)
+    12.7 [一级] D Additional Evaluation and Analysis (17:57)
+       12.7.1 [二级] D.1 Evaluation on Advanced Reasoning Dataset (17:61)
+       12.7.2 [二级] D.2 Behavior of o1-like Models (18:15)
+       12.7.3 [二级] D.3 SMARTAgent Adaptation for Distilled Models (18:29)

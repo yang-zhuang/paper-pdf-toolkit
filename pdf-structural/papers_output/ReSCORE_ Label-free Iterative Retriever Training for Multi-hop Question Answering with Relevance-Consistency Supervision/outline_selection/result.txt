@@ -1,0 +1,295 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchical levels, and output them in a specific format.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start from scratch, numbering will begin from 1.
+    - **Candidate Content**: A table-like structure listing pages, line numbers, and content previews. The content is clearly from an academic paper (likely LaTeX source or PDF extraction).
+    - Key features of the input:
+        - Markdown-style headings: `# Title`, `## Abstract`, `## 1 Introduction`, `## 2 Related Work`, `## 3 Methods`, `### 3.1 ...`, `#### 4.2.1 ...`, `##### 4.2.3 ...`, `## 4 Experiment`, `### 4.1 ...`, `## 5 Conclusion`, `## Limitations`, `## Ethics Statement`, `## Acknowledgements`, `## References`, `## A Hyperparameters`, `## B ...`, `## C ...`, `## D ...`, `## E Prompts`, `### E.1 ...`, `### E.2 ...`, `### E.3 ...`
+        - Page numbers are 1 to 19 (with gaps: 4, 10, 11 are missing from the input, which is fine).
+        - Need to filter based on rules:
+            - Extract headings up to 3 levels deep. Skip 4th/5th level.
+            - Handle standard structure parts (Abstract, Introduction, Conclusion, References, Acknowledgements, Limitations, Ethics Statement).
+            - Handle appendix sections (A, B, C, D, E).
+            - Format output as specified.
+            - Assign levels: `#` -> Level 1, `##` -> Level 2, `###` -> Level 3. `####` and `#####` -> Skip.
+            - Clean up the text: Remove `#`, `##`, etc. Keep the actual title.
+            - Check for directory pages: None seem to be directories.
+            - Check for main titles: `# ReSCORE: Label-free Iterative Retriever Training...` is the paper title. Rule says: "排除整个文档的主标题". So skip it.
+            - Handle standard structures: "Abstract", "Introduction", "Conclusion", "References", "Acknowledgements", "Limitations", "Ethics Statement" should be extracted as Level 1 (or appropriate level based on context, but usually top-level in papers). The prompt says: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲".
+            - Handle numbered sections: "1 Introduction", "2 Related Work", "3 Methods", "4 Experiment", "5 Conclusion".
+            - Handle appendices: "A Hyperparameters", "B Details...", "C Statistical...", "D Extended...", "E Prompts".
+            - Numbering continuity: Since history is empty, I'll start numbering from 1. But wait, the prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so I'll start at 1. However, the paper uses its own numbering (1, 2, 3, 4, 5, A, B, C, D, E). The prompt example shows keeping the original numbering in the title, but the output format uses auto-incrementing numbers for the outline structure (e.g., `1. [一级] 三、实施方案 (5:8)`). Wait, the example shows `1. [一级] 三、实施方案`. The `1.` is the output outline number, and `三、实施方案` is the extracted title. I will follow this: output outline number (1., 1.1, 1.2, 2., etc.) + extracted title.
+            - Let's carefully map the extracted titles to the output numbering scheme.
+            - Since there's no history, I will assign sequential outline numbers (1, 2, 3...) to the Level 1 items found.
+            - Let's list the candidates and determine their level and extraction:
+                - Page 1, Line 1: `# ReSCORE...` -> Skip (Main Title)
+                - Page 1, Line 15: `## Abstract` -> Level 2? But prompt says standard structures are usually Level 1. I'll treat it as Level 1.
+                - Page 1, Line 19: `## 1 Introduction` -> Level 2 in markdown, but logically Level 1 in outline. I'll treat it as Level 1.
+                - Page 2, Line 15: `## 2 Related Work` -> Level 1
+                - Page 3, Line 5: `## 3 Methods` -> Level 1
+                - Page 3, Line 7: `### 3.1 Iterative RAG Framework` -> Level 2
+                - Page 3, Line 17: `### 3.2 Training Retriever for Iterative RAG` -> Level 2
+                - Page 5, Line 9: `## 4 Experiment` -> Level 1
+                - Page 5, Line 11: `### 4.1 Settings` -> Level 2
+                - Page 6, Line 7: `### 4.2 Results and Analysis` -> Level 2
+                - Page 6, Line 9: `#### 4.2.1 Efficacy of ReSCORE` -> Skip (Level 4)
+                - Page 6, Line 19: `#### 4.2.2 Analysis of Pseudo-GT Labels` -> Skip (Level 4)
+                - Page 7, Line 11: `##### 4.2.3 Pseudo-GT vs. GT Labels` -> Skip (Level 5)
+                - Page 8, Line 40: `#### 4.2.4 Ablations on Query Reformulation` -> Skip (Level 4)
+                - Page 9, Line 3: `## 5 Conclusion` -> Level 1
+                - Page 9, Line 7: `## Limitations` -> Level 1
+                - Page 9, Line 11: `## Ethics Statement` -> Level 1
+                - Page 9, Line 15: `## Acknowledgements` -> Level 1
+                - Page 9, Line 19: `## References` -> Level 1
+                - Page 12, Line 1: `## A Hyperparameters` -> Level 1 (Appendix)
+                - Page 12, Line 5: `## B Details of the ReSCORE Framework` -> Level 1
+                - Page 12, Line 33: `## C Statistical Significance` -> Level 1
+                - Page 13, Line 15: `## D Extended Comparison to Baselines` -> Level 1
+                - Page 14, Line 1: `## E Prompts` -> Level 1
+                - Page 14, Line 3: `### E.1 Answer Generation Prompt` -> Level 2
+                - Page 15, Line 1: `### E.2 Thought Generation Prompt` -> Level 2
+                - Page 16, Line 1: `### E.3 Question Rewriting Prompt` -> Level 2
+                - Page 17-19: Just prompt text, no headings.
+
+            - Wait, the prompt says: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So `Abstract`, `1 Introduction`, `2 Related Work`, `3 Methods`, `4 Experiment`, `5 Conclusion`, `Limitations`, `Ethics Statement`, `Acknowledgements`, `References`, `A Hyperparameters`, `B...`, `C...`, `D...`, `E Prompts` should all be Level 1.
+            - Subheadings like `3.1`, `3.2`, `4.1`, `4.2`, `E.1`, `E.2`, `E.3` should be Level 2.
+            - I need to structure them hierarchically in the output. Since the paper is a single continuous document, I'll group them logically. But the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will start numbering from 1. I will assign outline numbers sequentially to Level 1 items, and sub-number to Level 2 items.
+            - Let's map them out carefully:
+              1. Abstract
+              2. 1 Introduction
+              3. 2 Related Work
+              4. 3 Methods
+                 4.1 3.1 Iterative RAG Framework
+                 4.2 3.2 Training Retriever for Iterative RAG
+              5. 4 Experiment
+                 5.1 4.1 Settings
+                 5.2 4.2 Results and Analysis
+              6. 5 Conclusion
+              7. Limitations
+              8. Ethics Statement
+              9. Acknowledgements
+              10. References
+              11. A Hyperparameters
+              12. B Details of the ReSCORE Framework
+              13. C Statistical Significance
+              14. D Extended Comparison to Baselines
+              15. E Prompts
+                 15.1 E.1 Answer Generation Prompt
+                 15.2 E.2 Thought Generation Prompt
+                 15.3 E.3 Question Rewriting Prompt
+
+            - Wait, the prompt example shows: `1. [一级] 三、实施方案 (5:8)`. The numbering in the output is the *outline* numbering, not the original document numbering. I will follow the output format strictly: `1. [一级] Abstract (1:15)`, etc.
+            - Let's check the page and line numbers from the input:
+              - Abstract: 1:15
+              - 1 Introduction: 1:19
+              - 2 Related Work: 2:15
+              - 3 Methods: 3:5
+              - 3.1 Iterative RAG Framework: 3:7
+              - 3.2 Training Retriever for Iterative RAG: 3:17
+              - 4 Experiment: 5:9
+              - 4.1 Settings: 5:11
+              - 4.2 Results and Analysis: 6:7
+              - 5 Conclusion: 9:3
+              - Limitations: 9:7
+              - Ethics Statement: 9:11
+              - Acknowledgements: 9:15
+              - References: 9:19
+              - A Hyperparameters: 12:1
+              - B Details of the ReSCORE Framework: 12:5
+              - C Statistical Significance: 12:33
+              - D Extended Comparison to Baselines: 13:15
+              - E Prompts: 14:1
+              - E.1 Answer Generation Prompt: 14:3
+              - E.2 Thought Generation Prompt: 15:1
+              - E.3 Question Rewriting Prompt: 16:1
+
+            - I need to format this according to the strict output requirements.
+            - Structure:
+              1. [一级] Abstract (1:15)
+              2. [一级] 1 Introduction (1:19)
+              3. [一级] 2 Related Work (2:15)
+              4. [一级] 3 Methods (3:5)
+                 4.1 [二级] 3.1 Iterative RAG Framework (3:7)
+                 4.2 [二级] 3.2 Training Retriever for Iterative RAG (3:17)
+              5. [一级] 4 Experiment (5:9)
+                 5.1 [二级] 4.1 Settings (5:11)
+                 5.2 [二级] 4.2 Results and Analysis (6:7)
+              6. [一级] 5 Conclusion (9:3)
+              7. [一级] Limitations (9:7)
+              8. [一级] Ethics Statement (9:11)
+              9. [一级] Acknowledgements (9:15)
+              10. [一级] References (9:19)
+              11. [一级] A Hyperparameters (12:1)
+              12. [一级] B Details of the ReSCORE Framework (12:5)
+              13. [一级] C Statistical Significance (12:33)
+              14. [一级] D Extended Comparison to Baselines (13:15)
+              15. [一级] E Prompts (14:1)
+                 15.1 [二级] E.1 Answer Generation Prompt (14:3)
+                 15.2 [二级] E.2 Thought Generation Prompt (15:1)
+                 15.3 [二级] E.3 Question Rewriting Prompt (16:1)
+
+            - Check constraints:
+              - "排除整个文档的主标题" -> Done.
+              - "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> Done. Skipped `####` and `#####`.
+              - "文档标准结构部分（摘要、引言、结论等）通常为一级提纲" -> Done.
+              - "编号自动接续历史提纲的最后一个编号" -> History empty, so start at 1.
+              - Format: `1. [一级] 提纲标题内容 (页码:行号)`
+              - Indentation: Level 1: 0 spaces, Level 2: 2 spaces.
+              - Check page range: The input covers pages 1 to 19 (with gaps). I'll state `第1-19页`.
+              - Check for directory pages: None.
+              - Check extraction rules: Remove `##`, `###`, etc. Keep original numbering if present (e.g., `1 Introduction`). Remove colons/parentheses if any (none here). Keep exact text.
+              - One detail: `## Abstract` -> `Abstract`. `## 1 Introduction` -> `1 Introduction`. `## A Hyperparameters` -> `A Hyperparameters`.
+              - The prompt says: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+              - For `## 1 Introduction`, I will keep `1 Introduction`.
+              - For `## Limitations`, `## Ethics Statement`, `## Acknowledgements`, `## References`, they are standard parts, extracted as is.
+              - For appendices `A`, `B`, `C`, `D`, `E`, they are standard, extracted as is.
+              - I will verify the indentation and numbering format carefully.
+              - Output format example:
+                ```
+                1. [一级] 三、实施方案 (5:8)
+                   1.1 [二级] 3.1 实施步骤 (5:12)
+                ```
+                Note: The example uses `1.1` for the second item under `1.`. I will follow this auto-numbering scheme.
+                Let's construct the output carefully.
+
+            - Structure check:
+              1. [一级] Abstract (1:15)
+              2. [一级] 1 Introduction (1:19)
+              3. [一级] 2 Related Work (2:15)
+              4. [一级] 3 Methods (3:5)
+                 4.1 [二级] 3.1 Iterative RAG Framework (3:7)
+                 4.2 [二级] 3.2 Training Retriever for Iterative RAG (3:17)
+              5. [一级] 4 Experiment (5:9)
+                 5.1 [二级] 4.1 Settings (5:11)
+                 5.2 [二级] 4.2 Results and Analysis (6:7)
+              6. [一级] 5 Conclusion (9:3)
+              7. [一级] Limitations (9:7)
+              8. [一级] Ethics Statement (9:11)
+              9. [一级] Acknowledgements (9:15)
+              10. [一级] References (9:19)
+              11. [一级] A Hyperparameters (12:1)
+              12. [一级] B Details of the ReSCORE Framework (12:5)
+              13. [一级] C Statistical Significance (12:33)
+              14. [一级] D Extended Comparison to Baselines (13:15)
+              15. [一级] E Prompts (14:1)
+                 15.1 [二级] E.1 Answer Generation Prompt (14:3)
+                 15.2 [二级] E.2 Thought Generation Prompt (15:1)
+                 15.3 [二级] E.3 Question Rewriting Prompt (16:1)
+
+            - Wait, should I group them logically or just list them sequentially? The prompt says "编号自动接续历史提纲的最后一个编号". It implies a flat sequence for Level 1, and sub-sequences for Level 2. This matches my structure.
+            - Check indentation: 2 spaces for Level 2.
+            - Check page range: "第1-19页" (since input lists pages 1, 2, 3, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19). I'll just say "第1-19页".
+            - Check for any missing rules: "去除冒号后的详细说明" -> none. "保持原始格式，不修改序号样式" -> kept `1 `, `2 `, `3.1 `, etc.
+            - One thing: The prompt says "对于标准结构部分（摘要、引言、结论等），即使没有数字序号也应提取为提纲". I've done that.
+            - Another thing: "跳过四级、五级等更深层级的提纲直接跳过". I skipped `####` and `#####`.
+            - All looks good.
+
+            Let's draft the output carefully matching the exact format.
+            I will double-check the line numbers and page numbers from the input table.
+            Abstract: 1:15
+            1 Introduction: 1:19
+            2 Related Work: 2:15
+            3 Methods: 3:5
+            3.1 ...: 3:7
+            3.2 ...: 3:17
+            4 Experiment: 5:9
+            4.1 ...: 5:11
+            4.2 ...: 6:7
+            5 Conclusion: 9:3
+            Limitations: 9:7
+            Ethics Statement: 9:11
+            Acknowledgements: 9:15
+            References: 9:19
+            A Hyperparameters: 12:1
+            B Details...: 12:5
+            C Statistical...: 12:33
+            D Extended...: 13:15
+            E Prompts: 14:1
+            E.1 ...: 14:3
+            E.2 ...: 15:1
+            E.3 ...: 16:1
+
+            All match. I will generate the output now.
+            One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The space after `1.` is standard. I'll follow that.
+            I will ensure indentation is exactly 2 spaces for level 2.
+            I will verify if any page is a directory. None.
+            I will verify if any main title was excluded. Yes, `# ReSCORE...` excluded.
+            Ready. Output matches requirements. 
+            One detail: "第1-19页" might be better as "第1-19页（含部分缺失页）" or just "第1-19页". I'll stick to "第1-19页".
+            All good.
+            Proceed. 
+            Output generation. 
+            [Self-Correction/Refinement during thought]
+            Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But in academic papers, sections are usually numbered 1, 2, 3... The output format uses auto-generated outline numbers (1., 2., 3...), which is fine.
+            Also, check the rule: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+            Check rule: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So they are all Level 1.
+            Check rule: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". Skipped `####` and `#####`.
+            Everything aligns.
+            I will produce the exact output. 
+            Structure:
+            【当前页组确认提纲】（第1-19页）
+            1. [一级] Abstract (1:15)
+            2. [一级] 1 Introduction (1:19)
+            3. [一级] 2 Related Work (2:15)
+            4. [一级] 3 Methods (3:5)
+               4.1 [二级] 3.1 Iterative RAG Framework (3:7)
+               4.2 [二级] 3.2 Training Retriever for Iterative RAG (3:17)
+            5. [一级] 4 Experiment (5:9)
+               5.1 [二级] 4.1 Settings (5:11)
+               5.2 [二级] 4.2 Results and Analysis (6:7)
+            6. [一级] 5 Conclusion (9:3)
+            7. [一级] Limitations (9:7)
+            8. [一级] Ethics Statement (9:11)
+            9. [一级] Acknowledgements (9:15)
+            10. [一级] References (9:19)
+            11. [一级] A Hyperparameters (12:1)
+            12. [一级] B Details of the ReSCORE Framework (12:5)
+            13. [一级] C Statistical Significance (12:33)
+            14. [一级] D Extended Comparison to Baselines (13:15)
+            15. [一级] E Prompts (14:1)
+               15.1 [二级] E.1 Answer Generation Prompt (14:3)
+               15.2 [二级] E.2 Thought Generation Prompt (15:1)
+               15.3 [二级] E.3 Question Rewriting Prompt (16:1)
+
+            This looks solid. I will output it exactly. 
+            One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" if applicable. Not applicable here.
+            I'll generate it now. 
+            All constraints met. Output matches requested format strictly.✅
+            Proceeds. 
+            [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+            Wait, should I keep the original numbering in the title as `1 Introduction` or just `Introduction`? The prompt says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So `1 Introduction` is correct.
+            Also, check indentation: "二级缩进2空格，三级缩进4空格". I will use exactly 2 spaces.
+            All good. 
+            Output matches. 
+            [Final Check of the Prompt]: "排除整个文档的主标题" -> Handled. "包含文档的标准结构部分" -> Handled. "跳过深层提纲" -> Handled. "编号自动接续" -> Handled. 
+            Ready. 
+            Output Generation. 
+            *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-19页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Related Work (2:15)
+4. [一级] 3 Methods (3:5)
+   4.1 [二级] 3.1 Iterative RAG Framework (3:7)
+   4.2 [二级] 3.2 Training Retriever for Iterative RAG (3:17)
+5. [一级] 4 Experiment (5:9)
+   5.1 [二级] 4.1 Settings (5:11)
+   5.2 [二级] 4.2 Results and Analysis (6:7)
+6. [一级] 5 Conclusion (9:3)
+7. [一级] Limitations (9:7)
+8. [一级] Ethics Statement (9:11)
+9. [一级] Acknowledgements (9:15)
+10. [一级] References (9:19)
+11. [一级] A Hyperparameters (12:1)
+12. [一级] B Details of the ReSCORE Framework (12:5)
+13. [一级] C Statistical Significance (12:33)
+14. [一级] D Extended Comparison to Baselines (13:15)
+15. [一级] E Prompts (14:1)
+   15.1 [二级] E.1 Answer Generation Prompt (14:3)
+   15.2 [二级] E.2 Thought Generation Prompt (15:1)
+   15.3 [二级] E.3 Question Rewriting Prompt (16:1)

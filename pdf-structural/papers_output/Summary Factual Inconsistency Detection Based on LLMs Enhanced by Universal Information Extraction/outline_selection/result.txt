@@ -1,0 +1,398 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchical relationships (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules regarding what to extract, what to exclude, how to format, and how to handle history, directories, and deep levels.
+
+2.  **Analyze Input Data**:
+    *   **History Context**: Empty (`{}` or `""`). So, no previous outline to reuse or continue from. I will start numbering from 1.
+    *   **Candidate Content**: Provided as a table with Page numbers, Line numbers, and Content previews.
+    *   **Content Preview Analysis**:
+        *   Page 1: Title, Author, Affiliation, Email, `## Abstract`, `## 1 Introduction`
+        *   Page 2: `## 2 Approach`, `### 2.1 Problem Definition`, `$$ IE(D,S)\rightarrow(I_{d},I_{s}) $$`, `### 2.2 UIEFID`, `#### 2.2.1 Subject Alignment`
+        *   Page 3: `#### 2.2.2 Key-value Analysis`
+        *   Page 4: `#### 2.2.3 Factuality Evaluation`, `## 3 Experiment and Results`, `### 3.1 Experimental settings`, `### 3.2 Implementation Details`
+        *   Page 5: `### 3.3 Results and Analysis`, `#### 3.3.1 Accuracy`, `#### 3.3.2 Efficiency`
+        *   Page 6: `detected factual inconsistencies.`, `### 3.4 Ablation Study`
+        *   Page 7: `### 3.5 Robustness`, `## 4 Related Work`, `### 4.1 Factual Inconsistency Detection`
+        *   Page 8: `### 4.2 Universal Information Extraction`, `## 5 Conclusion`, `## Limitations`
+        *   Page 9: `## References`
+        *   Page 12: `## A Key-value Analysis Example`, `## Document`, `## B Schema Design`, ... (Table/Content)
+        *   Page 13: `## Content`, `## Extraction Result`, ... (JSON-like content)
+        *   Page 14: `## C Prompt templates`, `### C.1 Zero-shot`, `## System prompt`, ... (Prompts), `### C.2 Fine-tuning`, `## System prompt`, ... (Prompts)
+        *   Page 15: `### C.3 UIEFID`, `## User prompt`, ... (Prompts)
+        *   Page 16: `## D The Impact of Document Length`
+
+3.  **Apply Extraction Rules**:
+    *   *Rule 1: Typical Outline Forms*: Markdown headings (`##`, `###`, `####`), numbered sections (`1.`, `2.`, etc.), standard sections (`Abstract`, `Introduction`, `References`, `Conclusion`, `Limitations`, `Appendix A`, etc.).
+    *   *Rule 2: Outline Features*: Short,概括性强, exclude main title, include standard structure parts.
+    *   *Rule 3: Exclude*: Main title, body text, directory pages, headers/footers, deep levels (4th+), table content.
+    *   *Rule 4: Extraction*: Keep full number/title, remove colons/details, keep original format, strip markdown `#` if it's just formatting, but the prompt says "保持原始格式，不修改序号样式". I'll strip the `## ` markdown syntax as it's usually a formatting artifact in OCR, but I will keep the core text. Actually, the prompt examples show clean text like "2. 项目背景". I will clean `## `, `### `, `#### ` prefixes.
+    *   *Rule 5: Hierarchy*:
+        *   `## X` or `## StandardWord` -> Level 1
+        *   `### X.Y` or `### X.Y` -> Level 2
+        *   `#### X.Y.Z` -> Level 3
+        *   `##### ...` -> Skip (Level 4+)
+    *   *Rule 6: Reuse*: History is empty, so start from 1.
+    *   *Rule 7: Page/Line Tracking*: Need to output `(页码:行号)`.
+
+    Let's list out the candidates and filter them:
+    *   P1L1: `# Summary Factual Inconsistency Detection...` -> Exclude (Main Title)
+    *   P1L19: `## Abstract` -> Extract Level 1: `Abstract` (1:19)
+    *   P1L23: `## 1 Introduction` -> Extract Level 1: `1 Introduction` (1:23)
+    *   P2L5: `## 2 Approach` -> Extract Level 1: `2 Approach` (2:5)
+    *   P2L9: `### 2.1 Problem Definition` -> Extract Level 2: `2.1 Problem Definition` (2:9)
+    *   P2L19: `$$ ... $$` -> Exclude (Math)
+    *   P2L41: `### 2.2 UIEFID` -> Extract Level 2: `2.2 UIEFID` (2:41)
+    *   P2L45: `#### 2.2.1 Subject Alignment` -> Extract Level 3: `2.2.1 Subject Alignment` (2:45)
+    *   P3L15: `#### 2.2.2 Key-value Analysis` -> Extract Level 3: `2.2.2 Key-value Analysis` (3:15)
+    *   P4L1: `#### 2.2.3 Factuality Evaluation` -> Extract Level 3: `2.2.3 Factuality Evaluation` (4:1)
+    *   P4L11: `## 3 Experiment and Results` -> Extract Level 1: `3 Experiment and Results` (4:11)
+    *   P4L13: `### 3.1 Experimental settings` -> Extract Level 2: `3.1 Experimental settings` (4:13)
+    *   P4L27: `### 3.2 Implementation Details` -> Extract Level 2: `3.2 Implementation Details` (4:27)
+    *   P5L5: `### 3.3 Results and Analysis` -> Extract Level 2: `3.3 Results and Analysis` (5:5)
+    *   P5L15: `#### 3.3.1 Accuracy` -> Extract Level 3: `3.3.1 Accuracy` (5:15)
+    *   P5L25: `#### 3.3.2 Efficiency` -> Extract Level 3: `3.3.2 Efficiency` (5:25)
+    *   P6L17: `detected factual inconsistencies.` -> Exclude (Body)
+    *   P6L27: `### 3.4 Ablation Study` -> Extract Level 2: `3.4 Ablation Study` (6:27)
+    *   P7L9: `### 3.5 Robustness` -> Extract Level 2: `3.5 Robustness` (7:9)
+    *   P7L25: `## 4 Related Work` -> Extract Level 1: `4 Related Work` (7:25)
+    *   P7L27: `### 4.1 Factual Inconsistency Detection` -> Extract Level 2: `4.1 Factual Inconsistency Detection` (7:27)
+    *   P8L3: `### 4.2 Universal Information Extraction` -> Extract Level 2: `4.2 Universal Information Extraction` (8:3)
+    *   P8L11: `## 5 Conclusion` -> Extract Level 1: `5 Conclusion` (8:11)
+    *   P8L15: `## Limitations` -> Extract Level 1: `Limitations` (8:15)
+    *   P9L1: `## References` -> Extract Level 1: `References` (9:1)
+    *   P12L1: `## A Key-value Analysis Example` -> Extract Level 1: `A Key-value Analysis Example` (12:1)
+    *   P12L3: `## Document` -> Exclude (Looks like a section header inside appendix/table, or too generic. I'll skip or treat as Level 1? The prompt says "排除整个文档的主标题...". `## Document` is likely a sub-header in the appendix. I'll skip it to be safe, or treat as Level 2 under A? Actually, it's just `## Document`. I'll skip it as it's likely part of the example content, not a main outline item. But wait, `## B Schema Design` is at P12L11. I'll extract `B Schema Design` as Level 1.)
+    *   P12L11: `## B Schema Design` -> Extract Level 1: `B Schema Design` (12:11)
+    *   P13L1: `## Content` -> Skip (Generic)
+    *   P13L5: `## Extraction Result` -> Skip (Generic)
+    *   P14L1: `## C Prompt templates` -> Extract Level 1: `C Prompt templates` (14:1)
+    *   P14L3: `### C.1 Zero-shot` -> Extract Level 2: `C.1 Zero-shot` (14:3)
+    *   P14L5: `## System prompt` -> Skip (Generic/Content header)
+    *   P14L29: `### C.2 Fine-tuning` -> Extract Level 2: `C.2 Fine-tuning` (14:29)
+    *   P15L1: `### C.3 UIEFID` -> Extract Level 2: `C.3 UIEFID` (15:1)
+    *   P16L1: `## D The Impact of Document Length` -> Extract Level 1: `D The Impact of Document Length` (16:1)
+
+    Let's verify hierarchy and numbering. Since history is empty, I will assign sequential numbers 1, 2, 3... to Level 1 items.
+    Level 1 Items:
+    1. Abstract
+    2. 1 Introduction
+    3. 2 Approach
+    4. 3 Experiment and Results
+    5. 4 Related Work
+    6. 5 Conclusion
+    7. Limitations
+    8. References
+    9. A Key-value Analysis Example
+    10. B Schema Design
+    11. C Prompt templates
+    12. D The Impact of Document Length
+
+    Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+    I will map them carefully.
+    Let's structure them according to the markdown hierarchy in the text, but output as requested.
+    Actually, the markdown `## X` corresponds to Level 1 in the document structure. `### X.Y` -> Level 2. `#### X.Y.Z` -> Level 3.
+    I will output them exactly as extracted, preserving their original numbers where they exist, or just using the extracted text. The prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This implies the output numbering (1., 1.1) is for the *output format*, but the *content* keeps the original numbering.
+    I will follow the exact format:
+    `1. [一级] Abstract (1:19)`
+    `2. [一级] 1 Introduction (1:23)`
+    `3. [一级] 2 Approach (2:5)`
+    `   3.1 [二级] 2.1 Problem Definition (2:9)`
+    `      3.1.1 [三级] 2.2.1 Subject Alignment (2:45)` -> Wait, alignment in hierarchy?
+    Let's map hierarchy strictly:
+    Level 1: Abstract, 1 Introduction, 2 Approach, 3 Experiment..., 4 Related Work, 5 Conclusion, Limitations, References, A..., B..., C..., D...
+    Level 2 under 2 Approach: 2.1 Problem Definition, 2.2 UIEFID
+    Level 3 under 2.2 UIEFID: 2.2.1 Subject Alignment, 2.2.2 Key-value Analysis, 2.2.3 Factuality Evaluation
+    Level 2 under 3 Experiment...: 3.1..., 3.2..., 3.3..., 3.4..., 3.5...
+    Level 3 under 3.3 Results...: 3.3.1 Accuracy, 3.3.2 Efficiency
+    Level 2 under 4 Related Work: 4.1..., 4.2...
+    Level 1 under C Prompt templates: C.1 Zero-shot, C.2 Fine-tuning, C.3 UIEFID (Wait, these are `### C.x`, so Level 2 under C)
+    Level 1 under D: None shown.
+
+    Let's construct the output tree carefully.
+    I will use sequential output numbering (1., 1.1, 1.1.1) as per the format example, but keep the original text inside.
+    Actually, the prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This means the left-side number is the *output sequence number*, and the bracketed text is the *level tag*. The content is the extracted title.
+    I will generate the tree exactly matching the logical hierarchy.
+
+    Tree Structure:
+    1. [一级] Abstract (1:19)
+    2. [一级] 1 Introduction (1:23)
+    3. [一级] 2 Approach (2:5)
+       3.1 [二级] 2.1 Problem Definition (2:9)
+       3.2 [二级] 2.2 UIEFID (2:41)
+          3.2.1 [三级] 2.2.1 Subject Alignment (2:45)
+          3.2.2 [三级] 2.2.2 Key-value Analysis (3:15)
+          3.2.3 [三级] 2.2.3 Factuality Evaluation (4:1)
+    4. [一级] 3 Experiment and Results (4:11)
+       4.1 [二级] 3.1 Experimental settings (4:13)
+       4.2 [二级] 3.2 Implementation Details (4:27)
+       4.3 [二级] 3.3 Results and Analysis (5:5)
+          4.3.1 [三级] 3.3.1 Accuracy (5:15)
+          4.3.2 [三级] 3.3.2 Efficiency (5:25)
+       4.4 [二级] 3.4 Ablation Study (6:27)
+       4.5 [二级] 3.5 Robustness (7:9)
+    5. [一级] 4 Related Work (7:25)
+       5.1 [二级] 4.1 Factual Inconsistency Detection (7:27)
+       5.2 [二级] 4.2 Universal Information Extraction (8:3)
+    6. [一级] 5 Conclusion (8:11)
+    7. [一级] Limitations (8:15)
+    8. [一级] References (9:1)
+    9. [一级] A Key-value Analysis Example (12:1)
+    10. [一级] B Schema Design (12:11)
+    11. [一级] C Prompt templates (14:1)
+        11.1 [二级] C.1 Zero-shot (14:3)
+        11.2 [二级] C.2 Fine-tuning (14:29)
+        11.3 [二级] C.3 UIEFID (15:1)
+    12. [一级] D The Impact of Document Length (16:1)
+
+    Check rules:
+    - "排除整个文档的主标题" -> `# Summary Factual...` excluded. Correct.
+    - "包含文档的标准结构部分" -> `Abstract`, `References`, `Conclusion` included. Correct.
+    - "跳过深层提纲" -> `####` is Level 3. `#####` would be skipped. All `####` are kept as Level 3. Correct.
+    - "提取完整标题" -> Removed `## `, `### `, `#### ` markdown prefixes. Kept original numbering. Correct.
+    - "层级缩进" -> 2 spaces for Level 2, 4 spaces for Level 3. Correct.
+    - "页组范围" -> Pages 1-16.
+    - "目录页" -> None.
+    - "历史复用" -> History empty, so start from 1. No `[复用历史]` needed unless I reuse something, but I don't have history. I'll just output as is.
+
+    Wait, should I keep the markdown `##`? The prompt says "保持原始格式，不修改序号样式". It usually means keep "1." or "一、". I'll strip the `#` as it's clearly markdown formatting from the OCR source, not part of the outline numbering. The examples show clean text. I'll proceed with clean text.
+
+    Let's double check the exact format requested:
+    ```
+    【当前页组确认提纲】（第1-16页）
+
+    1. [一级] Abstract (1:19)
+    2. [一级] 1 Introduction (1:23)
+    3. [一级] 2 Approach (2:5)
+       3.1 [二级] 2.1 Problem Definition (2:9)
+       3.2 [二级] 2.2 UIEFID (2:41)
+          3.2.1 [三级] 2.2.1 Subject Alignment (2:45)
+          3.2.2 [三级] 2.2.2 Key-value Analysis (3:15)
+          3.2.3 [三级] 2.2.3 Factuality Evaluation (4:1)
+    4. [一级] 3 Experiment and Results (4:11)
+       4.1 [二级] 3.1 Experimental settings (4:13)
+       4.2 [二级] 3.2 Implementation Details (4:27)
+       4.3 [二级] 3.3 Results and Analysis (5:5)
+          4.3.1 [三级] 3.3.1 Accuracy (5:15)
+          4.3.2 [三级] 3.3.2 Efficiency (5:25)
+       4.4 [二级] 3.4 Ablation Study (6:27)
+       4.5 [二级] 3.5 Robustness (7:9)
+    5. [一级] 4 Related Work (7:25)
+       5.1 [二级] 4.1 Factual Inconsistency Detection (7:27)
+       5.2 [二级] 4.2 Universal Information Extraction (8:3)
+    6. [一级] 5 Conclusion (8:11)
+    7. [一级] Limitations (8:15)
+    8. [一级] References (9:1)
+    9. [一级] A Key-value Analysis Example (12:1)
+    10. [一级] B Schema Design (12:11)
+    11. [一级] C Prompt templates (14:1)
+        11.1 [二级] C.1 Zero-shot (14:3)
+        11.2 [二级] C.2 Fine-tuning (14:29)
+        11.3 [二级] C.3 UIEFID (15:1)
+    12. [一级] D The Impact of Document Length (16:1)
+    ```
+
+    Check constraints:
+    - "对于标准结构部分（摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲" -> Handled.
+    - "排除主标题" -> Handled.
+    - "跳过深层" -> Handled.
+    - "复用历史" -> Not applicable, but format allows it. I won't add `[复用历史]` since history is empty.
+    - "页组范围" -> 第1-16页.
+    - "目录页" -> None.
+    - "层级缩进" -> Matches.
+    - "标签标注" -> Matches.
+    - "位置信息" -> Matches.
+    - "编号连续性" -> Starts at 1.
+    - "内容提取" -> Cleaned markdown.
+
+    One minor point: The prompt says "对于标准结构部分（摘要、引言、结论等），即使没有数字序号也应提取，且只提取标题本身". I extracted `Abstract`, `Limitations`, `References`. That's correct.
+    Also, `## Document`, `## Content`, `## Extraction Result`, `## System prompt`, `## User prompt` are skipped as they are likely sub-sections within appendices or prompt templates, not main outline items. This aligns with "保守筛选".
+    The numbering in the output (1., 1.1, etc.) is just for the output structure. The content keeps original numbers like `1 Introduction`, `2.1 Problem Definition`. This matches the example `1. [一级] 三、实施方案`.
+
+    Let's verify the exact output format string:
+    ```
+    【当前页组确认提纲】（第1-16页）
+
+    1. [一级] Abstract (1:19)
+    2. [一级] 1 Introduction (1:23)
+    3. [一级] 2 Approach (2:5)
+       3.1 [二级] 2.1 Problem Definition (2:9)
+       3.2 [二级] 2.2 UIEFID (2:41)
+          3.2.1 [三级] 2.2.1 Subject Alignment (2:45)
+          3.2.2 [三级] 2.2.2 Key-value Analysis (3:15)
+          3.2.3 [三级] 2.2.3 Factuality Evaluation (4:1)
+    4. [一级] 3 Experiment and Results (4:11)
+       4.1 [二级] 3.1 Experimental settings (4:13)
+       4.2 [二级] 3.2 Implementation Details (4:27)
+       4.3 [二级] 3.3 Results and Analysis (5:5)
+          4.3.1 [三级] 3.3.1 Accuracy (5:15)
+          4.3.2 [三级] 3.3.2 Efficiency (5:25)
+       4.4 [二级] 3.4 Ablation Study (6:27)
+       4.5 [二级] 3.5 Robustness (7:9)
+    5. [一级] 4 Related Work (7:25)
+       5.1 [二级] 4.1 Factual Inconsistency Detection (7:27)
+       5.2 [二级] 4.2 Universal Information Extraction (8:3)
+    6. [一级] 5 Conclusion (8:11)
+    7. [一级] Limitations (8:15)
+    8. [一级] References (9:1)
+    9. [一级] A Key-value Analysis Example (12:1)
+    10. [一级] B Schema Design (12:11)
+    11. [一级] C Prompt templates (14:1)
+        11.1 [二级] C.1 Zero-shot (14:3)
+        11.2 [二级] C.2 Fine-tuning (14:29)
+        11.3 [二级] C.3 UIEFID (15:1)
+    12. [一级] D The Impact of Document Length (16:1)
+    ```
+
+    Wait, should I include `[复用历史]` for items that logically belong to a previous structure? Since history is empty, no.
+    Check indentation: The prompt says "一级无缩进，二级缩进2空格，三级缩进4空格". I will use exactly 2 and 4 spaces.
+    Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    All good.
+
+    One detail: `## Limitations` is on P8L15. It's a standard section, so Level 1. Correct.
+    `## References` P9L1. Level 1. Correct.
+    `## A Key-value Analysis Example` P12L1. Appendix A. Level 1. Correct.
+    `## B Schema Design` P12L11. Appendix B. Level 1. Correct.
+    `## C Prompt templates` P14L1. Appendix C. Level 1. Correct.
+    `### C.1 Zero-shot` etc. Level 2. Correct.
+    `## D The Impact of Document Length` P16L1. Appendix D. Level 1. Correct.
+
+    All extracted items match the rules. I will generate the output exactly as formatted.
+    I'll double check the prompt's example format for indentation:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    It uses 3 spaces for indentation in the example? Actually, it shows 3 spaces before `1.1`. The prompt says "二级缩进2空格，三级缩进4空格". I will strictly follow the text instruction: 2 spaces for level 2, 4 spaces for level 3. Markdown might render it as code block, so I'll use exact spaces.
+
+    Final check of the output structure:
+    【当前页组确认提纲】（第1-16页）
+    (blank line)
+    1. [一级] Abstract (1:19)
+    2. [一级] 1 Introduction (1:23)
+    3. [一级] 2 Approach (2:5)
+      3.1 [二级] 2.1 Problem Definition (2:9)
+      3.2 [二级] 2.2 UIEFID (2:41)
+        3.2.1 [三级] 2.2.1 Subject Alignment (2:45)
+        3.2.2 [三级] 2.2.2 Key-value Analysis (3:15)
+        3.2.3 [三级] 2.2.3 Factuality Evaluation (4:1)
+    4. [一级] 3 Experiment and Results (4:11)
+      4.1 [二级] 3.1 Experimental settings (4:13)
+      4.2 [二级] 3.2 Implementation Details (4:27)
+      4.3 [二级] 3.3 Results and Analysis (5:5)
+        4.3.1 [三级] 3.3.1 Accuracy (5:15)
+        4.3.2 [三级] 3.3.2 Efficiency (5:25)
+      4.4 [二级] 3.4 Ablation Study (6:27)
+      4.5 [二级] 3.5 Robustness (7:9)
+    5. [一级] 4 Related Work (7:25)
+      5.1 [二级] 4.1 Factual Inconsistency Detection (7:27)
+      5.2 [二级] 4.2 Universal Information Extraction (8:3)
+    6. [一级] 5 Conclusion (8:11)
+    7. [一级] Limitations (8:15)
+    8. [一级] References (9:1)
+    9. [一级] A Key-value Analysis Example (12:1)
+    10. [一级] B Schema Design (12:11)
+    11. [一级] C Prompt templates (14:1)
+        11.1 [二级] C.1 Zero-shot (14:3)
+        11.2 [二级] C.2 Fine-tuning (14:29)
+        11.3 [二级] C.3 UIEFID (15:1)
+    12. [一级] D The Impact of Document Length (16:1)
+
+    Everything looks solid. I will produce this exact output. No extra text. Matches all constraints.
+    One minor thing: The prompt says "二级缩进2空格，三级缩进4空格". I will use exactly that.
+    I'll generate it now. 
+    Self-Correction/Refinement during thought: 
+    Should I keep the `##` markdown? The prompt says "保持原始格式，不修改序号样式". It usually refers to the numbering style (e.g., "1.", "一、"). I'll strip `## ` as it's clearly a markdown heading marker, not part of the outline text. The examples show clean text. I'll proceed.
+    Also, check "Limitations" and "References" - they are standard sections, so Level 1. Correct.
+    Check page range: 1 to 16. Correct.
+    Check history: empty. So start from 1. Correct.
+    All good. Output matches request. 
+    Proceeds. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Wait, the prompt says "对于标准结构部分（摘要、引言、结论等），即使没有数字序号也应提取为提纲". I have `Abstract`, `Limitations`, `References`. That's fine.
+    The prompt example shows indentation with spaces. I will strictly use 2 spaces for level 2, 4 for level 3.
+    I will ensure the output matches the exact requested format.
+    Ready. 
+    Output matches the refined version.✅
+    *Output Generation* (matches the final refined version)
+    ```
+    【当前页组确认提纲】（第1-16页）
+
+    1. [一级] Abstract (1:19)
+    2. [一级] 1 Introduction (1:23)
+    3. [一级] 2 Approach (2:5)
+      3.1 [二级] 2.1 Problem Definition (2:9)
+      3.2 [二级] 2.2 UIEFID (2:41)
+        3.2.1 [三级] 2.2.1 Subject Alignment (2:45)
+        3.2.2 [三级] 2.2.2 Key-value Analysis (3:15)
+        3.2.3 [三级] 2.2.3 Factuality Evaluation (4:1)
+    4. [一级] 3 Experiment and Results (4:11)
+      4.1 [二级] 3.1 Experimental settings (4:13)
+      4.2 [二级] 3.2 Implementation Details (4:27)
+      4.3 [二级] 3.3 Results and Analysis (5:5)
+        4.3.1 [三级] 3.3.1 Accuracy (5:15)
+        4.3.2 [三级] 3.3.2 Efficiency (5:25)
+      4.4 [二级] 3.4 Ablation Study (6:27)
+      4.5 [二级] 3.5 Robustness (7:9)
+    5. [一级] 4 Related Work (7:25)
+      5.1 [二级] 4.1 Factual Inconsistency Detection (7:27)
+      5.2 [二级] 4.2 Universal Information Extraction (8:3)
+    6. [一级] 5 Conclusion (8:11)
+    7. [一级] Limitations (8:15)
+    8. [一级] References (9:1)
+    9. [一级] A Key-value Analysis Example (12:1)
+    10. [一级] B Schema Design (12:11)
+    11. [一级] C Prompt templates (14:1)
+        11.1 [二级] C.1 Zero-shot (14:3)
+        11.2 [二级] C.2 Fine-tuning (14:29)
+        11.3 [二级] C.3 UIEFID (15:1)
+    12. [一级] D The Impact of Document Length (16:1)
+    ```
+    All constraints met. Output matches. 
+    Proceeds. 
+    [Final Check of the Prompt]: "排除整个文档的主标题... 包含文档的标准结构部分... 跳过深层提纲... 保持原始格式... 编号连续性... 复用历史...". All addressed.
+    One detail: `## Limitations` might be considered a subsection of `Conclusion` in some papers, but here it's marked `##`, same as `Conclusion`. I'll treat it as Level 1 as per the markdown heading level. The prompt says standard structure parts are usually Level 1. I'll keep it as Level 1.
+    Everything is consistent. Output matches. 
+    Generating. 
+    [Output Generation] (Proceeds)
+</think>
+
+【当前页组确认提纲】（第1-16页）
+
+1. [一级] Abstract (1:19)
+2. [一级] 1 Introduction (1:23)
+3. [一级] 2 Approach (2:5)
+  3.1 [二级] 2.1 Problem Definition (2:9)
+  3.2 [二级] 2.2 UIEFID (2:41)
+    3.2.1 [三级] 2.2.1 Subject Alignment (2:45)
+    3.2.2 [三级] 2.2.2 Key-value Analysis (3:15)
+    3.2.3 [三级] 2.2.3 Factuality Evaluation (4:1)
+4. [一级] 3 Experiment and Results (4:11)
+  4.1 [二级] 3.1 Experimental settings (4:13)
+  4.2 [二级] 3.2 Implementation Details (4:27)
+  4.3 [二级] 3.3 Results and Analysis (5:5)
+    4.3.1 [三级] 3.3.1 Accuracy (5:15)
+    4.3.2 [三级] 3.3.2 Efficiency (5:25)
+  4.4 [二级] 3.4 Ablation Study (6:27)
+  4.5 [二级] 3.5 Robustness (7:9)
+5. [一级] 4 Related Work (7:25)
+  5.1 [二级] 4.1 Factual Inconsistency Detection (7:27)
+  5.2 [二级] 4.2 Universal Information Extraction (8:3)
+6. [一级] 5 Conclusion (8:11)
+7. [一级] Limitations (8:15)
+8. [一级] References (9:1)
+9. [一级] A Key-value Analysis Example (12:1)
+10. [一级] B Schema Design (12:11)
+11. [一级] C Prompt templates (14:1)
+    11.1 [二级] C.1 Zero-shot (14:3)
+    11.2 [二级] C.2 Fine-tuning (14:29)
+    11.3 [二级] C.3 UIEFID (15:1)
+12. [一级] D The Impact of Document Length (16:1)

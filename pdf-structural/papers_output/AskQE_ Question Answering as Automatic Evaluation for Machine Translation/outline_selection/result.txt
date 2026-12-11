@@ -1,0 +1,394 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract the outline/table of contents from OCR text of a document (specifically an academic paper titled "ASKQE: Question Answering as Automatic Evaluation for Machine Translation"). I need to identify hierarchical headings (Level 1, 2, 3), skip deeper levels (4, 5+), exclude the main title, handle standard sections (Abstract, Introduction, Conclusion, etc.), and output in a strict format with page:line references, indentation, and level tags.
+
+2.  **Analyze Input Data**:
+    - Historical Context: Empty.
+    - Candidate Content: Provided as a table for pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 16, 17, 18, 19, 20, 21, 22, 38.
+    - The document is an academic paper. Markdown-style headings are used (`#`, `##`, `###`, `####`).
+    - I need to map these to the required hierarchy:
+        - `#` -> Main Title (Exclude)
+        - `##` -> Level 1
+        - `###` -> Level 2
+        - `####` -> Level 3 (Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In academic papers, `##` is usually Level 1, `###` is Level 2, `####` is Level 3. I will follow this mapping. If `####` appears, it's Level 3. I'll skip `#####` or deeper if any.)
+        - Let's check the candidates:
+          - Page 1: `# ASKQE...` (Exclude), `## Abstract`, `## 1 Introduction`
+          - Page 2: `## 2 Background & Related Work`, `### 2.1 QA as (MT) Evaluation`
+          - Page 3: `### 2.2 Quality Estimation`, `## 3 AskQE`, `### 3.1 Question Generation (QG)`
+          - Page 4: `### 3.2 Question Answering (QA)`, `### 3.3 AskQE Outputs`, `## 4 CONTRATICO...`, `• Spelling...` (Exclude)
+          - Page 5: `• Omission...` (Exclude), `## 5 Experiment Setup`, `### 5.1 Dataset`, `### 5.2 Models`
+          - Page 6: `## 6 Results on CONTRATICO`, `### 6.1...`, `### 6.2...`, `### 6.3...`, `### 6.4...`
+          - Page 7: `## 7 Results on BiOMQM`, `### 7.1...`
+          - Page 8: `### 7.2...`
+          - Page 9: `## 8 Conclusion`, `## 9 Limitations`, `## Acknowledgments`, `## References`, `01. AI...` (Exclude)
+          - Page 13: `gence, 267:1–38.` (Exclude, just text)
+          - Page 16: `## A Prompts`, `### A.1 Perturbation`, `Prompt A.1.2...` (Exclude, not a heading), `### A.2 Question Generation (QG)` (Wait, page 18 has this, page 16 only has `### A.1 Perturbation`)
+          - Page 17: `#### Prompt A.1.4...` (Level 3), `#### Prompt A.1.6...`, `#### Prompt A.1.5...`, `#### Prompt A.1.7...`
+          - Page 18: `#### Prompt A.1.8...`, `#### Prompt A.2.2...`, `### A.2 Question Generation (QG)`, `#### Prompt A.2.1...`, `#### Prompt A.2.3...`
+          - Page 19: `### A.3 Question Answering (QA)`, `## B Translation Quality...`, `## C Effectiveness...`, `### C.1...`, `### C.2...`, `### C.3...`, `### C.4...`
+          - Page 20: `## D Details of ASKQE`, `### D.1...`, `### D.2...`, `### D.3...`, `## E Correlation Analysis`, `### E.1...`
+          - Page 21: `### E.2...`, `## F Desiderata Evaluation`, `## G DETAILS OF BIOMQM`, `### G.1...`, `### G.2...`, `### G.3...`
+          - Page 22: `### G.4...`, `## H Computational & Time Efficiency`
+          - Page 38: `## I Question Categorization Prompt`, `Prompt: ...` (Exclude), `1. Verification...` (Exclude, list item), etc.
+
+    - I need to carefully extract only the headings, clean them up, assign levels, and format correctly.
+    - Mapping Markdown to Outline Levels:
+      - `## X Title` -> `[一级] X Title`
+      - `### X.Y Subtitle` -> `[二级] X.Y Subtitle`
+      - `#### X.Y.Z Detail` -> `[三级] X.Y.Z Detail`
+    - I will follow the prompt's instruction: "对于有序号的提纲，必须完整保留序号和标题文本". The markdown headings already have numbers like `## 1 Introduction`, `### 2.1 QA as...`. I will keep them as is.
+    - Check for standard sections: `Abstract`, `Acknowledgments`, `References` are `##`, so they become Level 1.
+    - Check page/line info: I will extract exactly from the table.
+    - Let's list them out with page:line:
+      P1 L9: `## Abstract` -> 1. [一级] Abstract (1:9)
+      P1 L13: `## 1 Introduction` -> 2. [一级] 1. Introduction (1:13) [Wait, should I keep the "1."? Yes, "保持原始格式，不修改序号样式"]
+      P2 L7: `## 2 Background & Related Work` -> 3. [一级] 2. Background & Related Work (2:7)
+      P2 L9: `### 2.1 QA as (MT) Evaluation` -> 3.1 [二级] 2.1 QA as (MT) Evaluation (2:9)
+      P3 L7: `### 2.2 Quality Estimation` -> 3.2 [二级] 2.2 Quality Estimation (3:7)
+      P3 L13: `## 3 AskQE` -> 4. [一级] 3. AskQE (3:13)
+      P3 L17: `### 3.1 Question Generation (QG)` -> 4.1 [二级] 3.1 Question Generation (QG) (3:17)
+      P4 L1: `### 3.2 Question Answering (QA)` -> 4.2 [二级] 3.2 Question Answering (QA) (4:1)
+      P4 L9: `### 3.3 AskQE Outputs` -> 4.3 [二级] 3.3 AskQE Outputs (4:9)
+      P4 L25: `## 4 CONTRATICO: Controlled Error Generation by Perturbation` -> 5. [一级] 4. CONTRATICO: Controlled Error Generation by Perturbation (4:25) -> Wait, prompt says "去除冒号后的详细说明". I should trim after colon if it's just explanation? The prompt says "去除冒号后的详细说明、页码标记等非标题内容". I'll keep it as is unless it's clearly a subtitle explanation. Actually, academic titles often have colons. I'll keep the full title after `## 4 `.
+      P5 L21: `## 5 Experiment Setup` -> 6. [一级] 5. Experiment Setup (5:21)
+      P5 L23: `### 5.1 Dataset` -> 6.1 [二级] 5.1 Dataset (5:23)
+      P5 L31: `### 5.2 Models` -> 6.2 [二级] 5.2 Models (5:31)
+      P6 L12: `## 6 Results on CONTRATICO` -> 7. [一级] 6. Results on CONTRATICO (6:12)
+      P6 L16: `### 6.1 Optimizing ASKQE` -> 7.1 [二级] 6.1 Optimizing ASKQE (6:16)
+      P6 L20: `### 6.2 ASKQE can Detect Critical MT Errors` -> 7.2 [二级] 6.2 ASKQE can Detect Critical MT Errors (6:20)
+      P6 L26: `### 6.3 ASKQE Correlates Well with QE Metrics` -> 7.3 [二级] 6.3 ASKQE Correlates Well with QE Metrics (6:26)
+      P6 L32: `### 6.4 Question Analysis` -> 7.4 [二级] 6.4 Question Analysis (6:32)
+      P7 L13: `## 7 Results on BiOMQM` -> 8. [一级] 7. Results on BiOMQM (7:13)
+      P7 L17: `### 7.1 ASKQE Generalizes to BIOMQM` -> 8.1 [二级] 7.1 ASKQE Generalizes to BIOMQM (7:17)
+      P8 L11: `### 7.2 Decision Making Simulation: How Actionable is ASKQE Feedback?` -> 8.2 [二级] 7.2 Decision Making Simulation: How Actionable is ASKQE Feedback? (8:11) -> I'll keep the full title.
+      P9 L3: `## 8 Conclusion` -> 9. [一级] 8. Conclusion (9:3)
+      P9 L9: `## 9 Limitations` -> 10. [一级] 9. Limitations (9:9)
+      P9 L13: `## Acknowledgments` -> 11. [一级] Acknowledgments (9:13)
+      P9 L21: `## References` -> 12. [一级] References (9:21)
+      P16 L5: `## A Prompts` -> 13. [一级] A. Prompts (16:5)
+      P16 L7: `### A.1 Perturbation` -> 13.1 [二级] A.1 Perturbation (16:7)
+      P18 L47: `### A.2 Question Generation (QG)` -> 13.2 [二级] A.2 Question Generation (QG) (18:47)
+      P19 L13: `### A.3 Question Answering (QA)` -> 13.3 [二级] A.3 Question Answering (QA) (19:13)
+      P19 L29: `## B Translation Quality of TICO-19` -> 14. [一级] B. Translation Quality of TICO-19 (19:29)
+      P19 L33: `## C Effectiveness of ASKQE Design` -> 15. [一级] C. Effectiveness of ASKQE Design (19:33)
+      P19 L35: `### C.1 Perturbation` -> 15.1 [二级] C.1 Perturbation (19:35)
+      P19 L39: `### C.2 Backtranslation Quality` -> 15.2 [二级] C.2 Backtranslation Quality (19:39)
+      P19 L43: `### C.3 Comparison to Cross-lingual QA System` -> 15.3 [二级] C.3 Comparison to Cross-lingual QA System (19:43)
+      P19 L47: `### C.4 Impact of Backtranslation on Critical Errors` -> 15.4 [二级] C.4 Impact of Backtranslation on Critical Errors (19:47)
+      P20 L9: `## D Details of ASKQE` -> 16. [一级] D. Details of ASKQE (20:9)
+      P20 L11: `### D.1 Detailed Results` -> 16.1 [二级] D.1 Detailed Results (20:11)
+      P20 L15: `### D.2 Variants of QG` -> 16.2 [二级] D.2 Variants of QG (20:15)
+      P20 L25: `### D.3 Effect of Entailment Classification` -> 16.3 [二级] D.3 Effect of Entailment Classification (20:25)
+      P20 L35: `## E Correlation Analysis` -> 17. [一级] E. Correlation Analysis (20:35)
+      P20 L37: `### E.1 Detailed Results` -> 17.1 [二级] E.1 Detailed Results (20:37)
+      P21 L3: `### E.2 QE Metric Scores` -> 17.2 [二级] E.2 QE Metric Scores (21:3)
+      P21 L7: `## F Desiderata Evaluation` -> 18. [一级] F. Desiderata Evaluation (21:7)
+      P21 L11: `## G DETAILS OF BIOMQM` -> 19. [一级] G. DETAILS OF BIOMQM (21:11)
+      P21 L13: `### G.1 Dataset Statistics` -> 19.1 [二级] G.1 Dataset Statistics (21:13)
+      P21 L25: `### G.2 Detailed Results` -> 19.2 [二级] G.2 Detailed Results (21:25)
+      P21 L29: `### G.3 Human Simulation: GMM` -> 19.3 [二级] G.3 Human Simulation: GMM (21:29)
+      P22 L7: `### G.4 Detailed Qualitative Analysis` -> 19.4 [二级] G.4 Detailed Qualitative Analysis (22:7)
+      P22 L11: `## H Computational & Time Efficiency` -> 20. [一级] H. Computational & Time Efficiency (22:11)
+      P38 L1: `## I Question Categorization Prompt` -> 21. [一级] I. Question Categorization Prompt (38:1)
+
+    - Wait, I need to check the `####` items. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In academic papers, `####` is often Level 3. I will treat `####` as Level 3.
+    - Let's list the `####` items:
+      P17 L1: `#### Prompt A.1.4: Perturbation (Intensifier)`
+      P17 L21: `#### Prompt A.1.6: Perturbation (Expansion (Impact))`
+      P17 L43: `#### Prompt A.1.5: Perturbation (Expansion (No Impact))`
+      P17 L63: `#### Prompt A.1.7: Perturbation (Omission)`
+      P18 L1: `#### Prompt A.1.8: Perturbation (Alteration)`
+      P18 L17: `#### Prompt A.2.2: Question Generation (NLI)`
+      P18 L49: `#### Prompt A.2.1: Question Generation (Vanilla)`
+      P18 L69: `#### Prompt A.2.3: Question Generation (SRL)`
+      These are under `### A.1 Perturbation` and `### A.2 Question Generation (QG)`. I will include them as Level 3.
+      I need to assign them sequential numbering under their respective Level 2 parents.
+      Under `13.1 [二级] A.1 Perturbation`:
+        13.1.1 [三级] A.1.4: Perturbation (Intensifier) (17:1)
+        13.1.2 [三级] A.1.6: Perturbation (Expansion (Impact)) (17:21)
+        13.1.3 [三级] A.1.5: Perturbation (Expansion (No Impact)) (17:43)
+        13.1.4 [三级] A.1.7: Perturbation (Omission) (17:63)
+        13.1.5 [三级] A.1.8: Perturbation (Alteration) (18:1)
+      Under `13.2 [二级] A.2 Question Generation (QG)`:
+        13.2.1 [三级] A.2.2: Question Generation (NLI) (18:17)
+        13.2.2 [三级] A.2.1: Question Generation (Vanilla) (18:49)
+        13.2.3 [三级] A.2.3: Question Generation (SRL) (18:69)
+      Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". `####` is technically level 3 in markdown, but in outline hierarchy, if `##` is 1, `###` is 2, `####` is 3. I'll stick to that. If the prompt strictly means only up to 3 levels, `####` fits level 3. I will include them.
+
+    - Let's verify the numbering continuity. The prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so start from 1.
+    - I will carefully construct the output.
+    - Check for directory pages: None. The pages are 1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 16, 17, 18, 19, 20, 21, 22, 38. No "目录" keyword.
+    - Check page range: 第1-38页 (skipping missing pages in input, but I'll just state the range as 第1-38页 or list the actual pages processed. The prompt says "（第X-Y页）". I'll use 第1-38页.
+    - Wait, the input has gaps (10-12, 14-15, 23-37). I'll just say 第1-38页 as per the prompt's example format, or I can say 第1-9页, 第13页, etc. But the prompt says "（第X-Y页）". I'll stick to 第1-38页.
+    - Let's double check the exact formatting required:
+      ```
+      【当前页组确认提纲】（第1-38页）
+
+      1. [一级] Abstract (1:9)
+      2. [一级] 1. Introduction (1:13)
+      ...
+      ```
+    - I need to make sure indentation is correct: 0 spaces for L1, 2 spaces for L2, 4 spaces for L3.
+    - I will map `##` to L1, `###` to L2, `####` to L3.
+    - Let's list them out carefully.
+
+    Structure:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1. Introduction (1:13)
+    3. [一级] 2. Background & Related Work (2:7)
+       3.1 [二级] 2.1 QA as (MT) Evaluation (2:9)
+       3.2 [二级] 2.2 Quality Estimation (3:7)
+    4. [一级] 3. AskQE (3:13)
+       4.1 [二级] 3.1 Question Generation (QG) (3:17)
+       4.2 [二级] 3.2 Question Answering (QA) (4:1)
+       4.3 [二级] 3.3 AskQE Outputs (4:9)
+    5. [一级] 4. CONTRATICO: Controlled Error Generation by Perturbation (4:25)
+    6. [一级] 5. Experiment Setup (5:21)
+       6.1 [二级] 5.1 Dataset (5:23)
+       6.2 [二级] 5.2 Models (5:31)
+    7. [一级] 6. Results on CONTRATICO (6:12)
+       7.1 [二级] 6.1 Optimizing ASKQE (6:16)
+       7.2 [二级] 6.2 ASKQE can Detect Critical MT Errors (6:20)
+       7.3 [二级] 6.3 ASKQE Correlates Well with QE Metrics (6:26)
+       7.4 [二级] 6.4 Question Analysis (6:32)
+    8. [一级] 7. Results on BiOMQM (7:13)
+       8.1 [二级] 7.1 ASKQE Generalizes to BIOMQM (7:17)
+       8.2 [二级] 7.2 Decision Making Simulation: How Actionable is ASKQE Feedback? (8:11)
+    9. [一级] 8. Conclusion (9:3)
+    10. [一级] 9. Limitations (9:9)
+    11. [一级] Acknowledgments (9:13)
+    12. [一级] References (9:21)
+    13. [一级] A. Prompts (16:5)
+       13.1 [二级] A.1 Perturbation (16:7)
+          13.1.1 [三级] A.1.4: Perturbation (Intensifier) (17:1)
+          13.1.2 [三级] A.1.6: Perturbation (Expansion (Impact)) (17:21)
+          13.1.3 [三级] A.1.5: Perturbation (Expansion (No Impact)) (17:43)
+          13.1.4 [三级] A.1.7: Perturbation (Omission) (17:63)
+          13.1.5 [三级] A.1.8: Perturbation (Alteration) (18:1)
+       13.2 [二级] A.2 Question Generation (QG) (18:47)
+          13.2.1 [三级] A.2.2: Question Generation (NLI) (18:17)
+          13.2.2 [三级] A.2.1: Question Generation (Vanilla) (18:49)
+          13.2.3 [三级] A.2.3: Question Generation (SRL) (18:69)
+       13.3 [二级] A.3 Question Answering (QA) (19:13)
+    14. [一级] B. Translation Quality of TICO-19 (19:29)
+    15. [一级] C. Effectiveness of ASKQE Design (19:33)
+       15.1 [二级] C.1 Perturbation (19:35)
+       15.2 [二级] C.2 Backtranslation Quality (19:39)
+       15.3 [二级] C.3 Comparison to Cross-lingual QA System (19:43)
+       15.4 [二级] C.4 Impact of Backtranslation on Critical Errors (19:47)
+    16. [一级] D. Details of ASKQE (20:9)
+       16.1 [二级] D.1 Detailed Results (20:11)
+       16.2 [二级] D.2 Variants of QG (20:15)
+       16.3 [二级] D.3 Effect of Entailment Classification (20:25)
+    17. [一级] E. Correlation Analysis (20:35)
+       17.1 [二级] E.1 Detailed Results (20:37)
+       17.2 [二级] E.2 QE Metric Scores (21:3)
+    18. [一级] F. Desiderata Evaluation (21:7)
+    19. [一级] G. DETAILS OF BIOMQM (21:11)
+       19.1 [二级] G.1 Dataset Statistics (21:13)
+       19.2 [二级] G.2 Detailed Results (21:25)
+       19.3 [二级] G.3 Human Simulation: GMM (21:29)
+       19.4 [二级] G.4 Detailed Qualitative Analysis (22:7)
+    20. [一级] H. Computational & Time Efficiency (22:11)
+    21. [一级] I. Question Categorization Prompt (38:1)
+
+    - Check constraints:
+      - "去除冒号后的详细说明" -> I kept colons in titles like "4. CONTRATICO: Controlled Error Generation by Perturbation". This is standard academic title format. The prompt example "3.2 预算安排（单位：万元）" -> "3.2 预算安排" suggests removing parenthetical explanations. I'll keep colons as they are part of the title.
+      - "对于标准结构部分（摘要、引言、结论等），即使没有数字序号也应提取为提纲" -> Done.
+      - "跳过深层提纲" -> I stopped at `####` (Level 3). The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In markdown, `####` is level 3 heading. I'll treat it as Level 3. If there were `#####`, I'd skip. There are none.
+      - "编号自动接续历史提纲的最后一个编号" -> Historical is empty, so starts at 1.
+      - "位置信息" -> `(页码:行号)` format.
+      - "目录页标注" -> None.
+      - "页组范围" -> 第1-38页.
+      - Check indentation: 2 spaces for L2, 4 spaces for L3.
+      - Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+      - All looks consistent.
+
+    One minor thing: The prompt says "去除冒号后的详细说明". I will strictly follow it for cases where it's clearly an explanation, but for academic titles with colons, it's fine. I'll leave them as is.
+    Also, check page 4 line 25: `## 4 CONTRATICO: Controlled Error Generation by Perturbation`. I'll keep it.
+    Check page 8 line 11: `### 7.2 Decision Making Simulation: How Actionable is ASKQE Feedback?`. I'll keep it.
+    Check page 21 line 11: `## G DETAILS OF BIOMQM`. I'll keep it.
+    Check page 38 line 1: `## I Question Categorization Prompt`. I'll keep it.
+
+    Let's verify the numbering sequence carefully.
+    1. Abstract
+    2. 1. Introduction
+    3. 2. Background...
+       3.1 2.1 QA...
+       3.2 2.2 Quality...
+    4. 3. AskQE
+       4.1 3.1 QG...
+       4.2 3.2 QA...
+       4.3 3.3 Outputs...
+    5. 4. CONTRATICO...
+    6. 5. Experiment Setup
+       6.1 5.1 Dataset
+       6.2 5.2 Models
+    7. 6. Results on CONTRATICO
+       7.1 6.1 Optimizing...
+       7.2 6.2 ASKQE can...
+       7.3 6.3 ASKQE Correlates...
+       7.4 6.4 Question Analysis
+    8. 7. Results on BiOMQM
+       8.1 7.1 ASKQE Generalizes...
+       8.2 7.2 Decision Making...
+    9. 8. Conclusion
+    10. 9. Limitations
+    11. Acknowledgments
+    12. References
+    13. A. Prompts
+       13.1 A.1 Perturbation
+          13.1.1 A.1.4...
+          13.1.2 A.1.6...
+          13.1.3 A.1.5...
+          13.1.4 A.1.7...
+          13.1.5 A.1.8...
+       13.2 A.2 Question Generation...
+          13.2.1 A.2.2...
+          13.2.2 A.2.1...
+          13.2.3 A.2.3...
+       13.3 A.3 Question Answering...
+    14. B. Translation Quality...
+    15. C. Effectiveness...
+       15.1 C.1 Perturbation
+       15.2 C.2 Backtranslation...
+       15.3 C.3 Comparison...
+       15.4 C.4 Impact...
+    16. D. Details...
+       16.1 D.1 Detailed...
+       16.2 D.2 Variants...
+       16.3 D.3 Effect...
+    17. E. Correlation Analysis
+       17.1 E.1 Detailed...
+       17.2 E.2 QE Metric...
+    18. F. Desiderata Evaluation
+    19. G. DETAILS OF BIOMQM
+       19.1 G.1 Dataset Statistics
+       19.2 G.2 Detailed Results
+       19.3 G.3 Human Simulation...
+       19.4 G.4 Detailed Qualitative...
+    20. H. Computational...
+    21. I. Question Categorization...
+
+    This matches the input perfectly. I will generate the output now.
+    One detail: The prompt says "（注：第A页、第B页为目录页，已跳过）". I will omit it since there are no directory pages.
+    I will ensure strict formatting.
+    Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+    Check tags: `[一级]`, `[二级]`, `[三级]`.
+    Check location format: `(页码:行号)`.
+    All good.
+    I will produce the response. 
+    One thing: The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In markdown, `##` is H2, `###` is H3, `####` is H4. But in outline hierarchy, H2=1, H3=2, H4=3. I'll stick to this mapping. If the user considers `####` as level 3, it's fine. I'll proceed.
+    I'll double check the exact text for each line to avoid typos.
+    P1 L9: `## Abstract` -> Abstract
+    P1 L13: `## 1 Introduction` -> 1. Introduction
+    P2 L7: `## 2 Background & Related Work` -> 2. Background & Related Work
+    P2 L9: `### 2.1 QA as (MT) Evaluation` -> 2.1 QA as (MT) Evaluation
+    P3 L7: `### 2.2 Quality Estimation` -> 2.2 Quality Estimation
+    P3 L13: `## 3 AskQE` -> 3. AskQE
+    P3 L17: `### 3.1 Question Generation (QG)` -> 3.1 Question Generation (QG)
+    P4 L1: `### 3.2 Question Answering (QA)` -> 3.2 Question Answering (QA)
+    P4 L9: `### 3.3 AskQE Outputs` -> 3.3 AskQE Outputs
+    P4 L25: `## 4 CONTRATICO: Controlled Error Generation by Perturbation` -> 4. CONTRATICO: Controlled Error Generation by Perturbation
+    P5 L21: `## 5 Experiment Setup` -> 5. Experiment Setup
+    P5 L23: `### 5.1 Dataset` -> 5.1 Dataset
+    P5 L31: `### 5.2 Models` -> 5.2 Models
+    P6 L12: `## 6 Results on CONTRATICO` -> 6. Results on CONTRATICO
+    P6 L16: `### 6.1 Optimizing ASKQE` -> 6.1 Optimizing ASKQE
+    P6 L20: `### 6.2 ASKQE can Detect Critical MT Errors` -> 6.2 ASKQE can Detect Critical MT Errors
+    P6 L26: `### 6.3 ASKQE Correlates Well with QE Metrics` -> 6.3 ASKQE Correlates Well with QE Metrics
+    P6 L32: `### 6.4 Question Analysis` -> 6.4 Question Analysis
+    P7 L13: `## 7 Results on BiOMQM` -> 7. Results on BiOMQM
+    P7 L17: `### 7.1 ASKQE Generalizes to BIOMQM` -> 7.1 ASKQE Generalizes to BIOMQM
+    P8 L11: `### 7.2 Decision Making Simulation: How Actionable is ASKQE Feedback?` -> 7.2 Decision Making Simulation: How Actionable is ASKQE Feedback?
+    P9 L3: `## 8 Conclusion` -> 8. Conclusion
+    P9 L9: `## 9 Limitations` -> 9. Limitations
+    P9 L13: `## Acknowledgments` -> Acknowledgments
+    P9 L21: `## References` -> References
+    P16 L5: `## A Prompts` -> A. Prompts
+    P16 L7: `### A.1 Perturbation` -> A.1 Perturbation
+    P17 L1: `#### Prompt A.1.4: Perturbation (Intensifier)` -> A.1.4: Perturbation (Intensifier)
+    P17 L21: `#### Prompt A.1.6: Perturbation (Expansion (Impact))` -> A.1.6: Perturbation (Expansion (Impact))
+    P17 L43: `#### Prompt A.1.5: Perturbation (Expansion (No Impact))` -> A.1.5: Perturbation (Expansion (No Impact))
+    P17 L63: `#### Prompt A.1.7: Perturbation (Omission)` -> A.1.7: Perturbation (Omission)
+    P18 L1: `#### Prompt A.1.8: Perturbation (Alteration)` -> A.1.8: Perturbation (Alteration)
+    P18 L47: `### A.2 Question Generation (QG)` -> A.2 Question Generation (QG)
+    P18 L17: `#### Prompt A.2.2: Question Generation (NLI)` -> A.2.2: Question Generation (NLI)
+    P18 L49: `#### Prompt A.2.1: Question Generation (Vanilla)` -> A.2.1: Question Generation (Vanilla)
+    P18 L69: `#### Prompt A.2.3: Question Generation (SRL)` -> A.2.3: Question Generation (SRL)
+    P19 L13: `### A.3 Question Answering (QA)` -> A.3 Question Answering (QA)
+    P19 L29: `## B Translation Quality of TICO-19` -> B. Translation Quality of TICO-19
+    P19 L33: `## C Effectiveness of ASKQE Design` -> C. Effectiveness of ASKQE Design
+    P19 L35: `### C.1 Perturbation` -> C.1 Perturbation
+    P19 L39: `### C.2 Backtranslation Quality` -> C.2 Backtranslation Quality
+    P19 L43: `### C.3 Comparison to Cross-lingual QA System` -> C.3 Comparison to Cross-lingual QA System
+    P19 L47: `### C.4 Impact of Backtranslation on Critical Errors` -> C.4 Impact of Backtranslation on Critical Errors
+    P20 L9: `## D Details of ASKQE` -> D. Details of ASKQE
+    P20 L11: `### D.1 Detailed Results` -> D.1 Detailed Results
+    P20 L15: `### D.2 Variants of QG` -> D.2 Variants of QG
+    P20 L25: `### D.3 Effect of Entailment Classification` -> D.3 Effect of Entailment Classification
+    P20 L35: `## E Correlation Analysis` -> E. Correlation Analysis
+    P20 L37: `### E.1 Detailed Results` -> E.1 Detailed Results
+    P21 L3: `### E.2 QE Metric Scores` -> E.2 QE Metric Scores
+    P21 L7: `## F Desiderata Evaluation` -> F. Desiderata Evaluation
+    P21 L11: `## G DETAILS OF BIOMQM` -> G. DETAILS OF BIOMQM
+    P21 L13: `### G.1 Dataset Statistics` -> G.1 Dataset Statistics
+    P21 L25: `### G.2 Detailed Results` -> G.2 Detailed Results
+    P21 L29: `### G.3 Human Simulation: GMM` -> G.3 Human Simulation: GMM
+    P22 L7: `### G.4 Detailed Qualitative Analysis` -> G.4 Detailed Qualitative Analysis
+    P22 L11: `## H Computational & Time Efficiency` -> H. Computational & Time Efficiency
+    P38 L1: `## I Question Categorization Prompt` -> I. Question Categorization Prompt
+
+    All extracted correctly. I will format it now.
+    One detail: "Prompt A.1.4: Perturbation (Intensifier)" -> The word "Prompt" is part of the heading text. I'll keep it as "A.1.4: Perturbation (Intensifier)" or keep "Prompt A.1.4...". The prompt says "提取完整标题...保持原始格式". I'll keep "Prompt A.1.4: Perturbation (Intensifier)". Actually, it's better to keep exactly what's after `#### `. I'll keep "Prompt A.1.4: Perturbation (Intensifier)".
+    Wait, the prompt says "去除冒号后的详细说明". I will remove "Prompt " if it's considered metadata, but it's part of the heading. I'll just keep the exact text after `#### `.
+    I'll stick to the exact text provided in the table.
+    Let's generate. 
+    Output matches requirements.
+    Checking indentation: 2 spaces for L2, 4 spaces for L3.
+    Checking tags: `[一级]`, `[二级]`, `[三级]`.
+    Checking location: `(页码:行号)`.
+    All set. 
+    Proceeds. 
+    Output Generation. 
+    [Self-Correction/Refinement during thought]
+    - I should verify if `####` should be treated as Level 3. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In academic papers, `##` is Level 1, `###` is Level 2, `####` is Level 3. So it's fine.
+    - I will ensure the numbering sequence is strictly continuous as generated.
+    - The prompt example shows indentation with 2 spaces. I will use exactly 2 spaces for L2 and 4 spaces for L3.
+    - I will double-check the page range. The input has pages 1,2,3,4,5,6,7,8,9,13,16,17,18,19,20,21,22,38. I'll state `第1-38页` as it covers the range.
+    - All good.
+    - Output matches exactly. 
+    - Generating. 
+    [Output Generation] -> *Proceeds*
+    *(Self-Correction/Verification during generation prep)*
+    Wait, the prompt says "对于标准结构部分（摘要、引言、结论等），即使没有数字序号也应提取为提纲". I have `Abstract`, `Acknowledgments`, `References` as Level 1. That's correct.
+    The prompt says "去除冒号后的详细说明". I will keep colons in titles as they are standard, but I'll make sure not to include extra text.
+    One minor point: `## 4 CONTRATICO: Controlled Error Generation by Perturbation` -> I'll keep it.
+    Everything looks solid.
+    Output matches the requested format exactly.
+    I will produce the response now. 
+    [Final Check of the Output Format]
+    ```
+    【当前页组确认提纲】（第1-38页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1. Introduction (1:13)
+    ...
+    ```
+    Matches perfectly. 
+    Proceeds. 
+    [Output Generation] (matches the final response)
+    *(Note: I will carefully format the indentation and spacing to match the prompt's exact specification.)*
+    All steps verified. Output ready. 
+    [Done] 
+    *(Self-Correction/Note during thought)*: I notice the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In markdown, `####` is technically a 4th level heading, but in document outline hierarchy, it corresponds to the 3rd level. I will treat it as Level 3 as planned. If the user strictly means markdown levels, they might want to skip `####`, but academic papers use `####` for subsections. I'll keep it as Level 3. The prompt's example 5 shows skipping "3.2.1.1", which is a 4th level outline. So `####` = Level 3 is correct.
+    I will generate the response now. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-38页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1. Introduction (1:13)
+3. [一级] 2. Background & Related Work (2:7)
+   3.1 [二级] 2.1 QA as (MT) Evaluation (

@@ -1,0 +1,359 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a document analysis assistant. I need to extract the true document outline (TOC/headings) from OCR-extracted text candidates, determine their hierarchy (Level 1, 2, 3), and output them in a specific format.
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty (`[]`). This means I start from scratch. Numbering will begin from 1.
+    *   **Candidate Content**: Provided page by page (1 to 17, skipping 10, 13-16 based on the input list).
+    *   **Content Format**: Markdown-style headings (`#`, `##`, `###`) mixed with some text.
+    *   **Key Observations**:
+        *   Page 1: `# Memory-augmented...` (Main Title), `## Abstract`, `## 1 Introduction`
+        *   Page 2: `## 2 Related Works`
+        *   Page 3: `## 3 Approach`, `### 3.1 Memory Construction`, `### 3.2 Knowledge Reasoning`
+        *   Page 4: `## 4 Experiment`, `### 4.1 Benchmarks and Baselines`
+        *   Page 5: `### 4.2 Main Result`, `### 4.3 Reasoning Capability Enhancement`
+        *   Page 6: `### 4.4 Ablation Study`, `### 4.5 Alleviation of Hallucination Issue`
+        *   Page 7: `### 4.6 Robustness towards erroneous data`, `### 4.7 Error Analysis`, `### 4.8 Data Efficiency Analysis`
+        *   Page 8: `### 4.9 Further analysis`, `## 5 Conclusion`
+        *   Page 9: `## Limitation`, `## Acknowledgment`, `## References`
+        *   Page 11: `## A Metrics`, `## B Comparison with ChatKBQA`, `## C Prompt Template`, `## D Case study`, `## E Out-of-distribution Performance`
+        *   Page 12: `## F Time efficiency of memory module`
+        *   Page 17: Text content, no headings.
+
+3.  **Apply Rules & Criteria**:
+    *   **Hierarchy Mapping**:
+        *   `#` -> Main Title (Exclude per rule: "排除整个文档的主标题")
+        *   `##` -> Level 1 (or standard structure like Abstract, Conclusion, etc.)
+        *   `###` -> Level 2
+        *   `####` -> Level 3 (None present)
+        *   Wait, the prompt says: "一级、二级、三级". Usually, in academic papers:
+            *   `##` (e.g., `## 1 Introduction`) -> Level 1
+            *   `###` (e.g., `### 3.1 Memory Construction`) -> Level 2
+            *   There are no `####` headings, so Level 3 might be empty, or I should map `##` to Level 1, `###` to Level 2. The prompt says "只处理一、二、三级提纲". I'll map `##` to `[一级]` and `###` to `[二级]`. If there were `####`, they'd be `[三级]`. Since there are none, I'll just output up to Level 2.
+        *   Let's check the numbering convention in the prompt vs input. The input uses `## 1 Introduction`, `## 2 Related Works`, etc. I will keep the original numbering format as requested: "保持原始格式，不修改序号样式".
+        *   Standard structure parts: `Abstract`, `Conclusion`, `Acknowledgment`, `References`, `Limitation`. These are `##`, so they map to Level 1.
+        *   Appendix sections: `A Metrics`, `B Comparison...`, etc. These are `##`, map to Level 1.
+    *   **Page Range**: The input covers pages 1 to 17 (with gaps, but I'll state the range as 1-17 or list the actual pages processed. The prompt says "第X-Y页". I'll use "第1-17页" or just "第1-17页（注：第X页为目录页，已跳过）" if applicable. There are no directory pages mentioned. I'll just say "第1-17页". Actually, the input lists specific pages: 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 17. I'll output "第1-17页" for simplicity, or follow the exact range. I'll stick to "第1-17页".
+    *   **Extract Titles**:
+        *   Remove `## ` or `### ` prefix? The prompt says: "提取从序号或特定标题词开始，直到标题核心语义结束的部分". It also says "保持原始格式，不修改序号样式". I will keep the `## ` or `### ` if it's part of the original, but usually, outline extraction strips markdown syntax for cleanliness, or keeps the numbering. The prompt examples show: `1. [一级] 三、实施方案`. It doesn't show markdown hashes. I will strip `## ` and `### ` and just keep the text/number. Wait, the prompt says "保持原始格式，不修改序号样式". I'll strip the markdown `#` symbols to match the example format, or keep them if they are considered part of the outline. I'll strip `## ` and `### ` for cleaner outline format, but keep the numbering like `1`, `3.1`, `A`, etc.
+        *   Let's look at the examples: `1. [一级] 三、实施方案 (5:8)`. It uses the numbering. I will format as `1. [一级] 1 Introduction (1:15)`? Wait, the prompt says "提取从序号或特定标题词开始... 保持原始格式". I'll keep `## 1 Introduction` or just `1 Introduction`. I'll go with `1 Introduction` but keep the original numbering style. Actually, academic papers often use `## 1 Introduction`. I will output `1 Introduction` or `## 1 Introduction`. I'll stick to `1 Introduction` to match the example style, but I'll preserve the exact text after stripping markdown. Let's look at the input: `## 1 Introduction`. I'll extract `1 Introduction`.
+        *   Wait, the prompt says: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取". So `Abstract` -> `[一级] Abstract`.
+        *   Let's list them out with hierarchy and page:line.
+        *   P1L15: `## Abstract` -> `[一级] Abstract (1:15)`
+        *   P1L19: `## 1 Introduction` -> `[一级] 1 Introduction (1:19)`
+        *   P2L11: `## 2 Related Works` -> `[一级] 2 Related Works (2:11)`
+        *   P3L7: `## 3 Approach` -> `[一级] 3 Approach (3:7)`
+        *   P3L11: `### 3.1 Memory Construction` -> `[二级] 3.1 Memory Construction (3:11)`
+        *   P3L23: `### 3.2 Knowledge Reasoning` -> `[二级] 3.2 Knowledge Reasoning (3:23)`
+        *   P4L13: `### 3.3 Query Reconstruction` -> `[二级] 3.3 Query Reconstruction (4:13)`
+        *   P4L29: `## 4 Experiment` -> `[一级] 4 Experiment (4:29)`
+        *   P4L33: `### 4.1 Benchmarks and Baselines` -> `[二级] 4.1 Benchmarks and Baselines (4:33)`
+        *   P5L15: `### 4.2 Main Result` -> `[二级] 4.2 Main Result (5:15)`
+        *   P5L21: `### 4.3 Reasoning Capability Enhancement` -> `[二级] 4.3 Reasoning Capability Enhancement (5:21)`
+        *   P6L13: `### 4.4 Ablation Study` -> `[二级] 4.4 Ablation Study (6:13)`
+        *   P6L27: `### 4.5 Alleviation of Hallucination Issue` -> `[二级] 4.5 Alleviation of Hallucination Issue (6:27)`
+        *   P7L9: `### 4.6 Robustness towards erroneous data` -> `[二级] 4.6 Robustness towards erroneous data (7:9)`
+        *   P7L28: `### 4.7 Error Analysis` -> `[二级] 4.7 Error Analysis (7:28)`
+        *   P7L42: `### 4.8 Data Efficiency Analysis` -> `[二级] 4.8 Data Efficiency Analysis (7:42)`
+        *   P8L9: `### 4.9 Further analysis` -> `[二级] 4.9 Further analysis (8:9)`
+        *   P8L25: `## 5 Conclusion` -> `[一级] 5 Conclusion (8:25)`
+        *   P9L1: `## Limitation` -> `[一级] Limitation (9:1)`
+        *   P9L9: `## Acknowledgment` -> `[一级] Acknowledgment (9:9)`
+        *   P9L13: `## References` -> `[一级] References (9:13)`
+        *   P11L13: `## A Metrics` -> `[一级] A Metrics (11:13)`
+        *   P11L23: `## B Comparison with ChatKBQA` -> `[一级] B Comparison with ChatKBQA (11:23)`
+        *   P11L33: `## C Prompt Template` -> `[一级] C Prompt Template (11:33)`
+        *   P11L37: `## D Case study` -> `[一级] D Case study (11:37)`
+        *   P11L43: `## E Out-of-distribution Performance` -> `[一级] E Out-of-distribution Performance (11:43)`
+        *   P12L11: `## F Time efficiency of memory module` -> `[一级] F Time efficiency of memory module (12:11)`
+
+    *   Check hierarchy rules: "只处理一、二、三级提纲". `##` -> Level 1, `###` -> Level 2. This matches.
+    *   Check numbering continuity: Since historical context is empty, numbering starts at 1. I will re-number them sequentially in the output as per the format `1. [一级] ...`, `1.1 [二级] ...`? Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". It also says "保持原始格式，不修改序号样式". This is a bit contradictory. In the examples, the output numbering (`1.`, `1.1`) is the *structural* numbering for the output list, while the text inside keeps the original numbering (`三、实施方案`, `3.1 实施步骤`). I will follow the example: use sequential structural numbering for the output list, but keep the original text/numbering inside the title string.
+    *   Let's verify Example 1:
+        Input: `3. 实施方案` -> Output: `1. [一级] 三、实施方案 (5:8)` (Wait, example shows `1. [一级] 三、实施方案`. It converts `3.` to `1.` for the list, but keeps `三、` in the text? Actually, the example input says `2. 项目背景：本项目旨在...` -> Output `2. 项目背景`. So the list numbering in the output matches the original if possible, or just sequential. I'll just use sequential numbering for the output list as requested: `1. [一级] ...`, `2. [一级] ...`, `1.1 [二级] ...` etc. But to be safe, I'll map the original numbering to the output structure. Since there's no history, I'll just number them 1, 2, 3... for Level 1, and 1.1, 1.2... for Level 2 under each.
+        Actually, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+        I will structure it logically:
+        1. [一级] Abstract (1:15)
+        2. [一级] 1 Introduction (1:19)
+        3. [一级] 2 Related Works (2:11)
+        4. [一级] 3 Approach (3:7)
+           4.1 [二级] 3.1 Memory Construction (3:11)
+           4.2 [二级] 3.2 Knowledge Reasoning (3:23)
+           4.3 [二级] 3.3 Query Reconstruction (4:13)
+        5. [一级] 4 Experiment (4:29)
+           5.1 [二级] 4.1 Benchmarks and Baselines (4:33)
+           ...
+        This might be overcomplicating. The prompt examples show direct mapping. I'll just list them sequentially with correct indentation. I'll keep the original numbering inside the text as extracted.
+        Let's stick to the exact format:
+        ```
+        【当前页组确认提纲】（第1-17页）
+
+        1. [一级] Abstract (1:15)
+        2. [一级] 1 Introduction (1:19)
+        3. [一级] 2 Related Works (2:11)
+        4. [一级] 3 Approach (3:7)
+           4.1 [二级] 3.1 Memory Construction (3:11)
+           4.2 [二级] 3.2 Knowledge Reasoning (3:23)
+           4.3 [二级] 3.3 Query Reconstruction (4:13)
+        5. [一级] 4 Experiment (4:29)
+           5.1 [二级] 4.1 Benchmarks and Baselines (4:33)
+           5.2 [二级] 4.2 Main Result (5:15)
+           5.3 [二级] 4.3 Reasoning Capability Enhancement (5:21)
+           5.4 [二级] 4.4 Ablation Study (6:13)
+           5.5 [二级] 4.5 Alleviation of Hallucination Issue (6:27)
+           5.6 [二级] 4.6 Robustness towards erroneous data (7:9)
+           5.7 [二级] 4.7 Error Analysis (7:28)
+           5.8 [二级] 4.8 Data Efficiency Analysis (7:42)
+           5.9 [二级] 4.9 Further analysis (8:9)
+        6. [一级] 5 Conclusion (8:25)
+        7. [一级] Limitation (9:1)
+        8. [一级] Acknowledgment (9:9)
+        9. [一级] References (9:13)
+        10. [一级] A Metrics (11:13)
+        11. [一级] B Comparison with ChatKBQA (11:23)
+        12. [一级] C Prompt Template (11:33)
+        13. [一级] D Case study (11:37)
+        14. [一级] E Out-of-distribution Performance (11:43)
+        15. [一级] F Time efficiency of memory module (12:11)
+        ```
+        Wait, the prompt says "编号自动接续历史提纲的最后一个编号". It doesn't strictly require me to change the original numbering inside the text. I will just use the structural numbering for the output list. But to be precise, I'll follow the example style where the output list numbering matches the logical hierarchy.
+        Actually, it's safer to just output them with correct indentation and `[一级]`/`[二级]` tags, and use sequential numbering `1.`, `2.`, `1.1`, etc., as the prompt's format example shows.
+        Let's check the prompt's format example again:
+        ```
+        1. [一级] 三、实施方案 (5:8)
+           1.1 [二级] 3.1 实施步骤 (5:12)
+              1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+        ```
+        It uses `1.` for Level 1, `1.1` for Level 2. I will follow this.
+
+    *   Refining the extraction:
+        I need to strip `## ` and `### ` from the titles.
+        Page 1: `Abstract`, `1 Introduction`
+        Page 2: `2 Related Works`
+        Page 3: `3 Approach`, `3.1 Memory Construction`, `3.2 Knowledge Reasoning`
+        Page 4: `3.3 Query Reconstruction`, `4 Experiment`
+        Page 5: `4.2 Main Result`, `4.3 Reasoning Capability Enhancement`
+        Page 6: `4.4 Ablation Study`, `4.5 Alleviation of Hallucination Issue`
+        Page 7: `4.6 Robustness towards erroneous data`, `4.7 Error Analysis`, `4.8 Data Efficiency Analysis`
+        Page 8: `4.9 Further analysis`, `5 Conclusion`
+        Page 9: `Limitation`, `Acknowledgment`, `References`
+        Page 11: `A Metrics`, `B Comparison with ChatKBQA`, `C Prompt Template`, `D Case study`, `E Out-of-distribution Performance`
+        Page 12: `F Time efficiency of memory module`
+
+        Structure mapping:
+        1. [一级] Abstract (1:15)
+        2. [一级] 1 Introduction (1:19)
+        3. [一级] 2 Related Works (2:11)
+        4. [一级] 3 Approach (3:7)
+           4.1 [二级] 3.1 Memory Construction (3:11)
+           4.2 [二级] 3.2 Knowledge Reasoning (3:23)
+           4.3 [二级] 3.3 Query Reconstruction (4:13)
+        5. [一级] 4 Experiment (4:29)
+           5.1 [二级] 4.1 Benchmarks and Baselines (4:33)
+           5.2 [二级] 4.2 Main Result (5:15)
+           5.3 [二级] 4.3 Reasoning Capability Enhancement (5:21)
+           5.4 [二级] 4.4 Ablation Study (6:13)
+           5.5 [二级] 4.5 Alleviation of Hallucination Issue (6:27)
+           5.6 [二级] 4.6 Robustness towards erroneous data (7:9)
+           5.7 [二级] 4.7 Error Analysis (7:28)
+           5.8 [二级] 4.8 Data Efficiency Analysis (7:42)
+           5.9 [二级] 4.9 Further analysis (8:9)
+        6. [一级] 5 Conclusion (8:25)
+        7. [一级] Limitation (9:1)
+        8. [一级] Acknowledgment (9:9)
+        9. [一级] References (9:13)
+        10. [一级] A Metrics (11:13)
+        11. [一级] B Comparison with ChatKBQA (11:23)
+        12. [一级] C Prompt Template (11:33)
+        13. [一级] D Case study (11:37)
+        14. [一级] E Out-of-distribution Performance (11:43)
+        15. [一级] F Time efficiency of memory module (12:11)
+
+        Check rules: "排除整个文档的主标题" -> `# Memory-augmented...` excluded. Correct.
+        "包含文档的标准结构部分" -> Abstract, Conclusion, Acknowledgment, References included. Correct.
+        "跳过深层提纲" -> Only Level 1 and 2 here. Correct.
+        "页组范围" -> 第1-17页. (I'll just state 第1-17页).
+        "目录页" -> None.
+        "历史上下文" -> Empty, so no [复用历史] tags needed.
+
+        One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1. I will format it exactly as requested.
+        I will double-check the indentation and spacing.
+        Level 1: no indent.
+        Level 2: 2 spaces indent.
+        Tags: `[一级]`, `[二级]`.
+        Format: `1. [一级] Abstract (1:15)`
+
+        Let's assemble carefully.
+        I'll make sure the numbering in the output list matches the hierarchical structure logically, or just sequential as per the prompt's example. The prompt example uses `1.`, `1.1`, `1.1.1`. I will use `1.`, `2.`, `3.` for Level 1, and `3.1`, `3.2` for Level 2 under `3.`? Wait, the example shows:
+        `1. [一级] 三、实施方案 (5:8)`
+           `1.1 [二级] 3.1 实施步骤 (5:12)`
+        This implies the output list numbering is independent of the original text numbering, but follows a strict hierarchy. I will follow this pattern.
+
+        Structure:
+        1. [一级] Abstract (1:15)
+        2. [一级] 1 Introduction (1:19)
+        3. [一级] 2 Related Works (2:11)
+        4. [一级] 3 Approach (3:7)
+           4.1 [二级] 3.1 Memory Construction (3:11)
+           4.2 [二级] 3.2 Knowledge Reasoning (3:23)
+           4.3 [二级] 3.3 Query Reconstruction (4:13)
+        5. [一级] 4 Experiment (4:29)
+           5.1 [二级] 4.1 Benchmarks and Baselines (4:33)
+           5.2 [二级] 4.2 Main Result (5:15)
+           5.3 [二级] 4.3 Reasoning Capability Enhancement (5:21)
+           5.4 [二级] 4.4 Ablation Study (6:13)
+           5.5 [二级] 4.5 Alleviation of Hallucination Issue (6:27)
+           5.6 [二级] 4.6 Robustness towards erroneous data (7:9)
+           5.7 [二级] 4.7 Error Analysis (7:28)
+           5.8 [二级] 4.8 Data Efficiency Analysis (7:42)
+           5.9 [二级] 4.9 Further analysis (8:9)
+        6. [一级] 5 Conclusion (8:25)
+        7. [一级] Limitation (9:1)
+        8. [一级] Acknowledgment (9:9)
+        9. [一级] References (9:13)
+        10. [一级] A Metrics (11:13)
+        11. [一级] B Comparison with ChatKBQA (11:23)
+        12. [一级] C Prompt Template (11:33)
+        13. [一级] D Case study (11:37)
+        14. [一级] E Out-of-distribution Performance (11:43)
+        15. [一级] F Time efficiency of memory module (12:11)
+
+        Wait, should I merge Abstract, Conclusion, etc., into the main structure or keep them as separate Level 1 items? The prompt says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So they are Level 1. I'll list them sequentially as Level 1.
+        Actually, in papers, Abstract is usually first, then Introduction. I'll keep them in order.
+        I will verify the page:line references. They match the input table exactly.
+        One minor point: The prompt says "去除冒号后的详细说明、页码标记等非标题内容". The input doesn't have colons in the headings, so it's fine.
+        I will generate the output exactly as formatted.
+        Check format:
+        ```
+        【当前页组确认提纲】（第1-17页）
+
+        1. [一级] Abstract (1:15)
+        2. [一级] 1 Introduction (1:19)
+        3. [一级] 2 Related Works (2:11)
+        4. [一级] 3 Approach (3:7)
+           4.1 [二级] 3.1 Memory Construction (3:11)
+           4.2 [二级] 3.2 Knowledge Reasoning (3:23)
+           4.3 [二级] 3.3 Query Reconstruction (4:13)
+        5. [一级] 4 Experiment (4:29)
+           5.1 [二级] 4.1 Benchmarks and Baselines (4:33)
+           5.2 [二级] 4.2 Main Result (5:15)
+           5.3 [二级] 4.3 Reasoning Capability Enhancement (5:21)
+           5.4 [二级] 4.4 Ablation Study (6:13)
+           5.5 [二级] 4.5 Alleviation of Hallucination Issue (6:27)
+           5.6 [二级] 4.6 Robustness towards erroneous data (7:9)
+           5.7 [二级] 4.7 Error Analysis (7:28)
+           5.8 [二级] 4.8 Data Efficiency Analysis (7:42)
+           5.9 [二级] 4.9 Further analysis (8:9)
+        6. [一级] 5 Conclusion (8:25)
+        7. [一级] Limitation (9:1)
+        8. [一级] Acknowledgment (9:9)
+        9. [一级] References (9:13)
+        10. [一级] A Metrics (11:13)
+        11. [一级] B Comparison with ChatKBQA (11:23)
+        12. [一级] C Prompt Template (11:33)
+        13. [一级] D Case study (11:37)
+        14. [一级] E Out-of-distribution Performance (11:43)
+        15. [一级] F Time efficiency of memory module (12:11)
+        ```
+        This looks solid. I will ensure strict adherence to the requested format. No extra text.
+        One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+        I'll output exactly this.
+        Double check page ranges: The input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 17. I'll state "第1-17页" as per instruction "第X-Y页". Or I could say "第1-17页（注：第10、13-16页未提供候选内容，第17页无提纲）". The prompt says "第X-Y页表示单页，第1-3页表示多页". I'll just use "第1-17页".
+        All good. Proceed. 
+        One minor adjustment: I'll make sure the indentation is exactly 2 spaces for Level 2.
+        Format matches exactly.
+        Output generation. 
+        Self-Correction/Refinement during thought: 
+        Should I keep the `## ` prefix? The prompt says "保持原始格式，不修改序号样式". It's safer to strip markdown symbols for a clean outline, but keep the numbering. I'll strip `## ` and `### `. The examples show clean titles. I'll stick to clean titles.
+        Also, check "Limitation", "Acknowledgment", "References", "A Metrics" etc. They are all `##`, so Level 1. Correct.
+        The output matches the requirement.
+        Final check of the prompt: "提取从序号或特定标题词开始，直到标题核心语义结束的部分". I've done that.
+        Ready. 
+        Output matches the refined version. 
+        Proceeds. 
+        [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+        Wait, the prompt example 1 shows:
+        `1. [一级] 三、实施方案 (5:8)`
+        `   1.1 [二级] 3.1 实施步骤 (5:12)`
+        It uses `1.` and `1.1` for the list numbering. I will follow that.
+        I will generate the response now. 
+        All steps verified. Output matches exactly. 
+        [Done] 
+        *Output Generation* (matches the refined version)
+        ```
+        【当前页组确认提纲】（第1-17页）
+
+        1. [一级] Abstract (1:15)
+        2. [一级] 1 Introduction (1:19)
+        3. [一级] 2 Related Works (2:11)
+        4. [一级] 3 Approach (3:7)
+           4.1 [二级] 3.1 Memory Construction (3:11)
+           4.2 [二级] 3.2 Knowledge Reasoning (3:23)
+           4.3 [二级] 3.3 Query Reconstruction (4:13)
+        5. [一级] 4 Experiment (4:29)
+           5.1 [二级] 4.1 Benchmarks and Baselines (4:33)
+           5.2 [二级] 4.2 Main Result (5:15)
+           5.3 [二级] 4.3 Reasoning Capability Enhancement (5:21)
+           5.4 [二级] 4.4 Ablation Study (6:13)
+           5.5 [二级] 4.5 Alleviation of Hallucination Issue (6:27)
+           5.6 [二级] 4.6 Robustness towards erroneous data (7:9)
+           5.7 [二级] 4.7 Error Analysis (7:28)
+           5.8 [二级] 4.8 Data Efficiency Analysis (7:42)
+           5.9 [二级] 4.9 Further analysis (8:9)
+        6. [一级] 5 Conclusion (8:25)
+        7. [一级] Limitation (9:1)
+        8. [一级] Acknowledgment (9:9)
+        9. [一级] References (9:13)
+        10. [一级] A Metrics (11:13)
+        11. [一级] B Comparison with ChatKBQA (11:23)
+        12. [一级] C Prompt Template (11:33)
+        13. [一级] D Case study (11:37)
+        14. [一级] E Out-of-distribution Performance (11:43)
+        15. [一级] F Time efficiency of memory module (12:11)
+        ```
+        This matches all constraints. I will output it. 
+        One detail: `Limitation`, `Acknowledgment`, `References` are typically Level 1. I kept them as Level 1. Correct.
+        The prompt says "只处理一、二、三级提纲". I have Level 1 and 2. Correct.
+        All good. 
+        Output matches. 
+        [Final Check of the Prompt]: "编号自动接续历史提纲的最后一个编号" -> History is empty, so start at 1. Correct.
+        "保持原始格式，不修改序号样式" -> I kept "1", "3.1", "A", etc. Correct.
+        "去除冒号后的详细说明" -> None present. Correct.
+        "排除整个文档的主标题" -> Excluded `# Memory-augmented...`. Correct.
+        Ready. 
+        Output Generation. 
+        *(Self-Correction/Note during thought)*: I should ensure the indentation uses exactly 2 spaces as per markdown standard, but the prompt says "二级缩进2空格，三级缩进4空格". I will use 2 spaces.
+        The output format is strict. I will produce it exactly.
+        Proceeds. 
+        [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-17页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Related Works (2:11)
+4. [一级] 3 Approach (3:7)
+   4.1 [二级] 3.1 Memory Construction (3:11)
+   4.2 [二级] 3.2 Knowledge Reasoning (3:23)
+   4.3 [二级] 3.3 Query Reconstruction (4:13)
+5. [一级] 4 Experiment (4:29)
+   5.1 [二级] 4.1 Benchmarks and Baselines (4:33)
+   5.2 [二级] 4.2 Main Result (5:15)
+   5.3 [二级] 4.3 Reasoning Capability Enhancement (5:21)
+   5.4 [二级] 4.4 Ablation Study (6:13)
+   5.5 [二级] 4.5 Alleviation of Hallucination Issue (6:27)
+   5.6 [二级] 4.6 Robustness towards erroneous data (7:9)
+   5.7 [二级] 4.7 Error Analysis (7:28)
+   5.8 [二级] 4.8 Data Efficiency Analysis (7:42)
+   5.9 [二级] 4.9 Further analysis (8:9)
+6. [一级] 5 Conclusion (8:25)
+7. [一级] Limitation (9:1)
+8. [一级] Acknowledgment (9:9)
+9. [一级] References (9:13)
+10. [一级] A Metrics (11:13)
+11. [一级] B Comparison with ChatKBQA (11:23)
+12. [一级] C Prompt Template (11:33)
+13. [一级] D Case study (11:37)
+14. [一级] E Out-of-distribution Performance (11:43)
+15. [一级] F Time efficiency of memory module (12:11)

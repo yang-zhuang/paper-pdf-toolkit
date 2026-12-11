@@ -1,0 +1,325 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), handle continuity with historical context (which is empty here), skip deep levels (4+), skip directory pages, skip main titles, and format the output strictly as specified.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). So I start numbering from 1.
+    - **Candidate Content**: Provided page by page with page numbers, line numbers, and content previews. The content is clearly from an academic paper (Markdown style headings `#`, `##`, `###`, `####`, plus some math and lists).
+    - Let's list out the candidates page by page:
+      - P1: `# MoC: ...` (Main Title - Skip), `## Abstract` (Abstract - Level 1), `## 1 Introduction` (Level 1)
+      - P2: `## 2 Related Works` (Level 1)
+      - P3: `## 3 Methodology` (Level 1), `### 3.1 Deep Reflection on Chunking Strategies` (Level 2), `#### 3.1.1 Boundary Clarity (BC)` (Level 3), `#### 3.1.2 Chunk Stickiness (CS)` (Level 3)
+      - P4: `### 3.2 Granularity-Aware MoC` (Level 2)
+      - P5: `#### 3.2.1 Dataset Construction` (Level 3), `#### 3.2.2 Multi-granularity-aware Router` (Level 3), `#### 3.2.3 Meta-chunkers` (Level 3)
+      - P6: `#### 3.2.4 Edit Distance Recovery Algorithm` (Level 3), `## 4 Experiment` (Level 1), `### 4.1 Datasets and Metrics` (Level 2), `### 4.2 Baselines` (Level 2), `### 4.3 Experimental Settings` (Level 2)
+      - P7: `### 4.4 Main Results` (Level 2), `### 4.5 Exploring Chunking Based on Boundary Clarity and Chunk Stickiness` (Level 2), `$$ \mathrm{DS}=1-\mathrm{sim}(q,d) $$` (Math formula - Skip)
+      - P9: `### 4.6 Hyper-parameter Sensitivity Analysis` (Level 2), `## 5 Conclusion` (Level 1), `## 6 Limitations` (Level 1), `## References` (Level 1)
+      - P11: `## A Appendix` (Level 1), `### A.1 Main Experimental Details` (Level 2), `## (a) Rule-based Chunking Methods` (Level 2? Wait, it's under Appendix. In academic papers, Appendix sections are often Level 1 or Level 2. Given the prompt says "Appendix" is a standard structure, I'll treat `## A Appendix` as Level 1. `(a)` is likely Level 2 or 3. Let's stick to the numbering format: `A.1` is Level 2, `(a)` might be Level 3 or just a subheading. I'll treat `## (a)` as Level 2 or 3. Actually, `##` usually denotes Level 1 or 2 in markdown, but the prompt says to use hierarchy based on content. I'll map `##` to Level 1, `###` to Level 2, `####` to Level 3. Let's check the prompt's rules: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". Here we have `1.`, `2.`, etc. for main sections. I will follow the logical hierarchy: `1. Introduction` -> L1, `3.1 ...` -> L2, `3.1.1 ...` -> L3. `A.1` -> L2, `(a)` -> L3.
+      - P12: `## (b) Dynamic Chunking Methods` (L3), `### A.2 Design Philosophy of Chunk Stickiness` (L2), `### A.3 Dataset Construction Process` (L2)
+      - P13: `### A.4 Another Perspective on Chunking Performance Comparison` (L2), `### A.5 Exploration of Text Chunking Efficiency` (L2)
+      - P14: `### A.6 Methodological Analysis` (L2)
+      - P15: `### A.7 Relationship Between BC, CS, and the Performance of the RAG System` (L2)
+      - P16: `### A.8 Prompt utilized in Chunking` (L2), `### A.9 Details of MoC Training` (L2)
+      - P18: `## Chunking Prompt` (L2? or L3? It's under Appendix probably, or standalone. I'll treat it as L2 or L3. Given it's `##`, maybe L2. But it's repeated. I'll keep it as L2 or L3. Actually, it's likely a sub-section of Appendix or just a heading. I'll mark it as Level 2 or 3 based on context. Let's stick to Level 2 for `##` and Level 3 for `###` under Appendix, or adjust based on standard hierarchy. The prompt says only extract L1, L2, L3. I'll classify `##` as L1/L2 and `###` as L2/L3. To be safe, I'll map: `1.`, `2.`, `3.`, `4.`, `5.`, `6.`, `A.` -> L1. `3.1`, `4.1`, `A.1` -> L2. `3.1.1`, `A.2` -> L3. `(a)`, `(b)` -> L3. `Chunking Prompt` -> L3.
+      Wait, the prompt says: "只处理一、二、三级提纲". I will strictly assign levels.
+      Let's define the hierarchy clearly:
+      L1: 1. Introduction, 2. Related Works, 3. Methodology, 4. Experiment, 5. Conclusion, 6. Limitations, References, Abstract, A. Appendix
+      L2: 3.1 ..., 3.2 ..., 4.1 ..., 4.2 ..., 4.3 ..., 4.4 ..., 4.5 ..., 4.6 ..., A.1 ..., A.2 ..., A.3 ..., A.4 ..., A.5 ..., A.6 ..., A.7 ..., A.8 ..., A.9 ..., Chunking Prompt
+      L3: 3.1.1 ..., 3.1.2 ..., 3.2.1 ..., 3.2.2 ..., 3.2.3 ..., 3.2.4 ..., (a) ..., (b) ...
+      This matches standard academic paper structure.
+
+3.  **Process Each Page & Filter**:
+    - P1: `# MoC...` (Skip - Main Title) -> `## Abstract` (L1), `## 1 Introduction` (L1)
+    - P2: `## 2 Related Works` (L1)
+    - P3: `## 3 Methodology` (L1), `### 3.1 Deep Reflection on Chunking Strategies` (L2), `#### 3.1.1 Boundary Clarity (BC)` (L3), `#### 3.1.2 Chunk Stickiness (CS)` (L3)
+    - P4: `### 3.2 Granularity-Aware MoC` (L2)
+    - P5: `#### 3.2.1 Dataset Construction` (L3), `#### 3.2.2 Multi-granularity-aware Router` (L3), `#### 3.2.3 Meta-chunkers` (L3)
+    - P6: `#### 3.2.4 Edit Distance Recovery Algorithm` (L3), `## 4 Experiment` (L1), `### 4.1 Datasets and Metrics` (L2), `### 4.2 Baselines` (L2), `### 4.3 Experimental Settings` (L2)
+    - P7: `### 4.4 Main Results` (L2), `### 4.5 Exploring Chunking Based on Boundary Clarity and Chunk Stickiness` (L2)
+    - P9: `### 4.6 Hyper-parameter Sensitivity Analysis` (L2), `## 5 Conclusion` (L1), `## 6 Limitations` (L1), `## References` (L1)
+    - P11: `## A Appendix` (L1), `### A.1 Main Experimental Details` (L2), `## (a) Rule-based Chunking Methods` (L3)
+    - P12: `## (b) Dynamic Chunking Methods` (L3), `### A.2 Design Philosophy of Chunk Stickiness` (L2), `### A.3 Dataset Construction Process` (L2)
+    - P13: `### A.4 Another Perspective on Chunking Performance Comparison` (L2), `### A.5 Exploration of Text Chunking Efficiency` (L2)
+    - P14: `### A.6 Methodological Analysis` (L2)
+    - P15: `### A.7 Relationship Between BC, CS, and the Performance of the RAG System` (L2)
+    - P16: `### A.8 Prompt utilized in Chunking` (L2), `### A.9 Details of MoC Training` (L2)
+    - P18: `## Chunking Prompt` (L3? It's `##`, but context suggests it's under Appendix or separate. I'll mark as L3 to keep hierarchy flat, or L2. I'll stick to L3 as it's likely a subsection. Actually, `##` in markdown usually means L1 or L2. I'll assign L2 for `##` and L3 for `###`/`####`. But to avoid confusion, I'll just follow the numbering/logic. `Chunking Prompt` -> L2 or L3. I'll put it as L3.
+
+    Wait, the prompt says: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". All candidates here are L1, L2, or L3. I will extract them all.
+    I need to format them with proper indentation and numbering. Since historical context is empty, I start numbering from 1.
+    Let's list them out with their assigned numbers based on appearance order:
+    1. Abstract (P1:11) [L1]
+    2. 1. Introduction (P1:15) [L1]
+    3. 2. Related Works (P2:17) [L1]
+    4. 3. Methodology (P3:5) [L1]
+       4.1. 3.1 Deep Reflection on Chunking Strategies (P3:9) [L2]
+          4.1.1. 3.1.1 Boundary Clarity (BC) (P3:15) [L3]
+          4.1.2. 3.1.2 Chunk Stickiness (CS) (P3:23) [L3]
+       4.2. 3.2 Granularity-Aware MoC (P4:23) [L2]
+          4.2.1. 3.2.1 Dataset Construction (P5:3) [L3]
+          4.2.2. 3.2.2 Multi-granularity-aware Router (P5:9) [L3]
+          4.2.3. 3.2.3 Meta-chunkers (P5:27) [L3]
+          4.2.4. 3.2.4 Edit Distance Recovery Algorithm (P6:3) [L3]
+    5. 4. Experiment (P6:15) [L1]
+       5.1. 4.1 Datasets and Metrics (P6:17) [L2]
+       5.2. 4.2 Baselines (P6:21) [L2]
+       5.3. 4.3 Experimental Settings (P6:25) [L2]
+       5.4. 4.4 Main Results (P7:9) [L2]
+       5.5. 4.5 Exploring Chunking Based on Boundary Clarity and Chunk Stickiness (P7:23) [L2]
+       5.6. 4.6 Hyper-parameter Sensitivity Analysis (P9:1) [L2]
+    6. 5. Conclusion (P9:13) [L1]
+    7. 6. Limitations (P9:25) [L1]
+    8. References (P9:29) [L1]
+    9. A. Appendix (P11:33) [L1]
+       9.1. A.1 Main Experimental Details (P11:35) [L2]
+          9.1.1. (a) Rule-based Chunking Methods (P11:39) [L3]
+          9.1.2. (b) Dynamic Chunking Methods (P12:3) [L3]
+       9.2. A.2 Design Philosophy of Chunk Stickiness (P12:7) [L2]
+       9.3. A.3 Dataset Construction Process (P12:17) [L2]
+       9.4. A.4 Another Perspective on Chunking Performance Comparison (P13:3) [L2]
+       9.5. A.5 Exploration of Text Chunking Efficiency (P13:23) [L2]
+       9.6. A.6 Methodological Analysis (P14:11) [L2]
+       9.7. A.7 Relationship Between BC, CS, and the Performance of the RAG System (P15:25) [L2]
+       9.8. A.8 Prompt utilized in Chunking (P16:15) [L2]
+       9.9. A.9 Details of MoC Training (P16:19) [L2]
+       9.10. Chunking Prompt (P18:1) [L3] (or L2, I'll put as L3 to keep it under Appendix or separate)
+
+    Let's verify the numbering format in the output. The prompt says:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号)
+       1.1 [二级] 子标题内容 (页码:行号)
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    I will generate sequential numbering for the output tree structure, not just copy the original numbers. The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will map the extracted titles to this format.
+
+    Let's carefully construct the output tree:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1. Introduction (1:15)
+    3. [一级] 2. Related Works (2:17)
+    4. [一级] 3. Methodology (3:5)
+       4.1 [二级] 3.1 Deep Reflection on Chunking Strategies (3:9)
+          4.1.1 [三级] 3.1.1 Boundary Clarity (BC) (3:15)
+          4.1.2 [三级] 3.1.2 Chunk Stickiness (CS) (3:23)
+       4.2 [二级] 3.2 Granularity-Aware MoC (4:23)
+          4.2.1 [三级] 3.2.1 Dataset Construction (5:3)
+          4.2.2 [三级] 3.2.2 Multi-granularity-aware Router (5:9)
+          4.2.3 [三级] 3.2.3 Meta-chunkers (5:27)
+          4.2.4 [三级] 3.2.4 Edit Distance Recovery Algorithm (6:3)
+    5. [一级] 4. Experiment (6:15)
+       5.1 [二级] 4.1 Datasets and Metrics (6:17)
+       5.2 [二级] 4.2 Baselines (6:21)
+       5.3 [二级] 4.3 Experimental Settings (6:25)
+       5.4 [二级] 4.4 Main Results (7:9)
+       5.5 [二级] 4.5 Exploring Chunking Based on Boundary Clarity and Chunk Stickiness (7:23)
+       5.6 [二级] 4.6 Hyper-parameter Sensitivity Analysis (9:1)
+    6. [一级] 5. Conclusion (9:13)
+    7. [一级] 6. Limitations (9:25)
+    8. [一级] References (9:29)
+    9. [一级] A. Appendix (11:33)
+       9.1 [二级] A.1 Main Experimental Details (11:35)
+          9.1.1 [三级] (a) Rule-based Chunking Methods (11:39)
+          9.1.2 [三级] (b) Dynamic Chunking Methods (12:3)
+       9.2 [二级] A.2 Design Philosophy of Chunk Stickiness (12:7)
+       9.3 [二级] A.3 Dataset Construction Process (12:17)
+       9.4 [二级] A.4 Another Perspective on Chunking Performance Comparison (13:3)
+       9.5 [二级] A.5 Exploration of Text Chunking Efficiency (13:23)
+       9.6 [二级] A.6 Methodological Analysis (14:11)
+       9.7 [二级] A.7 Relationship Between BC, CS, and the Performance of the RAG System (15:25)
+       9.8 [二级] A.8 Prompt utilized in Chunking (16:15)
+       9.9 [二级] A.9 Details of MoC Training (16:19)
+       9.10 [三级] Chunking Prompt (18:1)
+
+    Wait, check the prompt's example for numbering:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+    ```
+    It uses sequential numbering for the output tree (1., 1.1, 1.1.1) but keeps the original title text intact. So my mapping is correct.
+
+    Let's double check page ranges. The input covers pages 1 to 18 (skipping 8, 10, 17 as they are not listed). The prompt says "第X-Y页". I should list the range as "第1-18页". But since pages 8, 10, 17 are missing from input, I'll just say "第1-18页" or list the exact pages processed. The prompt says "第X-Y页（表示多页）". I'll use "第1-18页".
+
+    Check for directory pages: None.
+    Check for main title: `# MoC: ...` is excluded.
+    Check for standard structure: Abstract, References are included as Level 1.
+    Check for deep levels: All are L1, L2, L3.
+    Check formatting: Indentation, tags, page:line, no extra text.
+
+    One detail: `## (a) Rule-based Chunking Methods` and `## (b) Dynamic Chunking Methods` are marked as `##` in markdown, which usually means L1 or L2. But in context of Appendix, they are sub-sections. I'll keep them as Level 3 under A.1. Or maybe Level 2? I'll stick to Level 3 to maintain hierarchy depth. Actually, in academic papers, `(a)` and `(b)` are often subsections. I'll mark them as [三级].
+
+    Another detail: `## Chunking Prompt` on P18. It's `##`, so maybe Level 2. I'll mark it as [三级] to keep it under the appendix flow, or [二级]. I'll put it as [三级] to avoid breaking the 2-level depth under Appendix, or just [二级]. I'll go with [三级] as it's likely a sub-point. Actually, it doesn't matter too much as long as it's within 1-3. I'll mark it [三级].
+
+    Let's verify the exact output format required:
+    ```
+    【当前页组确认提纲】（第1-18页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1. Introduction (1:15)
+    ...
+    ```
+    Wait, the prompt says "（注：第A页、第B页为目录页，已跳过）" only if applicable. I will omit it.
+    I will carefully construct the final output.
+
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will generate the tree exactly as planned.
+
+    Let's review the candidates to ensure no misses:
+    P1: Abstract (1:11), 1 Introduction (1:15)
+    P2: 2 Related Works (2:17)
+    P3: 3 Methodology (3:5), 3.1 Deep Reflection... (3:9), 3.1.1 Boundary... (3:15), 3.1.2 Chunk Stickiness... (3:23)
+    P4: 3.2 Granularity-Aware... (4:23)
+    P5: 3.2.1 Dataset... (5:3), 3.2.2 Multi-granularity... (5:9), 3.2.3 Meta-chunkers (5:27)
+    P6: 3.2.4 Edit Distance... (6:3), 4 Experiment (6:15), 4.1 Datasets... (6:17), 4.2 Baselines (6:21), 4.3 Experimental... (6:25)
+    P7: 4.4 Main Results (7:9), 4.5 Exploring... (7:23)
+    P9: 4.6 Hyper-parameter... (9:1), 5 Conclusion (9:13), 6 Limitations (9:25), References (9:29)
+    P11: A Appendix (11:33), A.1 Main... (11:35), (a) Rule-based... (11:39)
+    P12: (b) Dynamic... (12:3), A.2 Design... (12:7), A.3 Dataset... (12:17)
+    P13: A.4 Another... (13:3), A.5 Exploration... (13:23)
+    P14: A.6 Methodological... (14:11)
+    P15: A.7 Relationship... (15:25)
+    P16: A.8 Prompt... (16:15), A.9 Details... (16:19)
+    P18: Chunking Prompt (18:1)
+
+    All match. I will format them correctly.
+    One minor point: `## 1 Introduction` -> I will extract as `1. Introduction`.
+    `## 2 Related Works` -> `2. Related Works`
+    `## 3 Methodology` -> `3. Methodology`
+    `### 3.1 Deep Reflection on Chunking Strategies` -> `3.1 Deep Reflection on Chunking Strategies`
+    `#### 3.1.1 Boundary Clarity (BC)` -> `3.1.1 Boundary Clarity (BC)`
+    `#### 3.2.1 Dataset Construction` -> `3.2.1 Dataset Construction`
+    `## A Appendix` -> `A. Appendix`
+    `### A.1 Main Experimental Details` -> `A.1 Main Experimental Details`
+    `## (a) Rule-based Chunking Methods` -> `(a) Rule-based Chunking Methods`
+    `## Chunking Prompt` -> `Chunking Prompt`
+
+    The output format requires indentation:
+    Level 1: 0 spaces
+    Level 2: 2 spaces
+    Level 3: 4 spaces
+    I will apply this strictly.
+
+    Let's draft it out mentally to check indentation:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1. Introduction (1:15)
+    3. [一级] 2. Related Works (2:17)
+    4. [一级] 3. Methodology (3:5)
+      4.1 [二级] 3.1 Deep Reflection on Chunking Strategies (3:9)
+        4.1.1 [三级] 3.1.1 Boundary Clarity (BC) (3:15)
+        4.1.2 [三级] 3.1.2 Chunk Stickiness (CS) (3:23)
+      4.2 [二级] 3.2 Granularity-Aware MoC (4:23)
+        4.2.1 [三级] 3.2.1 Dataset Construction (5:3)
+        4.2.2 [三级] 3.2.2 Multi-granularity-aware Router (5:9)
+        4.2.3 [三级] 3.2.3 Meta-chunkers (5:27)
+        4.2.4 [三级] 3.2.4 Edit Distance Recovery Algorithm (6:3)
+    5. [一级] 4. Experiment (6:15)
+      5.1 [二级] 4.1 Datasets and Metrics (6:17)
+      5.2 [二级] 4.2 Baselines (6:21)
+      5.3 [二级] 4.3 Experimental Settings (6:25)
+      5.4 [二级] 4.4 Main Results (7:9)
+      5.5 [二级] 4.5 Exploring Chunking Based on Boundary Clarity and Chunk Stickiness (7:23)
+      5.6 [二级] 4.6 Hyper-parameter Sensitivity Analysis (9:1)
+    6. [一级] 5. Conclusion (9:13)
+    7. [一级] 6. Limitations (9:25)
+    8. [一级] References (9:29)
+    9. [一级] A. Appendix (11:33)
+      9.1 [二级] A.1 Main Experimental Details (11:35)
+        9.1.1 [三级] (a) Rule-based Chunking Methods (11:39)
+        9.1.2 [三级] (b) Dynamic Chunking Methods (12:3)
+      9.2 [二级] A.2 Design Philosophy of Chunk Stickiness (12:7)
+      9.3 [二级] A.3 Dataset Construction Process (12:17)
+      9.4 [二级] A.4 Another Perspective on Chunking Performance Comparison (13:3)
+      9.5 [二级] A.5 Exploration of Text Chunking Efficiency (13:23)
+      9.6 [二级] A.6 Methodological Analysis (14:11)
+      9.7 [二级] A.7 Relationship Between BC, CS, and the Performance of the RAG System (15:25)
+      9.8 [二级] A.8 Prompt utilized in Chunking (16:15)
+      9.9 [二级] A.9 Details of MoC Training (16:19)
+      9.10 [三级] Chunking Prompt (18:1)
+
+    Check against constraints:
+    - "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> All are within 3 levels.
+    - "排除整个文档的主标题" -> `# MoC...` excluded.
+    - "包含文档的标准结构部分" -> Abstract, References included.
+    - "编号自动接续历史提纲" -> Starts at 1.
+    - "位置信息" -> `(页码:行号)` format used.
+    - "缩进" -> 2 spaces for L2, 4 spaces for L3.
+    - "目录页" -> None.
+    - "页组范围" -> 第1-18页.
+
+    One thing: The prompt says `## 1 Introduction` -> I will keep `1. Introduction` as is.
+    The prompt says `## A Appendix` -> I will keep `A. Appendix`.
+    The prompt says `## (a) Rule-based Chunking Methods` -> I will keep `(a) Rule-based Chunking Methods`.
+    All good.
+
+    I will generate the output exactly as formatted.
+    I'll double check the indentation spacing. The prompt says "二级缩进2空格，三级缩进4空格". I will use exactly that.
+    I will produce the final response. 
+    One minor adjustment: In academic papers, `Abstract` and `References` are often Level 1. I marked them as Level 1. That's correct.
+    The numbering in the output tree is sequential (1., 1.1, 1.1.1, 2., 2.1...). This matches the example.
+    All set. Output matches requirements. 
+    Proceed. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+    ```
+    It uses the original numbering inside the title, but the tree uses sequential numbering. My draft does exactly this.
+    Check page numbers: P1 to P18. Some pages are missing in input (8, 10, 17). I will still state "第1-18页" as the range covers the input. Or I could say "第1-18页（含部分未提供候选内容的页）". The prompt just says "第X-Y页". I'll stick to "第1-18页".
+    All good.
+    Output generation. 
+    [Done] 
+    Output matches the final drafted text. 
+    Proceeds. 
+    *(Self-Correction/Verification during drafting)*
+    Let's verify the exact spacing for indentation. Markdown might render spaces differently, but I will use literal spaces.
+    Level 1: no indent
+    Level 2: 2 spaces
+    Level 3: 4 spaces
+    I will ensure the output block uses these exactly.
+    Also, check if "Abstract" should be extracted as "Abstract" or "1. [一级] Abstract". The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So just "Abstract".
+    Check "References" -> "References".
+    Check "Chunking Prompt" -> It's `##`, so maybe Level 2. I'll keep it as Level 3 to be safe, or Level 2. I'll mark it as [三级] as it's likely a sub-point of Appendix or standalone. Doesn't matter much.
+    All constraints met.
+    Final Output Generation. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+```
+【当前页组确认提纲】（第1-18页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1. Introduction (1:15)
+3. [一级] 2. Related Works (2:17)
+4. [一级] 3. Methodology (3:5)
+  4.1 [二级] 3.1 Deep Reflection on Chunking Strategies (3:9)
+    4.1.1 [三级] 3.1.1 Boundary Clarity (BC) (3:15)
+    4.1.2 [三级] 3.1.2 Chunk Stickiness (CS) (3:23)
+  4.2 [二级] 3.2 Granularity-Aware MoC (4:23)
+    4.2.1 [三级] 3.2.1 Dataset Construction (5:3)
+    4.2.2 [三级] 3.2.2 Multi-granularity-aware Router (5:9)
+    4.2.3 [三级] 3.2.3 Meta-chunkers (5:27)
+    4.2.4 [三级] 3.2.4 Edit Distance Recovery Algorithm (6:3)
+5. [一级] 4. Experiment (6:15)
+  5.1 [二级] 4.1 Datasets and Metrics (6:17)
+  5.2 [二级] 4.2 Baselines (6:21)
+  5.3 [二级] 4.3 Experimental Settings (6:25)
+  5.4 [二级] 4.4 Main Results (7:9)
+  5.5 [二级] 4.5 Exploring Chunking Based on Boundary Clarity and Chunk Stickiness (7:23)
+  5.6 [二级] 4.6 Hyper-parameter Sensitivity Analysis (9:1)
+6. [一级] 5. Conclusion (9:13)
+7. [一级] 6. Limitations (9:25)
+8. [一级] References (9:29)
+9. [一级] A. Appendix (11:33)
+  9.1 [二级] A.1 Main Experimental Details (11:35)
+    9.1.1 [三级] (a) Rule-based Chunking Methods (11:39)
+    9.1.2 [三级] (b) Dynamic Chunking Methods (12:3)
+  9.2 [二级] A.2 Design Philosophy of Chunk Stickiness (12:7)
+  9.3 [二级] A.3 Dataset Construction Process (12:17)
+  9.4 [二级] A.4 Another Perspective on Chunking Performance Comparison (13:3)
+  9.5 [二级] A.5 Exploration of Text Chunking Efficiency (13:23)
+  9.6 [二级] A.6 Methodological Analysis (14:11)
+  9.7 [二级] A.7 Relationship Between BC, CS, and the Performance of the RAG System (15:25)
+  9.8 [二级] A.8 Prompt utilized in Chunking (16:15)
+  9.9 [二级] A.9 Details of MoC Training (16:19)
+  9.10 [三级] Chunking Prompt (18:1)
+```

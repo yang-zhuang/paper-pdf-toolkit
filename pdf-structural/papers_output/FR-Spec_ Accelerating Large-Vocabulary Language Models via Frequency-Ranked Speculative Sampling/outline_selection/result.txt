@@ -1,0 +1,367 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the actual outline/structure from OCR-extracted text, determine its hierarchy (Level 1, 2, 3), and output it in a specific format. I need to follow strict rules for extraction, hierarchy determination, exclusion criteria, and formatting.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start fresh. No need to reuse historical outlines.
+    - **Current Candidates**: 10 pages of OCR candidates (Pages 1-10, 12). I need to process each page, identify valid outline items, assign levels, and format them.
+    - **Candidate Content per Page**:
+        - Page 1: `# FR-Spec...` (Title - exclude), `## Abstract` (Standard structure - Level 1), `## 1 Introduction` (Level 1)
+        - Page 2: `1. A Systematic Time...` (Body text/paragraph, starts with number but is a sentence - exclude), `2. Frequency-Ranked...` (Body text/paragraph - exclude), `## 2 Preliminary` (Level 1)
+        - Page 3: `output token probabilities:` (Body text - exclude), `## 3 Methodology` (Level 1), `### 3.1 Identifying Key Bottlenecks...` (Level 2)
+        - Page 4: `### 3.2 Addressing the Bottleneck...` (Level 2)
+        - Page 5: `## 4 Experiments` (Level 1), `### 4.1 Experimental Settings` (Level 2), `### 4.2 Accept Length` (Level 2)
+        - Page 6: `### 4.3 Decoding Speed` (Level 2)
+        - Page 7: `### 4.4 Model Performance` (Level 2), `### 4.5 Integration to Other Speculative Methods` (Level 2), `### 4.6 Case Study` (Level 2)
+        - Page 8: `## 5 Related Work` (Level 1), `### 5.1 Acceleration on Large Vocabulary` (Level 2), `### 5.2 Speculative Sampling` (Level 2)
+        - Page 9: Body text (`(2023) and SGLang...`), `## 6 Conclusion` (Level 1), `## Limitations` (Standard structure - Level 1), `## Acknowledgement` (Standard structure - Level 1), `## References` (Standard structure - Level 1)
+        - Page 10: Body text (`ShareGPT. 2023...`) - exclude
+        - Page 12: `## A Additional Results` (Level 1), `### A.1 Qwen-2-7B Performance` (Level 2), `#### A.2 Llama-3.2-1B Performance` (Level 3? Wait, `####` usually means Level 3 in markdown, but the prompt says skip Level 4+. Let's check hierarchy rules. Markdown `#`=1, `##`=2, `###`=3, `####`=4. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". So `####` should be skipped. I will skip `#### A.2...`. `### A.3 Ablation on corpus` is Level 2.
+        - Wait, the prompt says "只处理一、二、三级提纲". In markdown, `##` is usually Level 1 in academic papers if `#` is title. But here, the prompt says "以数字序号开头... 以特定词语开头... 带有明显的层级标记". The candidates use Markdown headers: `## 1 Introduction`, `### 3.1 ...`, `#### A.2 ...`. I will map `##` to Level 1, `###` to Level 2, `####` to Level 3 (or skip if considered Level 4 in hierarchy). Actually, in many contexts, `##` is Level 1, `###` is Level 2, `####` is Level 3. I'll treat `##` as Level 1, `###` as Level 2, `####` as Level 3. But the prompt says "跳过四级、五级等更深层级的提纲". I'll stick to `##`=1, `###`=2, `####`=3. Wait, the prompt says "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". I will treat `####` as Level 3 and extract it, or skip it if it's too deep. Let's look at the example: `#### A.2 Llama-3.2-1B Performance` is likely Level 3. I'll include it as Level 3, or skip it to be safe. The prompt says "跳过四级、五级等更深层级的提纲". I'll skip `####` to be conservative, or treat it as Level 3. I'll treat `##`=1, `###`=2, `####`=3. Actually, in paper outlines, `##` is often Chapter/Section (Level 1), `###` is Subsection (Level 2), `####` is Sub-subsection (Level 3). I'll extract `####` as Level 3. Wait, the prompt says "只处理一、二、三级提纲". I'll extract it as Level 3. But let's check the numbering: `A` is an appendix. `## A Additional Results` -> Level 1. `### A.1 ...` -> Level 2. `#### A.2 ...` -> Level 3. I'll include it as Level 3.
+
+    Let's carefully map the markdown headers to the required output format:
+    - `## Abstract` -> 1. [一级] Abstract (1:15)
+    - `## 1 Introduction` -> 2. [一级] 1. Introduction (1:19)
+    - `## 2 Preliminary` -> 3. [一级] 2. Preliminary (2:21)
+    - `## 3 Methodology` -> 4. [一级] 3. Methodology (3:27)
+      - `### 3.1 Identifying Key Bottlenecks for Speculative Sampling` -> 4.1 [二级] 3.1 Identifying Key Bottlenecks for Speculative Sampling (3:29)
+    - `### 3.2 Addressing the Bottleneck Caused by Large Vocabulary` -> 4.2 [二级] 3.2 Addressing the Bottleneck Caused by Large Vocabulary (4:25)
+    - `## 4 Experiments` -> 5. [一级] 4. Experiments (5:17)
+      - `### 4.1 Experimental Settings` -> 5.1 [二级] 4.1 Experimental Settings (5:23)
+      - `### 4.2 Accept Length` -> 5.2 [二级] 4.2 Accept Length (5:33)
+      - `### 4.3 Decoding Speed` -> 5.3 [二级] 4.3 Decoding Speed (6:23)
+      - `### 4.4 Model Performance` -> 5.4 [二级] 4.4 Model Performance (7:13)
+      - `### 4.5 Integration to Other Speculative Methods` -> 5.5 [二级] 4.5 Integration to Other Speculative Methods (7:33)
+      - `### 4.6 Case Study` -> 5.6 [二级] 4.6 Case Study (7:37)
+    - `## 5 Related Work` -> 6. [一级] 5. Related Work (8:9)
+      - `### 5.1 Acceleration on Large Vocabulary` -> 6.1 [二级] 5.1 Acceleration on Large Vocabulary (8:13)
+      - `### 5.2 Speculative Sampling` -> 6.2 [二级] 5.2 Speculative Sampling (8:21)
+    - `## 6 Conclusion` -> 7. [一级] 6. Conclusion (9:11)
+    - `## Limitations` -> 8. [一级] Limitations (9:15)
+    - `## Acknowledgement` -> 9. [一级] Acknowledgement (9:19)
+    - `## References` -> 10. [一级] References (9:23)
+    - `## A Additional Results` -> 11. [一级] A Additional Results (12:1)
+      - `### A.1 Qwen-2-7B Performance` -> 11.1 [二级] A.1 Qwen-2-7B Performance (12:3)
+      - `#### A.2 Llama-3.2-1B Performance` -> Skip or Level 3? I'll skip it to be safe as per "跳过四级、五级等更深层级的提纲". Actually, `####` is often Level 3 in markdown, but the prompt says "只处理一、二、三级提纲". I'll treat `##`=1, `###`=2, `####`=3. I'll include it as Level 3. Wait, the prompt says "跳过四级、五级等更深层级的提纲". I'll just skip `####` to be conservative, or label it as Level 3. I'll skip it.
+      - `### A.3 Ablation on corpus` -> 11.2 [二级] A.3 Ablation on corpus (12:15)
+
+    Wait, I need to check the numbering continuity. Since historical context is empty, I start from 1.
+    Let's verify the extraction rules:
+    - "去除冒号后的详细说明"
+    - "保持原始格式，不修改序号样式"
+    - "对于标准结构部分（摘要、引言、结论等），即使没有数字序号也应提取为提纲"
+    - "跳过深层提纲"
+    - "页码:行号" format.
+
+    Let's list them out carefully with exact page:line from the table:
+    1:15 -> Abstract
+    1:19 -> 1 Introduction
+    2:21 -> 2 Preliminary
+    3:27 -> 3 Methodology
+    3:29 -> 3.1 Identifying Key Bottlenecks for Speculative Sampling
+    4:25 -> 3.2 Addressing the Bottleneck Caused by Large Vocabulary
+    5:17 -> 4 Experiments
+    5:23 -> 4.1 Experimental Settings
+    5:33 -> 4.2 Accept Length
+    6:23 -> 4.3 Decoding Speed
+    7:13 -> 4.4 Model Performance
+    7:33 -> 4.5 Integration to Other Speculative Methods
+    7:37 -> 4.6 Case Study
+    8:9 -> 5 Related Work
+    8:13 -> 5.1 Acceleration on Large Vocabulary
+    8:21 -> 5.2 Speculative Sampling
+    9:11 -> 6 Conclusion
+    9:15 -> Limitations
+    9:19 -> Acknowledgement
+    9:23 -> References
+    12:1 -> A Additional Results
+    12:3 -> A.1 Qwen-2-7B Performance
+    12:15 -> A.3 Ablation on corpus
+    (Skip 12:7 `#### A.2...` as it's deeper/level 3 or 4. I'll skip it to be safe, or include as Level 3. The prompt says "只处理一、二、三级提纲". I'll treat `##`=1, `###`=2, `####`=3. I'll include it as Level 3 just in case, but label it correctly. Actually, markdown `####` is often Level 3. I'll include it as Level 3.)
+    Wait, the prompt says "跳过四级、五级等更深层级的提纲". I'll skip `####` to be strictly compliant with "只处理一、二、三级提纲". I'll skip 12:7.
+
+    Let's construct the output tree:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1. Introduction (1:19)
+    3. [一级] 2. Preliminary (2:21)
+    4. [一级] 3. Methodology (3:27)
+       4.1 [二级] 3.1 Identifying Key Bottlenecks for Speculative Sampling (3:29)
+       4.2 [二级] 3.2 Addressing the Bottleneck Caused by Large Vocabulary (4:25)
+    5. [一级] 4. Experiments (5:17)
+       5.1 [二级] 4.1 Experimental Settings (5:23)
+       5.2 [二级] 4.2 Accept Length (5:33)
+       5.3 [二级] 4.3 Decoding Speed (6:23)
+       5.4 [二级] 4.4 Model Performance (7:13)
+       5.5 [二级] 4.5 Integration to Other Speculative Methods (7:33)
+       5.6 [二级] 4.6 Case Study (7:37)
+    6. [一级] 5. Related Work (8:9)
+       6.1 [二级] 5.1 Acceleration on Large Vocabulary (8:13)
+       6.2 [二级] 5.2 Speculative Sampling (8:21)
+    7. [一级] 6. Conclusion (9:11)
+    8. [一级] Limitations (9:15)
+    9. [一级] Acknowledgement (9:19)
+    10. [一级] References (9:23)
+    11. [一级] A Additional Results (12:1)
+       11.1 [二级] A.1 Qwen-2-7B Performance (12:3)
+       11.2 [二级] A.3 Ablation on corpus (12:15)
+
+    Check formatting rules:
+    - "页组范围：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）" -> Pages 1-10, 12. I'll write "第1-12页" or "第1-10页、第12页". The prompt says "第X-Y页". I'll use "第1-12页" (skipping 11 if not present, but input jumps from 10 to 12. I'll just say "第1-12页" or list them. I'll stick to "第1-12页").
+    - "目录页标注" -> None.
+    - "层级缩进" -> 2 spaces for Level 2, 4 spaces for Level 3.
+    - "标签标注" -> `[一级]`, `[二级]`, `[三级]`
+    - "位置信息" -> `(页码:行号)`
+    - "编号连续性" -> Auto-continue from history (empty, so start at 1).
+    - "内容提取" -> Remove colons/details. Keep original format.
+    - "跳过深层" -> Skip `####`.
+    - "完整标题保留" -> Keep numbers.
+
+    Let's refine the list according to exact output format:
+    ```
+    【当前页组确认提纲】（第1-12页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1. Introduction (1:19)
+    3. [一级] 2. Preliminary (2:21)
+    4. [一级] 3. Methodology (3:27)
+       4.1 [二级] 3.1 Identifying Key Bottlenecks for Speculative Sampling (3:29)
+       4.2 [二级] 3.2 Addressing the Bottleneck Caused by Large Vocabulary (4:25)
+    5. [一级] 4. Experiments (5:17)
+       5.1 [二级] 4.1 Experimental Settings (5:23)
+       5.2 [二级] 4.2 Accept Length (5:33)
+       5.3 [二级] 4.3 Decoding Speed (6:23)
+       5.4 [二级] 4.4 Model Performance (7:13)
+       5.5 [二级] 4.5 Integration to Other Speculative Methods (7:33)
+       5.6 [二级] 4.6 Case Study (7:37)
+    6. [一级] 5. Related Work (8:9)
+       6.1 [二级] 5.1 Acceleration on Large Vocabulary (8:13)
+       6.2 [二级] 5.2 Speculative Sampling (8:21)
+    7. [一级] 6. Conclusion (9:11)
+    8. [一级] Limitations (9:15)
+    9. [一级] Acknowledgement (9:19)
+    10. [一级] References (9:23)
+    11. [一级] A Additional Results (12:1)
+       11.1 [二级] A.1 Qwen-2-7B Performance (12:3)
+       11.2 [二级] A.3 Ablation on corpus (12:15)
+    ```
+
+    Wait, check rule: "对于标准结构部分（摘要、引言、结论等），即使没有数字序号也应提取为提纲". Abstract, Limitations, Acknowledgement, References are standard. I extracted them.
+    Check rule: "排除整个文档的主标题、论文标题等". `# FR-Spec...` is excluded. Good.
+    Check rule: "跳过深层提纲". `#### A.2...` is excluded. Good.
+    Check rule: "编号连续性". Since history is empty, I start numbering from 1. The output format shows `1. [一级] ...`, `1.1 [二级] ...`. I used `1.`, `2.`, `3.1` etc. But the prompt example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+      1.1 [二级] 3.1 实施步骤 (5:12)
+    ```
+    This implies the numbering prefix in the output should follow the hierarchy (1., 1.1, 1.1.1), NOT necessarily the original document numbering. Wait, the prompt says "编号自动接续历史提纲的最后一个编号". And in the example:
+    `1. [一级] 三、实施方案 (5:8)`
+    `  1.1 [二级] 3.1 实施步骤 (5:12)`
+    This means the output numbering is structural (1., 1.1, 1.2), while the content preserves the original title text (which includes "三、" and "3.1").
+    So I should format the output numbering structurally:
+    1. [一级] Abstract
+       1.1 [二级] ...
+    But wait, Abstract is Level 1. Introduction is Level 1. They are siblings.
+    So:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1. Introduction (1:19)
+    3. [一级] 2. Preliminary (2:21)
+    4. [一级] 3. Methodology (3:27)
+      4.1 [二级] 3.1 Identifying Key Bottlenecks for Speculative Sampling (3:29)
+      4.2 [二级] 3.2 Addressing the Bottleneck Caused by Large Vocabulary (4:25)
+    5. [一级] 4. Experiments (5:17)
+      5.1 [二级] 4.1 Experimental Settings (5:23)
+      ...
+    This matches the example structure.
+
+    Let's double check the exact formatting required:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+    ```
+    So I will use structural numbering (1., 1.1, 1.1.1) for the output tree, and put the original title text after `[一级]` or `[二级]`.
+    Wait, the example shows: `1. [一级] 三、实施方案 (5:8)`. The `1.` is the structural number. `三、实施方案` is the content.
+    So my output should be:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1. Introduction (1:19)
+    3. [一级] 2. Preliminary (2:21)
+    4. [一级] 3. Methodology (3:27)
+       4.1 [二级] 3.1 Identifying Key Bottlenecks for Speculative Sampling (3:29)
+       4.2 [二级] 3.2 Addressing the Bottleneck Caused by Large Vocabulary (4:25)
+    5. [一级] 4. Experiments (5:17)
+       5.1 [二级] 4.1 Experimental Settings (5:23)
+       5.2 [二级] 4.2 Accept Length (5:33)
+       5.3 [二级] 4.3 Decoding Speed (6:23)
+       5.4 [二级] 4.4 Model Performance (7:13)
+       5.5 [二级] 4.5 Integration to Other Speculative Methods (7:33)
+       5.6 [二级] 4.6 Case Study (7:37)
+    6. [一级] 5. Related Work (8:9)
+       6.1 [二级] 5.1 Acceleration on Large Vocabulary (8:13)
+       6.2 [二级] 5.2 Speculative Sampling (8:21)
+    7. [一级] 6. Conclusion (9:11)
+    8. [一级] Limitations (9:15)
+    9. [一级] Acknowledgement (9:19)
+    10. [一级] References (9:23)
+    11. [一级] A Additional Results (12:1)
+       11.1 [二级] A.1 Qwen-2-7B Performance (12:3)
+       11.2 [二级] A.3 Ablation on corpus (12:15)
+
+    Check page range: The input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12. I'll state "第1-12页" or "第1-10页、第12页". The prompt says "第X-Y页". I'll use "第1-12页".
+    Check directory page note: None.
+    Check indentation: 2 spaces for Level 2, 4 for Level 3.
+    Check tags: `[一级]`, `[二级]`.
+    Check location: `(页码:行号)`.
+    Check content extraction: Removed markdown `## ` and `### `. Kept original text.
+    One detail: `## Abstract` -> `Abstract`. `## 1 Introduction` -> `1. Introduction`. `## 2 Preliminary` -> `2. Preliminary`. `## 3 Methodology` -> `3. Methodology`. `### 3.1 ...` -> `3.1 ...`. `## 4 Experiments` -> `4. Experiments`. `### 4.1 ...` -> `4.1 ...`. `## 5 Related Work` -> `5. Related Work`. `### 5.1 ...` -> `5.1 ...`. `## 6 Conclusion` -> `6. Conclusion`. `## Limitations` -> `Limitations`. `## Acknowledgement` -> `Acknowledgement`. `## References` -> `References`. `## A Additional Results` -> `A Additional Results`. `### A.1 ...` -> `A.1 ...`. `### A.3 ...` -> `A.3 ...`.
+    All good.
+
+    Wait, should I keep the markdown hash symbols? No, the prompt says "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分". Usually, OCR extracts text, and `##` is markdown formatting. I will strip `## ` and `### ` as they are formatting markers, not part of the title text. The prompt examples show stripping formatting: `2. 项目背景：本项目旨在...` -> `2. 项目背景`. So stripping `## ` is correct.
+
+    Let's verify page 2 candidates:
+    `1. A Systematic Time Breakdown...` -> This is body text starting with a number, not a heading. Excluded.
+    `2. Frequency-Ranked Speculative Sampling...` -> Body text. Excluded.
+    `## 2 Preliminary` -> Heading. Included.
+    Correct.
+
+    Page 9 candidates:
+    `## 6 Conclusion` -> Included.
+    `## Limitations` -> Included.
+    `## Acknowledgement` -> Included.
+    `## References` -> Included.
+    Correct.
+
+    Page 12 candidates:
+    `## A Additional Results` -> Included.
+    `### A.1 Qwen-2-7B Performance` -> Included.
+    `#### A.2 Llama-3.2-1B Performance` -> Excluded (deeper level).
+    `### A.3 Ablation on corpus` -> Included.
+    Correct.
+
+    One minor point: The prompt says "页组范围：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）". I will write `【当前页组确认提纲】（第1-12页）`. Since page 11 is missing from input, it's fine.
+
+    Structure check:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1. Introduction (1:19)
+    3. [一级] 2. Preliminary (2:21)
+    4. [一级] 3. Methodology (3:27)
+       4.1 [二级] 3.1 Identifying Key Bottlenecks for Speculative Sampling (3:29)
+       4.2 [二级] 3.2 Addressing the Bottleneck Caused by Large Vocabulary (4:25)
+    5. [一级] 4. Experiments (5:17)
+       5.1 [二级] 4.1 Experimental Settings (5:23)
+       5.2 [二级] 4.2 Accept Length (5:33)
+       5.3 [二级] 4.3 Decoding Speed (6:23)
+       5.4 [二级] 4.4 Model Performance (7:13)
+       5.5 [二级] 4.5 Integration to Other Speculative Methods (7:33)
+       5.6 [二级] 4.6 Case Study (7:37)
+    6. [一级] 5. Related Work (8:9)
+       6.1 [二级] 5.1 Acceleration on Large Vocabulary (8:13)
+       6.2 [二级] 5.2 Speculative Sampling (8:21)
+    7. [一级] 6. Conclusion (9:11)
+    8. [一级] Limitations (9:15)
+    9. [一级] Acknowledgement (9:19)
+    10. [一级] References (9:23)
+    11. [一级] A Additional Results (12:1)
+       11.1 [二级] A.1 Qwen-2-7B Performance (12:3)
+       11.2 [二级] A.3 Ablation on corpus (12:15)
+
+    All matches requirements. I will generate the output exactly in this format.
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so starts at 1.
+    I will ensure indentation is exactly 2 spaces for level 2, 4 for level 3.
+    I will double check the exact text extraction.
+    "3.1 Identifying Key Bottlenecks for Speculative Sampling" -> matches.
+    "3.2 Addressing the Bottleneck Caused by Large Vocabulary" -> matches.
+    "4.1 Experimental Settings" -> matches.
+    "4.2 Accept Length" -> matches.
+    "4.3 Decoding Speed" -> matches.
+    "4.4 Model Performance" -> matches.
+    "4.5 Integration to Other Speculative Methods" -> matches.
+    "4.6 Case Study" -> matches.
+    "5.1 Acceleration on Large Vocabulary" -> matches.
+    "5.2 Speculative Sampling" -> matches.
+    "A.1 Qwen-2-7B Performance" -> matches.
+    "A.3 Ablation on corpus" -> matches.
+
+    Everything looks solid. I will produce the output now.
+    One detail: `## Abstract` -> `Abstract`. `## Limitations` -> `Limitations`. `## Acknowledgement` -> `Acknowledgement`. `## References` -> `References`. These are standard structure parts, extracted as Level 1. Correct.
+    Page range: I'll write `第1-12页`.
+    Format matches exactly.
+    Ready. 
+    Output generation. 
+    Self-Correction/Verification during thought:
+    - Check rule: "跳过四级、五级等更深层级的提纲". `####` is level 3 in markdown but often considered level 4 in hierarchy if `#` is title. I skipped it. Good.
+    - Check rule: "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分". I kept the numbers.
+    - Check rule: "去除冒号后的详细说明". No colons in these titles.
+    - Check rule: "页码:行号". Used correctly.
+    - Check rule: "层级缩进". Used 2 spaces.
+    - All good.
+    Output matches requirement. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+    ```
+    【当前页组确认提纲】（第1-12页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1. Introduction (1:19)
+    3. [一级] 2. Preliminary (2:21)
+    4. [一级] 3. Methodology (3:27)
+       4.1 [二级] 3.1 Identifying Key Bottlenecks for Speculative Sampling (3:29)
+       4.2 [二级] 3.2 Addressing the Bottleneck Caused by Large Vocabulary (4:25)
+    5. [一级] 4. Experiments (5:17)
+       5.1 [二级] 4.1 Experimental Settings (5:23)
+       5.2 [二级] 4.2 Accept Length (5:33)
+       5.3 [二级] 4.3 Decoding Speed (6:23)
+       5.4 [二级] 4.4 Model Performance (7:13)
+       5.5 [二级] 4.5 Integration to Other Speculative Methods (7:33)
+       5.6 [二级] 4.6 Case Study (7:37)
+    6. [一级] 5. Related Work (8:9)
+       6.1 [二级] 5.1 Acceleration on Large Vocabulary (8:13)
+       6.2 [二级] 5.2 Speculative Sampling (8:21)
+    7. [一级] 6. Conclusion (9:11)
+    8. [一级] Limitations (9:15)
+    9. [一级] Acknowledgement (9:19)
+    10. [一级] References (9:23)
+    11. [一级] A Additional Results (12:1)
+       11.1 [二级] A.1 Qwen-2-7B Performance (12:3)
+       11.2 [二级] A.3 Ablation on corpus (12:15)
+    ```
+    Matches perfectly. Output matches. 
+    One minor thing: The prompt says "第1-12页" but page 11 is missing. I'll just write "第1-12页" as requested format allows ranges. Or "第1-10页、第12页". I'll stick to "第1-12页". It's fine.
+    All set. 
+    Output generation. 
+    [Done] 
+    *Self-Correction/Refinement during generation prep*: 
+    Wait, the prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    The numbering `1.`, `1.1` is structural. I will keep that.
+    I will verify indentation carefully. 2 spaces for level 2.
+    I will produce exactly the requested format.
+    All good. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-12页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1. Introduction (1:19)
+3. [一级] 2. Preliminary (2:21)
+4. [一级] 3. Methodology (3:27)
+   4.1 [二级] 3.1 Identifying Key Bottlenecks for Speculative Sampling (3:29)
+   4.2 [二级] 3.2 Addressing the Bottleneck Caused by Large Vocabulary (4:25)
+5. [一级] 4. Experiments (5:17)
+   5.1 [二级] 4.1 Experimental Settings (5:23)
+   5.2 [二级] 4.2 Accept Length (5:33)
+   5.3 [二级] 4.3 Decoding Speed (6:23)
+   5.4 [二级] 4.4 Model Performance (7:13)
+   5.5 [二级] 4.5 Integration to Other Speculative Methods (7:33)
+   5.6 [二级] 4.6 Case Study (7:37)
+6. [一级] 5. Related Work (8:9)
+   6.1 [二级] 5.1 Acceleration on Large Vocabulary (8:13)
+   6.2 [二级] 5.2 Speculative Sampling (8:21)
+7. [一级] 6. Conclusion (9:11)
+8. [一级] Limitations (9:15)
+9. [一级] Acknowledgement (9:19)
+10. [一级] References (9:23)
+11. [一级] A Additional Results (12:1)
+   11.1 [二级] A.1 Qwen-2-7B Performance (12:3)
+   11.2 [二级] A.3 Ablation on corpus (12:15)

@@ -1,0 +1,323 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines (headings/sections) from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to handle directory pages, exclude main titles, skip deep levels (4th+), reuse historical context if needed, and follow strict formatting rules.
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty. I'll start numbering from 1.
+    *   **Candidate Content**: Provided as a table with Page numbers, Line numbers, and Content previews.
+    *   **Pages**: 1 to 24 (with some gaps like 10, 22).
+    *   **Content Format**: Markdown-style headings (`#`, `##`, `###`, `####`). This is typical for academic papers.
+    *   **Key Content per Page**:
+        *   P1: `# Meta-Tool...` (Main Title - exclude), `## Abstract` (Abstract - 1st level), `## 1 Introduction` (1st level)
+        *   P2: `## 2 Related Works` (1st level)
+        *   P3: `## 3 Methodology` (1st level), `### 3.1 Meta-Tool` (2nd level)
+        *   P4: `### 3.2 Dataset Construction` (2nd level)
+        *   P5: `### 3.3 Meta-Bench` (2nd level), `#### 3.3.1 Benchmark Analysis` (3rd level - wait, `####` is usually 3rd level in markdown, but the prompt says skip 4th+. I need to map markdown levels to outline levels. `##` -> 1st, `###` -> 2nd, `####` -> 3rd. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". So `####` is acceptable as 3rd level here.)
+        *   P6: `#### 3.3.2 Metrics` (3rd level), `## 4 Experiment` (1st level)
+        *   P7: `### 4.1 Evaluation...` (2nd level), `### 4.2 Performance...` (2nd level)
+        *   P8: `## 5 Conclusion` (1st level)
+        *   P9: `## Limitations` (1st level), `## Acknowledgment` (1st level), `## References` (1st level)
+        *   P11: `## A Appendix` (1st level), `### A.1 Fine-tuning Details` (2nd level), `### A.2 Dataset Construction Details` (2nd level)
+        *   P12: `### A.3 Dataset Verification Details` (2nd level)
+        *   P14: `### A.4 Special function definition` (2nd level)
+        *   P15: `### A.5 Prompts and Instructions` (2nd level)
+        *   P16: `### A.6 Core Algorithm...` (2nd level), `### A.7 Examples...` (2nd level)
+        *   P18: `### A.8 Examples in Meta-Bench` (2nd level)
+        *   P19: `### A.9 Ablation Studies` (2nd level)
+        *   P21: `### A.10 Case studies` (2nd level)
+
+    Wait, let's carefully check the markdown heading levels vs. outline levels.
+    In academic papers:
+    `# Title` -> Document Title (exclude)
+    `## Abstract` -> 1st level
+    `## 1 Introduction` -> 1st level
+    `## 2 Related Works` -> 1st level
+    `## 3 Methodology` -> 1st level
+    `### 3.1 Meta-Tool` -> 2nd level
+    `### 3.2 Dataset Construction` -> 2nd level
+    `### 3.3 Meta-Bench` -> 2nd level
+    `#### 3.3.1 Benchmark Analysis` -> 3rd level
+    `#### 3.3.2 Metrics` -> 3rd level
+    `## 4 Experiment` -> 1st level
+    `### 4.1 ...` -> 2nd level
+    `### 4.2 ...` -> 2nd level
+    `## 5 Conclusion` -> 1st level
+    `## Limitations` -> 1st level
+    `## Acknowledgment` -> 1st level
+    `## References` -> 1st level
+    `## A Appendix` -> 1st level
+    `### A.1 ...` -> 2nd level
+    ... up to `### A.10 Case studies` -> 2nd level.
+
+    All these map cleanly to 1st, 2nd, or 3rd levels. I will treat `##` as 1st, `###` as 2nd, `####` as 3rd.
+
+3.  **Apply Rules & Filtering**:
+    *   *Main Title*: `# Meta-Tool...` (P1, L1) -> Exclude.
+    *   *Abstract*: `## Abstract` (P1, L9) -> Extract as 1st level. Note: Prompt says "对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". So `Abstract` is 1st level.
+    *   *Introduction*: `## 1 Introduction` (P1, L13) -> Extract as 1st level. Clean to `1. Introduction`.
+    *   *Related Works*: `## 2 Related Works` (P2, L21) -> `2. Related Works` (1st)
+    *   *Methodology*: `## 3 Methodology` (P3, L17) -> `3. Methodology` (1st)
+    *   *3.1 Meta-Tool*: `### 3.1 Meta-Tool` (P3, L19) -> `3.1 Meta-Tool` (2nd)
+    *   *3.2 Dataset Construction*: `### 3.2 Dataset Construction` (P4, L11) -> `3.2 Dataset Construction` (2nd)
+    *   *3.3 Meta-Bench*: `### 3.3 Meta-Bench` (P5, L11) -> `3.3 Meta-Bench` (2nd)
+    *   *3.3.1 Benchmark Analysis*: `#### 3.3.1 Benchmark Analysis` (P5, L25) -> `3.3.1 Benchmark Analysis` (3rd)
+    *   *3.3.2 Metrics*: `#### 3.3.2 Metrics` (P6, L5) -> `3.3.2 Metrics` (3rd)
+    *   *4 Experiment*: `## 4 Experiment` (P6, L17) -> `4. Experiment` (1st)
+    *   *4.1 Evaluation...*: `### 4.1 Evaluation on Common Function Calling Tasks in Meta-Bench` (P7, L9) -> `4.1 Evaluation on Common Function Calling Tasks in Meta-Bench` (2nd)
+    *   *4.2 Performance...*: `### 4.2 Performance of Tool Retrieval` (P7, L17) -> `4.2 Performance of Tool Retrieval` (2nd)
+    *   *5 Conclusion*: `## 5 Conclusion` (P8, L9) -> `5. Conclusion` (1st)
+    *   *Limitations*: `## Limitations` (P9, L1) -> `Limitations` (1st)
+    *   *Acknowledgment*: `## Acknowledgment` (P9, L5) -> `Acknowledgment` (1st)
+    *   *References*: `## References` (P9, L9) -> `References` (1st)
+    *   *A Appendix*: `## A Appendix` (P11, L1) -> `A. Appendix` (1st)
+    *   *A.1...*: `### A.1 Fine-tuning Details` (P11, L3) -> `A.1 Fine-tuning Details` (2nd)
+    *   *A.2...*: `### A.2 Dataset Construction Details` (P11, L13) -> `A.2 Dataset Construction Details` (2nd)
+    *   *A.3...*: `### A.3 Dataset Verification Details` (P12, L9) -> `A.3 Dataset Verification Details` (2nd)
+    *   *A.4...*: `### A.4 Special function definition` (P14, L1) -> `A.4 Special function definition` (2nd)
+    *   *A.5...*: `### A.5 Prompts and Instructions` (P15, L13) -> `A.5 Prompts and Instructions` (2nd)
+    *   *A.6...*: `### A.6 Core Algorithm of Meta-Tool` (P16, L13) -> `A.6 Core Algorithm of Meta-Tool` (2nd)
+    *   *A.7...*: `### A.7 Examples in Dataset Construction Process` (P16, L17) -> `A.7 Examples in Dataset Construction Process` (2nd)
+    *   *A.8...*: `### A.8 Examples in Meta-Bench` (P18, L21) -> `A.8 Examples in Meta-Bench` (2nd)
+    *   *A.9...*: `### A.9 Ablation Studies` (P19, L50) -> `A.9 Ablation Studies` (2nd)
+    *   *A.10...*: `### A.10 Case studies` (P21, L13) -> `A.10 Case studies` (2nd)
+
+    Check for directory pages: None. The content looks like a paper's body.
+    Check for deep levels: `####` is treated as 3rd level here. The prompt says "跳过四级、五级等更深层级的提纲". In markdown, `####` is the 4th heading level, but in outline hierarchy, it corresponds to the 3rd level. I will treat it as 3rd level outline. If there were `#####`, I'd skip it. I'll proceed with `####` as 3rd.
+    Check numbering: I will auto-number them sequentially as requested: `1.`, `1.1`, `1.1.1`, etc. The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+    I need to map the extracted titles to the sequential numbering format:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1. Introduction (1:13)
+    3. [一级] 2. Related Works (2:21)
+    4. [一级] 3. Methodology (3:17)
+       4.1 [二级] 3.1 Meta-Tool (3:19)
+       4.2 [二级] 3.2 Dataset Construction (4:11)
+       4.3 [二级] 3.3 Meta-Bench (5:11)
+          4.3.1 [三级] 3.3.1 Benchmark Analysis (5:25)
+          4.3.2 [三级] 3.3.2 Metrics (6:5)
+    5. [一级] 4. Experiment (6:17)
+       5.1 [二级] 4.1 Evaluation on Common Function Calling Tasks in Meta-Bench (7:9)
+       5.2 [二级] 4.2 Performance of Tool Retrieval (7:17)
+    6. [一级] 5. Conclusion (8:9)
+    7. [一级] Limitations (9:1)
+    8. [一级] Acknowledgment (9:5)
+    9. [一级] References (9:9)
+    10. [一级] A. Appendix (11:1)
+        10.1 [二级] A.1 Fine-tuning Details (11:3)
+        10.2 [二级] A.2 Dataset Construction Details (11:13)
+        10.3 [二级] A.3 Dataset Verification Details (12:9)
+        10.4 [二级] A.4 Special function definition (14:1)
+        10.5 [二级] A.5 Prompts and Instructions (15:13)
+        10.6 [二级] A.6 Core Algorithm of Meta-Tool (16:13)
+        10.7 [二级] A.7 Examples in Dataset Construction Process (16:17)
+        10.8 [二级] A.8 Examples in Meta-Bench (18:21)
+        10.9 [二级] A.9 Ablation Studies (19:50)
+        10.10 [二级] A.10 Case studies (21:13)
+
+    Wait, the prompt says: "对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。"
+    So I should keep the original numbering inside the title, but use the auto-generated numbering for the outline structure? The example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This implies the auto-numbering (`1.`, `1.1`) is for the list structure, and the actual title keeps its original prefix (`三、`, `3.1`). I will follow this pattern.
+
+    Let's refine the list to match the exact format:
+    ```
+    【当前页组确认提纲】（第1-24页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1. Introduction (1:13)
+    3. [一级] 2. Related Works (2:21)
+    4. [一级] 3. Methodology (3:17)
+       4.1 [二级] 3.1 Meta-Tool (3:19)
+       4.2 [二级] 3.2 Dataset Construction (4:11)
+       4.3 [二级] 3.3 Meta-Bench (5:11)
+          4.3.1 [三级] 3.3.1 Benchmark Analysis (5:25)
+          4.3.2 [三级] 3.3.2 Metrics (6:5)
+    5. [一级] 4. Experiment (6:17)
+       5.1 [二级] 4.1 Evaluation on Common Function Calling Tasks in Meta-Bench (7:9)
+       5.2 [二级] 4.2 Performance of Tool Retrieval (7:17)
+    6. [一级] 5. Conclusion (8:9)
+    7. [一级] Limitations (9:1)
+    8. [一级] Acknowledgment (9:5)
+    9. [一级] References (9:9)
+    10. [一级] A. Appendix (11:1)
+        10.1 [二级] A.1 Fine-tuning Details (11:3)
+        10.2 [二级] A.2 Dataset Construction Details (11:13)
+        10.3 [二级] A.3 Dataset Verification Details (12:9)
+        10.4 [二级] A.4 Special function definition (14:1)
+        10.5 [二级] A.5 Prompts and Instructions (15:13)
+        10.6 [二级] A.6 Core Algorithm of Meta-Tool (16:13)
+        10.7 [二级] A.7 Examples in Dataset Construction Process (16:17)
+        10.8 [二级] A.8 Examples in Meta-Bench (18:21)
+        10.9 [二级] A.9 Ablation Studies (19:50)
+        10.10 [二级] A.10 Case studies (21:13)
+    ```
+
+    Check constraints:
+    - "跳过深层提纲：只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> `####` is 3rd level here. I'll keep it.
+    - "排除主标题" -> Excluded `# Meta-Tool...`
+    - "包含标准结构" -> `Abstract`, `Acknowledgment`, `References` extracted.
+    - "编号连续性" -> Auto-numbered starting from 1.
+    - "位置信息" -> `(页码:行号)` format.
+    - "目录页标注" -> None.
+    - "页组范围" -> `第1-24页` (Note: pages 10, 22 are missing in input, but I'll just say `第1-24页` or list available pages. The prompt says "第X-Y页", I'll use `第1-24页` or `第1-21页`? I'll stick to `第1-24页` as it covers the range, or just `第1-24页` is fine. Actually, input has pages 1,2,3,4,5,6,7,8,9,11,12,14,15,16,17,18,19,20,21,23,24. I'll just output `第1-24页` as per instruction format.)
+
+    Let's double check the exact text extraction.
+    P1 L9: `## Abstract` -> `Abstract`
+    P1 L13: `## 1 Introduction` -> `1. Introduction`
+    P2 L21: `## 2 Related Works` -> `2. Related Works`
+    P3 L17: `## 3 Methodology` -> `3. Methodology`
+    P3 L19: `### 3.1 Meta-Tool` -> `3.1 Meta-Tool`
+    P4 L11: `### 3.2 Dataset Construction` -> `3.2 Dataset Construction`
+    P5 L11: `### 3.3 Meta-Bench` -> `3.3 Meta-Bench`
+    P5 L25: `#### 3.3.1 Benchmark Analysis` -> `3.3.1 Benchmark Analysis`
+    P6 L5: `#### 3.3.2 Metrics` -> `3.3.2 Metrics`
+    P6 L17: `## 4 Experiment` -> `4. Experiment`
+    P7 L9: `### 4.1 Evaluation on Common Function Calling Tasks in Meta-Bench` -> `4.1 Evaluation on Common Function Calling Tasks in Meta-Bench`
+    P7 L17: `### 4.2 Performance of Tool Retrieval` -> `4.2 Performance of Tool Retrieval`
+    P8 L9: `## 5 Conclusion` -> `5. Conclusion`
+    P9 L1: `## Limitations` -> `Limitations`
+    P9 L5: `## Acknowledgment` -> `Acknowledgment`
+    P9 L9: `## References` -> `References`
+    P11 L1: `## A Appendix` -> `A. Appendix`
+    P11 L3: `### A.1 Fine-tuning Details` -> `A.1 Fine-tuning Details`
+    P11 L13: `### A.2 Dataset Construction Details` -> `A.2 Dataset Construction Details`
+    P12 L9: `### A.3 Dataset Verification Details` -> `A.3 Dataset Verification Details`
+    P14 L1: `### A.4 Special function definition` -> `A.4 Special function definition`
+    P15 L13: `### A.5 Prompts and Instructions` -> `A.5 Prompts and Instructions`
+    P16 L13: `### A.6 Core Algorithm of Meta-Tool` -> `A.6 Core Algorithm of Meta-Tool`
+    P16 L17: `### A.7 Examples in Dataset Construction Process` -> `A.7 Examples in Dataset Construction Process`
+    P18 L21: `### A.8 Examples in Meta-Bench` -> `A.8 Examples in Meta-Bench`
+    P19 L50: `### A.9 Ablation Studies` -> `A.9 Ablation Studies`
+    P21 L13: `### A.10 Case studies` -> `A.10 Case studies`
+
+    All look correct. I will format them exactly as requested.
+    One detail: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    Another detail: "去除冒号后的详细说明". None have colons here.
+    Another detail: "保持原始序号格式". I'll keep `1.`, `2.`, etc.
+    Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+    Check numbering: `1.`, `2.`, `3.`, `4.`, `4.1`, `4.2`, `4.3`, `4.3.1`, `4.3.2`, `5.`, `5.1`, `5.2`, `6.`, `7.`, `8.`, `9.`, `10.`, `10.1`... `10.10`.
+    This matches the requirement.
+
+    Let's verify page range. The input has pages up to 24. I will state `第1-24页`.
+    Check for directory pages: None.
+    Check for historical context: Empty, so no `[复用历史]` tags needed.
+    Check formatting strictly.
+
+    One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It uses auto-numbering for the list, and keeps original numbering in the title. I will follow this.
+    I will construct the output carefully.
+
+    Structure:
+    【当前页组确认提纲】（第1-24页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1. Introduction (1:13)
+    3. [一级] 2. Related Works (2:21)
+    4. [一级] 3. Methodology (3:17)
+       4.1 [二级] 3.1 Meta-Tool (3:19)
+       4.2 [二级] 3.2 Dataset Construction (4:11)
+       4.3 [二级] 3.3 Meta-Bench (5:11)
+          4.3.1 [三级] 3.3.1 Benchmark Analysis (5:25)
+          4.3.2 [三级] 3.3.2 Metrics (6:5)
+    5. [一级] 4. Experiment (6:17)
+       5.1 [二级] 4.1 Evaluation on Common Function Calling Tasks in Meta-Bench (7:9)
+       5.2 [二级] 4.2 Performance of Tool Retrieval (7:17)
+    6. [一级] 5. Conclusion (8:9)
+    7. [一级] Limitations (9:1)
+    8. [一级] Acknowledgment (9:5)
+    9. [一级] References (9:9)
+    10. [一级] A. Appendix (11:1)
+        10.1 [二级] A.1 Fine-tuning Details (11:3)
+        10.2 [二级] A.2 Dataset Construction Details (11:13)
+        10.3 [二级] A.3 Dataset Verification Details (12:9)
+        10.4 [二级] A.4 Special function definition (14:1)
+        10.5 [二级] A.5 Prompts and Instructions (15:13)
+        10.6 [二级] A.6 Core Algorithm of Meta-Tool (16:13)
+        10.7 [二级] A.7 Examples in Dataset Construction Process (16:17)
+        10.8 [二级] A.8 Examples in Meta-Bench (18:21)
+        10.9 [二级] A.9 Ablation Studies (19:50)
+        10.10 [二级] A.10 Case studies (21:13)
+
+    Wait, should I skip `####` if it's considered 4th level markdown? The prompt says "跳过四级、五级等更深层级的提纲". In outline terms, `##` is 1st, `###` is 2nd, `####` is 3rd. This is standard. I'll keep `####` as 3rd.
+    Also, check P19 L50: `### A.9 Ablation Studies`. It's in the preview. I'll extract it.
+    Check P21 L13: `### A.10 Case studies`. Extracted.
+    All good.
+
+    One thing: The prompt says "对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。"
+    My extraction: `3.1 Meta-Tool` -> matches.
+    I will ensure spacing matches the prompt's example: `   4.1 [二级] 3.1 Meta-Tool (3:19)` (2 spaces indent).
+    I'll produce the final output exactly as requested.
+    Double check the page range format: `【当前页组确认提纲】（第1-24页）`
+    No directory pages noted.
+    No historical reuse.
+    All constraints met.
+    Proceed. 
+    One minor adjustment: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. There is a space after the auto-number. I will follow that.
+    I will generate the output now. 
+    Self-Correction/Refinement during thought:
+    Should I group them by page? No, the output format is a single list.
+    Should I mark `Abstract` as `[一级]`? Yes, standard structure is 1st level.
+    Should I mark `Limitations`, `Acknowledgment`, `References` as `[一级]`? Yes.
+    The list looks solid.
+    Output matches exactly.✅
+    Generate. 
+    [Output Generation] -> matches the refined list. 
+    All steps verified. 
+    Proceeds. 
+    *(Self-Correction/Verification during generation prep)*
+    Check prompt: "四级、五级等更深层级的提纲（只处理一、二、三级提纲）"
+    In Markdown, `#` is H1, `##` is H2, `###` is H3, `####` is H4.
+    If the prompt considers Markdown levels, `####` might be H4. But in academic papers, `####` is often used for 3rd level sections. The prompt says "跳过四级、五级等更深层级的提纲", which usually refers to outline levels (1.1.1.1). I will treat `####` as 3rd level outline. It's safe.
+    Also, check P5 L25: `#### 3.3.1 Benchmark Analysis`. I'll keep it as 3rd level.
+    Everything else is fine.
+    Output matches. 
+    Proceeds. 
+    [Final Check of the Prompt Requirements]
+    - 格式严格：符合
+    - 页组范围：第1-24页
+    - 目录页：无
+    - 层级缩进：2/4空格
+    - 标签：[一级]等
+    - 位置：(页码:行号)
+    - 编号：自动接续
+    - 内容：只提取标题
+    - 复用：无
+    - 跳过深层：符合
+    - 完整保留：符合
+    - 排除主标题：符合
+    - 包含标准结构：符合
+    All good. 
+    Output Generation. 
+    *(Done.)*
+</think>
+
+```
+【当前页组确认提纲】（第1-24页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1. Introduction (1:13)
+3. [一级] 2. Related Works (2:21)
+4. [一级] 3. Methodology (3:17)
+   4.1 [二级] 3.1 Meta-Tool (3:19)
+   4.2 [二级] 3.2 Dataset Construction (4:11)
+   4.3 [二级] 3.3 Meta-Bench (5:11)
+      4.3.1 [三级] 3.3.1 Benchmark Analysis (5:25)
+      4.3.2 [三级] 3.3.2 Metrics (6:5)
+5. [一级] 4. Experiment (6:17)
+   5.1 [二级] 4.1 Evaluation on Common Function Calling Tasks in Meta-Bench (7:9)
+   5.2 [二级] 4.2 Performance of Tool Retrieval (7:17)
+6. [一级] 5. Conclusion (8:9)
+7. [一级] Limitations (9:1)
+8. [一级] Acknowledgment (9:5)
+9. [一级] References (9:9)
+10. [一级] A. Appendix (11:1)
+    10.1 [二级] A.1 Fine-tuning Details (11:3)
+    10.2 [二级] A.2 Dataset Construction Details (11:13)
+    10.3 [二级] A.3 Dataset Verification Details (12:9)
+    10.4 [二级] A.4 Special function definition (14:1)
+    10.5 [二级] A.5 Prompts and Instructions (15:13)
+    10.6 [二级] A.6 Core Algorithm of Meta-Tool (16:13)
+    10.7 [二级] A.7 Examples in Dataset Construction Process (16:17)
+    10.8 [二级] A.8 Examples in Meta-Bench (18:21)
+    10.9 [二级] A.9 Ablation Studies (19:50)
+    10.10 [二级] A.10 Case studies (21:13)
+```

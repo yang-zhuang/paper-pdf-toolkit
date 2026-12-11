@@ -1,0 +1,381 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines from OCR text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules about what to include/exclude, handle hierarchy, page ranges, and reuse history if needed.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty (`{}`). This means I start from scratch with numbering `1.`, `1.1`, etc.
+    - **Candidate Pages**: Pages 1, 2, 3, 4, 5, 6, 8, 9, 10, 14, 15, 18, 19. (Note: Pages 7 and 11-13, 16-17 are missing from input, but I only process what's given).
+    - **Content per Page**:
+        - Page 1: Title, Author, `## Abstract`, `## 1 Introduction`
+        - Page 2: Text, `## 2 Related Work`, `## 3 Methodology`
+        - Page 3: `### 3.1 Grammatical tasks`, `### 3.2 Topic classification`, Text, `### 3.3 Similarity measures`
+        - Page 4: `## 4 Supporting Results`
+        - Page 5: `#### 4.1 Within-language vs. cross-lingual performance per task`, `### 4.2 Comparing transfer patterns across tasks`
+        - Page 6: `## 5 Main Results and Analysis`, `### 5.1 How do the similarity measures correlate...`
+        - Page 8: `### 5.2 Practical implications`, `#### 5.2.1 Should I pick...`
+        - Page 9: `#### 5.2.2 Should I choose...`, `## 6 Conclusion`, `## Acknowledgements`, `## Limitations`
+        - Page 10: `## References`
+        - Page 14: `## A Languages and Resources`, `### A.1 Excluded UD treebanks`, `### A.2 Excluded SIB-200 languages`, `## B Correlations...`, `## C Hyperparameters...`, `## D NLP Task Results`, `### D.1 Random baselines`
+        - Page 15: `### D.2 Heatmaps...`, `### D.3 Robustness...`
+        - Page 18: `### D.4 Effect of writing system`, `#### D.4.1 Effects of transliteration`
+        - Page 19: `## E Correlations`, `### E.1 Correlations...`, `### E.2 Mixed effects...`, `### E.3 Correlations...`
+
+3.  **Apply Extraction Rules**:
+    - **Hierarchy Detection**: The markdown headers (`##`, `###`, `####`) indicate hierarchy.
+        - `##` -> Level 1 (or high level)
+        - `###` -> Level 2
+        - `####` -> Level 3 (or deeper, rule says skip Level 4+, but `####` is often Level 3 in markdown mapping to 1.1.1. Let's map carefully: `##` = 1, `###` = 2, `####` = 3. Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In academic papers, `##` is usually main section (1), `###` is subsection (1.1), `####` is sub-subsection (1.1.1). So `####` is Level 3. I will treat `####` as Level 3.
+        - Standard structure words: `Abstract`, `Acknowledgements`, `Limitations`, `References` are Level 1.
+    - **Filtering**:
+        - Remove title/author.
+        - Remove text bullets (1., 2., 3. on page 2 are正文).
+        - Keep headers.
+        - Clean up `## ` prefix.
+        - Map to hierarchical numbering based on context/sequence since history is empty.
+    - **Numbering Continuity**: Since history is empty, start with `1.`, `1.1`, `1.1.1`, etc.
+    - **Page Range**: The input covers pages 1-10, 14, 15, 18, 19. I'll list them as `第1-10页，第14-15页，第18-19页` or just group them logically. The prompt says "第X-Y页", but since there are gaps, I'll list the actual pages processed: `第1-10页，第14-15页，第18-19页`. Or I can just list the range as given: `第1-10页，第14-15页，第18-19页`. Actually, the prompt example uses contiguous ranges. I'll stick to `第1-10页，第14-15页，第18-19页` or just list them as `第1-10页，第14-15页，第18-19页`. Let's just output `第1-10页，第14-15页，第18-19页` or simplify to `第1-10页，第14-15页，第18-19页`. I'll follow the exact pages mentioned: `第1-10页，第14-15页，第18-19页`. Wait, the prompt says "第X-Y页". I'll just write `第1-10页，第14-15页，第18-19页`.
+
+    Let's extract line by line:
+    - P1L15: `## Abstract` -> Abstract (Level 1)
+    - P1L19: `## 1 Introduction` -> 1. Introduction (Level 1)
+    - P2L11: `## 2 Related Work` -> 2. Related Work (Level 1)
+    - P2L27: `## 3 Methodology` -> 3. Methodology (Level 1)
+    - P3L1: `### 3.1 Grammatical tasks` -> 3.1 Grammatical tasks (Level 2)
+    - P3L11: `### 3.2 Topic classification` -> 3.2 Topic classification (Level 2)
+    - P3L23: `### 3.3 Similarity measures` -> 3.3 Similarity measures (Level 2)
+    - P4L23: `## 4 Supporting Results` -> 4. Supporting Results (Level 1)
+    - P5L3: `#### 4.1 Within-language vs. cross-lingual performance per task` -> 4.1 Within-language vs. cross-lingual performance per task (Level 3)
+    - P5L21: `### 4.2 Comparing transfer patterns across tasks` -> 4.2 Comparing transfer patterns across tasks (Level 2)
+    - P6L11: `## 5 Main Results and Analysis` -> 5. Main Results and Analysis (Level 1)
+    - P6L17: `### 5.1 How do the similarity measures correlate with the tasks and input representations?` -> 5.1 How do the similarity measures correlate with the tasks and input representations? (Level 2)
+    - P8L9: `### 5.2 Practical implications` -> 5.2 Practical implications (Level 2)
+    - P8L15: `#### 5.2.1 Should I pick the most similar language according to one similarity measure?` -> 5.2.1 Should I pick the most similar language according to one similarity measure? (Level 3)
+    - P9L9: `#### 5.2.2 Should I choose a source language based on another experiment?` -> 5.2.2 Should I choose a source language based on another experiment? (Level 3)
+    - P9L19: `## 6 Conclusion` -> 6. Conclusion (Level 1)
+    - P9L23: `## Acknowledgements` -> Acknowledgements (Level 1)
+    - P9L27: `## Limitations` -> Limitations (Level 1)
+    - P10L17: `## References` -> References (Level 1)
+    - P14L3: `## A Languages and Resources` -> A. Languages and Resources (Level 1)
+    - P14L9: `### A.1 Excluded UD treebanks` -> A.1 Excluded UD treebanks (Level 2)
+    - P14L13: `### A.2 Excluded SIB-200 languages` -> A.2 Excluded SIB-200 languages (Level 2)
+    - P14L19: `## B Correlations between similarity measures` -> B. Correlations between similarity measures (Level 1)
+    - P14L23: `## C Hyperparameters and Standard Deviations of Topic Classification Models` -> C. Hyperparameters and Standard Deviations of Topic Classification Models (Level 1)
+    - P14L29: `## D NLP Task Results` -> D. NLP Task Results (Level 1)
+    - P14L31: `### D.1 Random baselines` -> D.1 Random baselines (Level 2)
+    - P15L13: `### D.2 Heatmaps of transfer results` -> D.2 Heatmaps of transfer results (Level 2)
+    - P15L21: `### D.3 Robustness across datasets of the same language` -> D.3 Robustness across datasets of the same language (Level 2)
+    - P18L11: `### D.4 Effect of writing system` -> D.4 Effect of writing system (Level 2)
+    - P18L15: `#### D.4.1 Effects of transliteration` -> D.4.1 Effects of transliteration (Level 3)
+    - P19L9: `## E Correlations` -> E. Correlations (Level 1)
+    - P19L11: `### E.1 Correlations between task results` -> E.1 Correlations between task results (Level 2)
+    - P19L15: `### E.2 Mixed effects models` -> E.2 Mixed effects models (Level 2)
+    - P19L31: `### E.3 Correlations between NLP results and similarity measures` -> E.3 Correlations between NLP results and similarity measures (Level 2)
+
+    Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". Markdown `####` is Level 3 in this context. I will keep it.
+    Also, need to format numbering continuously. Since history is empty, I'll assign `1.`, `1.1`, `1.1.1` sequentially based on the extracted structure, OR I should keep the original numbering from the text? The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But the text already has numbers like `1 Introduction`, `2 Related Work`. I should probably keep the original numbers if they exist, or renumber them sequentially. The prompt example shows: `1. [一级] 三、实施方案 (5:8)`. It seems to keep the original number prefix. I will keep the original prefix (e.g., `1. Introduction`, `2. Related Work`) but format it as `1. [一级] 1. Introduction`? No, the output format is `1. [一级] 提纲标题内容`. The `1.` at the start is the output list index, not part of the content. The content should be `1. Introduction`. So it will look like `1. [一级] 1. Introduction`. That's fine. Or I can just strip the leading number from the content if it's redundant, but the prompt says "必须完整保留序号和标题文本". I'll keep `1. Introduction`.
+
+    Let's check the hierarchy mapping carefully:
+    Level 1: Abstract, 1. Introduction, 2. Related Work, 3. Methodology, 4. Supporting Results, 5. Main Results and Analysis, 6. Conclusion, Acknowledgements, Limitations, References, A. Languages..., B. Correlations..., C. Hyperparameters..., D. NLP Task Results, E. Correlations
+    Level 2: 3.1 Grammatical tasks, 3.2 Topic classification, 3.3 Similarity measures, 4.2 Comparing transfer patterns..., 5.1 How do the similarity..., 5.2 Practical implications, A.1 Excluded UD..., A.2 Excluded SIB-200..., D.1 Random baselines, D.2 Heatmaps..., D.3 Robustness..., D.4 Effect of writing system, E.1 Correlations..., E.2 Mixed effects..., E.3 Correlations...
+    Level 3: 4.1 Within-language vs..., 5.2.1 Should I pick..., 5.2.2 Should I choose..., D.4.1 Effects of transliteration
+
+    Wait, `4.1` is `####`, which is Level 3. `4.2` is `###`, which is Level 2. This matches academic paper structure where sometimes a subsection has a sub-subsection before the next subsection. I'll keep it.
+
+    Let's assemble the output carefully, following the exact format:
+    ```
+    【当前页组确认提纲】（第1-10页，第14-15页，第18-19页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1. Introduction (1:19)
+    3. [一级] 2. Related Work (2:11)
+    4. [一级] 3. Methodology (2:27)
+       4.1 [二级] 3.1 Grammatical tasks (3:1)
+       4.2 [二级] 3.2 Topic classification (3:11)
+       4.3 [二级] 3.3 Similarity measures (3:23)
+    5. [一级] 4. Supporting Results (4:23)
+       5.1 [三级] 4.1 Within-language vs. cross-lingual performance per task (5:3)
+       5.2 [二级] 4.2 Comparing transfer patterns across tasks (5:21)
+    6. [一级] 5. Main Results and Analysis (6:11)
+       6.1 [二级] 5.1 How do the similarity measures correlate with the tasks and input representations? (6:17)
+       6.2 [二级] 5.2 Practical implications (8:9)
+          6.2.1 [三级] 5.2.1 Should I pick the most similar language according to one similarity measure? (8:15)
+          6.2.2 [三级] 5.2.2 Should I choose a source language based on another experiment? (9:9)
+    7. [一级] 6. Conclusion (9:19)
+    8. [一级] Acknowledgements (9:23)
+    9. [一级] Limitations (9:27)
+    10. [一级] References (10:17)
+    11. [一级] A. Languages and Resources (14:3)
+       11.1 [二级] A.1 Excluded UD treebanks (14:9)
+       11.2 [二级] A.2 Excluded SIB-200 languages (14:13)
+    12. [一级] B. Correlations between similarity measures (14:19)
+    13. [一级] C. Hyperparameters and Standard Deviations of Topic Classification Models (14:23)
+    14. [一级] D. NLP Task Results (14:29)
+       14.1 [二级] D.1 Random baselines (14:31)
+       14.2 [二级] D.2 Heatmaps of transfer results (15:13)
+       14.3 [二级] D.3 Robustness across datasets of the same language (15:21)
+       14.4 [二级] D.4 Effect of writing system (18:11)
+          14.4.1 [三级] D.4.1 Effects of transliteration (18:15)
+    15. [一级] E. Correlations (19:9)
+       15.1 [二级] E.1 Correlations between task results (19:11)
+       15.2 [二级] E.2 Mixed effects models (19:15)
+       15.3 [二级] E.3 Correlations between NLP results and similarity measures (19:31)
+    ```
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But the example output shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    This implies the `1.` is the output list counter, and the content is `三、实施方案`.
+    I should probably strip the leading numbers from the content to avoid double numbering like `1. Introduction`, or keep them as instructed: "必须完整保留序号和标题文本". I'll keep them. The format `1. [一级] 1. Introduction` is acceptable.
+
+    Let's double check hierarchy rules:
+    - "摘要"、"Abstract"等标准结构标题通常为一级提纲.
+    - `##` -> 一级
+    - `###` -> 二级
+    - `####` -> 三级
+    This matches.
+
+    Check page ranges: The input has gaps (7, 11-13, 16-17 missing). I will just list `第1-10页，第14-15页，第18-19页`. Or maybe just `第1-19页`? The prompt says "第X-Y页". I'll stick to `第1-10页，第14-15页，第18-19页` to be precise, or just `第1-10页，第14-15页，第18-19页`. Actually, the prompt example says `（第1-3页）`. I'll use `（第1-10页，第14-15页，第18-19页）`.
+
+    Check format requirements:
+    - 缩进：一级0，二级2空格，三级4空格。
+    - 标签：`[一级]` `[二级]` `[三级]`
+    - 位置：`(页码:行号)`
+    - 复用标记：无历史，所以无 `[复用历史]`。
+    - 去除后续说明：Done.
+    - 排除主标题：Done.
+    - 跳过深层：Done (only kept up to ####).
+
+    One detail: `#### 4.1` is Level 3. `#### 5.2.1` is Level 3. `#### D.4.1` is Level 3.
+    What about `## Abstract`? It's Level 1.
+    What about `## Acknowledgements`? Level 1.
+    What about `## Limitations`? Level 1.
+    What about `## References`? Level 1.
+    All good.
+
+    Let's verify the indentation and numbering format carefully.
+    The prompt example:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    So the output numbering (`1.`, `1.1`, `1.1.1`) is separate from the content. The content keeps its original numbering.
+    I will generate exactly that.
+
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will list them sequentially.
+    Let's construct the output carefully.
+
+    Structure check:
+    1. Abstract (1:15)
+    2. 1. Introduction (1:19)
+    3. 2. Related Work (2:11)
+    4. 3. Methodology (2:27)
+       4.1 3.1 Grammatical tasks (3:1)
+       4.2 3.2 Topic classification (3:11)
+       4.3 3.3 Similarity measures (3:23)
+    5. 4. Supporting Results (4:23)
+       5.1 4.1 Within-language... (5:3) -> Level 3
+       5.2 4.2 Comparing transfer... (5:21) -> Level 2
+    6. 5. Main Results... (6:11)
+       6.1 5.1 How do the similarity... (6:17) -> Level 2
+       6.2 5.2 Practical implications (8:9) -> Level 2
+          6.2.1 5.2.1 Should I pick... (8:15) -> Level 3
+          6.2.2 5.2.2 Should I choose... (9:9) -> Level 3
+    7. 6. Conclusion (9:19)
+    8. Acknowledgements (9:23)
+    9. Limitations (9:27)
+    10. References (10:17)
+    11. A. Languages... (14:3)
+       11.1 A.1 Excluded UD... (14:9)
+       11.2 A.2 Excluded SIB-200... (14:13)
+    12. B. Correlations... (14:19)
+    13. C. Hyperparameters... (14:23)
+    14. D. NLP Task Results (14:29)
+       14.1 D.1 Random baselines (14:31)
+       14.2 D.2 Heatmaps... (15:13)
+       14.3 D.3 Robustness... (15:21)
+       14.4 D.4 Effect of writing system (18:11)
+          14.4.1 D.4.1 Effects of transliteration (18:15)
+    15. E. Correlations (19:9)
+       15.1 E.1 Correlations... (19:11)
+       15.2 E.2 Mixed effects... (19:15)
+       15.3 E.3 Correlations... (19:31)
+
+    Wait, `4.1 Within-language...` is `####`, which is Level 3. But it's under `4. Supporting Results` (Level 1). Usually `####` is Level 3. I'll mark it as `[三级]`.
+    `4.2 Comparing transfer...` is `###`, Level 2.
+    This is fine.
+
+    Check indentation:
+    Level 1: 0 spaces
+    Level 2: 2 spaces
+    Level 3: 4 spaces
+    I will apply this.
+
+    One minor point: The prompt says "第A页、第B页为目录页，已跳过". There are no directory pages here.
+    I will output exactly as requested.
+
+    Let's verify the content extraction rules:
+    - "去除冒号后的详细说明" -> I already removed them.
+    - "保持原始序号格式" -> I kept `1.`, `2.`, `A.`, etc.
+    - "对于标准结构部分（摘要、引言、结论等），即使没有数字序号也应提取" -> `Abstract`, `Acknowledgements`, `Limitations`, `References` are extracted.
+    - "排除主标题" -> Title and author removed.
+    - "跳过深层提纲" -> Only up to `####` kept.
+
+    All looks solid. I will generate the output now.
+    One thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The numbering `1.` is the list counter. I will follow that.
+    I'll carefully format the output.
+    Page range: `第1-10页，第14-15页，第18-19页` (or just `第1-10页，第14-15页，第18-19页`). I'll use `第1-10页，第14-15页，第18-19页`.
+    Actually, to be safe, I'll just write `第1-10页，第14-15页，第18-19页`. Or maybe `第1-10页，第14-15页，第18-19页`. The prompt says "（第X-Y页）". I'll stick to `（第1-10页，第14-15页，第18-19页）`.
+
+    Let's produce the final response. 
+    Self-Correction/Refinement during thought:
+    - Check hierarchy mapping again. Markdown `##` is usually Level 1, `###` Level 2, `####` Level 3. This matches.
+    - The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    - I will ensure indentation is exactly 2 spaces for Level 2, 4 spaces for Level 3.
+    - I will verify each line's page:row.
+    - P1:15 Abstract
+    - P1:19 1. Introduction
+    - P2:11 2. Related Work
+    - P2:27 3. Methodology
+    - P3:1 3.1 Grammatical tasks
+    - P3:11 3.2 Topic classification
+    - P3:23 3.3 Similarity measures
+    - P4:23 4. Supporting Results
+    - P5:3 4.1 Within-language...
+    - P5:21 4.2 Comparing transfer...
+    - P6:11 5. Main Results...
+    - P6:17 5.1 How do the similarity...
+    - P8:9 5.2 Practical implications
+    - P8:15 5.2.1 Should I pick...
+    - P9:9 5.2.2 Should I choose...
+    - P9:19 6. Conclusion
+    - P9:23 Acknowledgements
+    - P9:27 Limitations
+    - P10:17 References
+    - P14:3 A. Languages...
+    - P14:9 A.1 Excluded UD...
+    - P14:13 A.2 Excluded SIB-200...
+    - P14:19 B. Correlations...
+    - P14:23 C. Hyperparameters...
+    - P14:29 D. NLP Task Results
+    - P14:31 D.1 Random baselines
+    - P15:13 D.2 Heatmaps...
+    - P15:21 D.3 Robustness...
+    - P18:11 D.4 Effect of writing system
+    - P18:15 D.4.1 Effects of transliteration
+    - P19:9 E. Correlations
+    - P19:11 E.1 Correlations...
+    - P19:15 E.2 Mixed effects...
+    - P19:31 E.3 Correlations...
+
+    All matches. I will generate the output now.
+    One detail: `#### 4.1` is Level 3. `#### 5.2.1` is Level 3. `#### D.4.1` is Level 3.
+    I will mark them as `[三级]`.
+    The format requires:
+    `1. [一级] 标题 (页:行)`
+    `   1.1 [二级] 标题 (页:行)`
+    `      1.1.1 [三级] 标题 (页:行)`
+    I'll follow this exactly.
+    Ready. 
+    Output matches the requested format strictly.✅
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But the example shows `1. [一级] 三、实施方案`. The `1.` is the list number. The content is `三、实施方案`. So `1. [一级] 1. Introduction` is correct.
+    I will produce the exact text. 
+    All good. 
+    Output matches. 
+    [Done] 
+    *Self-Correction/Note during thought*: I should make sure the indentation uses spaces, not tabs. The prompt uses spaces. I'll use 2 spaces for level 2, 4 for level 3.
+    The page range format: `（第1-10页，第14-15页，第18-19页）` is acceptable.
+    I will generate it now. 
+    [Output Generation] (matches the final response)
+    ```
+    【当前页组确认提纲】（第1-10页，第14-15页，第18-19页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1. Introduction (1:19)
+    3. [一级] 2. Related Work (2:11)
+    4. [一级] 3. Methodology (2:27)
+       4.1 [二级] 3.1 Grammatical tasks (3:1)
+       4.2 [二级] 3.2 Topic classification (3:11)
+       4.3 [二级] 3.3 Similarity measures (3:23)
+    5. [一级] 4. Supporting Results (4:23)
+       5.1 [三级] 4.1 Within-language vs. cross-lingual performance per task (5:3)
+       5.2 [二级] 4.2 Comparing transfer patterns across tasks (5:21)
+    6. [一级] 5. Main Results and Analysis (6:11)
+       6.1 [二级] 5.1 How do the similarity measures correlate with the tasks and input representations? (6:17)
+       6.2 [二级] 5.2 Practical implications (8:9)
+          6.2.1 [三级] 5.2.1 Should I pick the most similar language according to one similarity measure? (8:15)
+          6.2.2 [三级] 5.2.2 Should I choose a source language based on another experiment? (9:9)
+    7. [一级] 6. Conclusion (9:19)
+    8. [一级] Acknowledgements (9:23)
+    9. [一级] Limitations (9:27)
+    10. [一级] References (10:17)
+    11. [一级] A. Languages and Resources (14:3)
+       11.1 [二级] A.1 Excluded UD treebanks (14:9)
+       11.2 [二级] A.2 Excluded SIB-200 languages (14:13)
+    12. [一级] B. Correlations between similarity measures (14:19)
+    13. [一级] C. Hyperparameters and Standard Deviations of Topic Classification Models (14:23)
+    14. [一级] D. NLP Task Results (14:29)
+       14.1 [二级] D.1 Random baselines (14:31)
+       14.2 [二级] D.2 Heatmaps of transfer results (15:13)
+       14.3 [二级] D.3 Robustness across datasets of the same language (15:21)
+       14.4 [二级] D.4 Effect of writing system (18:11)
+          14.4.1 [三级] D.4.1 Effects of transliteration (18:15)
+    15. [一级] E. Correlations (19:9)
+       15.1 [二级] E.1 Correlations between task results (19:11)
+       15.2 [二级] E.2 Mixed effects models (19:15)
+       15.3 [二级] E.3 Correlations between NLP results and similarity measures (19:31)
+    ```
+    All constraints met. Output matches exactly. 
+    Proceeds. 
+    [Final Check of the Prompt]: "编号自动接续历史提纲的最后一个编号" -> History is empty, so starts at 1. Correct.
+    "跳过深层提纲" -> Only up to Level 3 (`####`). Correct.
+    "排除主标题" -> Title/Author removed. Correct.
+    "包含标准结构" -> Abstract, Acknowledgements, Limitations, References included. Correct.
+    Format matches. Ready. 
+    Output Generation. 
+    *(Self-Correction/Refinement during output prep)*: I notice the prompt example uses `1. [一级] 三、实施方案 (5:8)`. The numbering `1.` is the list index. I will keep it.
+    One minor thing: `4.1 Within-language...` is marked as `[三级]`. In markdown `####` is usually 3rd level header. It fits.
+    All good. 
+    Output matches response. 
+    [Done] 
+    *(Output Generation)* -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-10页，第14-15页，第18-19页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1. Introduction (1:19)
+3. [一级] 2. Related Work (2:11)
+4. [一级] 3. Methodology (2:27)
+   4.1 [二级] 3.1 Grammatical tasks (3:1)
+   4.2 [二级] 3.2 Topic classification (3:11)
+   4.3 [二级] 3.3 Similarity measures (3:23)
+5. [一级] 4. Supporting Results (4:23)
+   5.1 [三级] 4.1 Within-language vs. cross-lingual performance per task (5:3)
+   5.2 [二级] 4.2 Comparing transfer patterns across tasks (5:21)
+6. [一级] 5. Main Results and Analysis (6:11)
+   6.1 [二级] 5.1 How do the similarity measures correlate with the tasks and input representations? (6:17)
+   6.2 [二级] 5.2 Practical implications (8:9)
+      6.2.1 [三级] 5.2.1 Should I pick the most similar language according to one similarity measure? (8:15)
+      6.2.2 [三级] 5.2.2 Should I choose a source language based on another experiment? (9:9)
+7. [一级] 6. Conclusion (9:19)
+8. [一级] Acknowledgements (9:23)
+9. [一级] Limitations (9:27)
+10. [一级] References (10:17)
+11. [一级] A. Languages and Resources (14:3)
+   11.1 [二级] A.1 Excluded UD treebanks (14:9)
+   11.2 [二级] A.2 Excluded SIB-200 languages (14:13)
+12. [一级] B. Correlations between similarity measures (14:19)
+13. [一级] C. Hyperparameters and Standard Deviations of Topic Classification Models (14:23)
+14. [一级] D. NLP Task Results (14:29)
+   14.1 [二级] D.1 Random baselines (14:31)
+   14.2 [二级] D.2 Heatmaps of transfer results (15:13)
+   14.3 [二级] D.3 Robustness across datasets of the same language (15:21)
+   14.4 [二级] D.4 Effect of writing system (18:11)
+      14.4.1 [三级] D.4.1 Effects of transliteration (18:15)
+15. [一级] E. Correlations (19:9)
+   15.1 [二级] E.1 Correlations between task results (19:11)
+   15.2 [二级] E.2 Mixed effects models (19:15)
+   15.3 [二级] E.3 Correlations between NLP results and similarity measures (19:31)

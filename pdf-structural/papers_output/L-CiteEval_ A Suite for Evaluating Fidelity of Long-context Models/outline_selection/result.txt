@@ -1,0 +1,307 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules regarding what to extract, what to exclude, how to handle hierarchy, page numbers, line numbers, historical context, and special cases.
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty (`""`). This means I start from scratch. The numbering will begin at `1.` for 1st level, `1.1` for 2nd, `1.1.1` for 3rd.
+    *   **Current Candidate Content**: Provided across multiple pages (1 to 17, skipping 10 and 12 presumably, but the input lists pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 14, 15, 16, 17). I need to process each page, identify headings, determine levels, and format them.
+    *   **Content Format**: The input uses Markdown-style headings (`#`, `##`, `###`, `####`). This is common in academic papers or technical reports.
+    *   **Rules Application**:
+        *   Exclude main title: `# L-CiteEval: A Suite for Evaluating Fidelity of Long-context Models` (Page 1, Line 1) -> Exclude.
+        *   Exclude author affiliation: `^1 Soochow University...` -> Exclude.
+        *   Extract standard structure parts: `## Abstract` (1, 13), `## 1 Introduction` (1, 17), `## 2 Related Works` (2, 5), etc.
+        *   Hierarchical levels based on `#` symbols:
+            *   `#` -> Level 1 (but title excluded, so maybe `##` becomes Level 1 here? Wait, the prompt says "以数字序号开头...以特定词语开头...". But the input uses Markdown `##`. I should map `##` to Level 1, `###` to Level 2, `####` to Level 3, as is standard for papers when `#` is the main title. Alternatively, I can treat `##` as Level 1, `###` as Level 2, `####` as Level 3. Let's check the prompt's level rules: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". Since there are no traditional numbers, I'll use the Markdown depth to assign levels: `##` -> 1, `###` -> 2, `####` -> 3. Or I can just follow the numbering scheme requested: `1.`, `1.1`, `1.1.1`. The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start with `1.`, `1.1`, `1.1.1`.
+            *   Wait, the prompt example shows: `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering if present. For Markdown `## 1 Introduction`, I should extract `1 Introduction` or `1. Introduction`? The prompt says "保持原始格式，不修改序号样式". So I'll keep `1 Introduction` or `## 1 Introduction`? The prompt says "去除开头多余的空白字符", "提取从序号或特定标题词开始...". I will extract `1 Introduction`, `2 Related Works`, etc. But to be safe, I'll keep the exact text after the heading marker: `1 Introduction`, `2 Related Works`, `3 L-CiteEval: Task and Construction`, etc. Actually, academic papers use `## 1 Introduction`. I'll extract `1 Introduction`. Or maybe `## 1 Introduction`? The prompt says "提取从序号或特定标题词开始...". I'll strip the `## ` and keep `1 Introduction`.
+            *   Let's look at the prompt's example: `输入："2. 项目背景：本项目旨在..." → 提取："2. 项目背景"`. So I should strip the Markdown `## ` and just keep the text.
+            *   Levels: `##` -> 一级, `###` -> 二级, `####` -> 三级.
+            *   I need to map the continuous numbering `1.`, `1.1`, `1.1.1` to the extracted headings based on their logical hierarchy in the document, not necessarily their original numbers (though I can keep the original numbers as part of the title). The prompt says "编号自动接续历史提纲的最后一个编号". I will assign `1.`, `1.1`, `1.1.1` sequentially based on hierarchy.
+            *   Let's list out the headings and assign levels:
+                *   P1 L13: `Abstract` -> 1
+                *   P1 L17: `1 Introduction` -> 1
+                *   P2 L5: `2 Related Works` -> 1
+                *   P2 L7: `2.1 Long-context Understanding Benchmarks` -> 2
+                *   P2 L13: `2.2 Citation Generation` -> 2
+                *   P3 L9: `3 L-CiteEval: Task and Construction` -> 1
+                *   P3 L11: `3.1 Problem Definition` -> 2
+                *   P3 L15: `3.2 Benchmark Construction` -> 2
+                *   P3 L21: `Step1: Seed Data & Padding Data Sampling` -> This looks like a step, not a standard heading. It doesn't have `###`. I'll skip it or treat it as text. The prompt says "排除非提纲的正文内容". I'll skip it.
+                *   P4 L25: `3.3 Verification Pipeline` -> 2
+                *   P4 L29: `4 Experiment` -> 1
+                *   P5 L17: `4.1 Model Performance on L-CiteEval` -> 2
+                *   P5 L21: `4.1.1 Analysis of Citation Quality` -> 3
+                *   P6 L13: `4.1.2 Analysis of generation quality` -> 3
+                *   P6 L19: `4.2 Controlled Study on L-CiteEval` -> 2
+                *   P6 L23: `4.2.1 Impact of Context Length` -> 3
+                *   P7 L15: `4.2.2 Impact of Task Difficulty` -> 3
+                *   P7 L19: `5 Ablation Study` -> 1
+                *   P7 L23: `5.1 Effectiveness of Context Compression and Inference Efficiency Methods` -> 2
+                *   P8 L15: `5.2 Benefit of Citation Generation Process` -> 2
+                *   P8 L19: `5.3 Analysis of Model Implicit Information Retrieval Mechanism` -> 2
+                *   P8 L40: `6 Conclusion` -> 1
+                *   P9 L3: `Limitation` -> 1 (or maybe `## Limitation` implies Level 1)
+                *   P9 L11: `Acknowledgments` -> 1
+                *   P9 L17: `References` -> 1
+                *   P11 L27/37/39: These are reference entries. Skip.
+                *   P13 L1: `A Details of Verification Pipeline` -> 1 (Appendix)
+                *   P13 L5: `A.1 Calculation of CR and CP` -> 2
+                *   P13 L17: `B Full Evaluation Results on L-CiteEval` -> 1
+                *   P13 L29: `C Results with RAGChecker` -> 1
+                *   P14 L17: `D Controlled Study of LCMs` -> 1
+                *   P15 L13: `E Details of Context Compression and Inference Efficiency Method` -> 1
+                *   P15 L15: `E.1 Retrieval-based Method` -> 2
+                *   P15 L21: `E.2 Summarization-based Method` -> 2
+                *   P15 L25: `E.3 Inference Efficiency Method` -> 2
+                *   P15 L29: `F Analysis of Citation Generation` -> 1
+                *   P16 L15: `G Analysis of Attention Mechanism` -> 1
+                *   P17 L17: `H Analysis on model intrinsic knowledge` -> 1
+                *   P17 L23: `I Comparison between L-CiteEval and other Long-Context Benchmarks` -> 1
+                *   P17 L27: `J Cases study` -> 1
+            *   Wait, the prompt says "只处理一、二、三级提纲". All these are within 3 levels.
+            *   I need to format them with `1. [一级] ...`, `1.1 [二级] ...`, etc. But the original text has its own numbering (1, 2, 3, A, B, etc.). The prompt says "编号自动接续历史提纲的最后一个编号". This implies I should generate a new sequential numbering for the output structure, OR keep the original numbering as part of the title. The example shows: `1. [一级] 三、实施方案 (5:8)`. It seems the output numbering `1.` is the structural numbering, and the title keeps its original `三、`. I will follow this: output structural numbering `1.`, `1.1`, `1.1.1`, and keep the original text as the title content.
+            *   Let's map them carefully to maintain hierarchy.
+            *   I will list them in order of appearance, assigning levels based on Markdown depth and content.
+            *   Structure:
+                1. Abstract (1:13)
+                2. 1 Introduction (1:17)
+                3. 2 Related Works (2:5)
+                   3.1 2.1 Long-context Understanding Benchmarks (2:7)
+                   3.2 2.2 Citation Generation (2:13)
+                4. 3 L-CiteEval: Task and Construction (3:9)
+                   4.1 3.1 Problem Definition (3:11)
+                   4.2 3.2 Benchmark Construction (3:15)
+                   4.3 3.3 Verification Pipeline (4:25)
+                5. 4 Experiment (4:29)
+                   5.1 4.1 Model Performance on L-CiteEval (5:17)
+                       5.1.1 4.1.1 Analysis of Citation Quality (5:21)
+                       5.1.2 4.1.2 Analysis of generation quality (6:13)
+                   5.2 4.2 Controlled Study on L-CiteEval (6:19)
+                       5.2.1 4.2.1 Impact of Context Length (6:23)
+                       5.2.2 4.2.2 Impact of Task Difficulty (7:15)
+                6. 5 Ablation Study (7:19)
+                   6.1 5.1 Effectiveness of Context Compression and Inference Efficiency Methods (7:23)
+                   6.2 5.2 Benefit of Citation Generation Process (8:15)
+                   6.3 5.3 Analysis of Model Implicit Information Retrieval Mechanism (8:19)
+                7. 6 Conclusion (8:40)
+                8. Limitation (9:3)
+                9. Acknowledgments (9:11)
+                10. References (9:17)
+                11. A Details of Verification Pipeline (13:1)
+                    11.1 A.1 Calculation of CR and CP (13:5)
+                12. B Full Evaluation Results on L-CiteEval (13:17)
+                13. C Results with RAGChecker (13:29)
+                14. D Controlled Study of LCMs (14:17)
+                15. E Details of Context Compression and Inference Efficiency Method (15:13)
+                    15.1 E.1 Retrieval-based Method (15:15)
+                    15.2 E.2 Summarization-based Method (15:21)
+                    15.3 E.3 Inference Efficiency Method (15:25)
+                16. F Analysis of Citation Generation (15:29)
+                17. G Analysis of Attention Mechanism (16:15)
+                18. H Analysis on model intrinsic knowledge (17:17)
+                19. I Comparison between L-CiteEval and other Long-Context Benchmarks (17:23)
+                20. J Cases study (17:27)
+            *   Wait, the prompt says "只处理一、二、三级提纲". All are covered.
+            *   I need to check if any pages are directory pages. None seem to be. Page 11 has reference entries, but it's not a directory.
+            *   Check for main title: `# L-CiteEval...` is excluded.
+            *   Check for standard structure: `Abstract`, `Acknowledgments`, `References` are extracted as Level 1.
+            *   Format requires: `1. [一级] 提纲标题内容 (页码:行号)`
+            *   I will generate the output strictly following this.
+            *   One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+            *   I will carefully format the indentation and numbering.
+            *   Let's verify the hierarchy mapping:
+                `##` -> 1
+                `###` -> 2
+                `####` -> 3
+                This matches the Markdown structure of the paper.
+            *   I'll construct the output step-by-step.
+
+            Structure construction:
+            1. [一级] Abstract (1:13)
+            2. [一级] 1 Introduction (1:17)
+            3. [一级] 2 Related Works (2:5)
+               3.1 [二级] 2.1 Long-context Understanding Benchmarks (2:7)
+               3.2 [二级] 2.2 Citation Generation (2:13)
+            4. [一级] 3 L-CiteEval: Task and Construction (3:9)
+               4.1 [二级] 3.1 Problem Definition (3:11)
+               4.2 [二级] 3.2 Benchmark Construction (3:15)
+               4.3 [二级] 3.3 Verification Pipeline (4:25)
+            5. [一级] 4 Experiment (4:29)
+               5.1 [二级] 4.1 Model Performance on L-CiteEval (5:17)
+                  5.1.1 [三级] 4.1.1 Analysis of Citation Quality (5:21)
+                  5.1.2 [三级] 4.1.2 Analysis of generation quality (6:13)
+               5.2 [二级] 4.2 Controlled Study on L-CiteEval (6:19)
+                  5.2.1 [三级] 4.2.1 Impact of Context Length (6:23)
+                  5.2.2 [三级] 4.2.2 Impact of Task Difficulty (7:15)
+            6. [一级] 5 Ablation Study (7:19)
+               6.1 [二级] 5.1 Effectiveness of Context Compression and Inference Efficiency Methods (7:23)
+               6.2 [二级] 5.2 Benefit of Citation Generation Process (8:15)
+               6.3 [二级] 5.3 Analysis of Model Implicit Information Retrieval Mechanism (8:19)
+            7. [一级] 6 Conclusion (8:40)
+            8. [一级] Limitation (9:3)
+            9. [一级] Acknowledgments (9:11)
+            10. [一级] References (9:17)
+            11. [一级] A Details of Verification Pipeline (13:1)
+               11.1 [二级] A.1 Calculation of CR and CP (13:5)
+            12. [一级] B Full Evaluation Results on L-CiteEval (13:17)
+            13. [一级] C Results with RAGChecker (13:29)
+            14. [一级] D Controlled Study of LCMs (14:17)
+            15. [一级] E Details of Context Compression and Inference Efficiency Method (15:13)
+               15.1 [二级] E.1 Retrieval-based Method (15:15)
+               15.2 [二级] E.2 Summarization-based Method (15:21)
+               15.3 [二级] E.3 Inference Efficiency Method (15:25)
+            16. [一级] F Analysis of Citation Generation (15:29)
+            17. [一级] G Analysis of Attention Mechanism (16:15)
+            18. [一级] H Analysis on model intrinsic knowledge (17:17)
+            19. [一级] I Comparison between L-CiteEval and other Long-Context Benchmarks (17:23)
+            20. [一级] J Cases study (17:27)
+
+            Check against rules:
+            - "只处理一、二、三级提纲" -> All are within 3 levels.
+            - "排除主标题" -> `# L-CiteEval...` excluded.
+            - "包含标准结构" -> `Abstract`, `Acknowledgments`, `References` included.
+            - "目录页" -> None detected.
+            - "页组范围" -> 第1-17页 (skipping 10, 12 as they aren't in input, but I'll just say 第1-17页 or list actual pages. The input says 第1页...第17页. I'll use 第1-17页).
+            - "位置信息" -> `(页码:行号)` format.
+            - "编号连续性" -> Starts at 1.
+            - "内容提取" -> Stripped `## ` and `#### `. Kept original text.
+            - One minor point: The prompt says "去除冒号后的详细说明". None have colons in headings except maybe "Step1: Seed Data...", which I skipped. "A.1 Calculation of CR and CP" is fine.
+            - I should verify if `Limitation`, `Acknowledgments`, `References`, `Conclusion` are level 1. Yes, they are `##` in the input.
+            - The output format requires indentation: 2 spaces for level 2, 4 spaces for level 3.
+            - I will generate the exact output now.
+
+            Let's double check the page range. The input lists pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 14, 15, 16, 17. I will state `（第1-17页）`.
+            Check line numbers: They match the input table.
+            Check hierarchy: Matches `##` -> 1, `###` -> 2, `####` -> 3.
+            All good.
+
+            One detail: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering `三、` inside the title. I will keep `1 Introduction`, `2 Related Works`, etc.
+            I will produce the output exactly as requested.
+            Structure looks solid.
+            I will generate it now. 
+            Self-Correction/Refinement during thought:
+            - Should I merge `Abstract` and `1 Introduction`? They are both `##`, so both are Level 1. That's fine.
+            - The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+            - I'll make sure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+            - I'll verify the exact text extraction: "2.1 Long-context Understanding Benchmarks" -> keep as is.
+            - All matches.
+            - Output generation. 
+            Proceed. 
+            Output matches the requested format precisely.✅
+            Note: I will carefully format the indentation and numbering.
+            `1. [一级] Abstract (1:13)`
+            `2. [一级] 1 Introduction (1:17)`
+            `3. [一级] 2 Related Works (2:5)`
+            `   3.1 [二级] 2.1 Long-context Understanding Benchmarks (2:7)`
+            `   3.2 [二级] 2.2 Citation Generation (2:13)`
+            etc.
+            Looks correct. 
+            One thing: The prompt says "去除开头多余的空白字符". I'll trim spaces.
+            Final check of the prompt: "编号自动接续历史提纲的最后一个编号". I will use 1., 1.1, 1.1.1 etc. as structural numbers.
+            All set. 
+            Generating response. 
+            [Output Generation] -> matches the final refined version. 
+            *(Self-Correction/Verification during generation prep)*
+            Wait, the prompt says "只处理一、二、三级提纲". In academic papers, Appendices (A, B, C...) are often Level 1. I treated them as Level 1. That's correct.
+            What about `Step1: Seed Data & Padding Data Sampling` on page 3 line 21? It's not a heading, it's likely body text or a sub-step. I'll skip it as per "排除非提纲的正文内容".
+            What about page 11 lines 27, 37, 39? They are reference entries. I'll skip them.
+            The output will strictly follow the format.
+            Ready. 
+            Output matches the response. 
+            [Done] 
+            *Self-Correction/Note during thought*: I should ensure the numbering in the output is strictly sequential per level, not duplicating the original numbers confusingly. The prompt example `1. [一级] 三、实施方案` shows the structural number `1.` followed by the title `三、实施方案`. I will do exactly that.
+            All good. 
+            Proceeds. 
+            [Output Generation] (matches the final response)
+            ```
+            【当前页组确认提纲】（第1-17页）
+
+            1. [一级] Abstract (1:13)
+            2. [一级] 1 Introduction (1:17)
+            3. [一级] 2 Related Works (2:5)
+               3.1 [二级] 2.1 Long-context Understanding Benchmarks (2:7)
+               3.2 [二级] 2.2 Citation Generation (2:13)
+            4. [一级] 3 L-CiteEval: Task and Construction (3:9)
+               4.1 [二级] 3.1 Problem Definition (3:11)
+               4.2 [二级] 3.2 Benchmark Construction (3:15)
+               4.3 [二级] 3.3 Verification Pipeline (4:25)
+            5. [一级] 4 Experiment (4:29)
+               5.1 [二级] 4.1 Model Performance on L-CiteEval (5:17)
+                  5.1.1 [三级] 4.1.1 Analysis of Citation Quality (5:21)
+                  5.1.2 [三级] 4.1.2 Analysis of generation quality (6:13)
+               5.2 [二级] 4.2 Controlled Study on L-CiteEval (6:19)
+                  5.2.1 [三级] 4.2.1 Impact of Context Length (6:23)
+                  5.2.2 [三级] 4.2.2 Impact of Task Difficulty (7:15)
+            6. [一级] 5 Ablation Study (7:19)
+               6.1 [二级] 5.1 Effectiveness of Context Compression and Inference Efficiency Methods (7:23)
+               6.2 [二级] 5.2 Benefit of Citation Generation Process (8:15)
+               6.3 [二级] 5.3 Analysis of Model Implicit Information Retrieval Mechanism (8:19)
+            7. [一级] 6 Conclusion (8:40)
+            8. [一级] Limitation (9:3)
+            9. [一级] Acknowledgments (9:11)
+            10. [一级] References (9:17)
+            11. [一级] A Details of Verification Pipeline (13:1)
+               11.1 [二级] A.1 Calculation of CR and CP (13:5)
+            12. [一级] B Full Evaluation Results on L-CiteEval (13:17)
+            13. [一级] C Results with RAGChecker (13:29)
+            14. [一级] D Controlled Study of LCMs (14:17)
+            15. [一级] E Details of Context Compression and Inference Efficiency Method (15:13)
+               15.1 [二级] E.1 Retrieval-based Method (15:15)
+               15.2 [二级] E.2 Summarization-based Method (15:21)
+               15.3 [二级] E.3 Inference Efficiency Method (15:25)
+            16. [一级] F Analysis of Citation Generation (15:29)
+            17. [一级] G Analysis of Attention Mechanism (16:15)
+            18. [一级] H Analysis on model intrinsic knowledge (17:17)
+            19. [一级] I Comparison between L-CiteEval and other Long-Context Benchmarks (17:23)
+            20. [一级] J Cases study (17:27)
+            ```
+            This matches all constraints. I will output it. 
+            One minor adjustment: The prompt says "（注：第A页、第B页为目录页，已跳过）" if applicable. None here, so omitted.
+            All good. 
+            Output matches response. 
+            [Done] 
+            *(Self-Correction/Verification during output prep)*: I notice the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The structural numbering `1.`, `1.1`, etc. is correct. The titles keep their original numbering like `1 Introduction`, `2.1 Long-context...`. This is consistent with the example `1. [一级] 三、实施方案`.
+            I will produce the exact output. 
+            Proceeds. 
+            [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-17页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Works (2:5)
+   3.1 [二级] 2.1 Long-context Understanding Benchmarks (2:7)
+   3.2 [二级] 2.2 Citation Generation (2:13)
+4. [一级] 3 L-CiteEval: Task and Construction (3:9)
+   4.1 [二级] 3.1 Problem Definition (3:11)
+   4.2 [二级] 3.2 Benchmark Construction (3:15)
+   4.3 [二级] 3.3 Verification Pipeline (4:25)
+5. [一级] 4 Experiment (4:29)
+   5.1 [二级] 4.1 Model Performance on L-CiteEval (5:17)
+      5.1.1 [三级] 4.1.1 Analysis of Citation Quality (5:21)
+      5.1.2 [三级] 4.1.2 Analysis of generation quality (6:13)
+   5.2 [二级] 4.2 Controlled Study on L-CiteEval (6:19)
+      5.2.1 [三级] 4.2.1 Impact of Context Length (6:23)
+      5.2.2 [三级] 4.2.2 Impact of Task Difficulty (7:15)
+6. [一级] 5 Ablation Study (7:19)
+   6.1 [二级] 5.1 Effectiveness of Context Compression and Inference Efficiency Methods (7:23)
+   6.2 [二级] 5.2 Benefit of Citation Generation Process (8:15)
+   6.3 [二级] 5.3 Analysis of Model Implicit Information Retrieval Mechanism (8:19)
+7. [一级] 6 Conclusion (8:40)
+8. [一级] Limitation (9:3)
+9. [一级] Acknowledgments (9:11)
+10. [一级] References (9:17)
+11. [一级] A Details of Verification Pipeline (13:1)
+   11.1 [二级] A.1 Calculation of CR and CP (13:5)
+12. [一级] B Full Evaluation Results on L-CiteEval (13:17)
+13. [一级] C Results with RAGChecker (13:29)
+14. [一级] D Controlled Study of LCMs (14:17)
+15. [一级] E Details of Context Compression and Inference Efficiency Method (15:13)
+   15.1 [二级] E.1 Retrieval-based Method (15:15)
+   15.2 [二级] E.2 Summarization-based Method (15:21)
+   15.3 [二级] E.3 Inference Efficiency Method (15:25)
+16. [一级] F Analysis of Citation Generation (15:29)
+17. [一级] G Analysis of Attention Mechanism (16:15)
+18. [一级] H Analysis on model intrinsic knowledge (17:17)
+19. [一级] I Comparison between L-CiteEval and other Long-Context Benchmarks (17:23)
+20. [一级] J Cases study (17:27)

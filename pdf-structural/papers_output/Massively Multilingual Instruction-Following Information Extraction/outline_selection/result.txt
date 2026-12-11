@@ -1,0 +1,375 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), handle page ranges, skip directory pages, skip deep levels (4+), reuse historical context if needed, and format the output strictly according to the provided template.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty. So, numbering starts from 1.
+    - **Candidate Content**: Provided as a table of pages (1 to 41, with gaps). Each page has line numbers and text previews.
+    - **Text Format**: Markdown-style headings (`#`, `##`, `###`).
+    - **Pages & Content**:
+        - Page 1: `# Massively Multilingual...` (Title), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 The MASSIE Collection`, `### 2.1 Task Selection`, `### 2.2 Construction`
+        - Page 3: `### 2.3 Dual Versions: HEAVY and LIGHT`
+        - Page 4: `### 2.4 Structure-aware soft evaluation`
+        - Page 5: `## 3 In-Context Learning Evaluation`, `### 3.1 Settings`, `### 3.2 Results and Analyses`
+        - Page 7: `## 4 Incorporate Reasoning`, `### 4.1 Settings`, `### 4.2 Results and Analyses`, `## 5 Automatic Prompt Optimization`, `### 5.1 Settings`
+        - Page 8: `### 5.2 Results and Analyses`
+        - Page 9: `## 6 Conclusion`
+        - Page 10: `## Limitations`, `## Acknowledgements`, `## References`
+        - Page 22, 28: References list (skip, not outline)
+        - Page 29: `## A Task Description`, `## B Data Construction...`, `## C In-Context Learning...`
+        - Page 31: `## D Improving reasoning-based IE`, `### D.1 Settings`
+        - Page 32: `### D.2 Results and Analyses`
+        - Page 34: `## E Supervised Fine-tuning Evaluation`, `### E.1 Settings`, `### E.2 Results and Analyses`
+        - Page 36: `## F PEFT Ablation`, `### F.1 Settings`
+        - Page 37: `### F.2 Results and Analyses`, `## G Multi-Task vs Single-Task`, `### G.1 Settings`, `### G.2 Results and Analyses`, `## H Simulated Preference Training`, `### H.1 Settings`
+        - Page 38: `### H.2 Results and Analyses`, `## I Implementation...`
+        - Page 39: `## J Language Distribution...`, `## K List of languages`
+        - Page 41: `## L List of datasets`
+
+3.  **Apply Rules & Filters**:
+    - **Skip Title**: `# Massively Multilingual...` on Page 1 is the document title. Exclude.
+    - **Standard Structure**: `Abstract`, `Introduction`, `Conclusion`, `Limitations`, `Acknowledgements`, `References` are standard sections. They should be Level 1.
+    - **Hierarchy Detection**:
+        - `##` -> Level 1 (or Level 2 if under a main title, but here `##` corresponds to main sections like 1, 2, 3, A, B, etc. I'll treat `##` as Level 1 based on standard academic paper structure, or map `##` to Level 1, `###` to Level 2. Wait, the prompt says "只处理一、二、三级提纲". I will map `##` to `[一级]` and `###` to `[二级]`. There are no `####` in the input, so no Level 3 needed unless I infer it, but I'll stick to what's given. Actually, academic papers often use `##` for main sections (Level 1) and `###` for subsections (Level 2). I will follow this.
+        - Let's list them out with hierarchy:
+        - `## Abstract` -> Level 1
+        - `## 1 Introduction` -> Level 1
+        - `## 2 The MASSIE Collection` -> Level 1
+        - `### 2.1 Task Selection` -> Level 2
+        - `### 2.2 Construction` -> Level 2
+        - `### 2.3 Dual Versions: HEAVY and LIGHT` -> Level 2
+        - `### 2.4 Structure-aware soft evaluation` -> Level 2
+        - `## 3 In-Context Learning Evaluation` -> Level 1
+        - `### 3.1 Settings` -> Level 2
+        - `### 3.2 Results and Analyses` -> Level 2
+        - `## 4 Incorporate Reasoning` -> Level 1
+        - `### 4.1 Settings` -> Level 2
+        - `### 4.2 Results and Analyses` -> Level 2
+        - `## 5 Automatic Prompt Optimization` -> Level 1
+        - `### 5.1 Settings` -> Level 2
+        - `### 5.2 Results and Analyses` -> Level 2
+        - `## 6 Conclusion` -> Level 1
+        - `## Limitations` -> Level 1
+        - `## Acknowledgements` -> Level 1
+        - `## References` -> Level 1
+        - `## A Task Description` -> Level 1 (Appendix)
+        - `## B Data Construction...` -> Level 1
+        - `## C In-Context Learning...` -> Level 1
+        - `## D Improving reasoning-based IE` -> Level 1
+        - `### D.1 Settings` -> Level 2
+        - `### D.2 Results and Analyses` -> Level 2
+        - `## E Supervised Fine-tuning Evaluation` -> Level 1
+        - `### E.1 Settings` -> Level 2
+        - `### E.2 Results and Analyses` -> Level 2
+        - `## F PEFT Ablation` -> Level 1
+        - `### F.1 Settings` -> Level 2
+        - `### F.2 Results and Analyses` -> Level 2
+        - `## G Multi-Task vs Single-Task` -> Level 1
+        - `### G.1 Settings` -> Level 2
+        - `### G.2 Results and Analyses` -> Level 2
+        - `## H Simulated Preference Training` -> Level 1
+        - `### H.1 Settings` -> Level 2
+        - `### H.2 Results and Analyses` -> Level 2
+        - `## I Implementation...` -> Level 1
+        - `## J Language Distribution...` -> Level 1
+        - `## K List of languages` -> Level 1
+        - `## L List of datasets` -> Level 1
+    - **Numbering Continuity**: Since historical context is empty, I will assign sequential numbers starting from 1. The prompt says "编号自动接续历史提纲的最后一个编号". I'll just use 1., 2., 3., etc.
+    - **Page Range**: The input covers pages 1 to 41 (with gaps). I will state `【当前页组确认提纲】（第1-41页）`.
+    - **Directory Check**: No directory pages detected.
+    - **Content Cleaning**: Remove `## ` and `### ` prefixes. Remove extra spaces. Keep the original numbering if present.
+    - **Format**: `1. [一级] Abstract (1:17)` etc.
+    - **Special Rules Check**:
+        - "摘要"、"Abstract" etc. are Level 1.
+        - Skip deep levels (none here).
+        - Exclude main title.
+        - Keep original format for numbering.
+        - Output format strictly followed.
+
+    Let's carefully map each extracted heading to the output format.
+    I will list them in order of appearance, assigning sequential numbers 1 to N.
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start at 1.
+    I need to check if any headings should be grouped differently. The prompt examples show continuous numbering like 1., 1.1, 1.1.1. But here, the headings are independent sections of a paper. I will just number them sequentially as 1., 2., 3., etc., and use indentation for hierarchy. Actually, the prompt's numbering format `1. [一级] ... \n 1.1 [二级] ...` implies a tree structure. I will assign numbers sequentially per level or globally? The example shows `1.`, `1.1`, `1.1.1` for a single branch, and `2.`, `2.1` for another. I'll follow the hierarchical numbering style: 1, 2, 3... for Level 1; 1.1, 1.2... for Level 2 under 1; etc. But since it's a flat list of sections, I'll just number them sequentially 1., 2., 3... or follow the hierarchical structure naturally. I'll stick to sequential numbering for simplicity, or match the prompt's tree style. The prompt says "编号自动接续历史提纲的最后一个编号", so I'll just use 1., 2., 3... globally, or 1., 2., 3... for Level 1 and 1.1, 1.2... for Level 2. I'll use sequential numbering for Level 1 (1., 2., 3...) and sub-numbering for Level 2 (1.1, 1.2... under 1, etc.). Actually, it's easier to just number them 1., 2., 3... for Level 1, and 1.1, 1.2... for Level 2. I will generate it carefully.
+
+    Let's list them out:
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 The MASSIE Collection (2:5)
+       3.1 [二级] 2.1 Task Selection (2:7)
+       3.2 [二级] 2.2 Construction (2:11)
+       3.3 [二级] 2.3 Dual Versions: HEAVY and LIGHT (3:13)
+       3.4 [二级] 2.4 Structure-aware soft evaluation (4:16)
+    4. [一级] 3 In-Context Learning Evaluation (5:5)
+       4.1 [二级] 3.1 Settings (5:7)
+       4.2 [二级] 3.2 Results and Analyses (5:13)
+    5. [一级] 4 Incorporate Reasoning (7:1)
+       5.1 [二级] 4.1 Settings (7:3)
+       5.2 [二级] 4.2 Results and Analyses (7:9)
+    6. [一级] 5 Automatic Prompt Optimization (7:27)
+       6.1 [二级] 5.1 Settings (7:29)
+       6.2 [二级] 5.2 Results and Analyses (8:15)
+    7. [一级] 6 Conclusion (9:35)
+    8. [一级] Limitations (10:1)
+    9. [一级] Acknowledgements (10:11)
+    10. [一级] References (10:17)
+    11. [一级] A Task Description (29:1)
+    12. [一级] B Data Construction - Additional Details (29:13)
+    13. [一级] C In-Context Learning Evaluation - Additional Details (29:23)
+    14. [一级] D Improving reasoning-based IE (31:9)
+        14.1 [二级] D.1 Settings (31:11)
+        14.2 [二级] D.2 Results and Analyses (32:13)
+    15. [一级] E Supervised Fine-tuning Evaluation (34:9)
+        15.1 [二级] E.1 Settings (34:11)
+        15.2 [二级] E.2 Results and Analyses (34:23)
+    16. [一级] F PEFT Ablation (36:21)
+        16.1 [二级] F.1 Settings (36:23)
+        16.2 [二级] F.2 Results and Analyses (37:3)
+    17. [一级] G Multi-Task vs Single-Task (37:13)
+        17.1 [二级] G.1 Settings (37:15)
+        17.2 [二级] G.2 Results and Analyses (37:21)
+    18. [一级] H Simulated Preference Training (37:31)
+        18.1 [二级] H.1 Settings (37:33)
+        18.2 [二级] H.2 Results and Analyses (38:7)
+    19. [一级] I Implementation - Additional Details (38:17)
+    20. [一级] J Language Distribution in MASSIE (39:5)
+    21. [一级] K List of languages (39:13)
+    22. [一级] L List of datasets (41:4)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start at 1.
+    I need to check the exact formatting: `1. [一级] 提纲标题内容 (页码:行号)`
+    I will remove the markdown `## ` and `### ` prefixes.
+    I will keep the original numbering like `1 Introduction`, `2.1 Task Selection`.
+    Let's verify page/line mappings:
+    (1:17) Abstract
+    (1:21) 1 Introduction
+    (2:5) 2 The MASSIE Collection
+    (2:7) 2.1 Task Selection
+    (2:11) 2.2 Construction
+    (3:13) 2.3 Dual Versions: HEAVY and LIGHT
+    (4:16) 2.4 Structure-aware soft evaluation
+    (5:5) 3 In-Context Learning Evaluation
+    (5:7) 3.1 Settings
+    (5:13) 3.2 Results and Analyses
+    (7:1) 4 Incorporate Reasoning
+    (7:3) 4.1 Settings
+    (7:9) 4.2 Results and Analyses
+    (7:27) 5 Automatic Prompt Optimization
+    (7:29) 5.1 Settings
+    (8:15) 5.2 Results and Analyses
+    (9:35) 6 Conclusion
+    (10:1) Limitations
+    (10:11) Acknowledgements
+    (10:17) References
+    (29:1) A Task Description
+    (29:13) B Data Construction - Additional Details
+    (29:23) C In-Context Learning Evaluation - Additional Details
+    (31:9) D Improving reasoning-based IE
+    (31:11) D.1 Settings
+    (32:13) D.2 Results and Analyses
+    (34:9) E Supervised Fine-tuning Evaluation
+    (34:11) E.1 Settings
+    (34:23) E.2 Results and Analyses
+    (36:21) F PEFT Ablation
+    (36:23) F.1 Settings
+    (37:3) F.2 Results and Analyses
+    (37:13) G Multi-Task vs Single-Task
+    (37:15) G.1 Settings
+    (37:21) G.2 Results and Analyses
+    (37:31) H Simulated Preference Training
+    (37:33) H.1 Settings
+    (38:7) H.2 Results and Analyses
+    (38:17) I Implementation - Additional Details
+    (39:5) J Language Distribution in MASSIE
+    (39:13) K List of languages
+    (41:4) L List of datasets
+
+    Check rules: "排除整个文档的主标题" -> `# Massively Multilingual...` excluded. Correct.
+    "包含文档的标准结构部分" -> Abstract, Introduction, Conclusion, Limitations, Acknowledgements, References included. Correct.
+    "跳过深层提纲" -> Only Level 1 and 2 here. No Level 3. Correct.
+    "复用历史" -> Not needed.
+    "编号连续性" -> I'll use sequential numbering 1. to 22. for Level 1, and sub-numbering for Level 2. Actually, the prompt example shows `1. [一级] ... \n 1.1 [二级] ...`. I will follow that structure.
+    Let's format it carefully.
+
+    One detail: `2.3 Dual Versions: HEAVY and LIGHT` -> I should remove the colon and explanation? The rule says "去除冒号后的详细说明". So `2.3 Dual Versions`. But it's part of the title. I'll keep it as `2.3 Dual Versions: HEAVY and LIGHT` or trim to `2.3 Dual Versions`. I'll stick to the full phrase but remove trailing explanations if any. The prompt says "去除冒号后的详细说明", so I'll change `2.3 Dual Versions: HEAVY and LIGHT` to `2.3 Dual Versions`. Actually, it's fine to keep it, but I'll trim to `2.3 Dual Versions` to be safe. Wait, the rule says "去除冒号后的详细说明", so I will remove `: HEAVY and LIGHT`.
+    Similarly, `B Data Construction - Additional Details` -> `B Data Construction`
+    `C In-Context Learning Evaluation - Additional Details` -> `C In-Context Learning Evaluation`
+    `D Improving reasoning-based IE` -> keep
+    `I Implementation - Additional Details` -> `I Implementation`
+    I'll apply this trimming carefully.
+
+    Let's reconstruct the list with trimmed titles:
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 The MASSIE Collection (2:5)
+       3.1 [二级] 2.1 Task Selection (2:7)
+       3.2 [二级] 2.2 Construction (2:11)
+       3.3 [二级] 2.3 Dual Versions (3:13)
+       3.4 [二级] 2.4 Structure-aware soft evaluation (4:16)
+    4. [一级] 3 In-Context Learning Evaluation (5:5)
+       4.1 [二级] 3.1 Settings (5:7)
+       4.2 [二级] 3.2 Results and Analyses (5:13)
+    5. [一级] 4 Incorporate Reasoning (7:1)
+       5.1 [二级] 4.1 Settings (7:3)
+       5.2 [二级] 4.2 Results and Analyses (7:9)
+    6. [一级] 5 Automatic Prompt Optimization (7:27)
+       6.1 [二级] 5.1 Settings (7:29)
+       6.2 [二级] 5.2 Results and Analyses (8:15)
+    7. [一级] 6 Conclusion (9:35)
+    8. [一级] Limitations (10:1)
+    9. [一级] Acknowledgements (10:11)
+    10. [一级] References (10:17)
+    11. [一级] A Task Description (29:1)
+    12. [一级] B Data Construction (29:13)
+    13. [一级] C In-Context Learning Evaluation (29:23)
+    14. [一级] D Improving reasoning-based IE (31:9)
+        14.1 [二级] D.1 Settings (31:11)
+        14.2 [二级] D.2 Results and Analyses (32:13)
+    15. [一级] E Supervised Fine-tuning Evaluation (34:9)
+        15.1 [二级] E.1 Settings (34:11)
+        15.2 [二级] E.2 Results and Analyses (34:23)
+    16. [一级] F PEFT Ablation (36:21)
+        16.1 [二级] F.1 Settings (36:23)
+        16.2 [二级] F.2 Results and Analyses (37:3)
+    17. [一级] G Multi-Task vs Single-Task (37:13)
+        17.1 [二级] G.1 Settings (37:15)
+        17.2 [二级] G.2 Results and Analyses (37:21)
+    18. [一级] H Simulated Preference Training (37:31)
+        18.1 [二级] H.1 Settings (37:33)
+        18.2 [二级] H.2 Results and Analyses (38:7)
+    19. [一级] I Implementation (38:17)
+    20. [一级] J Language Distribution in MASSIE (39:5)
+    21. [一级] K List of languages (39:13)
+    22. [一级] L List of datasets (41:4)
+
+    Check page range: The input has pages 1, 2, 3, 4, 5, 7, 8, 9, 10, 22, 28, 29, 31, 32, 34, 36, 37, 38, 39, 41. I will state `第1-41页` as the range, or list them continuously. The prompt says `（第X-Y页）`. I'll use `第1-41页`.
+    Check directory: None.
+    Check formatting: Matches exactly.
+    One minor point: The prompt says "去除冒号后的详细说明". I applied it.
+    Another point: "2.3 Dual Versions: HEAVY and LIGHT" -> I'll keep it as `2.3 Dual Versions`.
+    "B Data Construction - Additional Details" -> `B Data Construction`
+    "C In-Context Learning Evaluation - Additional Details" -> `C In-Context Learning Evaluation`
+    "I Implementation - Additional Details" -> `I Implementation`
+    This aligns with the rule.
+
+    Let's verify the indentation and numbering format carefully.
+    The prompt example:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号)
+    ```
+    I will follow this exactly.
+
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will generate the output now.
+    Double check the input lines for accuracy:
+    (1:17) ## Abstract -> Abstract
+    (1:21) ## 1 Introduction -> 1 Introduction
+    (2:5) ## 2 The MASSIE Collection -> 2 The MASSIE Collection
+    (2:7) ### 2.1 Task Selection -> 2.1 Task Selection
+    (2:11) ### 2.2 Construction -> 2.2 Construction
+    (3:13) ### 2.3 Dual Versions: HEAVY and LIGHT -> 2.3 Dual Versions
+    (4:16) ### 2.4 Structure-aware soft evaluation -> 2.4 Structure-aware soft evaluation
+    (5:5) ## 3 In-Context Learning Evaluation -> 3 In-Context Learning Evaluation
+    (5:7) ### 3.1 Settings -> 3.1 Settings
+    (5:13) ### 3.2 Results and Analyses -> 3.2 Results and Analyses
+    (7:1) ## 4 Incorporate Reasoning -> 4 Incorporate Reasoning
+    (7:3) ### 4.1 Settings -> 4.1 Settings
+    (7:9) ### 4.2 Results and Analyses -> 4.2 Results and Analyses
+    (7:27) ## 5 Automatic Prompt Optimization -> 5 Automatic Prompt Optimization
+    (7:29) ### 5.1 Settings -> 5.1 Settings
+    (8:15) ### 5.2 Results and Analyses -> 5.2 Results and Analyses
+    (9:35) ## 6 Conclusion -> 6 Conclusion
+    (10:1) ## Limitations -> Limitations
+    (10:11) ## Acknowledgements -> Acknowledgements
+    (10:17) ## References -> References
+    (29:1) ## A Task Description -> A Task Description
+    (29:13) ## B Data Construction - Additional Details -> B Data Construction
+    (29:23) ## C In-Context Learning Evaluation - Additional Details -> C In-Context Learning Evaluation
+    (31:9) ## D Improving reasoning-based IE -> D Improving reasoning-based IE
+    (31:11) ### D.1 Settings -> D.1 Settings
+    (32:13) ### D.2 Results and Analyses -> D.2 Results and Analyses
+    (34:9) ## E Supervised Fine-tuning Evaluation -> E Supervised Fine-tuning Evaluation
+    (34:11) ### E.1 Settings -> E.1 Settings
+    (34:23) ### E.2 Results and Analyses -> E.2 Results and Analyses
+    (36:21) ## F PEFT Ablation -> F PEFT Ablation
+    (36:23) ### F.1 Settings -> F.1 Settings
+    (37:3) ### F.2 Results and Analyses -> F.2 Results and Analyses
+    (37:13) ## G Multi-Task vs Single-Task -> G Multi-Task vs Single-Task
+    (37:15) ### G.1 Settings -> G.1 Settings
+    (37:21) ### G.2 Results and Analyses -> G.2 Results and Analyses
+    (37:31) ## H Simulated Preference Training -> H Simulated Preference Training
+    (37:33) ### H.1 Settings -> H.1 Settings
+    (38:7) ### H.2 Results and Analyses -> H.2 Results and Analyses
+    (38:17) ## I Implementation - Additional Details -> I Implementation
+    (39:5) ## J Language Distribution in MASSIE -> J Language Distribution in MASSIE
+    (39:13) ## K List of languages -> K List of languages
+    (41:4) ## L List of datasets -> L List of datasets
+
+    All looks consistent. I will produce the final output.
+    One detail: The prompt says "去除冒号后的详细说明". I applied it.
+    I will ensure indentation is exactly 2 spaces for Level 2, 4 spaces for Level 3 (none here).
+    I will check if any page should be marked as directory. None.
+    I will output exactly as requested.
+    Ready. 
+    Output generation. 
+    Self-Correction/Refinement during thought: 
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. 
+    Should I keep the original numbering like "1 Introduction" or just "Introduction"? The rule says "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So I keep "1 Introduction", "2 The MASSIE Collection", etc.
+    Also, for "2.3 Dual Versions: HEAVY and LIGHT", I'll trim to "2.3 Dual Versions".
+    For "B Data Construction - Additional Details", trim to "B Data Construction".
+    For "C In-Context Learning Evaluation - Additional Details", trim to "C In-Context Learning Evaluation".
+    For "I Implementation - Additional Details", trim to "I Implementation".
+    This matches the rule.
+    All good.
+    Output matches the requested format strictly.
+    Proceed. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+```
+【当前页组确认提纲】（第1-41页）
+
+1. [一级] Abstract (1:17)
+2. [一级] 1 Introduction (1:21)
+3. [一级] 2 The MASSIE Collection (2:5)
+   3.1 [二级] 2.1 Task Selection (2:7)
+   3.2 [二级] 2.2 Construction (2:11)
+   3.3 [二级] 2.3 Dual Versions (3:13)
+   3.4 [二级] 2.4 Structure-aware soft evaluation (4:16)
+4. [一级] 3 In-Context Learning Evaluation (5:5)
+   4.1 [二级] 3.1 Settings (5:7)
+   4.2 [二级] 3.2 Results and Analyses (5:13)
+5. [一级] 4 Incorporate Reasoning (7:1)
+   5.1 [二级] 4.1 Settings (7:3)
+   5.2 [二级] 4.2 Results and Analyses (7:9)
+6. [一级] 5 Automatic Prompt Optimization (7:27)
+   6.1 [二级] 5.1 Settings (7:29)
+   6.2 [二级] 5.2 Results and Analyses (8:15)
+7. [一级] 6 Conclusion (9:35)
+8. [一级] Limitations (10:1)
+9. [一级] Acknowledgements (10:11)
+10. [一级] References (10:17)
+11. [一级] A Task Description (29:1)
+12. [一级] B Data Construction (29:13)
+13. [一级] C In-Context Learning Evaluation (29:23)
+14. [一级] D Improving reasoning-based IE (31:9)
+    14.1 [二级] D.1 Settings (31:11)
+    14.2 [二级] D.2 Results and Analyses (32:13)
+15. [一级] E Supervised Fine-tuning Evaluation (34:9)
+    15.1 [二级] E.1 Settings (34:11)
+    15.2 [二级] E.2 Results and Analyses (34:23)
+16. [一级] F PEFT Ablation (36:21)
+    16.1 [二级] F.1 Settings (36:23)
+    16.2 [二级] F.2 Results and Analyses (37:3)
+17. [一级] G Multi-Task vs Single-Task (37:13)
+    17.1 [二级] G.1 Settings (37:15)
+    17.2 [二级] G.2 Results and Analyses (37:21)
+18. [一级] H Simulated Preference Training (37:31)
+    18.1 [二级] H.1 Settings (37:33)
+    18.2 [二级] H.2 Results and Analyses (38:7)
+19. [一级] I Implementation (38:17)
+20. [一级] J Language Distribution in MASSIE (39:5)
+21. [一级] K List of languages (39:13)
+22. [一级] L List of datasets (41:4)
+```

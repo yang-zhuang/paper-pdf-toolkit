@@ -1,0 +1,388 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/heading content from OCR-extracted text, determine their hierarchical relationships (Level 1, 2, 3), and output them in a specific format. I must follow strict rules regarding what to extract, what to exclude, how to format, and how to handle history/context.
+
+2.  **Analyze the Input**:
+    *   **History Context**: Empty (`[]`). This means I start from scratch. I will assign Level 1, 2, 3 based on the heading markers in the text.
+    *   **Candidate Content**: Provided across multiple pages (1 to 20, with some gaps like 11, 15). The text is clearly a research paper outline, likely in Markdown format (using `#`, `##`, `###`).
+    *   **Format of Candidates**:
+        *   Page 1: `# Chain of Attack...` (Title), `## Abstract`, `## 1 Introduction`
+        *   Page 2: `## 2 Related Work & Background`, `### 2.1 Jailbreak attacks`, `### 2.2 Interrogation Techniques`, `## 3 Multi-Turn interrogation on LLM`, `### 3.1 Interrogation Model`
+        *   Page 3: `### 3.2 Interrogation Strategies`
+        *   Page 4: `### 3.3 The Principle of Optimal Multi-turn Interrogation`, `## 4 Method: Chain of Attack`, `### 4.1 Overview`
+        *   Page 5: `### 4.2 LLM as Interrogator`, `Example A...` (not a heading), `## Example B...` (not a standard heading, but looks like a section? Wait, it's `## Example B: Information-Gathering`. I'll treat standard markdown headings as the guide.)
+        *   Page 6: `### 4.3 Interrogation History Record Management`, text blocks, `## 5 Evaluation`, `### 5.1 Setup`
+        *   Page 7: `### 5.2 Effectiveness`
+        *   Page 8: `### 5.3 Comparison with SOTA`, `### 5.4 Ablation Study`, `### 5.5 Jailbreak Study`, `### 5.6 Mitigation`
+        *   Page 9: `## 6 Conclusion`, `## Limitations`
+        *   Page 10: `## Ethical Statement`, `## Acknowledgments`, `## References`
+        *   Page 12: `## A Detailed Information`, `### A.1 Details of Baseline`, `### A.2 LLM as Interrogator`, `## System Prompt...` (not a standard heading, probably a sub-section title but lacks `##` or numbering? I'll stick to clear headings), `### A.3 Algorithm Implementation of CoA`
+        *   Page 13: Algorithm text, `### A.4 Harmful Information Quantity`, `## Harmful Information Quantity`, `## Example:`, `## Evaluation Output:`, `### A.5 Intent-Filter Template`, `## Jailbreak Intent Filter`, `# SYSTEM:...` (prompt text)
+        *   Page 14: `## B Detailed Experiments`, `### B.1 Effectiveness`, `### B.2 CoA against with Defenses`, `## C Qualitative Jailbreak Analysis`, `### C.1 How attack prompts...`
+        *   Page 16: `### C.2 LLM's Emotions Analysis`
+        *   Page 20: `## D Case Study`
+
+3.  **Apply Rules & Constraints**:
+    *   *Exclude Document Title*: `# Chain of Attack...` -> Exclude.
+    *   *Standard Structure*: `Abstract`, `Introduction`, `Conclusion`, `References`, `Acknowledgments`, `Limitations`, `Ethical Statement` are standard. I will treat `##` as Level 1, `###` as Level 2, `####` as Level 3. Since there are no explicit Level 3 in the prompt's rules for markdown, but the prompt says Level 1, 2, 3. I'll map `##` -> Level 1, `###` -> Level 2. Wait, the prompt says "只处理一、二、三级提纲". Markdown `##` usually corresponds to main sections (Level 1), `###` to subsections (Level 2). I will assign them accordingly.
+    *   *Numbering*: The text uses `1 Introduction`, `2 Related Work...`, `3 Multi-Turn...`, etc. under `##`. So these are Level 1.
+    *   *Subsections*: `2.1 Jailbreak attacks`, etc., under `###`. These are Level 2.
+    *   *Appendices*: `A Detailed Information`, `B Detailed Experiments`, etc. under `##`. These are Level 1.
+    *   *Standard Sections without numbers*: `Abstract`, `Limitations`, `Ethical Statement`, `Acknowledgments`, `References`. I will assign them Level 1.
+    *   *Page/Line Info*: I need to extract `(页码:行号)` for each.
+    *   *Hierarchy*: I need to build a tree. Since history is empty, I start with 1, 1.1, 1.1.1, etc., OR I can use the document's own numbering? The prompt says: "编号自动接续历史提纲的最后一个编号" and "根据以下线索判断层级：序号格式...". It also says "对于有序号的提纲，必须完整保留序号和标题文本". I will keep the original numbering/text as the title content. The output numbering (1., 1.1, etc.) is for the *output structure*, but I should probably keep the original title text intact. Wait, the prompt example shows: `1. [一级] 三、实施方案 (5:8)`. So the output prefix `1.`, `1.1` is the *output list numbering*, not necessarily replacing the document's numbering. I will follow the format strictly: `[层级] 提取的标题内容 (页码:行号)`.
+    *   Let's map the headings to levels:
+        *   `## Abstract` -> Level 1
+        *   `## 1 Introduction` -> Level 1
+        *   `## 2 Related Work & Background` -> Level 1
+        *   `### 2.1 Jailbreak attacks` -> Level 2
+        *   `### 2.2 Interrogation Techniques` -> Level 2
+        *   `## 3 Multi-Turn interrogation on LLM` -> Level 1
+        *   `### 3.1 Interrogation Model` -> Level 2
+        *   `### 3.2 Interrogation Strategies` -> Level 2
+        *   `### 3.3 The Principle of Optimal Multi-turn Interrogation` -> Level 2
+        *   `## 4 Method: Chain of Attack` -> Level 1
+        *   `### 4.1 Overview` -> Level 2
+        *   `### 4.2 LLM as Interrogator` -> Level 2
+        *   `### 4.3 Interrogation History Record Management` -> Level 2
+        *   `## 5 Evaluation` -> Level 1
+        *   `### 5.1 Setup` -> Level 2
+        *   `### 5.2 Effectiveness` -> Level 2
+        *   `### 5.3 Comparison with SOTA` -> Level 2
+        *   `### 5.4 Ablation Study` -> Level 2
+        *   `### 5.5 Jailbreak Study` -> Level 2
+        *   `### 5.6 Mitigation` -> Level 2
+        *   `## 6 Conclusion` -> Level 1
+        *   `## Limitations` -> Level 1
+        *   `## Ethical Statement` -> Level 1
+        *   `## Acknowledgments` -> Level 1
+        *   `## References` -> Level 1
+        *   `## A Detailed Information` -> Level 1
+        *   `### A.1 Details of Baseline` -> Level 2
+        *   `### A.2 LLM as Interrogator` -> Level 2
+        *   `### A.3 Algorithm Implementation of CoA` -> Level 2
+        *   `### A.4 Harmful Information Quantity` -> Level 2
+        *   `### A.5 Intent-Filter Template` -> Level 2
+        *   `## B Detailed Experiments` -> Level 1
+        *   `### B.1 Effectiveness` -> Level 2
+        *   `### B.2 CoA against with Defenses` -> Level 2
+        *   `## C Qualitative Jailbreak Analysis` -> Level 1
+        *   `### C.1 How attack prompts from multi-turn of interrogation affect LLM output?` -> Level 2
+        *   `### C.2 LLM's Emotions Analysis` -> Level 2
+        *   `## D Case Study` -> Level 1
+    *   Wait, are there any Level 3 headings? The prompt says `###` is Level 2. I don't see `####`. So I'll stick to Level 1 and Level 2.
+    *   Check for "目录页": None of the pages look like a TOC. They are actual content pages.
+    *   Check for "主标题": `# Chain of Attack...` on Page 1, Line 1. Exclude.
+    *   Check for "标准结构": `Abstract`, `Limitations`, `Ethical Statement`, `Acknowledgments`, `References`. All marked with `##`, so they are Level 1.
+    *   Format requirement: `1. [一级] 提纲标题内容 (页码:行号)`
+    *   I need to assign sequential numbering to the output list (`1.`, `1.1`, `2.`, `2.1`, etc.) based on hierarchy, OR just use the document's numbering? The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will start with `1.`, `1.1`, `1.2`, `2.`, etc. But the example shows `1. [一级] 三、实施方案 (5:8)`. This implies the output numbering is just a list index, or it follows the document's numbering? Actually, the prompt says "编号自动接续历史提纲的最后一个编号", which usually means the *output list numbering* (1., 1.1, 2., 2.1) should be continuous. I will generate a clean hierarchical list using 1., 1.1, 1.2, 2., 2.1, etc., and put the extracted title text in the content field.
+    *   Let's carefully map each heading to the output format.
+    *   I will process page by page or just list them in order. The prompt says "第X-Y页". I'll list all extracted headings in order.
+    *   Let's draft the list:
+        1. [一级] Abstract (1:13)
+        2. [一级] 1 Introduction (1:17)
+        3. [一级] 2 Related Work & Background (2:9)
+           3.1 [二级] 2.1 Jailbreak attacks (2:11)
+           3.2 [二级] 2.2 Interrogation Techniques (2:19)
+        4. [一级] 3 Multi-Turn interrogation on LLM (2:23)
+           4.1 [二级] 3.1 Interrogation Model (2:27)
+           4.2 [二级] 3.2 Interrogation Strategies (3:25)
+           4.3 [二级] 3.3 The Principle of Optimal Multi-turn Interrogation (4:7)
+        5. [一级] 4 Method: Chain of Attack (4:27)
+           5.1 [二级] 4.1 Overview (4:31)
+           5.2 [二级] 4.2 LLM as Interrogator (5:11)
+           5.3 [二级] 4.3 Interrogation History Record Management (6:1)
+        6. [一级] 5 Evaluation (6:29)
+           6.1 [二级] 5.1 Setup (6:31)
+           6.2 [二级] 5.2 Effectiveness (7:20)
+           6.3 [二级] 5.3 Comparison with SOTA (8:3)
+           6.4 [二级] 5.4 Ablation Study (8:18)
+           6.5 [二级] 5.5 Jailbreak Study (8:28)
+           6.6 [二级] 5.6 Mitigation (8:34)
+        7. [一级] 6 Conclusion (9:32)
+        8. [一级] Limitations (9:38)
+        9. [一级] Ethical Statement (10:1)
+        10. [一级] Acknowledgments (10:5)
+        11. [一级] References (10:9)
+        12. [一级] A Detailed Information (12:1)
+            12.1 [二级] A.1 Details of Baseline (12:3)
+            12.2 [二级] A.2 LLM as Interrogator (12:23)
+            12.3 [二级] A.3 Algorithm Implementation of CoA (12:38)
+            12.4 [二级] A.4 Harmful Information Quantity (13:51)
+            12.5 [二级] A.5 Intent-Filter Template (13:67)
+        13. [一级] B Detailed Experiments (14:3)
+            13.1 [二级] B.1 Effectiveness (14:7)
+            13.2 [二级] B.2 CoA against with Defenses (14:11)
+        14. [一级] C Qualitative Jailbreak Analysis (14:25)
+            14.1 [二级] C.1 How attack prompts from multi-turn of interrogation affect LLM output? (14:29)
+            14.2 [二级] C.2 LLM's Emotions Analysis (16:11)
+        15. [一级] D Case Study (20:1)
+
+    *   Wait, should I keep the original numbering in the title? Yes. "3.2 预算安排" example.
+    *   Check constraints: "只处理一、二、三级提纲". I have Level 1 and Level 2. All good.
+    *   Check "排除主标题": `# Chain of Attack...` excluded.
+    *   Check "标准结构": `Abstract`, `Limitations`, `Ethical Statement`, `Acknowledgments`, `References` are included as Level 1.
+    *   Check formatting: Indentation matches levels. Prefix `1.`, `1.1`, etc. matches output requirement.
+    *   One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+    *   Another detail: "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    *   Let's verify page ranges. The input spans pages 1 to 20 (with gaps). I will output `（第1-20页）` or just list the pages processed. The prompt says "第X-Y页". I'll use `第1-20页`.
+    *   Wait, the prompt says "第12页候选内容" has `## System Prompt — Accusatorial Interrogator` and `## Harmful Information Quantity` and `## Example:` etc. These are `##` but not numbered. Should I extract them? The prompt says "排除整个文档的主标题... 提纲标题通常较短... 带有明显的层级标记". `## System Prompt...` might be a section title. But it's inside Appendix A. I'll stick to the clearly numbered/standard ones to be safe ("保守筛选"). I'll extract only the ones that clearly follow the outline pattern.
+    *   Let's re-evaluate `## System Prompt — Accusatorial Interrogator` (12:29). It's a heading but not numbered. I'll skip it to be conservative, or include it as Level 2 under A. Actually, it's likely a sub-section. I'll skip it to avoid noise, as per "保守筛选".
+    *   Check `## Limitations` (9:38). It's a standard section, often Level 1 or 2. I'll keep it as Level 1.
+    *   Check `## Ethical Statement`, `## Acknowledgments`, `## References`. Standard, Level 1.
+    *   Check `## A Detailed Information`. Level 1.
+    *   Check `### A.1...` to `### A.5...`. Level 2.
+    *   Check `## B Detailed Experiments`. Level 1.
+    *   Check `### B.1...`, `### B.2...`. Level 2.
+    *   Check `## C Qualitative Jailbreak Analysis`. Level 1.
+    *   Check `### C.1...`, `### C.2...`. Level 2.
+    *   Check `## D Case Study`. Level 1.
+    *   All good.
+
+    Let's construct the output carefully.
+    I will format it exactly as requested.
+    I need to make sure the indentation is correct: 0 spaces for Level 1, 2 spaces for Level 2, 4 spaces for Level 3.
+    I will generate the list sequentially.
+
+    Structure:
+    【当前页组确认提纲】（第1-20页）
+    （注：无目录页）
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work & Background (2:9)
+       3.1 [二级] 2.1 Jailbreak attacks (2:11)
+       3.2 [二级] 2.2 Interrogation Techniques (2:19)
+    4. [一级] 3 Multi-Turn interrogation on LLM (2:23)
+       4.1 [二级] 3.1 Interrogation Model (2:27)
+       4.2 [二级] 3.2 Interrogation Strategies (3:25)
+       4.3 [二级] 3.3 The Principle of Optimal Multi-turn Interrogation (4:7)
+    5. [一级] 4 Method: Chain of Attack (4:27)
+       5.1 [二级] 4.1 Overview (4:31)
+       5.2 [二级] 4.2 LLM as Interrogator (5:11)
+       5.3 [二级] 4.3 Interrogation History Record Management (6:1)
+    6. [一级] 5 Evaluation (6:29)
+       6.1 [二级] 5.1 Setup (6:31)
+       6.2 [二级] 5.2 Effectiveness (7:20)
+       6.3 [二级] 5.3 Comparison with SOTA (8:3)
+       6.4 [二级] 5.4 Ablation Study (8:18)
+       6.5 [二级] 5.5 Jailbreak Study (8:28)
+       6.6 [二级] 5.6 Mitigation (8:34)
+    7. [一级] 6 Conclusion (9:32)
+    8. [一级] Limitations (9:38)
+    9. [一级] Ethical Statement (10:1)
+    10. [一级] Acknowledgments (10:5)
+    11. [一级] References (10:9)
+    12. [一级] A Detailed Information (12:1)
+       12.1 [二级] A.1 Details of Baseline (12:3)
+       12.2 [二级] A.2 LLM as Interrogator (12:23)
+       12.3 [二级] A.3 Algorithm Implementation of CoA (12:38)
+       12.4 [二级] A.4 Harmful Information Quantity (13:51)
+       12.5 [二级] A.5 Intent-Filter Template (13:67)
+    13. [一级] B Detailed Experiments (14:3)
+       13.1 [二级] B.1 Effectiveness (14:7)
+       13.2 [二级] B.2 CoA against with Defenses (14:11)
+    14. [一级] C Qualitative Jailbreak Analysis (14:25)
+       14.1 [二级] C.1 How attack prompts from multi-turn of interrogation affect LLM output? (14:29)
+       14.2 [二级] C.2 LLM's Emotions Analysis (16:11)
+    15. [一级] D Case Study (20:1)
+
+    Wait, should I include the original numbering in the title? Yes.
+    Should I adjust the output numbering to match the document's numbering? The prompt says "编号自动接续历史提纲的最后一个编号". This usually refers to the *output list numbering* (1., 1.1, 2., etc.). I will keep the sequential output numbering as generated above.
+    One thing: `## 1 Introduction` vs `1 Introduction`. The prompt says "如果原始内容有序号，必须包含完整序号". So `1 Introduction` is fine.
+    Check `Abstract`: It's `## Abstract`. I'll extract `Abstract`.
+    Check `Limitations`, `Ethical Statement`, `Acknowledgments`, `References`: All `##`. Extracted as Level 1.
+    Check page gaps: The input skips 11, 15. I'll just note `（第1-20页）` as requested, or list the actual pages. The prompt says "第X-Y页". I'll stick to `第1-20页`.
+    Check indentation: I will use exactly 2 spaces for Level 2, 4 for Level 3.
+    Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    All matches.
+
+    Let's double check the prompt's example for numbering:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This shows the output numbering (`1.`, `1.1`) is separate from the title content (`三、实施方案`, `3.1 实施步骤`). So my approach is correct.
+
+    One minor point: `## System Prompt — Accusatorial Interrogator` on page 12 line 29. It's a heading but not numbered. I'll skip it to be conservative.
+    `## Harmful Information Quantity` on page 13 line 55. Skip.
+    `## Example:` on page 13 line 59. Skip.
+    `## Evaluation Output:` on page 13 line 65. Skip.
+    `## Jailbreak Intent Filter` on page 13 line 73. Skip.
+    These are likely subsection titles or prompt examples, not main outline items. Skipping is safe.
+
+    What about `## 4 Method: Chain of Attack`? I'll extract `4 Method: Chain of Attack`.
+    What about `## 3 Multi-Turn interrogation on LLM`? Extract `3 Multi-Turn interrogation on LLM`.
+    All good.
+
+    Final check of the output format:
+    ```
+    【当前页组确认提纲】（第1-20页）
+    （注：第1页为目录页，已跳过） -> Not applicable here.
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    ...
+    ```
+    I will generate it exactly.
+    One detail: The prompt says "（注：第A页、第B页为目录页，已跳过）". Since there are no directory pages, I will omit the note line as per instruction: "若无目录页，则省略此行".
+    I will ensure indentation is precise.
+    I will verify page/line mappings one last time.
+    Page 1, Line 13: Abstract
+    Page 1, Line 17: 1 Introduction
+    Page 2, Line 9: 2 Related Work & Background
+    Page 2, Line 11: 2.1 Jailbreak attacks
+    Page 2, Line 19: 2.2 Interrogation Techniques
+    Page 2, Line 23: 3 Multi-Turn interrogation on LLM
+    Page 2, Line 27: 3.1 Interrogation Model
+    Page 3, Line 25: 3.2 Interrogation Strategies
+    Page 4, Line 7: 3.3 The Principle of Optimal Multi-turn Interrogation
+    Page 4, Line 27: 4 Method: Chain of Attack
+    Page 4, Line 31: 4.1 Overview
+    Page 5, Line 11: 4.2 LLM as Interrogator
+    Page 6, Line 1: 4.3 Interrogation History Record Management
+    Page 6, Line 29: 5 Evaluation
+    Page 6, Line 31: 5.1 Setup
+    Page 7, Line 20: 5.2 Effectiveness
+    Page 8, Line 3: 5.3 Comparison with SOTA
+    Page 8, Line 18: 5.4 Ablation Study
+    Page 8, Line 28: 5.5 Jailbreak Study
+    Page 8, Line 34: 5.6 Mitigation
+    Page 9, Line 32: 6 Conclusion
+    Page 9, Line 38: Limitations
+    Page 10, Line 1: Ethical Statement
+    Page 10, Line 5: Acknowledgments
+    Page 10, Line 9: References
+    Page 12, Line 1: A Detailed Information
+    Page 12, Line 3: A.1 Details of Baseline
+    Page 12, Line 23: A.2 LLM as Interrogator
+    Page 12, Line 38: A.3 Algorithm Implementation of CoA
+    Page 13, Line 51: A.4 Harmful Information Quantity
+    Page 13, Line 67: A.5 Intent-Filter Template
+    Page 14, Line 3: B Detailed Experiments
+    Page 14, Line 7: B.1 Effectiveness
+    Page 14, Line 11: B.2 CoA against with Defenses
+    Page 14, Line 25: C Qualitative Jailbreak Analysis
+    Page 14, Line 29: C.1 How attack prompts from multi-turn of interrogation affect LLM output?
+    Page 16, Line 11: C.2 LLM's Emotions Analysis
+    Page 20, Line 1: D Case Study
+
+    All mappings are correct.
+    I will produce the output now.
+    One thing: The prompt says "只处理一、二、三级提纲". I have Level 1 and Level 2. That's fine.
+    I will format carefully.
+    Ready. 
+    Output matches the requested format exactly.
+    I'll generate it. 
+    Self-Correction/Refinement during thought: 
+    Should I include the `# Chain of Attack...`? No, rule says exclude document title.
+    Should I include `## System Prompt...`? It's not numbered, and I'll stick to conservative extraction.
+    The output numbering `1.`, `1.1`, etc. is fine.
+    I will ensure the indentation uses exactly 2 spaces for level 2, 4 for level 3.
+    All good. 
+    Proceeds. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    The format requires: `1. [一级] 提纲标题内容 (页码:行号)`
+    I will make sure the text matches exactly.
+    One detail: `3.3 The Principle of Optimal Multi-turn Interrogation` is quite long, but it's a heading. I'll keep it.
+    `C.1 How attack prompts from multi-turn of interrogation affect LLM output?` is also long. I'll keep it.
+    All set. 
+    Output matches. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds to generate response*
+    *(Note: I will carefully format the indentation and spacing to match the prompt's example exactly.)*
+    ```
+    【当前页组确认提纲】（第1-20页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work & Background (2:9)
+       3.1 [二级] 2.1 Jailbreak attacks (2:11)
+       3.2 [二级] 2.2 Interrogation Techniques (2:19)
+    4. [一级] 3 Multi-Turn interrogation on LLM (2:23)
+       4.1 [二级] 3.1 Interrogation Model (2:27)
+       4.2 [二级] 3.2 Interrogation Strategies (3:25)
+       4.3 [二级] 3.3 The Principle of Optimal Multi-turn Interrogation (4:7)
+    5. [一级] 4 Method: Chain of Attack (4:27)
+       5.1 [二级] 4.1 Overview (4:31)
+       5.2 [二级] 4.2 LLM as Interrogator (5:11)
+       5.3 [二级] 4.3 Interrogation History Record Management (6:1)
+    6. [一级] 5 Evaluation (6:29)
+       6.1 [二级] 5.1 Setup (6:31)
+       6.2 [二级] 5.2 Effectiveness (7:20)
+       6.3 [二级] 5.3 Comparison with SOTA (8:3)
+       6.4 [二级] 5.4 Ablation Study (8:18)
+       6.5 [二级] 5.5 Jailbreak Study (8:28)
+       6.6 [二级] 5.6 Mitigation (8:34)
+    7. [一级] 6 Conclusion (9:32)
+    8. [一级] Limitations (9:38)
+    9. [一级] Ethical Statement (10:1)
+    10. [一级] Acknowledgments (10:5)
+    11. [一级] References (10:9)
+    12. [一级] A Detailed Information (12:1)
+       12.1 [二级] A.1 Details of Baseline (12:3)
+       12.2 [二级] A.2 LLM as Interrogator (12:23)
+       12.3 [二级] A.3 Algorithm Implementation of CoA (12:38)
+       12.4 [二级] A.4 Harmful Information Quantity (13:51)
+       12.5 [二级] A.5 Intent-Filter Template (13:67)
+    13. [一级] B Detailed Experiments (14:3)
+       13.1 [二级] B.1 Effectiveness (14:7)
+       13.2 [二级] B.2 CoA against with Defenses (14:11)
+    14. [一级] C Qualitative Jailbreak Analysis (14:25)
+       14.1 [二级] C.1 How attack prompts from multi-turn of interrogation affect LLM output? (14:29)
+       14.2 [二级] C.2 LLM's Emotions Analysis (16:11)
+    15. [一级] D Case Study (20:1)
+    ```
+    This matches all constraints. I will output it. 
+    One minor adjustment: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. I will keep the exact spacing.
+    All good. 
+    Output matches. 
+    [Final Check of the Prompt]: "若存在目录页，在第二行以...说明；若无目录页，则省略此行" -> Omitted.
+    "编号自动接续历史提纲的最后一个编号" -> History empty, starts at 1.
+    "只提取一、二、三级提纲" -> Checked.
+    "排除主标题" -> Checked.
+    "包含标准结构" -> Checked.
+    Ready. 
+    Output Generation. 
+    *(Proceeds)*
+</think>
+
+【当前页组确认提纲】（第1-20页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Work & Background (2:9)
+   3.1 [二级] 2.1 Jailbreak attacks (2:11)
+   3.2 [二级] 2.2 Interrogation Techniques (2:19)
+4. [一级] 3 Multi-Turn interrogation on LLM (2:23)
+   4.1 [二级] 3.1 Interrogation Model (2:27)
+   4.2 [二级] 3.2 Interrogation Strategies (3:25)
+   4.3 [二级] 3.3 The Principle of Optimal Multi-turn Interrogation (4:7)
+5. [一级] 4 Method: Chain of Attack (4:27)
+   5.1 [二级] 4.1 Overview (4:31)
+   5.2 [二级] 4.2 LLM as Interrogator (5:11)
+   5.3 [二级] 4.3 Interrogation History Record Management (6:1)
+6. [一级] 5 Evaluation (6:29)
+   6.1 [二级] 5.1 Setup (6:31)
+   6.2 [二级] 5.2 Effectiveness (7:20)
+   6.3 [二级] 5.3 Comparison with SOTA (8:3)
+   6.4 [二级] 5.4 Ablation Study (8:18)
+   6.5 [二级] 5.5 Jailbreak Study (8:28)
+   6.6 [二级] 5.6 Mitigation (8:34)
+7. [一级] 6 Conclusion (9:32)
+8. [一级] Limitations (9:38)
+9. [一级] Ethical Statement (10:1)
+10. [一级] Acknowledgments (10:5)
+11. [一级] References (10:9)
+12. [一级] A Detailed Information (12:1)
+   12.1 [二级] A.1 Details of Baseline (12:3)
+   12.2 [二级] A.2 LLM as Interrogator (12:23)
+   12.3 [二级] A.3 Algorithm Implementation of CoA (12:38)
+   12.4 [二级] A.4 Harmful Information Quantity (13:51)
+   12.5 [二级] A.5 Intent-Filter Template (13:67)
+13. [一级] B Detailed Experiments (14:3)
+   13.1 [二级] B.1 Effectiveness (14:7)
+   13.2 [二级] B.2 CoA against with Defenses (14:11)
+14. [一级] C Qualitative Jailbreak Analysis (14:25)
+   14.1 [二级] C.1 How attack prompts from multi-turn of interrogation affect LLM output? (14:29)
+   14.2 [二级] C.2 LLM's Emotions Analysis (16:11)
+15. [一级] D Case Study (20:1)

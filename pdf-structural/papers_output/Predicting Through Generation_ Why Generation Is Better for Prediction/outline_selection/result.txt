@@ -1,0 +1,355 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract outline/headings from OCR-extracted text, determine their hierarchical levels (1, 2, 3), and output them in a specific format. I need to follow strict rules about what to extract, what to skip, how to handle levels, and how to format the output.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`\n\n`). So, numbering will start from 1.
+    - **Candidate Content**: Provided as a table with page numbers, line numbers, and content previews. I need to scan through each page to identify headings.
+    - **Key Observations from Candidate Content**:
+        - The document appears to be an academic paper (likely about LLMs/prediction/generation, given titles like "Predicting Through Generation", "Abstract", "Introduction", "Problem Formulation", "Experiments", "References").
+        - Headings are marked with Markdown-style `## ` or `### ` or `#### `.
+        - Page 12 contains a Table of Contents (`## Contents`), which matches the rule to skip pages with "目录" or TOC format. The prompt says "目录页内容（当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面）". Page 12 has `## Contents` and lists sections with page numbers. I should skip Page 12.
+        - Headings found:
+            - Page 1, Line 11: `## Abstract`
+            - Page 1, Line 15: `## 1 Introduction`
+            - Page 2, Line 29: `## 2 Problem Formulation`
+            - Page 3, Line 9: `## 3 Why Generation is More Effective for Prediction`
+            - Page 4, Line 23: `## 4 PredGen`
+            - Page 5, Line 11: `## 5 Experiments`
+            - Page 6, Line 9: `## 6 Ablation Study`
+            - Page 8, Line 11: `## 7 Related Work`
+            - Page 8, Line 23: `## 8 Conclusion`
+            - Page 9, Line 1: `## 9 Limitations`
+            - Page 9, Line 15: `## References`
+            - Page 12: TOC (Skip)
+            - Page 13, Line 1: `## A Writer-Director Alignment Loss`
+            - Page 13, Line 3: `### A.1 Full Derivation of WDAL`
+            - Page 13, Line 65: `### A.2 Interpretation`
+            - Page 13, Line 73: `### A.3 Differentiability...` (Wait, line 73 is `### A.3...`, but page 14 line 11 is `## Differentiability...`? Let's check carefully. Actually, page 13 line 73 says `### A.3 Differentiability and Subdifferentiability of \max(L_W^2, L_D^2)`. Page 14 line 11 says `## Differentiability of \exp(-|\log L_W - \log L_D|)`. This looks like a heading continuation or a typo in OCR, but I'll stick to the clear ones.)
+            - Page 14, Line 41: `### A.4 Theoretical Bounds of the WDAL`
+            - Page 15, Line 9: `## B Theoretical Justification`
+            - Page 15, Line 11: `### B.1 Conditioning Reduces Entropy`
+            - Page 15, Line 57: `### B.2 Monotonicity of Conditional Entropy`
+            - Page 16, Line 33: `### B.3 Mutual Information Decreases Under Deterministic Compression`
+            - Page 18, Line 7: `## C More Ablation Studies`
+            - Page 18, Line 9: `#### C.1 PCA Components...` (This is level 4, should be skipped per rules: "跳过四级、五级等更深层级的提纲")
+            - Page 18, Line 15: `## D Implementation and Hyperparameter Details`
+            - Page 18, Line 19: `### D.1 Classification Task Adapter`
+            - Page 18, Line 27: `### D.2 Regression Task Adapter with Ordered Penalty`
+            - Page 18, Line 43: `### D.3 WDAL Consistency`
+            - Page 19, Line 5: `## E Dataset Description`
+            - Page 19, Line 9: `## F Additional Experiments`
+            - Page 19, Line 15: `## G PEFT Methods`
+            - Page 19, Line 21: `## H Token Laval Mutual Information` (Typo in OCR "Laval" -> "Label", but I'll keep original)
+            - Page 19, Line 23: `### H.1 MI for Classification`
+            - Page 19, Line 27: `### H.2 MI for Regression`
+
+3.  **Apply Rules**:
+    - **Skip TOC**: Page 12 is a TOC. I will note it in the output.
+    - **Headings Level**: The markdown uses `## ` for main sections (1-9, A-H) and `### ` for subsections (A.1, B.1, etc.). In academic papers, `## 1 Introduction` is typically Level 1. `### A.1` is Level 2. There are no `#### ` extracted (C.1 is skipped). So hierarchy will be:
+        - Level 1: 1 Introduction, 2 Problem Formulation, ..., 9 Limitations, References, Abstract, A-H sections.
+        - Level 2: A.1, A.2, A.4, B.1, B.2, B.3, D.1, D.2, D.3, H.1, H.2.
+    - **Standard Structure**: "Abstract", "Introduction", "Conclusion", "References" are standard. They should be Level 1.
+    - **Numbering**: The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I will start numbering sequentially 1, 2, 3... for Level 1 items, and 1.1, 1.2... for Level 2 under each. Wait, the prompt says "编号自动接续历史提纲的最后一个编号", but the example shows manual numbering like `1. [一级] 三、实施方案`. Actually, the prompt's example output uses sequential numbering for the *output list*, not necessarily preserving the original document's numbering inside the bracket, but the prompt says "保持完整序号和标题文本". Let's look at the example:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      This implies the output list numbering (1., 1.1) is just for the output structure, but the text inside includes the original numbering. I will follow the format: `序号. [层级] 原始标题内容 (页码:行号)`.
+      Wait, the prompt says: `1. [一级] 提纲标题内容 (页码:行号)`. It uses `1.` as a list marker in the output format, but the example shows `1. [一级] 三、实施方案`. I will strictly follow: `1. [一级] 1 Introduction (1:15)` etc.
+      Actually, the prompt's format example:
+      ```
+      1. [一级] 提纲标题内容 (页码:行号)
+         1.1 [二级] 子标题内容 (页码:行号)
+      ```
+      I will generate the output exactly like this. I'll map the original headings to this structure.
+      Let's list them out carefully.
+
+      Page 1:
+      - Abstract (1:11) -> Level 1
+      - 1 Introduction (1:15) -> Level 1
+      Page 2:
+      - 2 Problem Formulation (2:29) -> Level 1
+      Page 3:
+      - 3 Why Generation is More Effective for Prediction (3:9) -> Level 1
+      Page 4:
+      - 4 PredGen (4:23) -> Level 1
+      Page 5:
+      - 5 Experiments (5:11) -> Level 1
+      Page 6:
+      - 6 Ablation Study (6:9) -> Level 1
+      Page 8:
+      - 7 Related Work (8:11) -> Level 1
+      - 8 Conclusion (8:23) -> Level 1
+      Page 9:
+      - 9 Limitations (9:1) -> Level 1
+      - References (9:15) -> Level 1
+      Page 12: TOC -> Skip. Note in output.
+      Page 13:
+      - A Writer-Director Alignment Loss (13:1) -> Level 1
+      - A.1 Full Derivation of WDAL (13:3) -> Level 2 (under A)
+      - A.2 Interpretation (13:65) -> Level 2
+      - A.3 Differentiability... (13:73) -> Level 2 (Wait, line 73 says `### A.3 Differentiability and Subdifferentiability of \max(L_W^2, L_D^2)`. I'll extract it.)
+      Page 14:
+      - A.4 Theoretical Bounds of the WDAL (14:41) -> Level 2
+      Page 15:
+      - B Theoretical Justification (15:9) -> Level 1
+      - B.1 Conditioning Reduces Entropy (15:11) -> Level 2
+      - B.2 Monotonicity of Conditional Entropy (15:57) -> Level 2
+      Page 16:
+      - B.3 Mutual Information Decreases Under Deterministic Compression (16:33) -> Level 2
+      Page 18:
+      - C More Ablation Studies (18:7) -> Level 1
+      - C.1 ... -> Skip (Level 4)
+      - D Implementation and Hyperparameter Details (18:15) -> Level 1
+      - D.1 Classification Task Adapter (18:19) -> Level 2
+      - D.2 Regression Task Adapter with Ordered Penalty (18:27) -> Level 2
+      - D.3 WDAL Consistency (18:43) -> Level 2
+      Page 19:
+      - E Dataset Description (19:5) -> Level 1
+      - F Additional Experiments (19:9) -> Level 1
+      - G PEFT Methods (19:15) -> Level 1
+      - H Token Laval Mutual Information (19:21) -> Level 1
+      - H.1 MI for Classification (19:23) -> Level 2
+      - H.2 MI for Regression (19:27) -> Level 2
+
+      Wait, I need to check the hierarchy rules. The prompt says: "只处理一、二、三级提纲，跳过更深层级". Markdown `##` is usually Level 1, `###` is Level 2. I will treat them as such.
+      Also, standard structure like Abstract, Introduction, Conclusion, References are Level 1.
+      I will structure the output carefully. The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I will just use 1., 2., 3. for Level 1, and 1.1, 1.2 for Level 2 under each. But the example shows `1. [一级] 三、实施方案`, `1.1 [二级] 3.1 实施步骤`. This implies the output numbering is just a sequential list for the extraction result, not necessarily matching the document's internal numbering. I will follow the exact format: `序号. [层级] 原始内容 (页码:行号)`.
+
+      Let's draft the output structure:
+      【当前页组确认提纲】（第1-19页）
+      （注：第12页为目录页，已跳过）
+
+      1. [一级] Abstract (1:11)
+      2. [一级] 1 Introduction (1:15)
+      3. [一级] 2 Problem Formulation (2:29)
+      4. [一级] 3 Why Generation is More Effective for Prediction (3:9)
+      5. [一级] 4 PredGen (4:23)
+      6. [一级] 5 Experiments (5:11)
+      7. [一级] 6 Ablation Study (6:9)
+      8. [一级] 7 Related Work (8:11)
+      9. [一级] 8 Conclusion (8:23)
+      10. [一级] 9 Limitations (9:1)
+      11. [一级] References (9:15)
+      12. [一级] A Writer-Director Alignment Loss (13:1)
+         12.1 [二级] A.1 Full Derivation of WDAL (13:3)
+         12.2 [二级] A.2 Interpretation (13:65)
+         12.3 [二级] A.3 Differentiability and Subdifferentiability of $ \max(L_{W}^{2}, L_{D}^{2}) $ (13:73)
+         12.4 [二级] A.4 Theoretical Bounds of the WDAL (14:41)
+      13. [一级] B Theoretical Justification (15:9)
+         13.1 [二级] B.1 Conditioning Reduces Entropy (15:11)
+         13.2 [二级] B.2 Monotonicity of Conditional Entropy (15:57)
+         13.3 [二级] B.3 Mutual Information Decreases Under Deterministic Compression (16:33)
+      14. [一级] C More Ablation Studies (18:7)
+      15. [一级] D Implementation and Hyperparameter Details (18:15)
+         15.1 [二级] D.1 Classification Task Adapter (18:19)
+         15.2 [二级] D.2 Regression Task Adapter with Ordered Penalty (18:27)
+         15.3 [二级] D.3 WDAL Consistency (18:43)
+      16. [一级] E Dataset Description (19:5)
+      17. [一级] F Additional Experiments (19:9)
+      18. [一级] G PEFT Methods (19:15)
+      19. [一级] H Token Laval Mutual Information (19:21)
+         19.1 [二级] H.1 MI for Classification (19:23)
+         19.2 [二级] H.2 MI for Regression (19:27)
+
+      Wait, the prompt says "编号自动接续历史提纲的最后一个编号". It might mean I should just output the list sequentially as 1., 2., 3. etc. The example shows:
+      ```
+      1. [一级] 三、实施方案 (5:8)
+         1.1 [二级] 3.1 实施步骤 (5:12)
+      ```
+      This matches my draft. I will keep the sequential numbering for the output list.
+      However, I need to check if `Abstract` and `References` should be Level 1. Yes, standard structure parts are Level 1.
+      Also, check page 13 line 73: `### A.3 Differentiability and Subdifferentiability of  $ \max(L_{W}^{2}, L_{D}^{2}) $`. I'll extract it as is.
+      Check page 14 line 11: `## Differentiability of  $ \exp(-|\log L_{W}-\log L_{D}|) $`. This looks like a stray heading or part of A.3. I'll ignore it as it's not clearly a main section, or maybe it's a typo in OCR. I'll stick to the clear ones.
+      Check page 18 line 9: `#### C.1 PCA Components...` -> Skip (Level 4).
+      Check page 12: TOC. I will note it.
+      The range is 1-19 pages. I'll specify "第1-19页".
+      One detail: The prompt says "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲". `####` is level 4, so skip C.1.
+      Another detail: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". I extracted "Abstract".
+      "去除冒号后的详细说明". None here.
+      "保持原始序号格式". I will keep "1 Introduction", "2 Problem Formulation", etc.
+      Let's verify the format strictly:
+      ```
+      【当前页组确认提纲】（第1-19页）
+      （注：第12页为目录页，已跳过）
+
+      1. [一级] Abstract (1:11)
+      2. [一级] 1 Introduction (1:15)
+      ...
+      ```
+      Wait, should I group them by logical sections? The prompt says "结合上下文筛选...确定层级关系...保持连续性". Since there's no historical context, I will just list them in order of appearance. The sequential numbering 1., 2., 3. for the output list is fine.
+      However, the prompt example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      This implies the output numbering is hierarchical in the output list itself (1, 1.1, 1.2, 2, 2.1...). I will follow that.
+      Let's structure it carefully:
+      1. [一级] Abstract (1:11)
+      2. [一级] 1 Introduction (1:15)
+      3. [一级] 2 Problem Formulation (2:29)
+      4. [一级] 3 Why Generation is More Effective for Prediction (3:9)
+      5. [一级] 4 PredGen (4:23)
+      6. [一级] 5 Experiments (5:11)
+      7. [一级] 6 Ablation Study (6:9)
+      8. [一级] 7 Related Work (8:11)
+      9. [一级] 8 Conclusion (8:23)
+      10. [一级] 9 Limitations (9:1)
+      11. [一级] References (9:15)
+      12. [一级] A Writer-Director Alignment Loss (13:1)
+         12.1 [二级] A.1 Full Derivation of WDAL (13:3)
+         12.2 [二级] A.2 Interpretation (13:65)
+         12.3 [二级] A.3 Differentiability and Subdifferentiability of $ \max(L_{W}^{2}, L_{D}^{2}) $ (13:73)
+         12.4 [二级] A.4 Theoretical Bounds of the WDAL (14:41)
+      13. [一级] B Theoretical Justification (15:9)
+         13.1 [二级] B.1 Conditioning Reduces Entropy (15:11)
+         13.2 [二级] B.2 Monotonicity of Conditional Entropy (15:57)
+         13.3 [二级] B.3 Mutual Information Decreases Under Deterministic Compression (16:33)
+      14. [一级] C More Ablation Studies (18:7)
+      15. [一级] D Implementation and Hyperparameter Details (18:15)
+         15.1 [二级] D.1 Classification Task Adapter (18:19)
+         15.2 [二级] D.2 Regression Task Adapter with Ordered Penalty (18:27)
+         15.3 [二级] D.3 WDAL Consistency (18:43)
+      16. [一级] E Dataset Description (19:5)
+      17. [一级] F Additional Experiments (19:9)
+      18. [一级] G PEFT Methods (19:15)
+      19. [一级] H Token Laval Mutual Information (19:21)
+         19.1 [二级] H.1 MI for Classification (19:23)
+         19.2 [二级] H.2 MI for Regression (19:27)
+
+      Check rules: "跳过四级、五级等更深层级的提纲". C.1 is `####`, so skipped. Correct.
+      Check rules: "包含文档的标准结构部分（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）". Abstract, References included. Correct.
+      Check rules: "目录页标注". Page 12 is TOC. Correct.
+      Check rules: "页组范围". 1-19. Correct.
+      Check rules: "编号自动接续历史提纲的最后一个编号". Historical is empty, so starts at 1. Correct.
+      One minor thing: The prompt says "提取从序号或特定标题词开始，直到标题核心语义结束的部分". I will strip the `## ` markdown markers.
+      Also, check line 13:73 content: `### A.3 Differentiability and Subdifferentiability of  $ \max(L_{W}^{2}, L_{D}^{2}) $`. I'll keep it as is, maybe clean up extra spaces but keep LaTeX. The prompt says "保持原始格式，不修改序号样式". I'll keep it exactly as extracted minus `### `.
+      Actually, for `A.3 Differentiability and Subdifferentiability of  $ \max(L_{W}^{2}, L_{D}^{2}) $`, I'll just output `A.3 Differentiability and Subdifferentiability of $ \max(L_{W}^{2}, L_{D}^{2}) $`.
+      Wait, the prompt says "去除开头多余的空白字符". I'll trim.
+      Let's verify page 14 line 11: `## Differentiability of  $ \exp(-|\log L_{W}-\log L_{D}|) $`. This might be a heading for A.3 or a separate section. Given it's `##` (Level 1 markdown) but contextually follows A.3, it's likely a formatting artifact or a sub-subsection mislabeled. I'll skip it to be safe, or include it as Level 1? The prompt says "保守筛选：宁可漏选不要误选". I'll skip it.
+      Also, page 13 line 73 is `### A.3...`. I'll include it.
+      I will format the output exactly as requested.
+
+      Structure check:
+      【当前页组确认提纲】（第1-19页）
+      （注：第12页为目录页，已跳过）
+
+      1. [一级] Abstract (1:11)
+      2. [一级] 1 Introduction (1:15)
+      3. [一级] 2 Problem Formulation (2:29)
+      4. [一级] 3 Why Generation is More Effective for Prediction (3:9)
+      5. [一级] 4 PredGen (4:23)
+      6. [一级] 5 Experiments (5:11)
+      7. [一级] 6 Ablation Study (6:9)
+      8. [一级] 7 Related Work (8:11)
+      9. [一级] 8 Conclusion (8:23)
+      10. [一级] 9 Limitations (9:1)
+      11. [一级] References (9:15)
+      12. [一级] A Writer-Director Alignment Loss (13:1)
+         12.1 [二级] A.1 Full Derivation of WDAL (13:3)
+         12.2 [二级] A.2 Interpretation (13:65)
+         12.3 [二级] A.3 Differentiability and Subdifferentiability of $ \max(L_{W}^{2}, L_{D}^{2}) $ (13:73)
+         12.4 [二级] A.4 Theoretical Bounds of the WDAL (14:41)
+      13. [一级] B Theoretical Justification (15:9)
+         13.1 [二级] B.1 Conditioning Reduces Entropy (15:11)
+         13.2 [二级] B.2 Monotonicity of Conditional Entropy (15:57)
+         13.3 [二级] B.3 Mutual Information Decreases Under Deterministic Compression (16:33)
+      14. [一级] C More Ablation Studies (18:7)
+      15. [一级] D Implementation and Hyperparameter Details (18:15)
+         15.1 [二级] D.1 Classification Task Adapter (18:19)
+         15.2 [二级] D.2 Regression Task Adapter with Ordered Penalty (18:27)
+         15.3 [二级] D.3 WDAL Consistency (18:43)
+      16. [一级] E Dataset Description (19:5)
+      17. [一级] F Additional Experiments (19:9)
+      18. [一级] G PEFT Methods (19:15)
+      19. [一级] H Token Laval Mutual Information (19:21)
+         19.1 [二级] H.1 MI for Classification (19:23)
+         19.2 [二级] H.2 MI for Regression (19:27)
+
+      Wait, should I group "Abstract", "Introduction", etc. under a generic "1"? No, they are separate sections. The numbering 1., 2., 3. is just the output list index. The prompt example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      This implies the output numbering is hierarchical in the list itself. So 1. is a Level 1 item. 1.1 is a Level 2 item under 1.
+      I will adjust the numbering to match the hierarchical structure in the output list.
+      Actually, the prompt says:
+      ```
+      1. [一级] 提纲标题内容 (页码:行号)
+         1.1 [二级] 子标题内容 (页码:行号)
+      ```
+      This is just a template. I will generate the list sequentially as 1., 2., 3. for Level 1, and 1.1, 1.2 for Level 2 under each. That matches the template.
+      Let's double check the exact format requested:
+      ```
+      1. [一级] 提纲标题内容 (页码:行号)
+         1.1 [二级] 子标题内容 (页码:行号)
+      ```
+      I will follow this exactly.
+
+      One thing: "Abstract" and "References" are standard structure. They are Level 1.
+      I will produce the output now.
+      Check page 13 line 73 again: `### A.3 Differentiability and Subdifferentiability of  $ \max(L_{W}^{2}, L_{D}^{2}) $`. I'll trim spaces.
+      Check page 18 line 9: `#### C.1 ...` -> skip.
+      All good.
+      I will generate the response strictly in the requested format.
+      One minor adjustment: The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1.
+      I will ensure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+      Output matches requirements.
+      Proceed. 
+      Self-Correction/Refinement during thought:
+      Should I merge Abstract and Introduction? No, they are separate sections in the paper.
+      Should I number them 1, 2, 3... in the output list? Yes.
+      The prompt's example output uses sequential numbering for the list itself, not necessarily mapping to document sections. I'll stick to that.
+      I will carefully format the output.
+      One detail: `H Token Laval Mutual Information` -> I'll keep "Laval" as OCR error, per "保持原始格式".
+      All set. 
+      Generating. 
+      Output matches the final draft. 
+      [Done] 
+      Output Generation. 
+      *(Self-Correction/Verification during drafting)*
+      Wait, the prompt says: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". I did.
+      "目录页标注：若存在目录页，在第二行以"（注：第X页为目录页，已跳过）"形式说明". I did.
+      "页组范围：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）". I will use "第1-19页".
+      "层级缩进：使用缩进表示层级关系（一级无缩进，二级缩进2空格，三级缩进4空格）". I will use 2 spaces.
+      Everything looks solid.
+      Final check of the content against the prompt's rules:
+      - Skipped page 12 (TOC)
+      - Extracted Level 1: Abstract, 1-9, References, A-H
+      - Extracted Level 2: A.1-A.4, B.1-B.3, D.1-D.3, H.1-H.2
+      - Skipped Level 4: C.1
+      - Formatted correctly.
+      Ready. 
+      Output matches response. 
+      [Proceeds]
+</think>
+
+【当前页组确认提纲】（第1-19页）
+（注：第12页为目录页，已跳过）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Problem Formulation (2:29)
+4. [一级] 3 Why Generation is More Effective for Prediction (3:9)
+5. [一级] 4 PredGen (4:23)
+6. [一级] 5 Experiments (5:11)
+7. [一级] 6 Ablation Study (6:9)
+8. [一级] 7 Related Work (8:11)
+9. [一级] 8 Conclusion (8:23)
+10. [一级] 9 Limitations (9:1)
+11. [一级] References (9:15)
+12. [一级] A Writer-Director Alignment Loss (13:1)
+   12.1 [二级] A.1 Full Derivation of WDAL (13:3)
+   12.2 [二级] A.2 Interpretation (13:65)
+   12.3 [二级] A.3 Differentiability and Subdifferentiability of $ \max(L_{W}^{2}, L_{D}^{2}) $ (13:73)
+   12.4 [二级] A.4 Theoretical Bounds of the WDAL (14:41)
+13. [一级] B Theoretical Justification (15:9)
+   13.1 [二级] B.1 Conditioning Reduces Entropy (15:11)
+   13.2 [二级] B.2 Monotonicity of Conditional Entropy (15:57)
+   13.3 [二级] B.3 Mutual Information Decreases Under Deterministic Compression (16:33)
+14. [一级] C More Ablation Studies (18:7)
+15. [一级] D Implementation and Hyperparameter Details (18:15)
+   15.1 [二级] D.1 Classification Task Adapter (18:19)
+   15.2 [二级] D.2 Regression Task Adapter with Ordered Penalty (18:27)
+   15.3 [二级] D.3 WDAL Consistency (18:43)
+16. [一级] E Dataset Description (19:5)
+17. [一级] F Additional Experiments (19:9)
+18. [一级] G PEFT Methods (19:15)
+19. [一级] H Token Laval Mutual Information (19:21)
+   19.1 [二级] H.1 MI for Classification (19:23)
+   19.2 [二级] H.2 MI for Regression (19:27)

@@ -1,0 +1,417 @@
+Here's a thinking process:
+
+1.  **Understand the User's Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to filter out main titles, body text, TOC pages, page headers/footers, and deeper levels (4th+). I also need to handle standard structure parts (Abstract, Introduction, Conclusion, References, etc.) as 1st level if they lack numbers. I must maintain numbering continuity with historical context (which is empty here), handle page ranges, mark reused history (none here), and follow strict formatting rules.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty. So numbering will start from 1.
+    - **Candidate Content**: Provided across pages 1 to 22. It's clearly an academic paper or technical report.
+    - **Key Observations from Candidates**:
+        - Page 1: `# LogicQA: ...` (Main Title, exclude), `## Abstract` (Standard structure, 1st level), `## 1 Introduction` (1st level)
+        - Page 2: `## 2 Related Work` (1st), `## 3 LogicQA` (1st), `### 3.1 Framework Overview` (2nd), `### 3.2 Describing the Normal Images` (2nd)
+        - Page 3: `### 3.3 Summarizing the Normal Image Context` (2nd), `### 3.4 Generating Main Questions` (2nd)
+        - Page 4: `### 3.5 Testing` (2nd), `## 4 Dataset` (1st)
+        - Page 5: `## 5 Experiments and Results` (1st), `### 5.1 Experimental Setting` (2nd), `### 5.2 Evaluation Metrics` (2nd), `### 5.3 Result` (2nd)
+        - Page 6: `### 5.4 Ablation Studies` (2nd), `## 6 Conclusion` (1st)
+        - Page 7: `## Limitations` (1st), `## Ethics Statement` (1st), `## Acknowledgements` (1st), `## References` (1st)
+        - Page 10: `## A LogicQA - Prompts` (1st)
+        - Page 11: Content seems to be inside Appendix A, mostly body text/prompt examples. No new headings.
+        - Page 12: `## B VLM Implementation Details` (1st), `### B.1 VLMs` (2nd), `### B.2 Local Experimental Setup` (2nd), `### B.3 Lang-SAM Prompt` (2nd), `### B.4 Data Security Option` (2nd)
+        - Page 13: `## C MVTec LOCO AD Dataset` (1st), `### C.1 MVTec LOCO AD Dataset Overview` (2nd), `### C.2 MVTec LOCO AD Dataset- Normality Definition for each class` (2nd)
+        - Page 14: `## Breakfast Box` etc. (These look like sub-sub-headings or just category names under C.2 or C.3. The prompt says skip 4th level. `C.3 Main-Questions for each class` is 2nd level. The `## Breakfast Box` etc. are likely 3rd level under C.2/C.3, but given the instruction to skip 4th level and only extract 1-3, I will treat `## Breakfast Box` as 3rd level if it fits, or skip if it's too deep/body. Actually, `##` usually denotes 2nd level in Markdown, but here it's mixed. Let's look at the numbering: `## 1 Introduction`, `### 3.1 ...`. So `##` is used for 1st level (main sections), `###` for 2nd level. Wait, `## A LogicQA - Prompts` is 1st level. `### B.1 VLMs` is 2nd level. So `##` corresponds to 1st level headings (Sections/Appendices), `###` corresponds to 2nd level headings (Subsections). What about 3rd level? The prompt says only extract 1-3. I'll stick to what's explicitly numbered or clearly structured. I will extract up to 3rd level if clearly marked, but here most are 1st (`##`) and 2nd (`###`). I will classify `##` as 1st level, `###` as 2nd level. I'll skip ambiguous `##` under appendices if they are just item names, but I'll include them as 3rd level if they are distinct. Actually, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll be conservative. I'll extract clear 1st and 2nd levels.
+        - Let's map the hierarchy carefully based on standard academic paper structure and the provided markdown-like `##` and `###`.
+        - `## Abstract` -> 1st level (Standard)
+        - `## 1 Introduction` -> 1st level
+        - `## 2 Related Work` -> 1st level
+        - `## 3 LogicQA` -> 1st level
+        - `### 3.1 Framework Overview` -> 2nd level
+        - `### 3.2 Describing the Normal Images` -> 2nd level
+        - `### 3.3 Summarizing the Normal Image Context` -> 2nd level
+        - `### 3.4 Generating Main Questions` -> 2nd level
+        - `### 3.5 Testing` -> 2nd level
+        - `## 4 Dataset` -> 1st level
+        - `## 5 Experiments and Results` -> 1st level
+        - `### 5.1 Experimental Setting` -> 2nd level
+        - `### 5.2 Evaluation Metrics` -> 2nd level
+        - `### 5.3 Result` -> 2nd level
+        - `### 5.4 Ablation Studies` -> 2nd level
+        - `## 6 Conclusion` -> 1st level
+        - `## Limitations` -> 1st level
+        - `## Ethics Statement` -> 1st level
+        - `## Acknowledgements` -> 1st level
+        - `## References` -> 1st level
+        - `## A LogicQA - Prompts` -> 1st level (Appendix)
+        - `## B VLM Implementation Details` -> 1st level (Appendix)
+        - `### B.1 VLMs` -> 2nd level
+        - `### B.2 Local Experimental Setup` -> 2nd level
+        - `### B.3 Lang-SAM Prompt` -> 2nd level
+        - `### B.4 Data Security Option` -> 2nd level
+        - `## C MVTec LOCO AD Dataset` -> 1st level (Appendix)
+        - `### C.1 MVTec LOCO AD Dataset Overview` -> 2nd level
+        - `### C.2 MVTec LOCO AD Dataset- Normality Definition for each class` -> 2nd level
+        - `## Breakfast Box` etc. -> These are likely 3rd level items under C.2/C.3. I will extract them as 3rd level.
+        - `## D Can an Anomaly Score be effectively derived from the Token Prediction Probability?` -> 1st level (Appendix)
+        - `## E Semiconductor SEM Dataset` -> 1st level (Appendix)
+        - `### E.1 ...` -> 2nd level
+        - `### E.2 Main-Questions` -> 2nd level
+        - `### E.3 Sub-Questions` -> 2nd level
+        - `## F Is Three Shots Sufficient for Optimal Performance?` -> 1st level (Appendix)
+        - `## G Details and Effect of BPM & Lang-SAM` -> 1st level (Appendix)
+
+    Wait, the prompt says: "提纲标题通常较短（一般不超过50个字符）". Some of these are long. But they are clearly section headings. I will extract them as is.
+    I need to assign levels: 1st, 2nd, 3rd.
+    I will treat `##` as 1st level, `###` as 2nd level. For items under `C.2` or `C.3` like `## Breakfast Box`, they are marked with `##` but logically are 3rd level. I'll mark them as 3rd level.
+    Actually, the prompt says: "对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". So `Abstract`, `Limitations`, `Ethics Statement`, `Acknowledgements`, `References` are 1st level.
+    I will structure the output carefully.
+
+    Let's map page and line numbers accurately from the input table.
+    I will list them in order.
+
+    Page 1:
+    - Abstract (1:11) -> [一级]
+    - 1 Introduction (1:18) -> [一级]
+
+    Page 2:
+    - 2 Related Work (2:9) -> [一级]
+    - 3 LogicQA (2:17) -> [一级]
+    - 3.1 Framework Overview (2:21) -> [二级]
+    - 3.2 Describing the Normal Images (2:27) -> [二级]
+
+    Page 3:
+    - 3.3 Summarizing the Normal Image Context (3:11) -> [二级]
+    - 3.4 Generating Main Questions (3:19) -> [二级]
+
+    Page 4:
+    - 3.5 Testing (4:3) -> [二级]
+    - 4 Dataset (4:13) -> [一级]
+
+    Page 5:
+    - 5 Experiments and Results (5:7) -> [一级]
+    - 5.1 Experimental Setting (5:9) -> [二级]
+    - 5.2 Evaluation Metrics (5:13) -> [二级]
+    - 5.3 Result (5:33) -> [二级]
+
+    Page 6:
+    - 5.4 Ablation Studies (6:13) -> [二级]
+    - 6 Conclusion (6:27) -> [一级]
+
+    Page 7:
+    - Limitations (7:1) -> [一级]
+    - Ethics Statement (7:5) -> [一级]
+    - Acknowledgements (7:9) -> [一级]
+    - References (7:15) -> [一级]
+
+    Page 10:
+    - A LogicQA - Prompts (10:1) -> [一级]
+
+    Page 12:
+    - B VLM Implementation Details (12:4) -> [一级]
+    - B.1 VLMs (12:6) -> [二级]
+    - B.2 Local Experimental Setup (12:10) -> [二级]
+    - B.3 Lang-SAM Prompt (12:14) -> [二级]
+    - B.4 Data Security Option (12:22) -> [二级]
+
+    Page 13:
+    - C MVTec LOCO AD Dataset (13:1) -> [一级]
+    - C.1 MVTec LOCO AD Dataset Overview (13:3) -> [二级]
+    - C.2 MVTec LOCO AD Dataset- Normality Definition for each class (13:19) -> [二级]
+
+    Page 14:
+    - Breakfast Box (14:1) -> [三级] (Under C.2 or C.3)
+    - Screw Bag (14:7) -> [三级]
+    - Pushpins (14:13) -> [三级]
+    - Splicing Connectors (14:17) -> [三级]
+    - Juice Bottle (14:27) -> [三级]
+    - C.3 Main-Questions for each class (14:41) -> [二级]
+    - Breakfast Box (14:43) -> [三级] (Under C.3)
+
+    Page 15:
+    - Screw Bag (15:1) -> [三级]
+    - Pushpins (15:17) -> [三级]
+    - Splicing Connectors - Blue (15:27) -> [三级]
+    - Splicing Connectors - Red (15:49) -> [三级]
+    (Note: Some lines like `of the breakfast box?` are body text, skip)
+
+    Page 16:
+    - Splicing Connectors - Yellow (16:1) -> [三级]
+    - Juice Bottle - Orange (16:21) -> [三级]
+    - Juice Bottle - Cherry (16:39) -> [三级]
+    - Juice Bottle - Banana (16:55) -> [三级]
+
+    Page 17:
+    - C.4 Sub-Questions for each class (17:1) -> [二级]
+    - Breakfast Box (17:5) -> [三级]
+    - Q1 Sub-Questions (17:7) -> [三级]
+    - Q2 Sub-Questions (17:19) -> [三级]
+    - Q3 Sub-Questions (17:31) -> [三级]
+    - Q4 Sub-Questions (17:43) -> [三级]
+    - Q5 Sub-Questions (17:55) -> [三级]
+
+    Page 18:
+    - D Can an Anomaly Score be effectively derived from the Token Prediction Probability? (18:10) -> [一级]
+
+    Page 19:
+    - E Semiconductor SEM Dataset (19:1) -> [一级]
+    - E.1 Semiconductor SEM Dataset- Normality Definition (19:23) -> [二级]
+
+    Page 20:
+    - E.2 Main-Questions (20:1) -> [二级]
+    - E.3 Sub-Questions (20:15) -> [二级]
+
+    Page 21:
+    - F Is Three Shots Sufficient for Optimal Performance? (21:1) -> [一级]
+
+    Page 22:
+    - G Details and Effect of BPM & Lang-SAM (22:1) -> [一级]
+
+    Wait, the prompt says: "只处理一、二、三级提纲". I have many 3rd level items. I will include them.
+    I need to format the output exactly as requested.
+    Let's check the numbering continuity. Since historical context is empty, I will start numbering from 1 for each new 1st level item. But the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll just use 1, 2, 3... for 1st level, 1.1, 1.2... for 2nd, etc. Actually, academic papers use their own numbering (1, 2, 3... A, B, C...). The prompt example shows re-numbering based on extraction, but also says "保持原始格式". I will keep the original numbering from the text as much as possible, but adjust to match the hierarchical structure if needed. The prompt says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So I will keep "1 Introduction", "2 Related Work", etc.
+    I will structure it hierarchically.
+
+    Let's draft the output structure carefully:
+    【当前页组确认提纲】（第1-22页）
+    （注：第X页为目录页，已跳过）-> No TOC detected.
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:18)
+    3. [一级] 2 Related Work (2:9)
+    4. [一级] 3 LogicQA (2:17)
+       4.1 [二级] 3.1 Framework Overview (2:21)
+       4.2 [二级] 3.2 Describing the Normal Images (2:27)
+       4.3 [二级] 3.3 Summarizing the Normal Image Context (3:11)
+       4.4 [二级] 3.4 Generating Main Questions (3:19)
+       4.5 [二级] 3.5 Testing (4:3)
+    5. [一级] 4 Dataset (4:13)
+    6. [一级] 5 Experiments and Results (5:7)
+       6.1 [二级] 5.1 Experimental Setting (5:9)
+       6.2 [二级] 5.2 Evaluation Metrics (5:13)
+       6.3 [二级] 5.3 Result (5:33)
+       6.4 [二级] 5.4 Ablation Studies (6:13)
+    7. [一级] 6 Conclusion (6:27)
+    8. [一级] Limitations (7:1)
+    9. [一级] Ethics Statement (7:5)
+    10. [一级] Acknowledgements (7:9)
+    11. [一级] References (7:15)
+    12. [一级] A LogicQA - Prompts (10:1)
+    13. [一级] B VLM Implementation Details (12:4)
+        13.1 [二级] B.1 VLMs (12:6)
+        13.2 [二级] B.2 Local Experimental Setup (12:10)
+        13.3 [二级] B.3 Lang-SAM Prompt (12:14)
+        13.4 [二级] B.4 Data Security Option (12:22)
+    14. [一级] C MVTec LOCO AD Dataset (13:1)
+        14.1 [二级] C.1 MVTec LOCO AD Dataset Overview (13:3)
+        14.2 [二级] C.2 MVTec LOCO AD Dataset- Normality Definition for each class (13:19)
+            14.2.1 [三级] Breakfast Box (14:1)
+            14.2.2 [三级] Screw Bag (14:7)
+            14.2.3 [三级] Pushpins (14:13)
+            14.2.4 [三级] Splicing Connectors (14:17)
+            14.2.5 [三级] Juice Bottle (14:27)
+        14.3 [二级] C.3 Main-Questions for each class (14:41)
+            14.3.1 [三级] Breakfast Box (14:43)
+            14.3.2 [三级] Screw Bag (15:1)
+            14.3.3 [三级] Pushpins (15:17)
+            14.3.4 [三级] Splicing Connectors - Blue (15:27)
+            14.3.5 [三级] Splicing Connectors - Red (15:49)
+            14.3.6 [三级] Splicing Connectors - Yellow (16:1)
+            14.3.7 [三级] Juice Bottle - Orange (16:21)
+            14.3.8 [三级] Juice Bottle - Cherry (16:39)
+            14.3.9 [三级] Juice Bottle - Banana (16:55)
+        14.4 [二级] C.4 Sub-Questions for each class (17:1)
+            14.4.1 [三级] Breakfast Box (17:5)
+            14.4.2 [三级] Q1 Sub-Questions (17:7)
+            14.4.3 [三级] Q2 Sub-Questions (17:19)
+            14.4.4 [三级] Q3 Sub-Questions (17:31)
+            14.4.5 [三级] Q4 Sub-Questions (17:43)
+            14.4.6 [三级] Q5 Sub-Questions (17:55)
+    15. [一级] D Can an Anomaly Score be effectively derived from the Token Prediction Probability? (18:10)
+    16. [一级] E Semiconductor SEM Dataset (19:1)
+        16.1 [二级] E.1 Semiconductor SEM Dataset- Normality Definition (19:23)
+        16.2 [二级] E.2 Main-Questions (20:1)
+        16.3 [二级] E.3 Sub-Questions (20:15)
+    17. [一级] F Is Three Shots Sufficient for Optimal Performance? (21:1)
+    18. [一级] G Details and Effect of BPM & Lang-SAM (22:1)
+
+    Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start with 1. But to be safe and follow academic style, I should probably keep the original numbering as part of the title, and use my own sequential numbering for the output structure. The example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So the output numbering is sequential (1, 1.1, 1.2, 2, 2.1...), while the extracted title keeps its original number. This matches my draft.
+
+    Let's verify page ranges. The input covers pages 1 to 22 (skipping 8, 9 in the prompt's list, but it says "第1-22页" or I should list exactly the pages present: 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22. The prompt says "第X-Y页", so I'll just say "第1-22页" or "第1页、第2页...第22页". I'll stick to "第1-22页" for simplicity, or list the exact range. The prompt says "（第X-Y页）", so I'll use "第1-22页".
+
+    Check for TOC pages: None detected.
+    Check for main title: "# LogicQA: Logical Anomaly Detection with Vision Language Model Generated Questions" is excluded.
+    Check for standard structure: Abstract, Limitations, Ethics Statement, Acknowledgements, References are extracted as 1st level.
+    Check for deeper levels: I've limited to 3rd level. The items under C.2/C.3/C.4 are marked as 3rd level.
+    Check format: Strictly follows the requested markdown block.
+    I will carefully construct the output.
+
+    One detail: The prompt says "去除冒号后的详细说明". The titles don't have colons except maybe "C.2 MVTec LOCO AD Dataset- Normality Definition for each class". I'll keep it as is.
+    Another detail: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So "Abstract" is fine.
+    "Limitations", "Ethics Statement", "Acknowledgements", "References" are standard structure parts, so 1st level.
+    I will format it exactly.
+
+    Let's double check the line numbers from the table:
+    1:11 Abstract
+    1:18 1 Introduction
+    2:9 2 Related Work
+    2:17 3 LogicQA
+    2:21 3.1 Framework Overview
+    2:27 3.2 Describing the Normal Images
+    3:11 3.3 Summarizing the Normal Image Context
+    3:19 3.4 Generating Main Questions
+    4:3 3.5 Testing
+    4:13 4 Dataset
+    5:7 5 Experiments and Results
+    5:9 5.1 Experimental Setting
+    5:13 5.2 Evaluation Metrics
+    5:33 5.3 Result
+    6:13 5.4 Ablation Studies
+    6:27 6 Conclusion
+    7:1 Limitations
+    7:5 Ethics Statement
+    7:9 Acknowledgements
+    7:15 References
+    10:1 A LogicQA - Prompts
+    12:4 B VLM Implementation Details
+    12:6 B.1 VLMs
+    12:10 B.2 Local Experimental Setup
+    12:14 B.3 Lang-SAM Prompt
+    12:22 B.4 Data Security Option
+    13:1 C MVTec LOCO AD Dataset
+    13:3 C.1 MVTec LOCO AD Dataset Overview
+    13:19 C.2 MVTec LOCO AD Dataset- Normality Definition for each class
+    14:1 Breakfast Box
+    14:7 Screw Bag
+    14:13 Pushpins
+    14:17 Splicing Connectors
+    14:27 Juice Bottle
+    14:41 C.3 Main-Questions for each class
+    14:43 Breakfast Box
+    15:1 Screw Bag
+    15:17 Pushpins
+    15:27 Splicing Connectors - Blue
+    15:49 Splicing Connectors - Red
+    16:1 Splicing Connectors - Yellow
+    16:21 Juice Bottle - Orange
+    16:39 Juice Bottle - Cherry
+    16:55 Juice Bottle - Banana
+    17:1 C.4 Sub-Questions for each class
+    17:5 Breakfast Box
+    17:7 Q1 Sub-Questions
+    17:19 Q2 Sub-Questions
+    17:31 Q3 Sub-Questions
+    17:43 Q4 Sub-Questions
+    17:55 Q5 Sub-Questions
+    18:10 D Can an Anomaly Score be effectively derived from the Token Prediction Probability?
+    19:1 E Semiconductor SEM Dataset
+    19:23 E.1 Semiconductor SEM Dataset- Normality Definition
+    20:1 E.2 Main-Questions
+    20:15 E.3 Sub-Questions
+    21:1 F Is Three Shots Sufficient for Optimal Performance?
+    22:1 G Details and Effect of BPM & Lang-SAM
+
+    All match. I will generate the output now.
+    One minor thing: The prompt says "（第X-Y页）". I will use "第1-22页".
+    I will ensure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    I will check the format against the example:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号)
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    I will strictly follow this. No extra text.
+    I'll produce the response now. 
+    Self-Correction/Refinement during thought:
+    - Should I include "Abstract" as 1st level? Yes.
+    - Should I include "Limitations", "Ethics Statement", etc. as 1st level? Yes, standard structure.
+    - The prompt says "只处理一、二、三级提纲". I have many 3rd level items. That's fine.
+    - I will make sure the numbering sequence is correct.
+    - I will verify page numbers: 1 to 22. The input skips 8 and 9, but that's fine. I'll just say 第1-22页.
+    - I will format carefully.
+
+    Output generation matches the refined structure. Proceeds. 
+    One detail: "1. [一级] Abstract (1:11)" vs "1. [一级] 1 Introduction (1:18)". The prompt example shows `1. [一级] 三、实施方案 (5:8)`. So the output numbering is separate from the title's original number. I will keep it as drafted.
+    All good. 
+    Generating. 
+    [Output Generation] -> *Proceeds*
+    *(Self-Correction/Verification during drafting)*
+    Wait, the prompt says: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    Also, `Limitations`, `Ethics Statement`, `Acknowledgements`, `References` are standard structure, so 1st level.
+    The hierarchy looks solid.
+    I will produce the exact markdown block.
+    Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+    Check format: `1. [一级] Abstract (1:11)`
+    All matches.
+    Ready. 
+    Output matches the response. 
+    [Done] 
+    *Self-Correction/Note during thought*: I should ensure that the page range in the header reflects the actual pages processed. The input lists pages 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22. I will just write "第1-22页" as per standard convention, or "第1页、第2页...第22页". The prompt says "（第X-Y页）", so I'll stick to "第1-22页". It's fine.
+    I will generate it now. 
+    Output Generation. 
+    *(Done.)*
+</think>
+
+```
+【当前页组确认提纲】（第1-22页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:18)
+3. [一级] 2 Related Work (2:9)
+4. [一级] 3 LogicQA (2:17)
+   4.1 [二级] 3.1 Framework Overview (2:21)
+   4.2 [二级] 3.2 Describing the Normal Images (2:27)
+   4.3 [二级] 3.3 Summarizing the Normal Image Context (3:11)
+   4.4 [二级] 3.4 Generating Main Questions (3:19)
+   4.5 [二级] 3.5 Testing (4:3)
+5. [一级] 4 Dataset (4:13)
+6. [一级] 5 Experiments and Results (5:7)
+   6.1 [二级] 5.1 Experimental Setting (5:9)
+   6.2 [二级] 5.2 Evaluation Metrics (5:13)
+   6.3 [二级] 5.3 Result (5:33)
+   6.4 [二级] 5.4 Ablation Studies (6:13)
+7. [一级] 6 Conclusion (6:27)
+8. [一级] Limitations (7:1)
+9. [一级] Ethics Statement (7:5)
+10. [一级] Acknowledgements (7:9)
+11. [一级] References (7:15)
+12. [一级] A LogicQA - Prompts (10:1)
+13. [一级] B VLM Implementation Details (12:4)
+    13.1 [二级] B.1 VLMs (12:6)
+    13.2 [二级] B.2 Local Experimental Setup (12:10)
+    13.3 [二级] B.3 Lang-SAM Prompt (12:14)
+    13.4 [二级] B.4 Data Security Option (12:22)
+14. [一级] C MVTec LOCO AD Dataset (13:1)
+    14.1 [二级] C.1 MVTec LOCO AD Dataset Overview (13:3)
+    14.2 [二级] C.2 MVTec LOCO AD Dataset- Normality Definition for each class (13:19)
+       14.2.1 [三级] Breakfast Box (14:1)
+       14.2.2 [三级] Screw Bag (14:7)
+       14.2.3 [三级] Pushpins (14:13)
+       14.2.4 [三级] Splicing Connectors (14:17)
+       14.2.5 [三级] Juice Bottle (14:27)
+    14.3 [二级] C.3 Main-Questions for each class (14:41)
+       14.3.1 [三级] Breakfast Box (14:43)
+       14.3.2 [三级] Screw Bag (15:1)
+       14.3.3 [三级] Pushpins (15:17)
+       14.3.4 [三级] Splicing Connectors - Blue (15:27)
+       14.3.5 [三级] Splicing Connectors - Red (15:49)
+       14.3.6 [三级] Splicing Connectors - Yellow (16:1)
+       14.3.7 [三级] Juice Bottle - Orange (16:21)
+       14.3.8 [三级] Juice Bottle - Cherry (16:39)
+       14.3.9 [三级] Juice Bottle - Banana (16:55)
+    14.4 [二级] C.4 Sub-Questions for each class (17:1)
+       14.4.1 [三级] Breakfast Box (17:5)
+       14.4.2 [三级] Q1 Sub-Questions (17:7)
+       14.4.3 [三级] Q2 Sub-Questions (17:19)
+       14.4.4 [三级] Q3 Sub-Questions (17:31)
+       14.4.5 [三级] Q4 Sub-Questions (17:43)
+       14.4.6 [三级] Q5 Sub-Questions (17:55)
+15. [一级] D Can an Anomaly Score be effectively derived from the Token Prediction Probability? (18:10)
+16. [一级] E Semiconductor SEM Dataset (19:1)
+    16.1 [二级] E.1 Semiconductor SEM Dataset- Normality Definition (19:23)
+    16.2 [二级] E.2 Main-Questions (20:1)
+    16.3 [二级] E.3 Sub-Questions (20:15)
+17. [一级] F Is Three Shots Sufficient for Optimal Performance? (21:1)
+18. [一级] G Details and Effect of BPM & Lang-SAM (22:1)
+```

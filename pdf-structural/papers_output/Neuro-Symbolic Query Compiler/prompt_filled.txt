@@ -1,0 +1,494 @@
+# 任务描述
+你是一个专业的文档分析助手，负责从OCR提取的文本中识别真正的文档提纲内容，并确定其层级关系。这是一个**提取任务**，你需要从给定的候选内容中提取出真正属于提纲的标题部分，并按照指定格式输出。
+
+# 提纲判断标准
+## 1. 典型的提纲标题形式
+以下形式的内容**可能**属于提纲：
+- 以数字序号开头：如"1."、"2、"、"3．"、"1.1"、"1.1.1"
+- 以中文数字序号开头：如"一、"、"二、"、"（一）"、"（二）"、"第一章"、"第一节"
+- 以字母序号开头：如"A."、"B、"、"（A）"、"（B）"
+- 以特定词语开头：如"附录"、"附表"、"附件"、"附则"、"摘要"、"Abstract"、"引言"、"结论"、"参考文献"、"致谢"等文档标准结构部分
+- 带有明显的层级标记：如"§1"、"§2"、"第1条"、"第2条"
+
+## 2. 提纲内容特征
+- 提纲标题通常较短（一般不超过50个字符）
+- 提纲标题后通常有换行或明显的内容分隔
+- 提纲标题往往概括性较强，而不是具体的论述内容
+- **排除整个文档的主标题**（如论文标题、报告标题、文件名称等）
+- **包含文档的标准结构部分**（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）
+
+## 3. 需要排除的非提纲内容
+以下情况**不应**作为提纲提取：
+- 整个文档的主标题、论文标题、报告标题、文件名称等
+- 虽然以序号开头，但实际上是正文内容（如"1. 我们知道，在历史上..."）
+- 序号后跟着详细说明或冒号后的具体内容（只提取提纲标题部分，去除后续说明）
+- 目录页内容（当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面）
+- 页眉、页脚、页码等非正文内容
+- 表格内的序号内容（除非整个表格是提纲列表）
+- 四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）
+
+## 4. 提取规则
+- **提取完整标题**：提取从序号或特定标题词开始，直到标题核心语义结束的部分
+  - 如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）
+  - 如果以"附录"、"附件"、"摘要"等特定词语开头，包含该词语及后续标题（如"附录A：数据表格"提取为"附录A"）
+  - **对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身**（如"摘要"、"Abstract"）
+  - 去除冒号后的详细说明、页码标记等非标题内容
+  - 保持原始格式，不修改序号样式
+- **示例**：
+  - 输入："2. 项目背景：本项目旨在..." → 提取："2. 项目背景"
+  - 输入："附录A：数据表格" → 提取："附录A"
+  - 输入："致谢" → 提取："致谢"
+  - 输入："3.2 预算安排（单位：万元）" → 提取："3.2 预算安排"
+  - 输入："《XX项目可行性研究报告》" → 排除：这是文档标题
+  - 输入："基于深度学习的图像识别算法研究" → 排除：这是论文标题
+  - **输入："摘要" → 提取："摘要"**
+  - **输入："Abstract: This paper proposes..." → 提取："Abstract"**
+- 保持原始序号格式（如"一、"、"1."等）
+- 去除开头多余的空白字符
+
+# 任务要求
+## 核心任务
+1. **结合上下文筛选**：基于历史提纲的层级结构，分析当前候选提纲中真正属于文档提纲的内容
+2. **确定层级关系**：为每个确认的提纲内容分配正确的层级（一级、二级、三级）
+3. **保持连续性**：确保提纲编号与历史提纲自然衔接，维持文档整体结构的连贯性
+4. **复用历史提纲**：当当前候选页面只出现二级或三级提纲时，需要复用历史上下文中的上级提纲，使输出结构完整
+5. **跳过深层提纲**：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲
+
+## 具体步骤
+1. **逐页判断是否为目录页**：
+   - 对输入的每一页，检查是否包含"目录"字样，且内容呈现"标题+页码"格式（如"第一章 引言 ...... 5"）
+   - 如果某页被判定为目录页，则**仅跳过该页**，不参与提纲提取
+   - 其他非目录页仍按正常流程处理
+
+2. **理解历史结构**：分析历史提纲的当前状态，了解文档已建立的层级框架
+
+3. **筛选候选内容**：从当前候选提纲中排除以下内容：
+   - **整个文档的主标题、论文标题、报告标题等**
+   - 非提纲的正文内容
+   - 误匹配的标题行
+   - 过长或过短的无效行
+   - 目录页内容
+   - 四级及更深的提纲标题
+
+4. **提取提纲标题**：对于确认的提纲内容，提取从序号或特定标题词开始到标题核心语义结束的部分：
+   - 如果有序号，保留完整序号和标题短语
+   - 如果无序号但以特定词语开头（如"摘要"、"Abstract"、"参考文献"等），保留该词语作为标题
+   - **对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取**
+   - 去除冒号后的详细说明
+   - 去除后续的页码标记
+   - 保留完整的原始格式
+
+5. **层级判断**：根据以下线索判断层级：
+   - 序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）
+   - 内容长度和特征
+   - 与历史提纲的上下文关系
+   - 页面位置和行号信息
+   - **注意：文档标准结构部分（摘要、引言、结论等）通常为一级提纲**
+
+6. **复用历史提纲**：
+   - 如果当前候选页面只出现二级或三级提纲，而没有对应的一级提纲
+   - 需要复用历史上下文中的上级提纲来保持结构完整
+   - 在输出中包含这些复用的历史提纲
+
+# 输出格式要求
+请严格按照以下格式输出结果：
+```
+【当前页组确认提纲】（第X-Y页）
+（注：第A页、第B页为目录页，已跳过）
+
+1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+   1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+      1.1.1 [三级] 详细标题内容 (页码:行号)
+      1.1.2 [三级] 详细标题内容 (页码:行号)
+   1.2 [二级] 子标题内容 (页码:行号)
+
+2. [一级] 提纲标题内容 (页码:行号)
+   2.1 [二级] 子标题内容 (页码:行号)
+      2.1.1 [三级] 详细标题内容 (页码:行号)
+```
+
+## 输出说明
+1. **页组范围**：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）
+2. **目录页标注**：若存在目录页，在第二行以"（注：第X页为目录页，已跳过）"形式说明；若无目录页，则省略此行
+3. **层级缩进**：使用缩进表示层级关系（一级无缩进，二级缩进2空格，三级缩进4空格）
+4. **标签标注**：每个提纲前用`[一级]`、`[二级]`、`[三级]`明确标注层级
+5. **位置信息**：每个提纲后跟`(页码:行号)`格式的位置信息
+6. **编号连续性**：编号自动接续历史提纲的最后一个编号
+7. **内容提取**：只输出提纲标题部分，去除后续的详细说明
+8. **复用标记**：复用的历史提纲需要标记`[复用历史]`
+9. **跳过深层**：四级、五级等深层提纲直接跳过，不提取
+10. **完整标题保留**：对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。
+
+## 特殊情况处理
+1. **整组均为目录页**：如果当前页组所有页面均为目录页，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   本页组均为目录页，跳过提纲提取。
+   ```
+
+2. **无新提纲内容**：如果当前页组中非目录页未发现新的提纲内容，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   （注：第A页为目录页，已跳过）
+   本页组未发现新的提纲内容。
+   ```
+   （若无目录页，则省略注释行）
+
+3. **复用历史**：如果当前只有二级或三级提纲，需要复用历史一级提纲：
+   ```
+   1. [一级] 项目概况 (1:10) [复用历史]
+      1.1 [二级] 项目背景 (5:12)
+   ```
+
+4. **提取示例**：
+   - 输入候选："2. 项目背景：本项目旨在解决..."
+   - 输出格式："2. 项目背景"
+   - 不保留冒号及后续内容
+
+5. **跳过深层**：遇到四级提纲如"1.1.1.1"或五级提纲如"(1)"等，直接跳过
+
+6. **排除主标题**：遇到整个文档的主标题、论文标题等，直接排除，不提取为提纲
+
+7. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+# 示例输出
+## 示例1：单页输入（非目录）
+```
+【当前页组确认提纲】（第5-5页）
+
+1. [一级] 三、实施方案 (5:8)
+   1.1 [二级] 3.1 实施步骤 (5:12)
+      1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+```
+
+## 示例2：含部分目录页（多页）
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、项目背景 (2:5)
+   1.1 [二级] （一）政策依据 (2:12)
+      1.1.1 [三级] 1.国家层面 (2:18)
+      1.1.2 [三级] 2.地方层面 (3:2)
+```
+
+## 示例3：整组为目录页
+```
+【当前页组确认提纲】（第1-1页）
+本页组均为目录页，跳过提纲提取。
+```
+
+## 示例4：复用历史提纲
+```
+【当前页组确认提纲】（第8-9页）
+
+1. [一级] 二、项目背景与意义 (5:12) [复用历史]
+   1.3 [二级] （三）市场分析 (8:5)
+      1.3.1 [三级] 1.市场规模 (8:15)
+      1.3.2 [三级] 2.竞争格局 (9:3)
+```
+
+## 示例5：跳过深层提纲
+```
+【当前页组确认提纲】（第10-11页）
+
+2. [一级] 三、实施方案 (6:22) [复用历史]
+   2.2 [二级] 3.2 预算安排 (10:8)
+      2.2.1 [三级] 3.2.1 设备费用 (10:15)
+      （跳过四级提纲：3.2.1.1 详细设备清单）
+      2.2.2 [三级] 3.2.2 人力成本 (11:5)
+```
+
+## 示例6：无序号提纲
+```
+【当前页组确认提纲】（第12-12页）
+
+1. [一级] 参考文献 (12:3)
+```
+
+## 示例7：排除文档主标题
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、引言 (2:5)
+   1.1 [二级] （一）研究背景 (2:10)
+```
+（假设第1行是"《XX项目可行性研究报告》"，已排除）
+
+## 示例8：包含摘要
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] 摘要 (2:3)
+2. [一级] 引言 (2:12)
+```
+
+## 示例9：英文摘要
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] Abstract (2:3)
+2. [一级] Introduction (2:12)
+```
+
+# 注意事项
+1. **保守筛选**：宁可漏选不要误选，确保提纲内容的准确性
+2. **上下文依赖**：充分利用历史提纲信息，避免孤立判断当前页内容
+3. **位置保持**：严格保留每个提纲的原始位置信息，便于后续内容归属
+4. **格式严格**：请务必按照指定格式输出，不要添加额外解释或说明
+5. **目录识别**：注意识别并跳过目录页
+6. **提取精简**：只提取提纲标题部分，去除后续详细说明
+7. **复用历史**：当需要时正确复用历史上级提纲
+8. **层级限制**：只处理一、二、三级提纲，跳过更深层级
+9. **完整保留**：对于有序号的提纲，必须完整保留序号和标题文本；对于无序号但以特定词语开头的提纲，也需完整保留
+10. **排除主标题**：注意识别并排除整个文档的主标题、论文标题等，避免将其误认为一级提纲
+11. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+现在请开始分析，输出结果请严格遵循上述格式要求。
+
+# 输入信息
+## 第一部分：历史上下文提纲（已确认的）
+以下是之前页面已经确认的提纲结构，请作为当前分析的参考：
+
+```
+
+```
+
+## 第二部分：当前候选提纲（单页或多页）
+以下是当前处理页面的候选提纲内容，通过启发式规则初步识别得到：
+```
+第1页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 1 | 1 | # Neuro-Symbolic Query Compiler |
+| 1 | 11 | $ ^{3} $Huawei Poisson Lab |
+| 1 | 13 | {2020201710, dou}cruc.edu.cn |
+| 1 | 15 | ## Abstract |
+| 1 | 19 | ## 1 Introduction |
+
+第2页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 2 | 17 | 1. We theoretically propose a minimal yet sufficient Backus-Naur form (BNF) grammar  $ G[q] $ to formalize complex queries and provide a foundation for precise search intent recognition. |
+| 2 | 19 | 2. We propose QCompiler, which synergizes neural computation and symbolic reasoning to compile complex queries into Abstract Syntax Trees, capturing their nested structures and dependencies. |
+| 2 | 21 | 3. We experimentally demonstrate the accuracy of this tree structure representation in expressing complex queries, which improves efficiency and accuracy by retrieving fewer but more precise documents and providing more accurate responses. |
+| 2 | 23 | ## 2 Related Work |
+| 2 | 25 | ### 2.1 Query Understanding |
+
+第3页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 3 | 3 | ### 2.2 Neuro-Symbolic AI & Grammar Rule |
+| 3 | 7 | ### 2.3 Retrieval-Augmented Generation System |
+| 3 | 13 | ## 3 Methodology |
+| 3 | 17 | ### 3.1 Mathematical Definition of Query Types |
+| 3 | 21 | ## DEFINITION 1 |
+| 3 | 31 | ## DEFINITION 2 |
+
+第4页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 4 | 9 | ## DEFINITION 3 |
+| 4 | 13 | ## DEFINITION 4 |
+| 4 | 27 | ### 3.2 Backus-Naur Form (BNF) Grammar |
+| 4 | 33 | (1) N is a set of non-terminal symbols that represent intermediate structures in grammar. |
+| 4 | 35 | (2) T is a set of terminal symbols, representing concrete characters or tokens in the language, with  $ N \cap T = \emptyset $. |
+| 4 | 37 | (3)  $  S \in N  $ is the start symbol. |
+| 4 | 39 | (4) $P$ is a set of production rules, each of the form $A \to \alpha$, where $A \in N$ and $\alpha \in (N \cup T)^{*}$. Each production rule $A \to \alpha$ is often written as: $\langle A \rangle ::= \alpha_1 \mid \alpha_2 \mid \ldots \mid \alpha_k$, where $\alpha_i \in (N \cup T)^{*}$ represents possible expansions of $A$. |
+
+第5页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 5 | 11 | PRODUCTION RULES OF QUERY |
+| 5 | 16 | <Complex>::= <List> |
+| 5 | 22 | ### 3.3 Key Components of QCompiler |
+| 5 | 34 | ### 3.4 Training of Query Expression Translator |
+| 5 | 42 | ### 3.5 Validation and Inference |
+
+第6页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 6 | 9 | ### 3.6 Why Can QCompiler Improve Existing RAG Systems? |
+| 6 | 13 | ## 4 Experiment |
+| 6 | 17 | ### 4.1 Datasets and Metrics |
+| 6 | 25 | ### 4.2 Baselines |
+
+第7页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 7 | 26 | generations. |
+| 7 | 32 | ### 4.3 Main Results |
+| 7 | 36 | ### 4.4 Analysis of Results |
+| 7 | 40 | (1) Retrieval&Generation Limitations of Original Queries. Retrieval based on the original query often misses key information within the top-k documents due to insufficient context. Even larger k may fail to retrieve all relevant documents while introducing significant noise into the generation process, inherently limiting the performance of traditional RAG systems. |
+| 7 | 44 | (2) Limited Iterative Query Planning. For iterative RAG systems with constrained base model size or performance, the ability to plan new queries is weak, often requiring more iterations to complete a response. The sub-queries generated during these iterations can be viewed as derivations from a larger grammar  $ G' $ (rather than the minimal grammar  $ G[q] $) formalizing the original query, introducing redundancy for both the retrieved documents and the iterations, and further limiting the perf... |
+| 7 | 46 | (3) Improved Query Understanding with QCompiler. QCompiler is fine-tuned on a large dataset of grammar-based compiled expressions. It demonstrates a superior understanding of complex queries. It resembles generating a complete plan for the complex query in one step and performs rea- |
+
+第8页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 8 | 18 | ## 5 Analysis |
+| 8 | 22 | ### 5.1 Scaling law in QCompiler |
+| 8 | 26 | ### 5.2 Analysis of Leaf Node's Atomicity |
+| 8 | 32 | ### 5.3 Analysis of Query Types |
+| 8 | 36 | ## 6 Conclusion |
+
+第9页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 9 | 3 | ## 7 Limitation |
+| 9 | 7 | ## 8 Acknowledgment |
+| 9 | 11 | ## References |
+
+第11页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 11 | 3 | ## Appendix |
+| 11 | 5 | ## A Proof of BNF Grammar’s Completeness for Complex Queries |
+| 11 | 9 | ### A.1 Lemmas |
+| 11 | 11 | ## LEMMAS |
+| 11 | 19 | ### A.2 Inductive Proof |
+| 11 | 21 | ## COMPLETENESS OF GRAMMAR |
+| 11 | 25 | ## Proof |
+| 11 | 43 | ## B Proof of Minimality of the Grammar |
+| 11 | 47 | ### B.1 Generation Completeness |
+| 11 | 51 | ### B.2 Elimination of Redundant Symbols |
+| 11 | 65 | ### B.3 Elimination of Redundant Rules |
+| 11 | 67 | The production rules are as follows: |
+| 11 | 69 | PRODUCTION RULES OF QUERY |
+| 11 | 74 | <Complex>::= <List> |
+
+第12页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 12 | 1 | 1. Removing <Dependent Query> makes it impossible to generate queries connected by ‘×’. |
+| 12 | 3 | 2. Removing <List Query> makes it impossible to generate queries connected by ‘+’. |
+| 12 | 5 | 3. Removing <Complex Query> removes the start symbol of the production rule. |
+| 12 | 9 | ## Nonequivalence of simpler syntax |
+| 12 | 13 | 1. If <Dependent Query> is replaced directly with <Atomic Query>, queries with dependencies involving ‘×’ cannot be expressed. |
+| 12 | 15 | 2. If <List Query> is omitted, queries without dependencies involving ‘+’ cannot be expressed. These simplifications fail to generate the target query language, confirming that there is no simpler equivalent grammar. |
+| 12 | 17 | ### B.4 Conclusion |
+| 12 | 21 | ## C Comparison between QCompiler and QDMR |
+| 12 | 29 | ## D Algorithm of Query AST Validation |
+| 12 | 32 | Require: A Root Node node |
+| 12 | 34 | 1: if node.type = ‘<Atomic Query>` then |
+| 12 | 35 | 2:     if flag = 0 and node.placeholder exists then |
+| 12 | 36 | 3:         return False |
+| 12 | 37 | 4:     end if |
+| 12 | 38 | 5:     if flag = 1 and not node.placeholder exists then |
+| 12 | 39 | 6:         return False |
+| 12 | 40 | 7:     end if |
+| 12 | 41 | 8:     return True |
+| 12 | 42 | 9: end if |
+| 12 | 43 | 10: if node.type = ‘<Dependent Query>` then |
+| 12 | 44 | 11:    Let left ← node.children[0] |
+| 12 | 45 | 12:    Let right ← node.children[1] |
+| 12 | 46 | 13:    return valid_query(left, flag = 0) and valid_query(right, flag = 1) |
+| 12 | 47 | 14: end if |
+| 12 | 48 | 15: if node.type = ‘<List Query>` then |
+| 12 | 49 | 16:    for child ∈ node.children do |
+| 12 | 50 | 17:        if not valid_query(child, flag = flag) then |
+| 12 | 51 | 18:            return False |
+| 12 | 52 | 19:        end if |
+| 12 | 53 | 20:    end for |
+| 12 | 54 | 21:    return True |
+| 12 | 55 | 22: end if |
+| 12 | 57 | ## E Statistical Description of Four Benchmarks |
+
+第13页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 13 | 3 | ## F Training Details of Query Compiler |
+| 13 | 11 | ## G Experiment Implementations |
+| 13 | 17 | (1) Exact Match (EM): Measures whether the generated answer exactly matches the golden answer, ensuring strict consistency. |
+| 13 | 19 | (2) Accuracy (Acc): Evaluates whether the golden answer is included within the generated answer. |
+| 13 | 21 | (3) F1 Score: Computes the F1 score between the tokenized generated answer and the tokenized golden answer. |
+| 13 | 23 | ## Baseline Settings |
+| 13 | 33 | ## H Efficiency Analysis |
+
+第14页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 14 | 1 | improves efficiency. |
+| 14 | 3 | ## I Open-domain Question with QCompiler |
+| 14 | 9 | ## J Other Discussions |
+
+第15页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 15 | 7 | Query Types and Grammar Definitions |
+| 15 | 9 | Query Types: |
+| 15 | 10 | 1. AtomicQuery: |
+| 15 | 15 | 3. ListQuery: |
+| 15 | 18 | BNF Definitions: |
+| 15 | 19 | - Set of atomic query terms (W): |
+| 15 | 30 | Example Workflows |
+| 15 | 32 | — Example — |
+| 15 | 34 | Step1: **Define atomic queries:** |
+| 15 | 35 | - query1.1: Which continent is Aruba in? |
+| 15 | 39 | Step2: **Queries Combination:** |
+| 15 | 40 | Thought: |
+| 15 | 43 | - query3 depends on query2 → Use '*' |
+| 15 | 44 | - Combine: |
+| 15 | 45 | (query1.1 + query1.2) * query2 * query3 |
+| 15 | 48 | Task Instructions |
+| 15 | 50 | 1. Decompose the user’s query into an ordered set of AtomicQueries, ensuring each query is factual, independent, and non-redundant. |
+| 15 | 51 | 2. Determine whether sub-queries are parallel (use '+') or dependent (use '*'). |
+| 15 | 52 | 3. If you use '*', the next query must have a placeholder referencing the previous step’s result, e.g., {placeholder}. |
+| 15 | 53 | 4. Output your reasoning in two steps: |
+| 15 | 54 | - Step1: **Define atomic queries:** |
+| 15 | 55 | - Step2: **Queries Combination:** |
+| 15 | 56 | Then provide the final expression. |
+| 15 | 57 | 5. Maintain the same language as the input query when formulating AtomicQueries. |
+| 15 | 58 | 6. Follow the example format to ensure consistency. |
+
+第16页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 16 | 4 | System Prompt |
+| 16 | 8 | Query Types and Grammar Definitions |
+| 16 | 10 | Query Types: |
+| 16 | 11 | 1. AtomicQuery: |
+| 16 | 14 | 2. DependentQuery: |
+| 16 | 17 | 3. ListQuery: |
+| 16 | 19 | BNF Definitions: |
+| 16 | 20 | - Set of atomic query terms (W): |
+| 16 | 31 | Task Instructions |
+| 16 | 33 | 1. Decompose the user's query into an ordered set of AtomicQueries, ensuring each query is factual, independent, and non-redundant. |
+| 16 | 34 | 2. Determine whether sub-queries are parallel (use ‘+’) or dependent (use ‘*’). |
+| 16 | 35 | 3. If you use ‘*’, the next query must have a placeholder referencing the previous step's result, e.g., {placeholder}. |
+| 16 | 36 | 4. Maintain the same language as the input query when formulating AtomicQueries. |
+| 16 | 39 | Input (Original Query) |
+| 16 | 43 | Output (BNF Expression) |
+| 16 | 47 | parsed AST |
+| 16 | 56 | ]]) |
+| 16 | 57 | ]) |
+
+第17页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 17 | 6 | Question: |
+| 17 | 8 | Ground truth: |
+| 17 | 9 | for the conclave in Rome; Rome; Roma |
+| 17 | 11 | BNF Expression |
+| 17 | 14 | parsed AST |
+| 17 | 23 | Depth-Fisrt-Search Process in AST |
+| 17 | 24 | AtomicQuery 1: |
+| 17 | 25 | Who is the creator of La Schiavona? |
+| 17 | 26 | Retrieved Documents: |
+| 17 | 28 | Doc2, Title = ..., Content = ... |
+| 17 | 29 | ... |
+| 17 | 30 | Result: |
+| 17 | 33 | AtomicQuery 2: |
+| 17 | 35 | Retrieved Documents: |
+| 17 | 36 | ... |
+| 17 | 37 | Result: |
+| 17 | 40 | AtomicQuery 3: |
+| 17 | 42 | Retrieved Documents: |
+| 17 | 43 | ... |
+| 17 | 44 | Result: |
+| 17 | 49 | {original question} |
+| 17 | 50 | {sub-questions and answers} |
+```

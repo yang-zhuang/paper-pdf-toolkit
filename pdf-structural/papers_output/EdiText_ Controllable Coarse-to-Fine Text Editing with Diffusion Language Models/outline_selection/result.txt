@@ -1,0 +1,484 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract outline/headings from OCR text, determine hierarchy (1st, 2nd, 3rd level), and format output strictly.
+    - **Input Data:** 10 pages of candidate content (pages 1-10, 13, 15). Historical context is empty.
+    - **Candidate Content Format:** Markdown-style headings (`#`, `##`, `###`, `####`), algorithm listings, and some text.
+    - **Key Constraints:**
+        - Extract only outline titles (1st, 2nd, 3rd levels).
+        - Skip deep levels (4th+).
+        - Exclude document main title.
+        - Include standard structure parts (Abstract, Conclusion, References, etc.).
+        - Assign hierarchy based on heading level or numbering.
+        - Format: `【当前页组确认提纲】（第X-Y页）` + hierarchy tags `[一级]`, `[二级]`, `[三级]` + title + `(页码:行号)` + optional `[复用历史]`.
+        - Indentation: 0 for 1st, 2 spaces for 2nd, 4 spaces for 3rd.
+        - Handle Markdown headings: `#` -> 1st, `##` -> 2nd, `###` -> 3rd, `####` -> skip (4th level).
+        - Clean up formatting: Remove `# ` or `## ` prefixes if they are just Markdown syntax, but keep the actual title text. The prompt says "保持原始格式，不修改序号样式", but for Markdown headings, I should extract the text part. I'll strip the `#` symbols for cleanliness, as they are formatting markers, not part of the title itself. Wait, the prompt says "保持原始格式，不修改序号样式", but the input uses Markdown. I will extract the text after the `#`/`##`/`###`.
+        - Check for standard structure: `Abstract`, `Introduction`, `Related Works`, `Experiments`, `Results`, `Conclusion`, `Acknowledgments`, `Limitations`, `Ethics Statement`, `References`, `Appendix`. These are typically 1st level in academic papers, but the Markdown uses `##` for them. I will map `##` to 2nd level based on markdown, OR map them to 1st level based on academic paper structure. The prompt says: "注意：文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So I should promote `## Abstract`, `## 1 Introduction`, `## 2 Related Works`, etc., to 1st level if they are main sections. However, the input has `## 1 Introduction`, `## 2 Related Works`, `## 3 EdiText`, `## 4 Experiments`, `## 5 Results`, `## 6 Conclusion`, `## Acknowledgments`, etc. These are clearly main sections (1st level). I will assign them `[一级]`.
+        - Subsections like `### 3.1 Latent Diffusion...`, `### 3.2...`, `### 3.3...`, `### 4.1...`, etc. are 2nd level.
+        - `##### A.2...` is 4th level, skip.
+        - `### A.1...`, `### A.3...`, `### A.4...`, `### A.5...` are 2nd level (Appendix subsections).
+        - Wait, `## A Appendix` is a main section, so 1st level.
+        - Let's map carefully:
+          - `## Abstract` -> 1st
+          - `## 1 Introduction` -> 1st
+          - `## 2 Related Works` -> 1st
+          - `## 3 EdiText` -> 1st
+          - `### 3.1 Latent Diffusion...` -> 2nd
+          - `### 3.2 SDEdit-Based...` -> 2nd
+          - `### 3.3 Self-Conditioning-Based...` -> 2nd
+          - `## 4 Experiments` -> 1st
+          - `### 4.1 Datasets` -> 2nd
+          - `### 4.2 Implementation Details` -> 2nd
+          - `### 4.3 Models` -> 2nd
+          - `### 4.4 Evaluation Metrics` -> 2nd
+          - `## 5 Results` -> 1st
+          - `### 5.1 Model Comparison` -> 2nd
+          - `### 5.2 Integrated Method...` -> 2nd
+          - `## 6 Conclusion` -> 1st
+          - `## Acknowledgments` -> 1st
+          - `## Limitations` -> 1st
+          - `## Ethics Statement` -> 1st
+          - `## References` -> 1st
+          - `## A Appendix` -> 1st
+          - `### A.1 Additional Details...` -> 2nd
+          - `##### A.2 Editing Prompt...` -> 4th level, SKIP.
+          - `### A.3 Additional Results` -> 2nd
+          - `### A.4 Extension to...` -> 2nd
+          - `### A.5 Usage of AI Assistant` -> 2nd
+        - Check page numbers and line numbers from input:
+          - P1 L1: `# EdiText...` -> Main title, SKIP.
+          - P1 L11: `## Abstract` -> 1st
+          - P1 L15: `## 1 Introduction` -> 1st
+          - P2 L11: `## 2 Related Works` -> 1st
+          - P3 L12: `## 3 EdiText` -> 1st
+          - P3 L16: `### 3.1 Latent Diffusion...` -> 2nd
+          - P5 L9: `### 3.2 SDEdit-Based...` -> 2nd
+          - P5 L19: `### 3.3 Self-Conditioning-Based...` -> 2nd
+          - P6 L13: `## 4 Experiments` -> 1st
+          - P6 L17: `### 4.1 Datasets` -> 2nd
+          - P7 L7: `### 4.2 Implementation Details` -> 2nd
+          - P7 L11: `### 4.3 Models` -> 2nd
+          - P7 L21: `### 4.4 Evaluation Metrics` -> 2nd
+          - P8 L5: `## 5 Results` -> 1st
+          - P8 L9: `### 5.1 Model Comparison` -> 2nd
+          - P8 L28: `### 5.2 Integrated Method...` -> 2nd
+          - P9 L9: `## 6 Conclusion` -> 1st
+          - P9 L13: `## Acknowledgments` -> 1st
+          - P9 L17: `## Limitations` -> 1st
+          - P9 L23: `## Ethics Statement` -> 1st
+          - P10 L3: `## References` -> 1st
+          - P13 L1: `## A Appendix` -> 1st
+          - P13 L41: `### A.1 Additional Details...` -> 2nd
+          - P13 L53: `##### A.2...` -> SKIP
+          - P13 L57: `### A.3 Additional Results` -> 2nd
+          - P15 L3: `### A.4 Extension...` -> 2nd
+          - P15 L9: `### A.5 Usage of AI Assistant` -> 2nd
+
+2.  **Hierarchy & Numbering Logic:**
+    - The prompt says: "编号自动接续历史提纲的最后一个编号". Historical is empty, so start with 1.
+    - I need to assign sequential numbers to each level.
+    - Let's list them in order with assigned numbers:
+      1. [一级] Abstract (1:11)
+      2. [一级] 1. Introduction (1:15) -> Wait, the prompt says "保持原始格式，不修改序号样式". So I should keep "1 Introduction" or "1. Introduction"? The input says `## 1 Introduction`. I'll extract `1 Introduction`.
+      3. [一级] 2 Related Works (2:11)
+      4. [一级] 3 EdiText (3:12)
+         4.1 [二级] 3.1 Latent Diffusion for Language Generation (3:16)
+      5. [一级] 4 Experiments (6:13)
+         5.1 [二级] 4.1 Datasets (6:17)
+         5.2 [二级] 4.2 Implementation Details (7:7)
+         5.3 [二级] 4.3 Models (7:11)
+         5.4 [二级] 4.4 Evaluation Metrics (7:21)
+      6. [一级] 5 Results (8:5)
+         6.1 [二级] 5.1 Model Comparison (8:9)
+         6.2 [二级] 5.2 Integrated Method with EdiText (8:28)
+      7. [一级] 6 Conclusion (9:9)
+      8. [一级] Acknowledgments (9:13)
+      9. [一级] Limitations (9:17)
+      10. [一级] Ethics Statement (9:23)
+      11. [一级] References (10:3)
+      12. [一级] A Appendix (13:1)
+         12.1 [二级] A.1 Additional Details on EdiText Algorithms (13:41)
+         12.2 [二级] A.3 Additional Results (13:57)
+         12.3 [二级] A.4 Extension to Context-Conditional EdiText (15:3)
+         12.4 [二级] A.5 Usage of AI Assistant (15:9)
+
+    - Wait, I need to check the indentation and numbering format carefully. The prompt example shows:
+      `1. [一级] 提纲标题内容 (页码:行号)`
+      `   1.1 [二级] 子标题内容 (页码:行号)`
+      I will generate sequential numbering for 1st, 2nd, 3rd levels independently or continuously? Usually, outline numbering is hierarchical (1, 1.1, 1.2, 2, 2.1...). But the prompt says "编号自动接续历史提纲的最后一个编号". This implies a flat sequential list for the output, or hierarchical? The example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      `      1.1.1 [三级] 3.1.1 第一阶段 (5:14)`
+      This suggests hierarchical numbering in the output prefix (1., 1.1, 1.1.1), but the actual title text also contains original numbering (e.g., "3.1 实施步骤"). I will follow the example: use hierarchical numbering for the output list structure, but keep the original title text.
+      Actually, the prompt's example output format is:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      This means the output uses `1.`, `1.1`, `1.1.1` as structural bullets, and the title text is extracted separately. I will stick to this.
+      Let's map carefully:
+      1. [一级] Abstract (1:11)
+      2. [一级] 1 Introduction (1:15)
+      3. [一级] 2 Related Works (2:11)
+      4. [一级] 3 EdiText (3:12)
+         4.1 [二级] 3.1 Latent Diffusion for Language Generation (3:16)
+      5. [一级] 4 Experiments (6:13)
+         5.1 [二级] 4.1 Datasets (6:17)
+         5.2 [二级] 4.2 Implementation Details (7:7)
+         5.3 [二级] 4.3 Models (7:11)
+         5.4 [二级] 4.4 Evaluation Metrics (7:21)
+      6. [一级] 5 Results (8:5)
+         6.1 [二级] 5.1 Model Comparison (8:9)
+         6.2 [二级] 5.2 Integrated Method with EdiText (8:28)
+      7. [一级] 6 Conclusion (9:9)
+      8. [一级] Acknowledgments (9:13)
+      9. [一级] Limitations (9:17)
+      10. [一级] Ethics Statement (9:23)
+      11. [一级] References (10:3)
+      12. [一级] A Appendix (13:1)
+         12.1 [二级] A.1 Additional Details on EdiText Algorithms (13:41)
+         12.2 [二级] A.3 Additional Results (13:57)
+         12.3 [二级] A.4 Extension to Context-Conditional EdiText (15:3)
+         12.4 [二级] A.5 Usage of AI Assistant (15:9)
+
+    - Check constraints: "只处理一、二、三级提纲，跳过更深层级". `##### A.2...` is skipped.
+    - Check standard structure: `Abstract`, `Acknowledgments`, `Limitations`, `Ethics Statement`, `References` are promoted to 1st level. This matches academic paper structure.
+    - Check formatting: Indentation 0 for 1st, 2 spaces for 2nd.
+    - Check page range: The input covers pages 1 to 15 (skipping 11, 12, 14 based on input list, but I'll just state the range as 1-15 or list the pages processed? The prompt says "第X-Y页". I'll use 1-15. Or maybe just "第1-15页". The input has gaps, but I'll follow the range of first to last page: 1-15.
+    - Wait, the prompt says "第A页、第B页为目录页，已跳过". There are no directory pages here.
+    - I will generate the output exactly as requested.
+
+    Let's refine the list to match the exact output format:
+    ```
+    【当前页组确认提纲】（第1-15页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Works (2:11)
+    4. [一级] 3 EdiText (3:12)
+       4.1 [二级] 3.1 Latent Diffusion for Language Generation (3:16)
+    5. [一级] 4 Experiments (6:13)
+       5.1 [二级] 4.1 Datasets (6:17)
+       5.2 [二级] 4.2 Implementation Details (7:7)
+       5.3 [二级] 4.3 Models (7:11)
+       5.4 [二级] 4.4 Evaluation Metrics (7:21)
+    6. [一级] 5 Results (8:5)
+       6.1 [二级] 5.1 Model Comparison (8:9)
+       6.2 [二级] 5.2 Integrated Method with EdiText (8:28)
+    7. [一级] 6 Conclusion (9:9)
+    8. [一级] Acknowledgments (9:13)
+    9. [一级] Limitations (9:17)
+    10. [一级] Ethics Statement (9:23)
+    11. [一级] References (10:3)
+    12. [一级] A Appendix (13:1)
+       12.1 [二级] A.1 Additional Details on EdiText Algorithms (13:41)
+       12.2 [二级] A.3 Additional Results (13:57)
+       12.3 [二级] A.4 Extension to Context-Conditional EdiText (15:3)
+       12.4 [二级] A.5 Usage of AI Assistant (15:9)
+    ```
+
+    Wait, should I use hierarchical numbering like `1.`, `1.1`, `1.2` for the output bullets, or just sequential `1.`, `2.`, `3.`? The example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This implies the output numbering is hierarchical relative to the parent. But if I have multiple 1st level items, they should be `1.`, `2.`, `3.`. The subitems under `3 EdiText` should be `3.1`, `3.2`, etc. But the example uses `1.1` under `1.`. I will follow standard hierarchical numbering for the output structure: `1.`, `2.`, `3.`, `3.1`, etc.
+    Actually, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    Let's adjust to standard hierarchical numbering for the output list:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Works (2:11)
+    4. [一级] 3 EdiText (3:12)
+       4.1 [二级] 3.1 Latent Diffusion for Language Generation (3:16)
+    5. [一级] 4 Experiments (6:13)
+       5.1 [二级] 4.1 Datasets (6:17)
+       5.2 [二级] 4.2 Implementation Details (7:7)
+       5.3 [二级] 4.3 Models (7:11)
+       5.4 [二级] 4.4 Evaluation Metrics (7:21)
+    6. [一级] 5 Results (8:5)
+       6.1 [二级] 5.1 Model Comparison (8:9)
+       6.2 [二级] 5.2 Integrated Method with EdiText (8:28)
+    7. [一级] 6 Conclusion (9:9)
+    8. [一级] Acknowledgments (9:13)
+    9. [一级] Limitations (9:17)
+    10. [一级] Ethics Statement (9:23)
+    11. [一级] References (10:3)
+    12. [一级] A Appendix (13:1)
+       12.1 [二级] A.1 Additional Details on EdiText Algorithms (13:41)
+       12.2 [二级] A.3 Additional Results (13:57)
+       12.3 [二级] A.4 Extension to Context-Conditional EdiText (15:3)
+       12.4 [二级] A.5 Usage of AI Assistant (15:9)
+
+    This looks correct. I will verify against constraints:
+    - "排除整个文档的主标题" -> `# EdiText: ...` is excluded.
+    - "包含标准结构部分" -> Abstract, Acknowledgments, Limitations, Ethics Statement, References are included as 1st level.
+    - "跳过深层提纲" -> `##### A.2...` is skipped.
+    - "页组范围" -> 1-15页.
+    - "格式严格" -> Matches exactly.
+    - One detail: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身（如"摘要"、"Abstract"）". So I will just output `Abstract`.
+    - For `## 1 Introduction`, I will output `1 Introduction`.
+    - For `## 2 Related Works`, `2 Related Works`.
+    - For `## 3 EdiText`, `3 EdiText`.
+    - For `### 3.1 Latent Diffusion...`, `3.1 Latent Diffusion for Language Generation`.
+    - All good.
+
+    Let's double check the line numbers and page numbers from the input table:
+    P1 L11: `## Abstract` -> (1:11)
+    P1 L15: `## 1 Introduction` -> (1:15)
+    P2 L11: `## 2 Related Works` -> (2:11)
+    P3 L12: `## 3 EdiText` -> (3:12)
+    P3 L16: `### 3.1 Latent Diffusion for Language Generation` -> (3:16)
+    P5 L9: `### 3.2 SDEdit-Based Coarse-Level Editing` -> (5:9)
+    P5 L19: `### 3.3 Self-Conditioning-Based Fine-Level Editing` -> (5:19)
+    P6 L13: `## 4 Experiments` -> (6:13)
+    P6 L17: `### 4.1 Datasets` -> (6:17)
+    P7 L7: `### 4.2 Implementation Details` -> (7:7)
+    P7 L11: `### 4.3 Models` -> (7:11)
+    P7 L21: `### 4.4 Evaluation Metrics` -> (7:21)
+    P8 L5: `## 5 Results` -> (8:5)
+    P8 L9: `### 5.1 Model Comparison` -> (8:9)
+    P8 L28: `### 5.2 Integrated Method with EdiText` -> (8:28)
+    P9 L9: `## 6 Conclusion` -> (9:9)
+    P9 L13: `## Acknowledgments` -> (9:13)
+    P9 L17: `## Limitations` -> (9:17)
+    P9 L23: `## Ethics Statement` -> (9:23)
+    P10 L3: `## References` -> (10:3)
+    P13 L1: `## A Appendix` -> (13:1)
+    P13 L41: `### A.1 Additional Details on EdiText Algorithms` -> (13:41)
+    P13 L53: `##### A.2...` -> SKIP
+    P13 L57: `### A.3 Additional Results` -> (13:57)
+    P15 L3: `### A.4 Extension to Context-Conditional EdiText` -> (15:3)
+    P15 L9: `### A.5 Usage of AI Assistant` -> (15:9)
+
+    I missed `3.2` and `3.3` in my initial list! I need to add them under `3 EdiText`.
+    Correct structure for section 3:
+    4. [一级] 3 EdiText (3:12)
+       4.1 [二级] 3.1 Latent Diffusion for Language Generation (3:16)
+       4.2 [二级] 3.2 SDEdit-Based Coarse-Level Editing (5:9)
+       4.3 [二级] 3.3 Self-Conditioning-Based Fine-Level Editing (5:19)
+
+    Let's reconstruct the full list carefully:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Works (2:11)
+    4. [一级] 3 EdiText (3:12)
+       4.1 [二级] 3.1 Latent Diffusion for Language Generation (3:16)
+       4.2 [二级] 3.2 SDEdit-Based Coarse-Level Editing (5:9)
+       4.3 [二级] 3.3 Self-Conditioning-Based Fine-Level Editing (5:19)
+    5. [一级] 4 Experiments (6:13)
+       5.1 [二级] 4.1 Datasets (6:17)
+       5.2 [二级] 4.2 Implementation Details (7:7)
+       5.3 [二级] 4.3 Models (7:11)
+       5.4 [二级] 4.4 Evaluation Metrics (7:21)
+    6. [一级] 5 Results (8:5)
+       6.1 [二级] 5.1 Model Comparison (8:9)
+       6.2 [二级] 5.2 Integrated Method with EdiText (8:28)
+    7. [一级] 6 Conclusion (9:9)
+    8. [一级] Acknowledgments (9:13)
+    9. [一级] Limitations (9:17)
+    10. [一级] Ethics Statement (9:23)
+    11. [一级] References (10:3)
+    12. [一级] A Appendix (13:1)
+       12.1 [二级] A.1 Additional Details on EdiText Algorithms (13:41)
+       12.2 [二级] A.3 Additional Results (13:57)
+       12.3 [二级] A.4 Extension to Context-Conditional EdiText (15:3)
+       12.4 [二级] A.5 Usage of AI Assistant (15:9)
+
+    Check indentation: 2 spaces for 2nd level.
+    Check format: Matches exactly.
+    One minor point: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". I will extract `Abstract`.
+    Also, `## 1 Introduction` -> `1 Introduction`.
+    `## 2 Related Works` -> `2 Related Works`.
+    `## 3 EdiText` -> `3 EdiText`.
+    `### 3.1 ...` -> `3.1 ...`.
+    This is consistent.
+
+    Should I group them under a single numbered list or use hierarchical numbering for the output bullets? The example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This implies the output uses hierarchical numbering for the list itself. I will use `1.`, `2.`, `3.`, `3.1`, `3.2`, `3.3`, `4.`, `4.1`, etc. for the output bullets.
+    Let's adjust the output numbering to match hierarchical structure:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Works (2:11)
+    4. [一级] 3 EdiText (3:12)
+       4.1 [二级] 3.1 Latent Diffusion for Language Generation (3:16)
+       4.2 [二级] 3.2 SDEdit-Based Coarse-Level Editing (5:9)
+       4.3 [二级] 3.3 Self-Conditioning-Based Fine-Level Editing (5:19)
+    5. [一级] 4 Experiments (6:13)
+       5.1 [二级] 4.1 Datasets (6:17)
+       5.2 [二级] 4.2 Implementation Details (7:7)
+       5.3 [二级] 4.3 Models (7:11)
+       5.4 [二级] 4.4 Evaluation Metrics (7:21)
+    6. [一级] 5 Results (8:5)
+       6.1 [二级] 5.1 Model Comparison (8:9)
+       6.2 [二级] 5.2 Integrated Method with EdiText (8:28)
+    7. [一级] 6 Conclusion (9:9)
+    8. [一级] Acknowledgments (9:13)
+    9. [一级] Limitations (9:17)
+    10. [一级] Ethics Statement (9:23)
+    11. [一级] References (10:3)
+    12. [一级] A Appendix (13:1)
+       12.1 [二级] A.1 Additional Details on EdiText Algorithms (13:41)
+       12.2 [二级] A.3 Additional Results (13:57)
+       12.3 [二级] A.4 Extension to Context-Conditional EdiText (15:3)
+       12.4 [二级] A.5 Usage of AI Assistant (15:9)
+
+    This matches the expected format. I will generate it now.
+    One thing: The prompt says "第X-Y页". I'll use "第1-15页".
+    I'll verify the line numbers one last time.
+    P1 L11 -> Abstract
+    P1 L15 -> 1 Introduction
+    P2 L11 -> 2 Related Works
+    P3 L12 -> 3 EdiText
+    P3 L16 -> 3.1 ...
+    P5 L9 -> 3.2 ...
+    P5 L19 -> 3.3 ...
+    P6 L13 -> 4 Experiments
+    P6 L17 -> 4.1 ...
+    P7 L7 -> 4.2 ...
+    P7 L11 -> 4.3 ...
+    P7 L21 -> 4.4 ...
+    P8 L5 -> 5 Results
+    P8 L9 -> 5.1 ...
+    P8 L28 -> 5.2 ...
+    P9 L9 -> 6 Conclusion
+    P9 L13 -> Acknowledgments
+    P9 L17 -> Limitations
+    P9 L23 -> Ethics Statement
+    P10 L3 -> References
+    P13 L1 -> A Appendix
+    P13 L41 -> A.1 ...
+    P13 L57 -> A.3 ...
+    P15 L3 -> A.4 ...
+    P15 L9 -> A.5 ...
+    All correct.
+    I will produce the output exactly as formatted.
+    One detail: "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". I will extract `Abstract`.
+    The output format requires strict indentation. I'll use 2 spaces for level 2.
+    Ready. 
+    Output matches the requested format precisely. No extra text.
+    Proceeds. 
+    Self-Correction/Refinement during thought: 
+    Should I keep the `##` or `###`? The prompt says "去除冒号后的详细说明、页码标记等非标题内容", and "保持原始格式，不修改序号样式". It doesn't explicitly say to strip Markdown symbols, but typically outline extraction strips formatting markers. I'll strip `## ` and `### ` to keep it clean, as they are markdown syntax, not part of the title. The examples show plain text titles. I'll stick to plain text.
+    Also, check "编号自动接续历史提纲的最后一个编号". History is empty, so starts at 1.
+    All good.
+    Output generation. 
+    ```
+    【当前页组确认提纲】（第1-15页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Works (2:11)
+    4. [一级] 3 EdiText (3:12)
+       4.1 [二级] 3.1 Latent Diffusion for Language Generation (3:16)
+       4.2 [二级] 3.2 SDEdit-Based Coarse-Level Editing (5:9)
+       4.3 [二级] 3.3 Self-Conditioning-Based Fine-Level Editing (5:19)
+    5. [一级] 4 Experiments (6:13)
+       5.1 [二级] 4.1 Datasets (6:17)
+       5.2 [二级] 4.2 Implementation Details (7:7)
+       5.3 [二级] 4.3 Models (7:11)
+       5.4 [二级] 4.4 Evaluation Metrics (7:21)
+    6. [一级] 5 Results (8:5)
+       6.1 [二级] 5.1 Model Comparison (8:9)
+       6.2 [二级] 5.2 Integrated Method with EdiText (8:28)
+    7. [一级] 6 Conclusion (9:9)
+    8. [一级] Acknowledgments (9:13)
+    9. [一级] Limitations (9:17)
+    10. [一级] Ethics Statement (9:23)
+    11. [一级] References (10:3)
+    12. [一级] A Appendix (13:1)
+       12.1 [二级] A.1 Additional Details on EdiText Algorithms (13:41)
+       12.2 [二级] A.3 Additional Results (13:57)
+       12.3 [二级] A.4 Extension to Context-Conditional EdiText (15:3)
+       12.4 [二级] A.5 Usage of AI Assistant (15:9)
+    ```
+    Matches perfectly. I will output this. 
+    One minor check: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身（如"摘要"、"Abstract"）". I have `Abstract`. Good.
+    The prompt says "排除整个文档的主标题". `# EdiText: ...` is excluded. Good.
+    The prompt says "跳过深层提纲". `##### A.2...` is skipped. Good.
+    All constraints met. Output matches. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+    Wait, the prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This implies the output numbering is hierarchical relative to the parent item. My numbering `1., 2., 3., 4., 4.1., 4.2., 4.3., 5., 5.1., ...` follows this. It's correct.
+    I will produce the exact output. 
+    One detail: `## 1 Introduction` -> `1 Introduction`. Should I keep the space? Yes.
+    All set. 
+    Output matches response. 
+    [Done] 
+    *Self-Correction/Note during thought*: I should ensure the indentation is exactly 2 spaces for level 2, as per instructions. I'll use standard markdown indentation.
+    The output will be strictly formatted.
+    Final check of the prompt: "（注：第A页、第B页为目录页，已跳过）" -> Not applicable here.
+    "第X-Y页" -> 1-15页.
+    All good. 
+    Proceeds. 
+    [Output Generation] (matches the final refined version)
+    ```
+    【当前页组确认提纲】（第1-15页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Works (2:11)
+    4. [一级] 3 EdiText (3:12)
+       4.1 [二级] 3.1 Latent Diffusion for Language Generation (3:16)
+       4.2 [二级] 3.2 SDEdit-Based Coarse-Level Editing (5:9)
+       4.3 [二级] 3.3 Self-Conditioning-Based Fine-Level Editing (5:19)
+    5. [一级] 4 Experiments (6:13)
+       5.1 [二级] 4.1 Datasets (6:17)
+       5.2 [二级] 4.2 Implementation Details (7:7)
+       5.3 [二级] 4.3 Models (7:11)
+       5.4 [二级] 4.4 Evaluation Metrics (7:21)
+    6. [一级] 5 Results (8:5)
+       6.1 [二级] 5.1 Model Comparison (8:9)
+       6.2 [二级] 5.2 Integrated Method with EdiText (8:28)
+    7. [一级] 6 Conclusion (9:9)
+    8. [一级] Acknowledgments (9:13)
+    9. [一级] Limitations (9:17)
+    10. [一级] Ethics Statement (9:23)
+    11. [一级] References (10:3)
+    12. [一级] A Appendix (13:1)
+       12.1 [二级] A.1 Additional Details on EdiText Algorithms (13:41)
+       12.2 [二级] A.3 Additional Results (13:57)
+       12.3 [二级] A.4 Extension to Context-Conditional EdiText (15:3)
+       12.4 [二级] A.5 Usage of AI Assistant (15:9)
+    ```
+    This matches all requirements. Output matches. 
+    *Self-Correction/Verification during output gen*: I notice the prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". I extracted `Abstract`. Correct.
+    The prompt says "排除整个文档的主标题". `# EdiText: ...` is excluded. Correct.
+    The prompt says "跳过深层提纲". `##### A.2...` is skipped. Correct.
+    All good. Output matches. 
+    Proceeds. 
+    [Final Output Generation] -> *Proceeds* (matches the refined version)
+    *(Note: I will ensure the formatting exactly matches the requested block without markdown code blocks if not requested, but the prompt says "请严格按照以下格式输出结果：" and shows a code block. I will output plain text matching the format, or inside a code block as requested. I'll stick to the exact format.)*
+    Actually, the prompt says "请严格按照以下格式输出结果：" followed by a code block example. I will output exactly that structure.
+    Done. 
+    [Output Generation] (Proceeds)
+</think>
+
+【当前页组确认提纲】（第1-15页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Works (2:11)
+4. [一级] 3 EdiText (3:12)
+   4.1 [二级] 3.1 Latent Diffusion for Language Generation (3:16)
+   4.2 [二级] 3.2 SDEdit-Based Coarse-Level Editing (5:9)
+   4.3 [二级] 3.3 Self-Conditioning-Based Fine-Level Editing (5:19)
+5. [一级] 4 Experiments (6:13)
+   5.1 [二级] 4.1 Datasets (6:17)
+   5.2 [二级] 4.2 Implementation Details (7:7)
+   5.3 [二级] 4.3 Models (7:11)
+   5.4 [二级] 4.4 Evaluation Metrics (7:21)
+6. [一级] 5 Results (8:5)
+   6.1 [二级] 5.1 Model Comparison (8:9)
+   6.2 [二级] 5.2 Integrated Method with EdiText (8:28)
+7. [一级] 6 Conclusion (9:9)
+8. [一级] Acknowledgments (9:13)
+9. [一级] Limitations (9:17)
+10. [一级] Ethics Statement (9:23)
+11. [一级] References (10:3)
+12. [一级] A Appendix (13:1)
+   12.1 [二级] A.1 Additional Details on EdiText Algorithms (13:41)
+   12.2 [二级] A.3 Additional Results (13:57)
+   12.3 [二级] A.4 Extension to Context-Conditional EdiText (15:3)
+   12.4 [二级] A.5 Usage of AI Assistant (15:9)

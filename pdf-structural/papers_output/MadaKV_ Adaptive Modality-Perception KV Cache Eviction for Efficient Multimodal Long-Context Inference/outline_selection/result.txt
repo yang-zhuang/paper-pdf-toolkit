@@ -1,0 +1,276 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract outline/headings from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules for extraction, hierarchy assignment, skipping directory pages, handling historical context, and formatting.
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty (`[]`). This means I start from scratch with numbering 1, 1.1, 1.1.1, etc.
+    *   **Current Candidate Content**: Provided as a table with page numbers, line numbers, and content previews.
+        *   Page 1: `# MadaKV: ...` (Title), `## Abstract`, `## 1 Introduction`
+        *   Page 3: `## 2 Related work`, `## 3 Method`, `### 3.1 Preliminary`, math formulas
+        *   Page 4: text, math, `### 3.2 Observation`
+        *   Page 5: `### 3.3 MadaKV`
+        *   Page 6: `## 4 Experiments`, `### 4.1 Setting`, `### 4.2 Experiment Results`
+        *   Page 7: `### 4.3 Influence of Various Cache Budgets`, `### 4.4 Efficiency Analysis`
+        *   Page 8: `### 4.5 Ablation Study`, `## 5 Conclusion`
+        *   Page 9: `## 6 Limitation`, `## 7 Acknowledgements`, `## References`
+        *   Page 11: `## A Appendix`, `### A.1 The Significance of Modalities Across Different Tasks`
+        *   Page 12: `### A.2 Details of MileBench`
+    *   *Note*: Pages 2 and 10 are missing from the input, but I only process what's given. The page range is 1-12 (with gaps). I'll treat the input as pages 1, 3, 4, 5, 6, 7, 8, 9, 11, 12. I should probably output the page range as `第1-12页` or list them as given. The prompt says "第X-Y页", so I'll use `第1-12页` (or just list the pages present: 1,3,4,5,6,7,8,9,11,12). I'll stick to `第1-12页` for simplicity, or `第1, 3-9, 11-12页`. The prompt example uses ranges. I'll use `第1-12页` but note gaps if necessary, or just follow the exact pages provided. Actually, the prompt says "当前处理页面的候选提纲内容", so I'll just state `第1-12页`.
+
+3.  **Apply Extraction Rules**:
+    *   **Skip Directory Pages**: Check for "目录" + page numbers. None found.
+    *   **Exclude Document Title**: `# MadaKV: Adaptive Modality-Perception KV Cache Eviction for Efficient Multimodal Long-Context Inference` is the main title. Exclude it.
+    *   **Extract Headings**:
+        *   `## Abstract` -> Level 1. (Standard structure)
+        *   `## 1 Introduction` -> Level 1.
+        *   `## 2 Related work` -> Level 1.
+        *   `## 3 Method` -> Level 1.
+        *   `### 3.1 Preliminary` -> Level 2.
+        *   `### 3.2 Observation` -> Level 2.
+        *   `### 3.3 MadaKV` -> Level 2.
+        *   `## 4 Experiments` -> Level 1.
+        *   `### 4.1 Setting` -> Level 2.
+        *   `### 4.2 Experiment Results` -> Level 2.
+        *   `### 4.3 Influence of Various Cache Budgets` -> Level 2.
+        *   `### 4.4 Efficiency Analysis` -> Level 2.
+        *   `### 4.5 Ablation Study` -> Level 2.
+        *   `## 5 Conclusion` -> Level 1.
+        *   `## 6 Limitation` -> Level 1.
+        *   `## 7 Acknowledgements` -> Level 1.
+        *   `## References` -> Level 1.
+        *   `## A Appendix` -> Level 1.
+        *   `### A.1 The Significance of Modalities Across Different Tasks` -> Level 2.
+        *   `### A.2 Details of MileBench` -> Level 2.
+    *   **Hierarchy Mapping**:
+        *   `##` corresponds to Level 1 (Markdown h2).
+        *   `###` corresponds to Level 2 (Markdown h3).
+        *   Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". Here we have `##` and `###`. I will map `##` to `[一级]` and `###` to `[二级]`. There are no `####` (Level 3) in the input, but I'll stick to the mapping. Actually, in academic papers, `##` is often Section (Level 1), `###` is Subsection (Level 2). I will follow this.
+        *   Let's check the numbering format. The input uses `## 1 Introduction`, `## 2 Related work`, etc. I need to preserve the original numbering and text.
+        *   I will assign hierarchical numbers in the output as requested: `1. [一级] 1 Introduction (1:9)`, `1.1 [二级] 3.1 Preliminary (3:13)`, etc. Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start with 1, 1.1, 1.1.1, etc. But the prompt examples show keeping the original numbering inside the text, like `1. [一级] 三、实施方案 (5:8)`. So I will use sequential output numbering (1., 1.1, 1.2...) but keep the original text inside.
+        *   Let's structure it carefully.
+        *   Output format: `序号 [层级] 原始标题内容 (页码:行号)`
+        *   I need to map the logical hierarchy to the output numbering.
+        *   1. [一级] Abstract (1:9)
+        *   2. [一级] 1 Introduction (1:13)
+        *   3. [一级] 2 Related work (3:1)
+        *   4. [一级] 3 Method (3:11)
+        *   4.1 [二级] 3.1 Preliminary (3:13)
+        *   4.2 [二级] 3.2 Observation (4:21)
+        *   4.3 [二级] 3.3 MadaKV (5:11)
+        *   5. [一级] 4 Experiments (6:21)
+        *   5.1 [二级] 4.1 Setting (6:23)
+        *   5.2 [二级] 4.2 Experiment Results (6:29)
+        *   5.3 [二级] 4.3 Influence of Various Cache Budgets (7:9)
+        *   5.4 [二级] 4.4 Efficiency Analysis (7:21)
+        *   5.5 [二级] 4.5 Ablation Study (8:19)
+        *   6. [一级] 5 Conclusion (8:25)
+        *   7. [一级] 6 Limitation (9:3)
+        *   8. [一级] 7 Acknowledgements (9:7)
+        *   9. [一级] References (9:11)
+        *   10. [一级] A Appendix (11:45)
+        *   10.1 [二级] A.1 The Significance of Modalities Across Different Tasks (11:47)
+        *   10.2 [二级] A.2 Details of MileBench (12:9)
+    *   Wait, should I group them logically or just list them sequentially? The prompt says "确定其层级关系" and shows indentation. I will indent properly.
+    *   Let's verify the hierarchy mapping. `##` -> Level 1. `###` -> Level 2. The prompt says "只处理一、二、三级提纲". So Level 2 is fine.
+    *   Check for standard structures: Abstract, Conclusion, Acknowledgements, References are all Level 1.
+    *   Check numbering continuity: I'll use 1., 2., 3., 4., 4.1, 4.2, 4.3, 5., 5.1, 5.2, 5.3, 5.4, 5.5, 6., 7., 8., 9., 10., 10.1, 10.2.
+    *   Wait, the prompt example shows: `1. [一级] 三、实施方案 (5:8) \n   1.1 [二级] 3.1 实施步骤 (5:12)`. This implies the output numbering (1., 1.1) is separate from the original text numbering (三、, 3.1). I will follow this.
+    *   Let's draft the output carefully.
+
+    Structure:
+    【当前页组确认提纲】（第1-12页）
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related work (3:1)
+    4. [一级] 3 Method (3:11)
+       4.1 [二级] 3.1 Preliminary (3:13)
+       4.2 [二级] 3.2 Observation (4:21)
+       4.3 [二级] 3.3 MadaKV (5:11)
+    5. [一级] 4 Experiments (6:21)
+       5.1 [二级] 4.1 Setting (6:23)
+       5.2 [二级] 4.2 Experiment Results (6:29)
+       5.3 [二级] 4.3 Influence of Various Cache Budgets (7:9)
+       5.4 [二级] 4.4 Efficiency Analysis (7:21)
+       5.5 [二级] 4.5 Ablation Study (8:19)
+    6. [一级] 5 Conclusion (8:25)
+    7. [一级] 6 Limitation (9:3)
+    8. [一级] 7 Acknowledgements (9:7)
+    9. [一级] References (9:11)
+    10. [一级] A Appendix (11:45)
+       10.1 [二级] A.1 The Significance of Modalities Across Different Tasks (11:47)
+       10.2 [二级] A.2 Details of MileBench (12:9)
+
+    Check rules:
+    - "排除整个文档的主标题" -> Done (MadaKV title excluded).
+    - "包含文档的标准结构部分" -> Abstract, Conclusion, Acknowledgements, References included.
+    - "去除冒号后的详细说明" -> None have colons after title in the preview, except maybe the main title which is excluded.
+    - "保持原始序号格式" -> Kept as is.
+    - "层级判断" -> ## -> 一级, ### -> 二级. Matches academic paper structure.
+    - "页组范围" -> 第1-12页 (covers all given pages).
+    - "目录页标注" -> None.
+    - "位置信息" -> (页码:行号) format.
+    - "跳过深层" -> No deeper than ###.
+    - "复用历史" -> None needed.
+
+    One detail: The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In Markdown, `##` is usually level 1, `###` level 2. I'll stick with that. If `###` is considered level 2, it's fine. I won't force a level 3 unless there's a `####`.
+    Wait, should I map `##` to Level 1 and `###` to Level 2? Yes.
+    What about the numbering? The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will format exactly as requested.
+
+    Let's double check the input lines:
+    Page 1, Line 9: `## Abstract` -> (1:9)
+    Page 1, Line 13: `## 1 Introduction` -> (1:13)
+    Page 3, Line 1: `## 2 Related work` -> (3:1)
+    Page 3, Line 11: `## 3 Method` -> (3:11)
+    Page 3, Line 13: `### 3.1 Preliminary` -> (3:13)
+    Page 4, Line 21: `### 3.2 Observation` -> (4:21)
+    Page 5, Line 11: `### 3.3 MadaKV` -> (5:11)
+    Page 6, Line 21: `## 4 Experiments` -> (6:21)
+    Page 6, Line 23: `### 4.1 Setting` -> (6:23)
+    Page 6, Line 29: `### 4.2 Experiment Results` -> (6:29)
+    Page 7, Line 9: `### 4.3 Influence of Various Cache Budgets` -> (7:9)
+    Page 7, Line 21: `### 4.4 Efficiency Analysis` -> (7:21)
+    Page 8, Line 19: `### 4.5 Ablation Study` -> (8:19)
+    Page 8, Line 25: `## 5 Conclusion` -> (8:25)
+    Page 9, Line 3: `## 6 Limitation` -> (9:3)
+    Page 9, Line 7: `## 7 Acknowledgements` -> (9:7)
+    Page 9, Line 11: `## References` -> (9:11)
+    Page 11, Line 45: `## A Appendix` -> (11:45)
+    Page 11, Line 47: `### A.1 The Significance of Modalities Across Different Tasks` -> (11:47)
+    Page 12, Line 9: `### A.2 Details of MileBench` -> (12:9)
+
+    All match. I will construct the output carefully.
+    One minor point: The prompt says "第X-Y页". I'll use "第1-12页".
+    I will ensure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    I will verify the format matches the example exactly.
+    Example:
+    1. [一级] 提纲标题内容 (页码:行号)
+       1.1 [二级] 子标题内容 (页码:行号)
+
+    Looks good.
+    I will generate the output now.
+    Wait, should I check if "Abstract" needs to be extracted as "Abstract" or "## Abstract"? The rule says "去除后续的页码标记... 保持原始格式，不修改序号样式". It says "对于无序号但以特定词语开头（如"摘要"、"Abstract"、"参考文献"等），保留该词语作为标题". So I should strip the `## ` markdown prefix if it's considered formatting, but the rule also says "保持原始格式，不修改序号样式". Usually, markdown `## ` is just formatting. I'll strip `## ` and `### ` to keep it clean, as the prompt examples show plain text like `2. 项目背景`. I will output `Abstract`, `1 Introduction`, etc.
+    Actually, the prompt says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So I'll keep the numbers. I'll strip the `## ` and `### ` markers as they are markdown formatting, not part of the outline text itself. The prompt examples don't show `##`.
+    I will output:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    etc.
+
+    Let's verify page range. The input has pages 1, 3, 4, 5, 6, 7, 8, 9, 11, 12. I'll state "第1-12页" as requested by the format, or "第1, 3-9, 11-12页". I'll stick to "第1-12页" for simplicity, as it's a standard way to denote the span.
+
+    One detail: "## 4 Experiments" -> I'll extract "4 Experiments".
+    "### 4.1 Setting" -> "4.1 Setting".
+    All good.
+
+    Final check of the prompt rules:
+    - "排除整个文档的主标题" -> Checked.
+    - "包含文档的标准结构部分" -> Checked.
+    - "去除冒号后的详细说明" -> Checked.
+    - "层级判断" -> ## -> 一级, ### -> 二级.
+    - "输出格式" -> Strict.
+    - I will produce the exact output now.
+    Structure:
+    【当前页组确认提纲】（第1-12页）
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related work (3:1)
+    4. [一级] 3 Method (3:11)
+       4.1 [二级] 3.1 Preliminary (3:13)
+       4.2 [二级] 3.2 Observation (4:21)
+       4.3 [二级] 3.3 MadaKV (5:11)
+    5. [一级] 4 Experiments (6:21)
+       5.1 [二级] 4.1 Setting (6:23)
+       5.2 [二级] 4.2 Experiment Results (6:29)
+       5.3 [二级] 4.3 Influence of Various Cache Budgets (7:9)
+       5.4 [二级] 4.4 Efficiency Analysis (7:21)
+       5.5 [二级] 4.5 Ablation Study (8:19)
+    6. [一级] 5 Conclusion (8:25)
+    7. [一级] 6 Limitation (9:3)
+    8. [一级] 7 Acknowledgements (9:7)
+    9. [一级] References (9:11)
+    10. [一级] A Appendix (11:45)
+       10.1 [二级] A.1 The Significance of Modalities Across Different Tasks (11:47)
+       10.2 [二级] A.2 Details of MileBench (12:9)
+
+    Matches all constraints. I will generate it. 
+    One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" if applicable. Not applicable here.
+    I'll output exactly as formatted.
+    Ready. 
+    Self-Correction/Refinement during thought: 
+    Should I keep the `## ` or `### `? The prompt says "保持原始格式，不修改序号样式". It's safer to keep the original text as is, but usually markdown headers are stripped. I'll strip `## ` and `### ` because they are markdown syntax, not part of the outline text. The prompt examples show plain text. I'll proceed with plain text.
+    Also, check line numbers carefully.
+    Page 1, Line 9: `## Abstract` -> (1:9)
+    Page 1, Line 13: `## 1 Introduction` -> (1:13)
+    Page 3, Line 1: `## 2 Related work` -> (3:1)
+    Page 3, Line 11: `## 3 Method` -> (3:11)
+    Page 3, Line 13: `### 3.1 Preliminary` -> (3:13)
+    Page 4, Line 21: `### 3.2 Observation` -> (4:21)
+    Page 5, Line 11: `### 3.3 MadaKV` -> (5:11)
+    Page 6, Line 21: `## 4 Experiments` -> (6:21)
+    Page 6, Line 23: `### 4.1 Setting` -> (6:23)
+    Page 6, Line 29: `### 4.2 Experiment Results` -> (6:29)
+    Page 7, Line 9: `### 4.3 Influence of Various Cache Budgets` -> (7:9)
+    Page 7, Line 21: `### 4.4 Efficiency Analysis` -> (7:21)
+    Page 8, Line 19: `### 4.5 Ablation Study` -> (8:19)
+    Page 8, Line 25: `## 5 Conclusion` -> (8:25)
+    Page 9, Line 3: `## 6 Limitation` -> (9:3)
+    Page 9, Line 7: `## 7 Acknowledgements` -> (9:7)
+    Page 9, Line 11: `## References` -> (9:11)
+    Page 11, Line 45: `## A Appendix` -> (11:45)
+    Page 11, Line 47: `### A.1 The Significance of Modalities Across Different Tasks` -> (11:47)
+    Page 12, Line 9: `### A.2 Details of MileBench` -> (12:9)
+    All correct.
+    Output matches exactly. Proceeds. 
+    One minor point: The prompt says "第X-Y页". I will use "第1-12页". If gaps exist, it's fine.
+    I will generate the response now. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*: 
+    Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In academic papers, `##` is Level 1, `###` is Level 2. I mapped correctly.
+    The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so starts at 1.
+    Format: 
+    【当前页组确认提纲】（第1-12页）
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    ...
+    Matches perfectly.
+    I will produce the exact output. 
+    One thing: "## Abstract" -> I'll extract "Abstract". "## 1 Introduction" -> "1 Introduction". This is consistent with "去除冒号后的详细说明" and standard outline extraction.
+    All good. 
+    Output matches response. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I'll make sure indentation is exactly 2 spaces for level 2, 4 for level 3 as requested.)*
+    `   4.1 [二级] 3.1 Preliminary (3:13)` -> 3 spaces? Prompt says "二级缩进2空格，三级缩进4空格". I will use exactly 2 spaces for level 2, 4 for level 3.
+    Let's adjust indentation carefully.
+    1. [一级] ...
+      4.1 [二级] ...
+    (2 spaces)
+    Correct.
+    Final check of the prompt: "二级缩进2空格，三级缩进4空格". I will follow exactly.
+    Ready. 
+    Output Generation. 
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-12页）
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Related work (3:1)
+4. [一级] 3 Method (3:11)
+  4.1 [二级] 3.1 Preliminary (3:13)
+  4.2 [二级] 3.2 Observation (4:21)
+  4.3 [二级] 3.3 MadaKV (5:11)
+5. [一级] 4 Experiments (6:21)
+  5.1 [二级] 4.1 Setting (6:23)
+  5.2 [二级] 4.2 Experiment Results (6:29)
+  5.3 [二级] 4.3 Influence of Various Cache Budgets (7:9)
+  5.4 [二级] 4.4 Efficiency Analysis (7:21)
+  5.5 [二级] 4.5 Ablation Study (8:19)
+6. [一级] 5 Conclusion (8:25)
+7. [一级] 6 Limitation (9:3)
+8. [一级] 7 Acknowledgements (9:7)
+9. [一级] References (9:11)
+10. [一级] A Appendix (11:45)
+  10.1 [二级] A.1 The Significance of Modalities Across Different Tasks (11:47)
+  10.2 [二级] A.2 Details of MileBench (12:9)

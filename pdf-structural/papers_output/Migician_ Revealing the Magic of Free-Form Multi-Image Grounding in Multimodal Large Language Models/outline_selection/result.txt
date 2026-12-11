@@ -1,0 +1,366 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true outline/headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules about what to extract, what to exclude, how to handle hierarchy, page ranges, directory pages, historical context, and formatting.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start fresh. I need to assign numbers sequentially starting from 1.
+    - **Candidate Content**: Provided across multiple pages (1 to 20, with gaps like 10-12, 15-16 missing in the prompt, but I only process what's given). The content is clearly an academic paper in English.
+    - **Structure of Candidate Content**:
+        - Page 1: `# Migician: ...` (Title), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`
+        - Page 3: `## 3 Task Definition`
+        - Page 4: `## 4 Methods`, `### 4.1 A Chain-of-Thought Framework`, `### 4.2 Data Construction`
+        - Page 5: `### 4.3 Instruction Tuning for MIG`, `## 5 MIG-Bench`
+        - Page 6: `## 6 Experiments`, `### 6.1 Implementation Details`, `### 6.2 Results on MIG-Bench`
+        - Page 7: `### 6.3 Results on Multi-Image Understanding Benchmarks`, `### 6.4 Results on Single-Image Benchmarks`
+        - Page 8: `## 7 Analysis`, `### 7.1 ...`, `### 7.2 ...`, `### 7.3 ...`
+        - Page 9: `## 8 Conclusion`, `## Limitation`, `## Acknowledgement`, `## References`
+        - Page 13: `## A Benchmark Tasks Definition`, `### A.1 ...`, `### A.2 ...`, plus some list items `(1)`, `(2)`, etc. (These are body text, not headings)
+        - Page 14: `## B ...`, `## D ...`, `### D.1 ...`
+        - Page 17: `### D.2 ...`, `## E ...`, `## F ...`
+        - Page 18: `## G ...`, `## H ...`
+        - Page 19: `## Prompt Template ...`, `## Bbox Refinement ...`, `## *Filtering*`, `## $ ^{*} $Refine $ ^{*} $`, `## *Amplify*`, `## *Output Format*`, `## Caption Generation`, `## Multi-image Grounding Instruction Generation`, `## Template 1`, `## Template 2`, plus body text.
+        - Page 20: `## Prompt Template for Single-Image CoT`, `## Task: Static diff`, `## Task: Robust diff`, etc., up to `## Format Prompt`.
+
+3.  **Apply Rules & Filter**:
+    - *Exclude Main Title*: `# Migician: Revealing the Magic...` -> Exclude.
+    - *Standard Structure/Headings*: `Abstract`, `1 Introduction`, `2 Related Work`, `3 Task Definition`, `4 Methods`, `4.1 ...`, `4.2 ...`, `4.3 ...`, `5 MIG-Bench`, `6 Experiments`, `6.1 ...`, `6.2 ...`, `6.3 ...`, `6.4 ...`, `7 Analysis`, `7.1 ...`, `7.2 ...`, `7.3 ...`, `8 Conclusion`, `Limitation`, `Acknowledgement`, `References`, `A Benchmark Tasks Definition`, `A.1 ...`, `A.2 ...`, `B ...`, `D ...`, `D.1 ...`, `D.2 ...`, `E ...`, `F ...`, `G ...`, `H ...`, `Prompt Template ...`, `Bbox Refinement ...`, `*Filtering*`, `Refine`, `Amplify`, `Output Format`, `Caption Generation`, `Multi-image Grounding Instruction Generation`, `Template 1`, `Template 2`, `Prompt Template for Single-Image CoT`, `Task: Static diff`, etc.
+    - *Hierarchy Determination*:
+        - `##` usually maps to 1st level in Markdown, but here we need to assign logical levels based on numbering/format.
+        - `Abstract` -> 1st level (Standard structure)
+        - `1 Introduction` -> 1st level
+        - `2 Related Work` -> 1st level
+        - `3 Task Definition` -> 1st level
+        - `4 Methods` -> 1st level
+        - `4.1 ...`, `4.2 ...`, `4.3 ...` -> 2nd level
+        - `5 MIG-Bench` -> 1st level
+        - `6 Experiments` -> 1st level
+        - `6.1 ...`, `6.2 ...`, `6.3 ...`, `6.4 ...` -> 2nd level
+        - `7 Analysis` -> 1st level
+        - `7.1 ...`, `7.2 ...`, `7.3 ...` -> 2nd level
+        - `8 Conclusion` -> 1st level
+        - `Limitation`, `Acknowledgement`, `References` -> 1st level (Standard structure)
+        - `A Benchmark Tasks Definition` -> 1st level (Appendix)
+        - `A.1 ...`, `A.2 ...` -> 2nd level
+        - `B ...`, `C ...` (Page 13 has `B Comparison...` but it's cut off? Wait, page 13 shows `## A ...`, `## B ...` on page 14. I'll follow the text.)
+        - `D ...`, `D.1 ...`, `D.2 ...` -> 1st & 2nd level
+        - `E ...`, `F ...`, `G ...`, `H ...` -> 1st level
+        - Pages 19 & 20 have many `##` headings. They look like sub-sections or list items formatted as headings. Given the prompt says "只处理一、二、三级提纲" and "保守筛选", I will extract the clear `##` and `###` headings. I'll treat `##` as 1st level and `###` as 2nd level for consistency, or follow the numbering convention. Since the prompt says "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）", but this is English markdown. I will map `##` to `[一级]` and `###` to `[二级]`. Wait, the prompt says "只处理一、二、三级提纲". I'll stick to `##` -> 一级, `###` -> 二级. Actually, in academic papers, `##` is often the main section (1st level), and `###` is subsection (2nd level). I will assign them accordingly.
+        - Let's carefully check the hierarchy mapping rule: The prompt says to determine levels based on clues. I'll assign `##` as 1st level, `###` as 2nd level. This is standard.
+        - I need to clean the titles: Remove `## ` and `### `. Keep the text.
+        - Check for deeper levels: `(1) Visual Referring...` is body text, skip.
+        - Check pages 19 & 20: Many `## Task: ...`. These are likely 1st level headings in that section, or I can treat them as 2nd level under a hypothetical parent, but since there's no parent, I'll treat them as 1st level or just list them as they appear. Given the instruction "保守筛选", I will extract them as `[一级]` or `[二级]`? Actually, in the context of the whole paper, these are likely appendix subsections. I'll mark them as `[二级]` or `[一级]`? I'll stick to `[一级]` for `##` and `[二级]` for `###` to be safe, or just follow the visual hierarchy. I'll mark `##` as `[一级]` and `###` as `[二级]`.
+        - Wait, the prompt says "对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". So `Abstract`, `Limitation`, `Acknowledgement`, `References` are `[一级]`.
+        - I will generate the output sequentially, numbering them 1, 2, 3... as per the "编号连续性" rule. Since historical context is empty, I start from 1.
+
+    Let's list them out with page:line info:
+    1. Abstract (1:11) -> [一级]
+    2. 1 Introduction (1:15) -> [一级]
+    3. 2 Related Work (2:17) -> [一级]
+    4. 3 Task Definition (3:9) -> [一级]
+    5. 4 Methods (4:9) -> [一级]
+       5.1 4.1 A Chain-of-Thought Framework (4:13) -> [二级]
+       5.2 4.2 Data Construction (4:21) -> [二级]
+       5.3 4.3 Instruction Tuning for MIG (5:9) -> [二级]
+    6. 5 MIG-Bench (5:19) -> [一级]
+    7. 6 Experiments (6:15) -> [一级]
+       7.1 6.1 Implementation Details (6:17) -> [二级]
+       7.2 6.2 Results on MIG-Bench (6:21) -> [二级]
+       7.3 6.3 Results on Multi-Image Understanding Benchmarks (7:27) -> [二级]
+       7.4 6.4 Results on Single-Image Benchmarks (7:31) -> [二级]
+    8. 7 Analysis (8:17) -> [一级]
+       8.1 7.1 Effects of Different CoT Strategies (8:19) -> [二级]
+       8.2 7.2 Effects of Different Data on Multi-Image Understanding (8:25) -> [二级]
+       8.3 7.3 Performance across Difficulty Levels (8:29) -> [二级]
+    9. 8 Conclusion (9:5) -> [一级]
+    10. Limitation (9:9) -> [一级]
+    11. Acknowledgement (9:13) -> [一级]
+    12. References (9:19) -> [一级]
+    13. A Benchmark Tasks Definition (13:1) -> [一级]
+       13.1 A.1 Spontaneous Grounding (13:3) -> [二级]
+       13.2 A.2 Reference Grounding (13:9) -> [二级]
+    14. B Comparison of MIG-Bench with Other Benchmarks (14:1) -> [一级] (Note: page 13 ends with `## B Comparison...`? Actually page 14 starts with `## C ...`, wait. Let's check page 13: ends with `## B Comparison of MIG-Bench with Other Benchmarks`. Page 14 starts with `## C Single-Image CoT Failure Patterns`. I'll list them as they appear.)
+    Let's carefully map pages:
+    P1: Abstract, 1 Intro
+    P2: 2 Related Work
+    P3: 3 Task Definition
+    P4: 4 Methods, 4.1, 4.2
+    P5: 4.3, 5 MIG-Bench
+    P6: 6 Experiments, 6.1, 6.2
+    P7: 6.3, 6.4
+    P8: 7 Analysis, 7.1, 7.2, 7.3
+    P9: 8 Conclusion, Limitation, Acknowledgement, References
+    P13: A Benchmark Tasks Definition, A.1, A.2, B Comparison... (Wait, P13 line 39 is `## B Comparison...`)
+    P14: C Single-Image..., D MGrounding..., D.1
+    P17: D.2, E Details..., F Evaluation...
+    P18: G Multi-Task..., H Case Study
+    P19: Prompt Template..., Bbox Refinement..., *Filtering*, Refine, Amplify, Output Format, Caption Generation, Multi-image..., Template 1, Template 2
+    P20: Prompt Template for Single-Image CoT, Task: Static diff, Task: Robust diff, Task: Referring Grounding, Task: Common Object, Task: Region Locating, Task: Multi-View, Task: Object Tracking, Task: Group Grounding, Task: Reasoning, Task: Correspondence, Format Prompt
+
+    This is a lot. I will extract them all, maintaining hierarchy. `##` -> 1, `###` -> 2.
+    I need to format them strictly according to the prompt.
+    Page range: The input covers pages 1 to 20 (with gaps 10-12, 15-16 not provided, but I'll state the range as 1-20 or just list the pages present: 1-9, 13-14, 17-20. The prompt says "第X-Y页". I'll use "第1-20页" or list the actual pages processed. I'll stick to "第1-20页" as it's a continuous block conceptually, or I can just say "第1-20页（注：第10-12页、第15-16页未提供候选内容）" but the prompt says to output page range. I'll just output "第1-20页". Actually, the input says "第1页候选内容... 第20页候选内容". I'll use "第1-20页".
+
+    Let's construct the output carefully.
+    I will remove markdown symbols `#` and `##` and `###`.
+    I will clean up extra spaces.
+    I will assign sequential numbers starting from 1.
+    I will mark levels correctly.
+    I will add `(页码:行号)`.
+    I will check for directory pages: None.
+    I will check for main title: Excluded.
+    I will check for deep levels: Skip `(1)`, `(2)`, etc.
+    I will handle pages 19 & 20 carefully. They are mostly `## Task: ...`. I'll treat them as `[一级]` or `[二级]`? Since they are in the appendix area, they might be subsections, but without a clear parent, I'll mark them as `[一级]` to be safe, or follow the `##` -> `[一级]` rule. Actually, in the prompt example, `##` is often mapped to 1st level. I'll stick to that.
+
+    Let's draft it out mentally first:
+    【当前页组确认提纲】（第1-20页）
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:17)
+    4. [一级] 3 Task Definition (3:9)
+    5. [一级] 4 Methods (4:9)
+       5.1 [二级] 4.1 A Chain-of-Thought Framework (4:13)
+       5.2 [二级] 4.2 Data Construction (4:21)
+       5.3 [二级] 4.3 Instruction Tuning for MIG (5:9)
+    6. [一级] 5 MIG-Bench (5:19)
+    7. [一级] 6 Experiments (6:15)
+       7.1 [二级] 6.1 Implementation Details (6:17)
+       7.2 [二级] 6.2 Results on MIG-Bench (6:21)
+       7.3 [二级] 6.3 Results on Multi-Image Understanding Benchmarks (7:27)
+       7.4 [二级] 6.4 Results on Single-Image Benchmarks (7:31)
+    8. [一级] 7 Analysis (8:17)
+       8.1 [二级] 7.1 Effects of Different CoT Strategies (8:19)
+       8.2 [二级] 7.2 Effects of Different Data on Multi-Image Understanding (8:25)
+       8.3 [二级] 7.3 Performance across Difficulty Levels (8:29)
+    9. [一级] 8 Conclusion (9:5)
+    10. [一级] Limitation (9:9)
+    11. [一级] Acknowledgement (9:13)
+    12. [一级] References (9:19)
+    13. [一级] A Benchmark Tasks Definition (13:1)
+       13.1 [二级] A.1 Spontaneous Grounding (13:3)
+       13.2 [二级] A.2 Reference Grounding (13:9)
+    14. [一级] B Comparison of MIG-Bench with Other Benchmarks (13:39)
+    15. [一级] C Single-Image CoT Failure Patterns (14:15)
+    16. [一级] D MGrounding-630k Data Curation Details (14:29)
+       16.1 [二级] D.1 Transforming Existing Data (14:31)
+    17. [一级] D.2 Synthesizing Free-form MIG Data (17:24)
+    18. [一级] E Details of Two-Stage Training (17:30)
+    19. [一级] F Evaluation Implementation (17:40)
+    20. [一级] G Multi-Task Learning (18:25)
+    21. [一级] H Case Study (18:31)
+    22. [一级] Prompt Template for Caption and Instruction Data Generation (19:1)
+    23. [一级] Bbox Refinement Template (19:3)
+    24. [一级] *Filtering* (19:7)
+    25. [一级] Refine (19:11)
+    26. [一级] Amplify (19:15)
+    27. [一级] Output Format (19:19)
+    28. [一级] Caption Generation (19:25)
+    29. [一级] Multi-image Grounding Instruction Generation (19:29)
+    30. [一级] Template 1 (19:31)
+    31. [一级] Template 2 (19:45)
+    32. [一级] Prompt Template for Single-Image CoT (20:1)
+    33. [一级] Task: Static diff (20:3)
+    34. [一级] Task: Robust diff (20:9)
+    35. [一级] Task: Referring Grounding (20:15)
+    36. [一级] Task: Common Object (20:21)
+    37. [一级] Task: Region Locating (20:29)
+    38. [一级] Task: Multi-View (20:35)
+    39. [一级] Task: Object Tracking (20:41)
+    40. [一级] Task: Group Grounding (20:45)
+    41. [一级] Task: Reasoning (20:53)
+    42. [一级] Task: Correspondence (20:59)
+    43. [一级] Format Prompt (20:65)
+
+    Wait, pages 19 and 20 have many `##` headings. In academic papers, these are likely sub-sections of the appendix. Marking them all as `[一级]` might be technically correct per the `##` mapping, but it breaks the hierarchy visually. However, the prompt says "只处理一、二、三级提纲". I'll keep them as `[一级]` since they are top-level in that block, or I could mark them as `[二级]` if I assume they belong to an implicit Appendix. But without explicit parent, `[一级]` is safer. Alternatively, I can mark them as `[二级]` to show they are lower than the main sections. I'll stick to `[一级]` for `##` and `[二级]` for `###` as per standard markdown-to-outline mapping. Actually, the prompt says "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". Here we have `##` and `###`. I will map `##` to 1 and `###` to 2.
+
+    Let's double check the prompt rules: "对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". So `Abstract`, `Limitation`, `Acknowledgement`, `References` are extracted.
+    "排除整个文档的主标题" -> `# Migician...` excluded.
+    "跳过深层提纲" -> `(1) Visual Referring...` excluded.
+    "页码:行号" format.
+    "编号连续性" -> I'll number them 1 to 43 sequentially.
+    "复用历史" -> Not applicable since history is empty.
+    "目录页" -> None.
+
+    One detail: Page 13 has `(1) Visual Referring Grounding...` etc. These are body text, correctly skipped.
+    Page 19 has `## *Filtering*`, `## $ ^{*} $Refine $ ^{*} $`, etc. I'll clean them to `Filtering`, `Refine`, `Amplify`, `Output Format`.
+    Page 20 has `## Task: Static diff`, etc. I'll keep `Task: Static diff`.
+
+    Let's verify the hierarchy mapping again. In many OCR tasks, `##` corresponds to section headings (Level 1), `###` to subsections (Level 2). I will follow this.
+    I will format the output exactly as requested.
+    Check spacing: 一级无缩进，二级缩进2空格，三级缩进4空格。
+    Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    I will generate it now.
+
+    One minor adjustment: The prompt says "第13页候选内容" has `## B Comparison...` at line 39. I'll list it correctly.
+    Also, page 14 has `## C ...` at line 15, `## D ...` at line 29, `### D.1 ...` at line 31.
+    Page 17 has `### D.2 ...` at line 24, `## E ...` at line 30, `## F ...` at line 40.
+    Page 18 has `## G ...` at line 25, `## H ...` at line 31.
+    All good.
+
+    I will produce the output strictly matching the template.
+    I'll make sure to remove markdown hashes and extra spaces.
+    I'll ensure the numbering is continuous.
+    I'll add the page range as `第1-20页`.
+    Ready. 
+    Output generation matches the drafted structure.
+    One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" if applicable. Not applicable here.
+    I will output exactly as requested.
+    Let's construct it carefully. 
+    Self-Correction/Refinement during thought:
+    - Should I group pages 19 & 20 differently? They are clearly appendix templates/tasks. I'll keep them as Level 1 for simplicity, as per `##` marker. The prompt doesn't force strict hierarchical numbering like 1.1, 1.2 unless they are clearly nested. I'll use sequential numbering 1, 2, 3... as per "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. I will format nested items with indentation and sequential numbering like 5.1, 5.2 etc., as shown in examples.
+    - Example 1 shows:
+      1. [一级] 三、实施方案 (5:8)
+        1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    - I will follow this numbering style for nested items.
+    - I will carefully map each item.
+
+    Draft:
+    【当前页组确认提纲】（第1-20页）
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:17)
+    4. [一级] 3 Task Definition (3:9)
+    5. [一级] 4 Methods (4:9)
+       5.1 [二级] 4.1 A Chain-of-Thought Framework (4:13)
+       5.2 [二级] 4.2 Data Construction (4:21)
+       5.3 [二级] 4.3 Instruction Tuning for MIG (5:9)
+    6. [一级] 5 MIG-Bench (5:19)
+    7. [一级] 6 Experiments (6:15)
+       7.1 [二级] 6.1 Implementation Details (6:17)
+       7.2 [二级] 6.2 Results on MIG-Bench (6:21)
+       7.3 [二级] 6.3 Results on Multi-Image Understanding Benchmarks (7:27)
+       7.4 [二级] 6.4 Results on Single-Image Benchmarks (7:31)
+    8. [一级] 7 Analysis (8:17)
+       8.1 [二级] 7.1 Effects of Different CoT Strategies (8:19)
+       8.2 [二级] 7.2 Effects of Different Data on Multi-Image Understanding (8:25)
+       8.3 [二级] 7.3 Performance across Difficulty Levels (8:29)
+    9. [一级] 8 Conclusion (9:5)
+    10. [一级] Limitation (9:9)
+    11. [一级] Acknowledgement (9:13)
+    12. [一级] References (9:19)
+    13. [一级] A Benchmark Tasks Definition (13:1)
+       13.1 [二级] A.1 Spontaneous Grounding (13:3)
+       13.2 [二级] A.2 Reference Grounding (13:9)
+    14. [一级] B Comparison of MIG-Bench with Other Benchmarks (13:39)
+    15. [一级] C Single-Image CoT Failure Patterns (14:15)
+    16. [一级] D MGrounding-630k Data Curation Details (14:29)
+       16.1 [二级] D.1 Transforming Existing Data (14:31)
+    17. [一级] D.2 Synthesizing Free-form MIG Data (17:24)
+    18. [一级] E Details of Two-Stage Training (17:30)
+    19. [一级] F Evaluation Implementation (17:40)
+    20. [一级] G Multi-Task Learning (18:25)
+    21. [一级] H Case Study (18:31)
+    22. [一级] Prompt Template for Caption and Instruction Data Generation (19:1)
+    23. [一级] Bbox Refinement Template (19:3)
+    24. [一级] Filtering (19:7)
+    25. [一级] Refine (19:11)
+    26. [一级] Amplify (19:15)
+    27. [一级] Output Format (19:19)
+    28. [一级] Caption Generation (19:25)
+    29. [一级] Multi-image Grounding Instruction Generation (19:29)
+    30. [一级] Template 1 (19:31)
+    31. [一级] Template 2 (19:45)
+    32. [一级] Prompt Template for Single-Image CoT (20:1)
+    33. [一级] Task: Static diff (20:3)
+    34. [一级] Task: Robust diff (20:9)
+    35. [一级] Task: Referring Grounding (20:15)
+    36. [一级] Task: Common Object (20:21)
+    37. [一级] Task: Region Locating (20:29)
+    38. [一级] Task: Multi-View (20:35)
+    39. [一级] Task: Object Tracking (20:41)
+    40. [一级] Task: Group Grounding (20:45)
+    41. [一级] Task: Reasoning (20:53)
+    42. [一级] Task: Correspondence (20:59)
+    43. [一级] Format Prompt (20:65)
+
+    Check against rules:
+    - "排除整个文档的主标题" -> Done.
+    - "包含文档的标准结构部分" -> Abstract, Limitation, Acknowledgement, References included.
+    - "去除冒号后的详细说明" -> Not applicable here, but I cleaned markdown.
+    - "只处理一、二、三级提纲" -> Done.
+    - "跳过深层提纲" -> Skipped `(1)`, `(2)`, etc.
+    - "编号连续性" -> Sequential.
+    - "层级缩进" -> 2 spaces for level 2.
+    - "页码:行号" -> Correct.
+    - "目录页" -> None.
+    - Format matches exactly.
+
+    One minor point: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". I did that.
+    I will output exactly this.
+    All steps verified. Proceeding. 
+    Output generation. 
+    [Done] 
+    Self-Correction/Note during generation prep: 
+    I should ensure the indentation is exactly 2 spaces for level 2. The prompt says "二级缩进2空格". I will use exactly that.
+    I will also make sure the numbering format matches the example: `1.1 [二级] ...`
+    The draft looks solid. I will produce it now. 
+    Output matches the response. 
+    [Final Check of the Prompt]: "第13页候选内容" has `## B Comparison...` at line 39. I placed it at 13:39. Correct.
+    "第14页候选内容" has `## C ...` at 14:15, `## D ...` at 14:29, `### D.1 ...` at 14:31. Correct.
+    "第17页候选内容" has `### D.2 ...` at 17:24, `## E ...` at 17:30, `## F ...` at 17:40. Correct.
+    "第18页候选内容" has `## G ...` at 18:25, `## H ...` at 18:31. Correct.
+    "第19页候选内容" has `## Prompt Template...` at 19:1, etc. Correct.
+    "第20页候选内容" has `## Prompt Template...` at 20:1, etc. Correct.
+    All good. Output matches. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-20页）
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (2:17)
+4. [一级] 3 Task Definition (3:9)
+5. [一级] 4 Methods (4:9)
+   5.1 [二级] 4.1 A Chain-of-Thought Framework (4:13)
+   5.2 [二级] 4.2 Data Construction (4:21)
+   5.3 [二级] 4.3 Instruction Tuning for MIG (5:9)
+6. [一级] 5 MIG-Bench (5:19)
+7. [一级] 6 Experiments (6:15)
+   7.1 [二级] 6.1 Implementation Details (6:17)
+   7.2 [二级] 6.2 Results on MIG-Bench (6:21)
+   7.3 [二级] 6.3 Results on Multi-Image Understanding Benchmarks (7:27)
+   7.4 [二级] 6.4 Results on Single-Image Benchmarks (7:31)
+8. [一级] 7 Analysis (8:17)
+   8.1 [二级] 7.1 Effects of Different CoT Strategies (8:19)
+   8.2 [二级] 7.2 Effects of Different Data on Multi-Image Understanding (8:25)
+   8.3 [二级] 7.3 Performance across Difficulty Levels (8:29)
+9. [一级] 8 Conclusion (9:5)
+10. [一级] Limitation (9:9)
+11. [一级] Acknowledgement (9:13)
+12. [一级] References (9:19)
+13. [一级] A Benchmark Tasks Definition (13:1)
+   13.1 [二级] A.1 Spontaneous Grounding (13:3)
+   13.2 [二级] A.2 Reference Grounding (13:9)
+14. [一级] B Comparison of MIG-Bench with Other Benchmarks (13:39)
+15. [一级] C Single-Image CoT Failure Patterns (14:15)
+16. [一级] D MGrounding-630k Data Curation Details (14:29)
+   16.1 [二级] D.1 Transforming Existing Data (14:31)
+17. [一级] D.2 Synthesizing Free-form MIG Data (17:24)
+18. [一级] E Details of Two-Stage Training (17:30)
+19. [一级] F Evaluation Implementation (17:40)
+20. [一级] G Multi-Task Learning (18:25)
+21. [一级] H Case Study (18:31)
+22. [一级] Prompt Template for Caption and Instruction Data Generation (19:1)
+23. [一级] Bbox Refinement Template (19:3)
+24. [一级] Filtering (19:7)
+25. [一级] Refine (19:11)
+26. [一级] Amplify (19:15)
+27. [一级] Output Format (19:19)
+28. [一级] Caption Generation (19:25)
+29. [一级] Multi-image Grounding Instruction Generation (19:29)
+30. [一级] Template 1 (19:31)
+31. [一级] Template 2 (19:45)
+32. [一级] Prompt Template for Single-Image CoT (20:1)
+33. [一级] Task: Static diff (20:3)
+34. [一级] Task: Robust diff (20:9)
+35. [一级] Task: Referring Grounding (20:15)
+36. [一级] Task: Common Object (20:21)
+37. [一级] Task: Region Locating (20:29)
+38. [一级] Task: Multi-View (20:35)
+39. [一级] Task: Object Tracking (20:41)
+40. [一级] Task: Group Grounding (20:45)
+41. [一级] Task: Reasoning (20:53)
+42. [一级] Task: Correspondence (20:59)
+43. [一级] Format Prompt (20:65)

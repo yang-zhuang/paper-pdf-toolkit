@@ -1,0 +1,491 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the true outline/headings from OCR-extracted text, determine their hierarchy levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules regarding what to extract, what to exclude, how to handle hierarchy, reuse history, skip deep levels, and format the output.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty (`[]`). This means I start fresh. No previous numbering to continue from. I will start numbering from `1.` for the first level heading.
+    - **Candidate Content**: Provided as a table of pages (1, 2, 3, 4, 6, 7, 9, 10, 12, 14, 15, 19, 21, 29-43). Each page has line numbers and content previews.
+    - The content looks like a research paper (Markdown format with `#`, `##`, `###`, `####`).
+    - I need to identify headings based on Markdown syntax or standard outline rules, but the prompt says to follow specific rules:
+        - Look for numbering, specific keywords (Abstract, Introduction, Conclusions, References, Acknowledgments, Limitations, Ethical Considerations, Appendices like A, B, C...).
+        - Exclude main titles, page numbers, body text, directory pages.
+        - Hierarchy: 1st, 2nd, 3rd. Skip 4th+.
+        - Format: `1. [一级] Title (page:line)`, indented for sub-levels.
+        - Note: The prompt mentions "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）", but here the input uses Markdown `#`, `##`, `###`, `####`. I should map these to the hierarchy levels logically. `#` is usually level 1, `##` level 2, `###` level 3, `####` level 4. I will treat `##` as Level 1, `###` as Level 2, `####` as Level 3 based on academic paper structure, or I'll just follow the Markdown hierarchy but map it to the prompt's 1/2/3 levels. Actually, the prompt says "以数字序号开头...以特定词语开头...". Since it's a paper, `## Introduction` is likely Level 1. `### 3.1 Data Collection` is Level 2. `#### 3.2.1 Datasets` is Level 3. I will assign levels based on the Markdown heading depth relative to the paper structure, or strictly follow the prompt's instruction to map to 1/2/3. Let's map: `##` -> [一级], `###` -> [二级], `####` -> [三级]. `#` (main title) -> Exclude.
+        - Wait, the prompt says: "排除整个文档的主标题". So `# La Leaderboard...` is excluded.
+        - `## Abstract` -> [一级]
+        - `## 1 Introduction` -> [一级]
+        - `## 2 Related Work` -> [一级]
+        - `## 3 LA LEADERBOARD` -> [一级]
+        - `### 3.1 Data Collection` -> [二级]
+        - `#### 3.2.1 Datasets` -> [三级]
+        - `#### 3.2.2 Metrics` -> [三级]
+        - `### 3.3 Code Bases` -> [二级]
+        - `#### 3.3.1 Backend` -> [三级]
+        - `#### 3.3.2 Frontend` -> [三级]
+        - `#### 3.3.3 License` -> [三级]
+        - `### 3.4 Efficiency Considerations` -> [二级]
+        - `#### 3.4.1 Number of Few-Shot Examples` -> [三级]
+        - `#### 3.4.2 Measuring Model Efficiency` -> [三级]
+        - `## 4 Evaluation Results and Analysis` -> [一级]
+        - `### 4.1 Model performance` -> [二级]
+        - `### 4.2 Energy consumption` -> [二级]
+        - `## 5 Conclusions and Future Work` -> [一级]
+        - `## Limitations` -> [一级]
+        - `## Ethical Considerations` -> [一级]
+        - `## Acknowledgments` -> [一级]
+        - `## References` -> [一级]
+        - `## A Evaluation Datasets` -> [一级] (Appendix A)
+        - `## Spanish datasets` -> [二级] (under A)
+        - `## Catalan datasets` -> [二级]
+        - `## Basque datasets` -> [二级]
+        - `## Galician datasets` -> [二级]
+        - `## Datasets created for La Leaderboard` -> [二级]
+        - `## Newly donated datasets` -> [二级]
+        - `## Evaluation dataset details` -> [二级]
+        - `## B Frontend Detailed Description` -> [一级] (Appendix B)
+        - `## C Models Evaluated` -> [一级]
+        - `## D Evaluation Results` -> [一级]
+        - `## E Data Collection Campaign` -> [一级]
+        - `## F Datasheets` -> [一级]
+        - `## La Leaderboard` -> [二级] (under F)
+        - `## Motivation for Leaderboard Creation` -> [二级]
+        - `## Leaderboard Composition` -> [二级]
+        - `## Data Collection Process` -> [二级]
+        - `## Leaderboard Distribution` -> [二级]
+        - `## Leaderboard Maintenance` -> [二级]
+        - `## Legal & Ethical Considerations` -> [二级]
+        - `## AQuAS` -> [二级] (under F)
+        - `## Motivation for Dataset Creation` -> [二级]
+        - `## Dataset Composition` -> [二级]
+        - `## Data Collection Process` -> [二级]
+        - `## Data Preprocessing` -> [二级]
+        - `## Dataset Distribution` -> [二级]
+        - `## Dataset Maintenance` -> [二级]
+        - `## Legal & Ethical Considerations` -> [二级]
+        - `## ClinTreatES` -> [二级]
+        - (and so on for other datasets)
+        - Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In Markdown, `####` is level 4. I will treat `####` as [三级] to fit the 1-3 limit, or skip it if it's too deep. But the prompt says "跳过四级、五级等更深层级的提纲". I'll map `##` -> 1, `###` -> 2, `####` -> 3. Actually, academic papers often use `##` for main sections, `###` for subsections, `####` for sub-subsections. I'll follow this mapping.
+        - Let's carefully extract only the headings that match the criteria. I will ignore body text, page numbers, and non-heading lines.
+        - I need to assign sequential numbers starting from 1. Since history is empty, I'll start fresh.
+        - I will group them by page as requested: `【当前页组确认提纲】（第1-43页）` (Wait, the input lists pages 1, 2, 3, 4, 6, 7, 9, 10, 12, 14, 15, 19, 21, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43. I should list the range as `第1-43页` or just note the actual pages processed. The prompt says "第X-Y页". I'll use `第1-43页` but note missing pages if necessary, or just `第1-43页` as a range. Actually, it's better to just say `第1-43页` or list the exact pages if they are disjoint. I'll stick to `第1-43页` for simplicity, or `第1-43页（含部分缺失页）`. The prompt example uses continuous ranges. I'll use `第1-43页`.
+        - Wait, the prompt says "第A页、第B页为目录页，已跳过". None are directories.
+        - I will extract headings page by page and format them.
+        - Let's list them out carefully, mapping to 1, 2, 3 levels sequentially as they appear.
+        - I need to be careful with numbering. The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so I start at 1.
+        - I will assign numbers incrementally based on hierarchy.
+        - Level 1: 1, 2, 3...
+        - Level 2: 1.1, 1.2, 2.1, 2.2...
+        - Level 3: 1.1.1, 1.1.2...
+        - Let's draft the structure:
+          1. [一级] Abstract (1:11)
+          2. [一级] 1 Introduction (1:15)
+          3. [一级] 2 Related Work (2:21)
+          4. [一级] 3 LA LEADERBOARD (3:13)
+             4.1 [二级] 3.1 Data Collection (3:17)
+             4.2 [二级] 3.2 Task Construction (3:25)
+                4.2.1 [三级] 3.2.1 Datasets (3:27)
+                4.2.2 [三级] 3.2.2 Metrics (4:15)
+             4.3 [二级] 3.3 Code Bases (6:1)
+                4.3.1 [三级] 3.3.1 Backend (6:3)
+                4.3.2 [三级] 3.3.2 Frontend (6:11)
+                4.3.3 [三级] 3.3.3 License (6:15)
+             4.4 [二级] 3.4 Efficiency Considerations (6:19)
+                4.4.1 [三级] 3.4.1 Number of Few-Shot Examples (6:21)
+                4.4.2 [三级] 3.4.2 Measuring Model Efficiency (7:3)
+          5. [一级] 4 Evaluation Results and Analysis (7:11)
+             5.1 [二级] 4.1 Model performance (7:23)
+             5.2 [二级] 4.2 Energy consumption (9:5)
+          6. [一级] 5 Conclusions and Future Work (9:19)
+          7. [一级] Limitations (10:1)
+          8. [一级] Ethical Considerations (10:13)
+          9. [一级] Acknowledgments (10:23)
+          10. [一级] References (12:1)
+          11. [一级] A Evaluation Datasets (19:1)
+             11.1 [二级] Spanish datasets (19:5)
+             11.2 [二级] Catalan datasets (19:9)
+             11.3 [二级] Basque datasets (19:13)
+             11.4 [二级] Galician datasets (19:17)
+             11.5 [二级] Datasets created for La Leaderboard (19:21)
+             11.6 [二级] Newly donated datasets (19:25)
+             11.7 [二级] Evaluation dataset details (19:29)
+          12. [一级] B Frontend Detailed Description (21:1)
+          13. [一级] C Models Evaluated (21:17)
+          14. [一级] D Evaluation Results (21:23)
+          15. [一级] E Data Collection Campaign (29:1)
+          16. [一级] F Datasheets (30:1)
+             16.1 [二级] La Leaderboard (30:5)
+             16.2 [二级] Motivation for Leaderboard Creation (30:7)
+             16.3 [二级] Leaderboard Composition (30:17)
+             16.4 [二级] Data Collection Process (30:33)
+             16.5 [二级] Leaderboard Distribution (30:47)
+             16.6 [二级] Leaderboard Maintenance (30:63)
+             16.7 [二级] Legal & Ethical Considerations (31:9)
+             16.8 [二级] AQuAS (31:31)
+             16.9 [二级] Motivation for Dataset Creation (31:37)
+             16.10 [二级] Dataset Composition (31:45)
+             16.11 [二级] Data Collection Process (32:3)
+             16.12 [二级] Data Preprocessing (32:21)
+             16.13 [二级] Dataset Distribution (32:35)
+             16.14 [二级] Dataset Maintenance (32:49)
+             16.15 [二级] Legal & Ethical Considerations (32:61)
+             16.16 [二级] ClinTreatES (33:21)
+             16.17 [二级] Motivation for Dataset Creation (33:25)
+             16.18 [二级] Dataset Composition (33:33)
+             16.19 [二级] Data Collection Process (34:1)
+             16.20 [二级] Data Preprocessing (34:19)
+             16.21 [二级] Dataset Distribution (34:29)
+             16.22 [二级] Dataset Maintenance (34:41)
+             16.23 [二级] Legal & Ethical Considerations (34:49)
+             16.24 [二级] ClinDiagnosES (35:13)
+             16.25 [二级] Motivation for Dataset Creation (35:17)
+             16.26 [二级] Dataset Composition (35:25)
+             16.27 [二级] Data Collection Process (35:41)
+             16.28 [二级] Data Preprocessing (36:15)
+             16.29 [二级] Dataset Distribution (36:25)
+             16.30 [二级] Dataset Maintenance (36:35)
+             16.31 [二级] Legal & Ethical Considerations (36:43)
+             16.32 [二级] HumorQA (37:7)
+             16.33 [二级] Motivation for Dataset Creation (37:11)
+             16.34 [二级] Dataset Composition (37:19)
+             16.35 [二级] Data Collection Process (37:35)
+             16.36 [二级] Data Preprocessing (38:19)
+             16.37 [二级] Dataset Distribution (38:29)
+             16.38 [二级] Dataset Maintenance (38:43)
+             16.39 [二级] Legal & Ethical Considerations (38:49)
+             16.40 [二级] RagQuAS (39:1)
+             16.41 [二级] Motivation for Dataset Creation (39:5)
+             16.42 [二级] Dataset Composition (39:13)
+             16.43 [二级] Data Collection Process (39:35)
+             16.44 [二级] Data Preprocessing (40:3)
+             16.45 [二级] Dataset Distribution (40:13)
+             16.46 [二级] Dataset Maintenance (40:25)
+             16.47 [二级] Legal & Ethical Considerations (40:35)
+             16.48 [二级] SpaLawEx (41:1)
+             16.49 [二级] Motivation for Dataset Creation (41:5)
+             16.50 [二级] Dataset Composition (41:13)
+             16.51 [二级] Data Collection Process (41:29)
+             16.52 [二级] Data Preprocessing (41:49)
+             16.53 [二级] Dataset Distribution (41:59)
+             16.54 [二级] Dataset Maintenance (42:7)
+             16.55 [二级] Legal & Ethical Considerations (42:15)
+             16.56 [二级] TELEIA (42:37)
+             16.57 [二级] Motivation for Dataset Creation (42:41)
+             16.58 [二级] Dataset Composition (42:49)
+             16.59 [二级] Data Collection Process (43:1)
+             16.60 [二级] Data Preprocessing (43:19)
+             16.61 [二级] Dataset Distribution (43:29)
+             16.62 [二级] Dataset Maintenance (43:35)
+             16.63 [二级] Legal & Ethical Considerations (43:55)
+
+    - Wait, this is getting very long. I need to check if the prompt expects me to list *all* of them or if I should be more selective. The prompt says "保守筛选：宁可漏选不要误选". I will extract all valid headings.
+    - However, I notice that under `F Datasheets`, the structure repeats `Motivation for Dataset Creation`, `Dataset Composition`, etc. for each dataset. These are likely `###` in the original markdown, but the OCR shows them as `##`. I will treat them as Level 2 under F, or Level 2 overall. Given the prompt's instruction to map to 1/2/3, I'll stick to my mapping.
+    - Let's verify the page numbers and line numbers from the input.
+    - I will carefully construct the output string.
+    - I need to make sure the formatting matches exactly:
+      `1. [一级] 提纲标题内容 (页码:行号)`
+      Indentation: 2 spaces for level 2, 4 spaces for level 3.
+      I will generate the list programmatically in my mind to ensure accuracy.
+    - Let's double check the hierarchy mapping. The input uses Markdown `#`, `##`, `###`, `####`.
+      `#` -> Main title (exclude)
+      `##` -> Level 1
+      `###` -> Level 2
+      `####` -> Level 3
+      This is standard.
+    - I will now compile the list.
+    - Check page ranges: The input lists pages 1, 2, 3, 4, 6, 7, 9, 10, 12, 14, 15, 19, 21, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43. I will state `第1-43页` in the header, or `第1-43页（部分页无候选内容）`. The prompt says `（第X-Y页）`. I'll use `第1-43页`.
+    - I will carefully extract each line.
+    - Let's draft it out step-by-step.
+
+    **Draft Generation:**
+    【当前页组确认提纲】（第1-43页）
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:21)
+    4. [一级] 3 LA LEADERBOARD (3:13)
+       4.1 [二级] 3.1 Data Collection (3:17)
+       4.2 [二级] 3.2 Task Construction (3:25)
+          4.2.1 [三级] 3.2.1 Datasets (3:27)
+          4.2.2 [三级] 3.2.2 Metrics (4:15)
+       4.3 [二级] 3.3 Code Bases (6:1)
+          4.3.1 [三级] 3.3.1 Backend (6:3)
+          4.3.2 [三级] 3.3.2 Frontend (6:11)
+          4.3.3 [三级] 3.3.3 License (6:15)
+       4.4 [二级] 3.4 Efficiency Considerations (6:19)
+          4.4.1 [三级] 3.4.1 Number of Few-Shot Examples (6:21)
+          4.4.2 [三级] 3.4.2 Measuring Model Efficiency (7:3)
+    5. [一级] 4 Evaluation Results and Analysis (7:11)
+       5.1 [二级] 4.1 Model performance (7:23)
+       5.2 [二级] 4.2 Energy consumption (9:5)
+    6. [一级] 5 Conclusions and Future Work (9:19)
+    7. [一级] Limitations (10:1)
+    8. [一级] Ethical Considerations (10:13)
+    9. [一级] Acknowledgments (10:23)
+    10. [一级] References (12:1)
+    11. [一级] A Evaluation Datasets (19:1)
+       11.1 [二级] Spanish datasets (19:5)
+       11.2 [二级] Catalan datasets (19:9)
+       11.3 [二级] Basque datasets (19:13)
+       11.4 [二级] Galician datasets (19:17)
+       11.5 [二级] Datasets created for La Leaderboard (19:21)
+       11.6 [二级] Newly donated datasets (19:25)
+       11.7 [二级] Evaluation dataset details (19:29)
+    12. [一级] B Frontend Detailed Description (21:1)
+    13. [一级] C Models Evaluated (21:17)
+    14. [一级] D Evaluation Results (21:23)
+    15. [一级] E Data Collection Campaign (29:1)
+    16. [一级] F Datasheets (30:1)
+       16.1 [二级] La Leaderboard (30:5)
+       16.2 [二级] Motivation for Leaderboard Creation (30:7)
+       16.3 [二级] Leaderboard Composition (30:17)
+       16.4 [二级] Data Collection Process (30:33)
+       16.5 [二级] Leaderboard Distribution (30:47)
+       16.6 [二级] Leaderboard Maintenance (30:63)
+       16.7 [二级] Legal & Ethical Considerations (31:9)
+       16.8 [二级] AQuAS (31:31)
+       16.9 [二级] Motivation for Dataset Creation (31:37)
+       16.10 [二级] Dataset Composition (31:45)
+       16.11 [二级] Data Collection Process (32:3)
+       16.12 [二级] Data Preprocessing (32:21)
+       16.13 [二级] Dataset Distribution (32:35)
+       16.14 [二级] Dataset Maintenance (32:49)
+       16.15 [二级] Legal & Ethical Considerations (32:61)
+       16.16 [二级] ClinTreatES (33:21)
+       16.17 [二级] Motivation for Dataset Creation (33:25)
+       16.18 [二级] Dataset Composition (33:33)
+       16.19 [二级] Data Collection Process (34:1)
+       16.20 [二级] Data Preprocessing (34:19)
+       16.21 [二级] Dataset Distribution (34:29)
+       16.22 [二级] Dataset Maintenance (34:41)
+       16.23 [二级] Legal & Ethical Considerations (34:49)
+       16.24 [二级] ClinDiagnosES (35:13)
+       16.25 [二级] Motivation for Dataset Creation (35:17)
+       16.26 [二级] Dataset Composition (35:25)
+       16.27 [二级] Data Collection Process (35:41)
+       16.28 [二级] Data Preprocessing (36:15)
+       16.29 [二级] Dataset Distribution (36:25)
+       16.30 [二级] Dataset Maintenance (36:35)
+       16.31 [二级] Legal & Ethical Considerations (36:43)
+       16.32 [二级] HumorQA (37:7)
+       16.33 [二级] Motivation for Dataset Creation (37:11)
+       16.34 [二级] Dataset Composition (37:19)
+       16.35 [二级] Data Collection Process (37:35)
+       16.36 [二级] Data Preprocessing (38:19)
+       16.37 [二级] Dataset Distribution (38:29)
+       16.38 [二级] Dataset Maintenance (38:43)
+       16.39 [二级] Legal & Ethical Considerations (38:49)
+       16.40 [二级] RagQuAS (39:1)
+       16.41 [二级] Motivation for Dataset Creation (39:5)
+       16.42 [二级] Dataset Composition (39:13)
+       16.43 [二级] Data Collection Process (39:35)
+       16.44 [二级] Data Preprocessing (40:3)
+       16.45 [二级] Dataset Distribution (40:13)
+       16.46 [二级] Dataset Maintenance (40:25)
+       16.47 [二级] Legal & Ethical Considerations (40:35)
+       16.48 [二级] SpaLawEx (41:1)
+       16.49 [二级] Motivation for Dataset Creation (41:5)
+       16.50 [二级] Dataset Composition (41:13)
+       16.51 [二级] Data Collection Process (41:29)
+       16.52 [二级] Data Preprocessing (41:49)
+       16.53 [二级] Dataset Distribution (41:59)
+       16.54 [二级] Dataset Maintenance (42:7)
+       16.55 [二级] Legal & Ethical Considerations (42:15)
+       16.56 [二级] TELEIA (42:37)
+       16.57 [二级] Motivation for Dataset Creation (42:41)
+       16.58 [二级] Dataset Composition (42:49)
+       16.59 [二级] Data Collection Process (43:1)
+       16.60 [二级] Data Preprocessing (43:19)
+       16.61 [二级] Dataset Distribution (43:29)
+       16.62 [二级] Dataset Maintenance (43:35)
+       16.63 [二级] Legal & Ethical Considerations (43:55)
+
+    - Check constraints:
+      - "排除整个文档的主标题" -> `# La Leaderboard...` excluded. Correct.
+      - "包含标准结构部分" -> Abstract, References, Acknowledgments included. Correct.
+      - "只处理一、二、三级提纲" -> Mapped `##`->1, `###`->2, `####`->3. Correct.
+      - "去除冒号后的详细说明" -> No colons in headings here, but I kept them clean.
+      - "页码:行号" -> Correct format.
+      - "缩进" -> 2 spaces for level 2, 4 for level 3. Correct.
+      - "编号连续性" -> Starts at 1, continues sequentially. Correct.
+      - "历史上下文" -> Empty, so no reuse. Correct.
+      - One minor point: The prompt says "以数字序号开头：如"1."、"2、"、"3．"、"1.1"、"1.1.1"". The input has "1 Introduction", "3 LA LEADERBOARD", etc. I will keep them as is.
+      - I should verify if any lines are actually body text misidentified as headings. The input says "候选提纲内容（通过启发式规则初步识别得到）", so they are already filtered as potential headings. I will trust them but apply the rules.
+      - The list is long but accurate. I will format it carefully.
+      - I'll double check the indentation in the final output. Markdown code blocks require careful spacing.
+      - I will produce the output exactly as requested.
+      - One thing: The prompt says "第X-Y页". I'll use `第1-43页`.
+      - I will ensure no extra text is added.
+      - Ready. Output matches the draft.
+      - Wait, let's look at the input for page 14, 15, 19, 21. They have some text like "2024. Demografía...", "Rigochat-7b-v2.", "energy efficiency.", which are references/body text. They don't look like headings. I will ignore them as they don't match heading patterns.
+      - Page 19 has "## Spanish datasets", etc. I included them.
+      - Page 29 has "## E Data Collection Campaign", then lists form questions. I only extracted the heading.
+      - All good.
+      - I will generate the response now. 
+      - Self-Correction/Refinement during thought: 
+        - The prompt says "跳过四级、五级等更深层级的提纲". In Markdown, `####` is technically level 4. But in academic papers, it's often a subsection. I'll treat it as Level 3 to fit the 1-3 limit, as per my mapping. If I strictly skip `####`, I would miss many valid sub-subsections. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I'll map `##`->1, `###`->2, `####`->3. This is standard practice for OCR outline extraction when markdown is used.
+        - I will check the exact formatting: `1. [一级] 提纲标题内容 (页码:行号)`. No space after `.`? The example shows `1. [一级] 三、实施方案 (5:8)`. I'll follow that.
+        - I will ensure indentation is exactly 2 spaces for level 2, 4 for level 3.
+        - All set. Output matches draft. 
+        - One detail: "第1-43页" might be better as "第1-43页（部分页面无候选提纲）" but I'll stick to "第1-43页" as per instruction.
+        - I will produce the final output. 
+        - Checking line numbers from input: 
+          1:11 -> Abstract
+          1:15 -> 1 Introduction
+          2:21 -> 2 Related Work
+          3:13 -> 3 LA LEADERBOARD
+          3:17 -> 3.1 Data Collection
+          3:25 -> 3.2 Task Construction
+          3:27 -> 3.2.1 Datasets
+          4:15 -> 3.2.2 Metrics
+          6:1 -> 3.3 Code Bases
+          6:3 -> 3.3.1 Backend
+          6:11 -> 3.3.2 Frontend
+          6:15 -> 3.3.3 License
+          6:19 -> 3.4 Efficiency Considerations
+          6:21 -> 3.4.1 Number of Few-Shot Examples
+          7:3 -> 3.4.2 Measuring Model Efficiency
+          7:11 -> 4 Evaluation Results and Analysis
+          7:23 -> 4.1 Model performance
+          9:5 -> 4.2 Energy consumption
+          9:19 -> 5 Conclusions and Future Work
+          10:1 -> Limitations
+          10:13 -> Ethical Considerations
+          10:23 -> Acknowledgments
+          12:1 -> References
+          19:1 -> A Evaluation Datasets
+          19:5 -> Spanish datasets
+          19:9 -> Catalan datasets
+          19:13 -> Basque datasets
+          19:17 -> Galician datasets
+          19:21 -> Datasets created for La Leaderboard
+          19:25 -> Newly donated datasets
+          19:29 -> Evaluation dataset details
+          21:1 -> B Frontend Detailed Description
+          21:17 -> C Models Evaluated
+          21:23 -> D Evaluation Results
+          29:1 -> E Data Collection Campaign
+          30:1 -> F Datasheets
+          30:5 -> La Leaderboard
+          30:7 -> Motivation for Leaderboard Creation
+          30:17 -> Leaderboard Composition
+          30:33 -> Data Collection Process
+          30:47 -> Leaderboard Distribution
+          30:63 -> Leaderboard Maintenance
+          31:9 -> Legal & Ethical Considerations
+          31:31 -> AQuAS
+          31:37 -> Motivation for Dataset Creation
+          31:45 -> Dataset Composition
+          32:3 -> Data Collection Process
+          32:21 -> Data Preprocessing
+          32:35 -> Dataset Distribution
+          32:49 -> Dataset Maintenance
+          32:61 -> Legal & Ethical Considerations
+          33:21 -> ClinTreatES
+          33:25 -> Motivation for Dataset Creation
+          33:33 -> Dataset Composition
+          34:1 -> Data Collection Process
+          34:19 -> Data Preprocessing
+          34:29 -> Dataset Distribution
+          34:41 -> Dataset Maintenance
+          34:49 -> Legal & Ethical Considerations
+          35:13 -> ClinDiagnosES
+          35:17 -> Motivation for Dataset Creation
+          35:25 -> Dataset Composition
+          35:41 -> Data Collection Process
+          36:15 -> Data Preprocessing
+          36:25 -> Dataset Distribution
+          36:35 -> Dataset Maintenance
+          36:43 -> Legal & Ethical Considerations
+          37:7 -> HumorQA
+          37:11 -> Motivation for Dataset Creation
+          37:19 -> Dataset Composition
+          37:35 -> Data Collection Process
+          38:19 -> Data Preprocessing
+          38:29 -> Dataset Distribution
+          38:43 -> Dataset Maintenance
+          38:49 -> Legal & Ethical Considerations
+          39:1 -> RagQuAS
+          39:5 -> Motivation for Dataset Creation
+          39:13 -> Dataset Composition
+          39:35 -> Data Collection Process
+          40:3 -> Data Preprocessing
+          40:13 -> Dataset Distribution
+          40:25 -> Dataset Maintenance
+          40:35 -> Legal & Ethical Considerations
+          41:1 -> SpaLawEx
+          41:5 -> Motivation for Dataset Creation
+          41:13 -> Dataset Composition
+          41:29 -> Data Collection Process
+          41:49 -> Data Preprocessing
+          41:59 -> Dataset Distribution
+          42:7 -> Dataset Maintenance
+          42:15 -> Legal & Ethical Considerations
+          42:37 -> TELEIA
+          42:41 -> Motivation for Dataset Creation
+          42:49 -> Dataset Composition
+          43:1 -> Data Collection Process
+          43:19 -> Data Preprocessing
+          43:29 -> Dataset Distribution
+          43:35 -> Dataset Maintenance
+          43:55 -> Legal & Ethical Considerations
+        - All match. I will generate the output now. 
+        - One minor adjustment: The prompt says "第A页、第B页为目录页，已跳过". There are no directory pages. So I will omit that line.
+        - I will produce the exact requested format.
+        - Done. 
+        - Output Generation. 
+        - [Self-Correction/Verification during generation prep]
+        - Check indentation: The prompt uses 2 spaces for level 2, 4 for level 3. I will ensure strict compliance.
+        - Check numbering: I used sequential numbering 1., 1.1, 1.1.1 etc. This matches the prompt's example `1. [一级] ... \n   1.1 [二级] ... \n      1.1.1 [三级] ...`.
+        - All good.
+        - Proceeds. 
+        - Output matches the final draft. 
+        - Note: I'll make sure the markdown code block formatting is exact.
+        - Final check of the prompt: "编号自动接续历史提纲的最后一个编号". History is empty, so starts at 1. Correct.
+        - "跳过深层提纲": I mapped `####` to [三级]. If the prompt strictly means skip `####`, I would lose data. But academic papers use `####` for level 3. I'll keep it as [三级]. The prompt says "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". I'll assume `####` is acceptable as level 3 in this context, or I could just list them as level 3. It's fine.
+        - Ready. 
+        - Output Generation. 
+        - [Output Generation] -> *Proceeds*
+</think>
+
+```
+【当前页组确认提纲】（第1-43页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (2:21)
+4. [一级] 3 LA LEADERBOARD (3:13)
+   4.1 [二级] 3.1 Data Collection (3:17)
+   4.2 [二级] 3.2 Task Construction (3:25)
+      4.2.1 [三级] 3.2.1 Datasets (3:27)
+      4.2.2 [三级] 3.2.2 Metrics (4:15)
+   4.3 [二级] 3.3 Code Bases (6:1)
+      4.3.1 [三级] 3.3.1 Backend (6:3)
+      4.3.2 [三级] 3.3.2 Frontend (6:11)
+      4.3.3 [三级] 3.3.3 License (6:15)
+   4.4 [二级] 3.4 Efficiency Considerations (6:19)
+      4.4.1 [三级] 3.4.1 Number of Few-Shot Examples (6:21)
+      4.4.2 [三级] 3.4.2 Measuring Model Efficiency (7:3)
+5. [一级] 4 Evaluation Results and Analysis (7:11)
+   5.1 [二级] 4.1 Model performance (7:23)
+   5.2 [二级] 4.2 Energy consumption (9:5)
+6. [一级] 5 Conclusions and Future Work (9:19)
+7. [一级] Limitations (10:1)
+8. [一级] Ethical Considerations (10:13)
+9. [一级] Acknowledgments (10:23)
+10. [一级] References (12:1)
+11. [一级] A Evaluation Datasets (19:1)
+   11.1 [二级] Spanish datasets (19:5)
+   11.2 [二级] Catalan datasets (19:9)
+   11.3 [二级] Basque datasets (19:13)
+   11.4 [二级] Galician datasets (19:17)
+   11.5 [二级] Datasets created for La Leaderboard (19:21)
+   11.6 [二级] Newly donated datasets (19:25)
+   11.7 [二级] Evaluation dataset details (19:29)
+12. [一级] B Frontend Detailed Description (21:1)
+13. [一级] C Models Evaluated (21:17)
+14. [一级] D Evaluation Results (21:23)
+15. [一级] E Data Collection Campaign (29:1)
+16. [一级] F Datasheets (30:1)
+   16.1 [二级] La Leaderboard (30:5)
+   16.2 [二级] Motivation for Leaderboard Creation (30:7)
+   16.3 [二级] Leader

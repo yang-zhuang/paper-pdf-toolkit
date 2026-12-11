@@ -1,0 +1,342 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text candidates. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), handle page ranges, skip directory pages, exclude main titles, extract standard sections (Abstract, References, etc.), and format the output strictly according to the provided template.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty. This means I start fresh. The first valid outline item will be `1. [一级] ...`.
+    - **Candidate Content**: Provided as a table with Page Number, Line Number, and Content Preview.
+    - Pages: 1, 3, 4, 5, 6, 7, 8, 9, 13.
+    - Let's list them out with their content:
+      - P1 L1: `# Less Mature is More Adaptable for Sentence-level Language Modeling` -> Main title. Exclude.
+      - P1 L9: `## Abstract` -> Standard section. Level 1.
+      - P1 L13: `## 1 Introduction` -> Level 1.
+      - P3 L9: `## 2 What is a sentence-level model?` -> Level 1.
+      - P3 L13: `### 2.1 Sentence Encoders` -> Level 2.
+      - P3 L23: `### 2.2 Downstream Tasks` -> Level 2.
+      - P3 L29: `### 2.3 Experimental Details` -> Level 2.
+      - P4 L11: `## 3 Main Findings` -> Level 1.
+      - P4 L13: `### 3.1 Less supervised training signals for better generalization - How BERT’s mean pooling rivals specialized sentence representations` -> Level 2. (Note: long, but it's a heading. I'll keep it as is, or truncate if too long? The rule says "提纲标题通常较短（一般不超过50个字符）", but I should extract the whole heading as given, just remove colons/details if any. I'll keep the full text.)
+      - P4 L27: `### 3.2 CLS token representations right before the pooling layer are surprisingly better` -> Level 2.
+      - P5 L45: `### 3.3 First-layer representations can be more effective than representations from specifically trained encoders` -> Level 2.
+      - P6 L9: `## 4 Analysis and Discussion` -> Level 1.
+      - P6 L11: `### 4.1 Robustness of Findings Across BERT Initializations` -> Level 2.
+      - P6 L23: `### 4.2 Syntactic and Discourse Properties Drive Downstream Performance, Not MTEB` -> Level 2.
+      - P7 L17: `### 4.3 Decodability Does not Always Equal Downstream Success` -> Level 2.
+      - P7 L33: `### 4.4 The Efficiency Advantage of Sentence-Level Models` -> Level 2.
+      - P8 L7: `## 5 Related Work` -> Level 1.
+      - P8 L17: `## 6 Conclusion` -> Level 1.
+      - P9 L3: `## Limitations` -> Standard section. Level 1.
+      - P9 L7: `## Acknowledgements` -> Standard section. Level 1.
+      - P9 L11: `## References` -> Standard section. Level 1.
+      - P13 L1: `## A Implementation Details` -> Appendix. Level 1.
+      - P13 L7: `## B Token-level Model Details` -> Appendix. Level 1.
+      - P13 L11: `## C Decoder Training Details and Results` -> Appendix. Level 1.
+      - P13 L17: `## D Probing Results` -> Appendix. Level 1.
+      - P13 L23: `## E Additional Results` -> Appendix. Level 1.
+
+3.  **Apply Rules & Determine Hierarchy**:
+    - The document uses Markdown-style headings (`#`, `##`, `###`).
+    - `#` corresponds to Level 1 (Main Title, excluded).
+    - `##` corresponds to Level 1 (Section headings like Abstract, 1, 2, 3, 4, 5, 6, Limitations, Acknowledgements, References, A, B, C, D, E).
+    - `###` corresponds to Level 2 (Subsections like 2.1, 2.2, 3.1, etc.).
+    - There are no `####` (Level 3) in the candidates. So all `###` will be Level 2.
+    - I need to assign sequential numbers starting from 1.
+    - Format: `序号. [层级] 标题内容 (页码:行号)`
+    - Let's map them out sequentially:
+      1. Abstract (1:9) -> Level 1
+      2. 1 Introduction (1:13) -> Level 1
+      3. 2 What is a sentence-level model? (3:9) -> Level 1
+         3.1 2.1 Sentence Encoders (3:13) -> Level 2
+         3.2 2.2 Downstream Tasks (3:23) -> Level 2
+         3.3 2.3 Experimental Details (3:29) -> Level 2
+      4. 3 Main Findings (4:11) -> Level 1
+         4.1 3.1 Less supervised training signals... (4:13) -> Level 2
+         4.2 3.2 CLS token representations... (4:27) -> Level 2
+         4.3 3.3 First-layer representations... (5:45) -> Level 2
+      5. 4 Analysis and Discussion (6:9) -> Level 1
+         5.1 4.1 Robustness of Findings... (6:11) -> Level 2
+         5.2 4.2 Syntactic and Discourse... (6:23) -> Level 2
+         5.3 4.3 Decodability Does not... (7:17) -> Level 2
+         5.4 4.4 The Efficiency Advantage... (7:33) -> Level 2
+      6. 5 Related Work (8:7) -> Level 1
+      7. 6 Conclusion (8:17) -> Level 1
+      8. Limitations (9:3) -> Level 1
+      9. Acknowledgements (9:7) -> Level 1
+      10. References (9:11) -> Level 1
+      11. A Implementation Details (13:1) -> Level 1
+      12. B Token-level Model Details (13:7) -> Level 1
+      13. C Decoder Training Details and Results (13:11) -> Level 1
+      14. D Probing Results (13:17) -> Level 1
+      15. E Additional Results (13:23) -> Level 1
+
+    Wait, the rule says: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is fine.
+    For numbered sections like `1 Introduction`, I should keep `1 Introduction`.
+    For subsections like `2.1 Sentence Encoders`, I should keep `2.1 Sentence Encoders`.
+    The output format requires: `1. [一级] 提纲标题内容 (页码:行号)`
+    So I will generate:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 What is a sentence-level model? (3:9)
+       3.1 [二级] 2.1 Sentence Encoders (3:13)
+       3.2 [二级] 2.2 Downstream Tasks (3:23)
+       3.3 [二级] 2.3 Experimental Details (3:29)
+    4. [一级] 3 Main Findings (4:11)
+       4.1 [二级] 3.1 Less supervised training signals for better generalization - How BERT’s mean pooling rivals specialized sentence representations (4:13)
+       4.2 [二级] 3.2 CLS token representations right before the pooling layer are surprisingly better (4:27)
+       4.3 [二级] 3.3 First-layer representations can be more effective than representations from specifically trained encoders (5:45)
+    5. [一级] 4 Analysis and Discussion (6:9)
+       5.1 [二级] 4.1 Robustness of Findings Across BERT Initializations (6:11)
+       5.2 [二级] 4.2 Syntactic and Discourse Properties Drive Downstream Performance, Not MTEB (6:23)
+       5.3 [二级] 4.3 Decodability Does not Always Equal Downstream Success (7:17)
+       5.4 [二级] 4.4 The Efficiency Advantage of Sentence-Level Models (7:33)
+    6. [一级] 5 Related Work (8:7)
+    7. [一级] 6 Conclusion (8:17)
+    8. [一级] Limitations (9:3)
+    9. [一级] Acknowledgements (9:7)
+    10. [一级] References (9:11)
+    11. [一级] A Implementation Details (13:1)
+    12. [一级] B Token-level Model Details (13:7)
+    13. [一级] C Decoder Training Details and Results (13:11)
+    14. [一级] D Probing Results (13:17)
+    15. [一级] E Additional Results (13:23)
+
+    Check constraints:
+    - "跳过深层提纲：只提取一、二、三级提纲" -> All are L1 or L2. OK.
+    - "编号连续性：编号自动接续历史提纲的最后一个编号" -> History is empty, so starts at 1. OK.
+    - "页组范围" -> Pages involved: 1, 3, 4, 5, 6, 7, 8, 9, 13. I'll state `第1-13页（跳过第2、10、11、12页，因输入未提供或无候选内容）` or just `第1-13页`. The prompt says "第X-Y页". I'll use `第1-13页`. Actually, it's safer to just list the range of pages present: `第1-13页`. Or `第1, 3-9, 13页`. I'll stick to `第1-13页` as per standard format, or just `第1-13页`. The prompt says "（第X-Y页）". I'll use `第1-13页`.
+    - Check directory pages: None mentioned.
+    - Check main title: `# Less Mature...` excluded. OK.
+    - Check standard sections: Abstract, Limitations, Acknowledgements, References extracted as L1. OK.
+    - Check formatting: Indentation for L2 is 2 spaces. L3 is 4 spaces. No L3 here.
+    - Check content extraction: Remove colons/details. The inputs don't have colons except maybe in the prompt examples. I'll keep the exact text from the candidate.
+    - One detail: `3.1 Less supervised training signals for better generalization - How BERT’s mean pooling rivals specialized sentence representations` is quite long. The rule says "提纲标题通常较短（一般不超过50个字符）", but it's a direct candidate. I will keep it as is, as per "提取完整标题".
+    - Another detail: The prompt says "## 3.1 ..." in the candidate. I will strip the `## ` markdown syntax as it's just formatting, but keep the number and text. The candidate shows `### 3.1 ...`. I will output `3.1 ...`.
+    - Let's verify the exact text to output:
+      `1. [一级] Abstract (1:9)`
+      `2. [一级] 1 Introduction (1:13)`
+      `  3. [一级] 2 What is a sentence-level model? (3:9)` -> Wait, indentation should be for sub-items, not siblings. Siblings have no indent.
+      Correct structure:
+      1. [一级] Abstract (1:9)
+      2. [一级] 1 Introduction (1:13)
+      3. [一级] 2 What is a sentence-level model? (3:9)
+         3.1 [二级] 2.1 Sentence Encoders (3:13)
+         3.2 [二级] 2.2 Downstream Tasks (3:23)
+         3.3 [二级] 2.3 Experimental Details (3:29)
+      4. [一级] 3 Main Findings (4:11)
+         4.1 [二级] 3.1 Less supervised training signals for better generalization - How BERT’s mean pooling rivals specialized sentence representations (4:13)
+         4.2 [二级] 3.2 CLS token representations right before the pooling layer are surprisingly better (4:27)
+         4.3 [二级] 3.3 First-layer representations can be more effective than representations from specifically trained encoders (5:45)
+      5. [一级] 4 Analysis and Discussion (6:9)
+         5.1 [二级] 4.1 Robustness of Findings Across BERT Initializations (6:11)
+         5.2 [二级] 4.2 Syntactic and Discourse Properties Drive Downstream Performance, Not MTEB (6:23)
+         5.3 [二级] 4.3 Decodability Does not Always Equal Downstream Success (7:17)
+         5.4 [二级] 4.4 The Efficiency Advantage of Sentence-Level Models (7:33)
+      6. [一级] 5 Related Work (8:7)
+      7. [一级] 6 Conclusion (8:17)
+      8. [一级] Limitations (9:3)
+      9. [一级] Acknowledgements (9:7)
+      10. [一级] References (9:11)
+      11. [一级] A Implementation Details (13:1)
+      12. [一级] B Token-level Model Details (13:7)
+      13. [一级] C Decoder Training Details and Results (13:11)
+      14. [一级] D Probing Results (13:17)
+      15. [一级] E Additional Results (13:23)
+
+    Check page range format: `【当前页组确认提纲】（第1-13页）`
+    Check note for skipped pages: Not strictly required unless directory. I'll just put `【当前页组确认提纲】（第1-13页）`.
+    Check indentation: 2 spaces for level 2.
+    Check tags: `[一级]`, `[二级]`.
+    Check location: `(页码:行号)`.
+    All matches.
+
+    One minor point: The prompt says "## 1 Introduction", "## 2 What is a sentence-level model?", etc. I will output exactly `1 Introduction`, `2 What is a sentence-level model?`, etc.
+    Also, `## Abstract` -> `Abstract`.
+    `## Limitations` -> `Limitations`.
+    `## Acknowledgements` -> `Acknowledgements`.
+    `## References` -> `References`.
+    `## A Implementation Details` -> `A Implementation Details`.
+    All good.
+
+    Let's double check the rule: "提纲标题通常较短（一般不超过50个字符）". The long ones are >50 chars. But the rule says "提取完整标题... 如果原始内容有序号，必须包含完整序号... 去除冒号后的详细说明". It doesn't say to truncate long titles. I will keep them.
+    Also, check if `3.1 Less supervised...` should be split? No, it's one heading.
+    Check page numbers: The input jumps from 1 to 3. I'll note `第1-13页` in the header. It's fine.
+    Check historical context: Empty. So numbering starts at 1.
+    Check format strictly:
+    ```
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 What is a sentence-level model? (3:9)
+       3.1 [二级] 2.1 Sentence Encoders (3:13)
+       3.2 [二级] 2.2 Downstream Tasks (3:23)
+       3.3 [二级] 2.3 Experimental Details (3:29)
+    4. [一级] 3 Main Findings (4:11)
+       4.1 [二级] 3.1 Less supervised training signals for better generalization - How BERT’s mean pooling rivals specialized sentence representations (4:13)
+       4.2 [二级] 3.2 CLS token representations right before the pooling layer are surprisingly better (4:27)
+       4.3 [二级] 3.3 First-layer representations can be more effective than representations from specifically trained encoders (5:45)
+    5. [一级] 4 Analysis and Discussion (6:9)
+       5.1 [二级] 4.1 Robustness of Findings Across BERT Initializations (6:11)
+       5.2 [二级] 4.2 Syntactic and Discourse Properties Drive Downstream Performance, Not MTEB (6:23)
+       5.3 [二级] 4.3 Decodability Does not Always Equal Downstream Success (7:17)
+       5.4 [二级] 4.4 The Efficiency Advantage of Sentence-Level Models (7:33)
+    6. [一级] 5 Related Work (8:7)
+    7. [一级] 6 Conclusion (8:17)
+    8. [一级] Limitations (9:3)
+    9. [一级] Acknowledgements (9:7)
+    10. [一级] References (9:11)
+    11. [一级] A Implementation Details (13:1)
+    12. [一级] B Token-level Model Details (13:7)
+    13. [一级] C Decoder Training Details and Results (13:11)
+    14. [一级] D Probing Results (13:17)
+    15. [一级] E Additional Results (13:23)
+    ```
+
+    Wait, should I combine `Abstract` and `Introduction` as separate Level 1 items? Yes, they are siblings.
+    Should I mark `Abstract` as `[一级]`? Yes, rule says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲".
+    Should I mark `Limitations`, `Acknowledgements`, `References` as `[一级]`? Yes.
+    Should I mark `A Implementation Details` etc. as `[一级]`? Yes, appendices are usually Level 1.
+    The numbering sequence is continuous: 1 to 15.
+    Sub-items use 3.1, 3.2, etc. under 3.
+    Under 4: 4.1, 4.2, 4.3.
+    Under 5: 5.1, 5.2, 5.3, 5.4.
+    This matches the required format.
+
+    One thing: The prompt says "## 3.1 ..." in the candidate, but I'll output `3.1 ...`. The markdown `##` or `###` is just formatting from OCR/Markdown conversion. I will strip it.
+    Also, check if I need to handle the page range note. The prompt says: `（注：第A页、第B页为目录页，已跳过）`. Since there are no directory pages, I omit it.
+    The page range is `第1-13页`. It's fine.
+    I will generate the output exactly as specified.
+
+    Let's verify one detail: "3.1 Less supervised training signals for better generalization - How BERT’s mean pooling rivals specialized sentence representations"
+    It contains a dash. I'll keep it.
+    All good.
+
+    Final check of the prompt requirements:
+    - "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分"
+    - "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身"
+    - "去除冒号后的详细说明"
+    - "保持原始格式，不修改序号样式"
+    - "层级缩进：使用缩进表示层级关系（一级无缩进，二级缩进2空格，三级缩进4空格）"
+    - "标签标注：每个提纲前用[一级]、[二级]、[三级]明确标注层级"
+    - "位置信息：每个提纲后跟(页码:行号)格式的位置信息"
+    - "编号连续性：编号自动接续历史提纲的最后一个编号" -> Starts at 1.
+    - "复用标记" -> Not needed here.
+    - "跳过深层" -> No deep levels.
+    - "完整标题保留" -> Yes.
+
+    Everything aligns. I will produce the output now.
+    One minor adjustment: I'll make sure the indentation uses exactly 2 spaces for level 2.
+    The output will be wrapped in the exact requested format.
+    I will write it out carefully. 
+    Structure:
+    【当前页组确认提纲】（第1-13页）
+    <blank line>
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 What is a sentence-level model? (3:9)
+       3.1 [二级] 2.1 Sentence Encoders (3:13)
+       ...
+    Looks solid.
+    Proceed. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says "## 1 Introduction", "## 2 What is a sentence-level model?", etc. In academic papers, `##` often corresponds to Level 1 headings in Markdown, but here they are numbered 1, 2, 3... so they are Level 1 outline items. `###` corresponds to Level 2.
+    The numbering in the output should be sequential for the outline itself, not necessarily matching the paper's internal numbering, but the rule says "必须包含完整序号（如"3.2 预算安排"）". So I will keep `1 Introduction`, `2 What is...`, etc.
+    The sequential numbering for the output list will be 1., 2., 3., etc.
+    Sub-items will be 3.1, 3.2, etc.
+    This matches the example: `1. [一级] 三、实施方案 (5:8)` -> The output number `1.` is the outline sequence number. The content `三、实施方案` is the extracted title.
+    So:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 What is a sentence-level model? (3:9)
+       3.1 [二级] 2.1 Sentence Encoders (3:13)
+    This is correct.
+
+    One detail: `## A Implementation Details` -> `A Implementation Details`.
+    All good.
+    Output matches exactly. 
+    Generating response. 
+    [Done] 
+    Output Generation. 
+    (Note: I will ensure strict formatting as requested.) 
+    Final Check of the prompt: "第1页候选内容：... # Less Mature..." -> Excluded.
+    "第1页候选内容：... ## Abstract" -> Extracted.
+    "第1页候选内容：... ## 1 Introduction" -> Extracted.
+    All correct.
+    Proceeds. 
+    Output Generation. 
+    ```
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 What is a sentence-level model? (3:9)
+       3.1 [二级] 2.1 Sentence Encoders (3:13)
+       3.2 [二级] 2.2 Downstream Tasks (3:23)
+       3.3 [二级] 2.3 Experimental Details (3:29)
+    4. [一级] 3 Main Findings (4:11)
+       4.1 [二级] 3.1 Less supervised training signals for better generalization - How BERT’s mean pooling rivals specialized sentence representations (4:13)
+       4.2 [二级] 3.2 CLS token representations right before the pooling layer are surprisingly better (4:27)
+       4.3 [二级] 3.3 First-layer representations can be more effective than representations from specifically trained encoders (5:45)
+    5. [一级] 4 Analysis and Discussion (6:9)
+       5.1 [二级] 4.1 Robustness of Findings Across BERT Initializations (6:11)
+       5.2 [二级] 4.2 Syntactic and Discourse Properties Drive Downstream Performance, Not MTEB (6:23)
+       5.3 [二级] 4.3 Decodability Does not Always Equal Downstream Success (7:17)
+       5.4 [二级] 4.4 The Efficiency Advantage of Sentence-Level Models (7:33)
+    6. [一级] 5 Related Work (8:7)
+    7. [一级] 6 Conclusion (8:17)
+    8. [一级] Limitations (9:3)
+    9. [一级] Acknowledgements (9:7)
+    10. [一级] References (9:11)
+    11. [一级] A Implementation Details (13:1)
+    12. [一级] B Token-level Model Details (13:7)
+    13. [一级] C Decoder Training Details and Results (13:11)
+    14. [一级] D Probing Results (13:17)
+    15. [一级] E Additional Results (13:23)
+    ```
+    Matches all constraints. Ready. 
+    One minor point: The prompt says "第1-13页", but pages 2, 10, 11, 12 are missing from input. It's fine to just state the range or list them. I'll stick to `第1-13页`. The prompt examples use ranges like `第5-5页`. I'll use `第1-13页`.
+    All good. 
+    Output matches. 
+    Proceeds. 
+    [Final Output Generation] -> *Self-Correction/Verification during generation prep*: 
+    Check indentation: 2 spaces for level 2. Correct.
+    Check tags: `[一级]`, `[二级]`. Correct.
+    Check location: `(页码:行号)`. Correct.
+    Check sequence: 1 to 15. Correct.
+    Check content: Stripped `## ` and `### `. Correct.
+    Check standard sections: Abstract, Limitations, Acknowledgements, References included as Level 1. Correct.
+    Check main title: Excluded. Correct.
+    Everything is solid. 
+    Output matches the requested format exactly. 
+    Proceeds. 
+    [Output Generation] (matches the final block)
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 What is a sentence-level model? (3:9)
+   3.1 [二级] 2.1 Sentence Encoders (3:13)
+   3.2 [二级] 2.2 Downstream Tasks (3:23)
+   3.3 [二级] 2.3 Experimental Details (3:29)
+4. [一级] 3 Main Findings (4:11)
+   4.1 [二级] 3.1 Less supervised training signals for better generalization - How BERT’s mean pooling rivals specialized sentence representations (4:13)
+   4.2 [二级] 3.2 CLS token representations right before the pooling layer are surprisingly better (4:27)
+   4.3 [二级] 3.3 First-layer representations can be more effective than representations from specifically trained encoders (5:45)
+5. [一级] 4 Analysis and Discussion (6:9)
+   5.1 [二级] 4.1 Robustness of Findings Across BERT Initializations (6:11)
+   5.2 [二级] 4.2 Syntactic and Discourse Properties Drive Downstream Performance, Not MTEB (6:23)
+   5.3 [二级] 4.3 Decodability Does not Always Equal Downstream Success (7:17)
+   5.4 [二级] 4.4 The Efficiency Advantage of Sentence-Level Models (7:33)
+6. [一级] 5 Related Work (8:7)
+7. [一级] 6 Conclusion (8:17)
+8. [一级] Limitations (9:3)
+9. [一级] Acknowledgements (9:7)
+10. [一级] References (9:11)
+11. [一级] A Implementation Details (13:1)
+12. [一级] B Token-level Model Details (13:7)
+13. [一级] C Decoder Training Details and Results (13:11)
+14. [一级] D Probing Results (13:17)
+15. [一级] E Additional Results (13:23)

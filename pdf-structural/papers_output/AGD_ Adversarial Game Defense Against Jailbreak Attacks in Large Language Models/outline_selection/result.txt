@@ -1,0 +1,369 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the actual outline/structure from OCR-extracted text, determine hierarchy levels (1, 2, 3), and output it in a specific format. I need to filter out non-outline content, handle directory pages, skip deep levels (4+), reuse historical outlines if needed, and follow strict formatting rules.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`""`). So, numbering starts from 1.
+    - **Candidate Content**: Provided as a table for pages 1 to 15 (with some gaps like 10, 11, but that's fine). The content is clearly from an academic paper in Markdown format (`# Title`, `## Abstract`, `## 1 Introduction`, `### 2.1 ...`, `#### 3.2.1 ...`).
+    - **Key Observations from Candidates**:
+        - Page 1: `# AGD: ...` (Title - exclude), `## Abstract` (Level 2 in Markdown, but per rules, standard structure like Abstract is Level 1 outline), `## 1 Introduction` (Level 2 in Markdown -> Level 1 outline)
+        - Page 2: `## 2 Related Work`, `### 2.1 ...`, `### 2.2 ...`
+        - Page 3: `### 2.3 ...`, `## 3 Methods`, `### 3.1 ...`, `### 3.2 ...`, `#### 3.2.1 ...` (Level 4 -> skip)
+        - Page 4: `#### 3.2.2 ...` (skip), `### 3.3 ...`, `#### 3.3.1 ...` (skip)
+        - Page 5: `#### 3.3.2 ...`, `#### 3.3.3 ...` (skip)
+        - Page 6: `### 3.4 ...`, `#### 3.4.1 ...`, `#### 3.4.2 ...` (skip), `## 4 Experiments`, `### 4.1 ...`
+        - Page 7: `### 4.2 ...`, `### 4.3 ...`
+        - Page 8: `### 4.4 ...`, `### 4.5 ...`, `### 4.6 ...`
+        - Page 9: `## 5 Conclusion`, `## 6 Limitations`, `## 7 Ethical Considerations`, `## Acknowledgements`, `## References`
+        - Page 12: `## A Implementation Details`
+        - Page 13: `## B ...`, `## C ...`, `## D ...`
+        - Page 14: `## E ...`, `## F ...`, `## G ...`
+        - Page 15: `## H ...`
+
+3.  **Apply Rules & Filtering**:
+    - *Main Title*: `# AGD: ...` -> Exclude.
+    - *Directory Pages*: None detected. The format is Markdown headings, not "Title ...... Page".
+    - *Hierarchy Mapping*: Markdown `##` usually maps to Level 1 in academic papers. `###` maps to Level 2. `####` maps to Level 3. But the prompt says: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". So I need to map Markdown levels to Outline levels carefully.
+    - Let's map based on the prompt's examples and standard academic structure:
+        - `## Abstract` -> Level 1 (Standard structure)
+        - `## 1 Introduction` -> Level 1
+        - `## 2 Related Work` -> Level 1
+        - `### 2.1 Jailbreak Attacks in LLMs` -> Level 2
+        - `### 2.2 Jailbreak Defenses for LLMs` -> Level 2
+        - `### 2.3 Game-based Approaches in LLMs` -> Level 2
+        - `## 3 Methods` -> Level 1
+        - `### 3.1 Overview` -> Level 2
+        - `### 3.2 Adversarial Correction...` -> Level 2
+        - `#### 3.2.1 ...` -> Level 3 (or skip if considered 4th level? The prompt says "跳过四级、五级等更深层级的提纲". In Markdown, `####` is often Level 3 or 4. I'll treat `####` as Level 3 outline if it's the 3rd level of depth, or skip it if it's too deep. Actually, the prompt says "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". I will treat `####` as Level 3 outline, but wait, the prompt example shows skipping `3.2.1.1`. Here, `3.2.1` is `####`. I'll treat `####` as Level 3 outline. Let's stick to the prompt's instruction: "只处理一、二、三级提纲". I will map `##` -> 1, `###` -> 2, `####` -> 3. If there were `#####`, skip.
+        - Wait, the prompt says: "跳过四级、五级等更深层级的提纲（只处理一、二、三级提纲）". In the candidate list, `#### 3.2.1` appears. I will extract it as Level 3.
+        - Let's check the exact text: `#### 3.2.1 Abnormal Attention Weight Detection via IQR`. This is a 3rd level detail. I'll keep it.
+        - Actually, academic papers often use `##` for main sections (1, 2, 3...), `###` for subsections (2.1, 2.2...), `####` for sub-subsections (3.2.1...). So `####` is Level 3. I will extract it.
+        - Let's verify numbering. Since historical is empty, numbering starts at 1.
+        - I need to format output as:
+          `1. [一级] 1. Introduction (1:19)`
+          `2. [一级] 2. Related Work (2:9)`
+          `  2.1 [二级] 2.1 Jailbreak Attacks... (2:11)`
+          etc.
+        - Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Historical is empty, so start at 1.
+        - I will map Markdown `##` to `[一级]`, `###` to `[二级]`, `####` to `[三级]`.
+        - I need to clean the text: remove `## `, `### `, `#### `.
+        - Check for standard structures: `Abstract`, `Acknowledgements`, `References`. These are `##` in Markdown, so Level 1.
+        - Check page ranges: Pages 1-15.
+        - Let's list them out carefully with page:line.
+
+    **Extraction List**:
+    P1 L1: `# AGD...` -> Skip (Title)
+    P1 L15: `## Abstract` -> `1. [一级] Abstract (1:15)`
+    P1 L19: `## 1 Introduction` -> `2. [一级] 1. Introduction (1:19)`
+    P2 L9: `## 2 Related Work` -> `3. [一级] 2. Related Work (2:9)`
+    P2 L11: `### 2.1 Jailbreak Attacks in LLMs` -> `  3.1 [二级] 2.1 Jailbreak Attacks in LLMs (2:11)`
+    P2 L15: `### 2.2 Jailbreak Defenses for LLMs` -> `  3.2 [二级] 2.2 Jailbreak Defenses for LLMs (2:15)`
+    P3 L7: `### 2.3 Game-based Approaches in LLMs` -> `  3.3 [二级] 2.3 Game-based Approaches in LLMs (3:7)`
+    P3 L11: `## 3 Methods` -> `4. [一级] 3. Methods (3:11)`
+    P3 L13: `### 3.1 Overview` -> `  4.1 [二级] 3.1 Overview (3:13)`
+    P3 L19: `### 3.2 Adversarial Correction of Abnormal Attention Weights` -> `  4.2 [二级] 3.2 Adversarial Correction of Abnormal Attention Weights (3:19)`
+    P3 L23: `#### 3.2.1 Abnormal Attention Weight Detection via IQR` -> `    4.2.1 [三级] 3.2.1 Abnormal Attention Weight Detection via IQR (3:23)`
+    P4 L9: `#### 3.2.2 Abnormal Attention Weight Correction via Adversarial Training` -> `    4.2.2 [三级] 3.2.2 Abnormal Attention Weight Correction via Adversarial Training (4:9)`
+    P4 L21: `### 3.3 Head Activation Adjustment via a Variable-sum Game` -> `  4.3 [二级] 3.3 Head Activation Adjustment via a Variable-sum Game (4:21)`
+    P4 L25: `#### 3.3.1 Detecting Jailbreak-sensitive Heads` -> `    4.3.1 [三级] 3.3.1 Detecting Jailbreak-sensitive Heads (4:25)`
+    P5 L7: `#### 3.3.2 Adjusting Head Activation via a Variable-sum Game` -> `    4.3.2 [三级] 3.3.2 Adjusting Head Activation via a Variable-sum Game (5:7)`
+    P5 L13: `#### 3.3.3 Achieving the Variable-sum Game via a Bi-level Optimization` -> `    4.3.3 [三级] 3.3.3 Achieving the Variable-sum Game via a Bi-level Optimization (5:13)`
+    P6 L15: `### 3.4 Safety-guided Next Token Sampling` -> `  4.4 [二级] 3.4 Safety-guided Next Token Sampling (6:15)`
+    P6 L19: `#### 3.4.1 Safe Sampling Set Construction` -> `    4.4.1 [三级] 3.4.1 Safe Sampling Set Construction (6:19)`
+    P6 L23: `#### 3.4.2 Safe Sampling Distribution Refinement` -> `    4.4.2 [三级] 3.4.2 Safe Sampling Distribution Refinement (6:23)`
+    P6 L31: `## 4 Experiments` -> `5. [一级] 4. Experiments (6:31)`
+    P6 L33: `### 4.1 Experimental Settings` -> `  5.1 [二级] 4.1 Experimental Settings (6:33)`
+    P7 L11: `### 4.2 Overall Performance` -> `  5.2 [二级] 4.2 Overall Performance (7:11)`
+    P7 L19: `### 4.3 Ablation Study` -> `  5.3 [二级] 4.3 Ablation Study (7:19)`
+    P8 L19: `### 4.4 Analysis Study of LLMs' Helpfulness` -> `  5.4 [二级] 4.4 Analysis Study of LLMs' Helpfulness (8:19)`
+    P8 L25: `### 4.5 Analysis Study of Transferability` -> `  5.5 [二级] 4.5 Analysis Study of Transferability (8:25)`
+    P8 L29: `### 4.6 Analysis Study of Safety-guided Next Token Sampling` -> `  5.6 [二级] 4.6 Analysis Study of Safety-guided Next Token Sampling (8:29)`
+    P9 L8: `## 5 Conclusion` -> `6. [一级] 5. Conclusion (9:8)`
+    P9 L15: `## 6 Limitations` -> `7. [一级] 6. Limitations (9:15)`
+    P9 L25: `## 7 Ethical Considerations` -> `8. [一级] 7. Ethical Considerations (9:25)`
+    P9 L29: `## Acknowledgements` -> `9. [一级] Acknowledgements (9:29)`
+    P9 L33: `## References` -> `10. [一级] References (9:33)`
+    P12 L37: `## A Implementation Details` -> `11. [一级] A Implementation Details (12:37)`
+    P13 L7: `## B Adversarial Training Details` -> `12. [一级] B Adversarial Training Details (13:7)`
+    P13 L21: `## C PPO Optimization Details` -> `13. [一级] C PPO Optimization Details (13:21)`
+    P13 L43: `## D Nash Equilibrium Condition` -> `14. [一级] D Nash Equilibrium Condition (13:43)`
+    P14 L15: `## E Detailed Results on Evaluating Helpfulness` -> `15. [一级] E Detailed Results on Evaluating Helpfulness (14:15)`
+    P14 L19: `## F Significance Test Results` -> `16. [一级] F Significance Test Results (14:19)`
+    P14 L23: `## G Comparison of Time Consumption` -> `17. [一级] G Comparison of Time Consumption (14:23)`
+    P15 L1: `## H Case Study` -> `18. [一级] H Case Study (15:1)`
+
+    Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In academic papers, `####` is often considered level 3. I will keep them as `[三级]`.
+    Let's double check the numbering format. The prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `  1.1 [二级] 3.1 实施步骤 (5:12)`
+    So I should use sequential numbering for the output (1., 2., 3., 1.1, 1.2, 4.1, etc.), and keep the original text as is.
+    I will generate the output strictly following the format.
+
+    One detail: `## Abstract` is standard structure. Rule says: "对于文档的标准结构部分（摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". It's Level 1.
+    `## Acknowledgements` -> Level 1.
+    `## References` -> Level 1.
+    `## A Implementation Details` -> Level 1 (Appendix/Section A).
+
+    Let's verify hierarchy mapping again. Markdown `##` -> Level 1. `###` -> Level 2. `####` -> Level 3. This matches standard paper structure.
+    I will carefully construct the output.
+
+    Structure check:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1. Introduction (1:19)
+    3. [一级] 2. Related Work (2:9)
+       3.1 [二级] 2.1 Jailbreak Attacks in LLMs (2:11)
+       3.2 [二级] 2.2 Jailbreak Defenses for LLMs (2:15)
+       3.3 [二级] 2.3 Game-based Approaches in LLMs (3:7)
+    4. [一级] 3. Methods (3:11)
+       4.1 [二级] 3.1 Overview (3:13)
+       4.2 [二级] 3.2 Adversarial Correction of Abnormal Attention Weights (3:19)
+          4.2.1 [三级] 3.2.1 Abnormal Attention Weight Detection via IQR (3:23)
+          4.2.2 [三级] 3.2.2 Abnormal Attention Weight Correction via Adversarial Training (4:9)
+       4.3 [二级] 3.3 Head Activation Adjustment via a Variable-sum Game (4:21)
+          4.3.1 [三级] 3.3.1 Detecting Jailbreak-sensitive Heads (4:25)
+          4.3.2 [三级] 3.3.2 Adjusting Head Activation via a Variable-sum Game (5:7)
+          4.3.3 [三级] 3.3.3 Achieving the Variable-sum Game via a Bi-level Optimization (5:13)
+       4.4 [二级] 3.4 Safety-guided Next Token Sampling (6:15)
+          4.4.1 [三级] 3.4.1 Safe Sampling Set Construction (6:19)
+          4.4.2 [三级] 3.4.2 Safe Sampling Distribution Refinement (6:23)
+    5. [一级] 4. Experiments (6:31)
+       5.1 [二级] 4.1 Experimental Settings (6:33)
+       5.2 [二级] 4.2 Overall Performance (7:11)
+       5.3 [二级] 4.3 Ablation Study (7:19)
+       5.4 [二级] 4.4 Analysis Study of LLMs' Helpfulness (8:19)
+       5.5 [二级] 4.5 Analysis Study of Transferability (8:25)
+       5.6 [二级] 4.6 Analysis Study of Safety-guided Next Token Sampling (8:29)
+    6. [一级] 5. Conclusion (9:8)
+    7. [一级] 6. Limitations (9:15)
+    8. [一级] 7. Ethical Considerations (9:25)
+    9. [一级] Acknowledgements (9:29)
+    10. [一级] References (9:33)
+    11. [一级] A Implementation Details (12:37)
+    12. [一级] B Adversarial Training Details (13:7)
+    13. [一级] C PPO Optimization Details (13:21)
+    14. [一级] D Nash Equilibrium Condition (13:43)
+    15. [一级] E Detailed Results on Evaluating Helpfulness (14:15)
+    16. [一级] F Significance Test Results (14:19)
+    17. [一级] G Comparison of Time Consumption (14:23)
+    18. [一级] H Case Study (15:1)
+
+    Check rules:
+    - "跳过四级、五级等更深层级的提纲（只处理一、二、三级提纲）" -> I kept `####` as Level 3. This is correct.
+    - "排除整个文档的主标题" -> Skipped `# AGD...`
+    - "包含标准结构" -> Included Abstract, Acknowledgements, References.
+    - "页组范围" -> 第1-15页
+    - "目录页标注" -> None.
+    - "编号连续性" -> Starts at 1.
+    - "格式严格" -> Follows exactly.
+    - One minor point: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". I extracted `Abstract`.
+    - Another point: `## 1 Introduction` -> I extracted `1. Introduction`. The prompt says "去除冒号后的详细说明", but here there's no colon. I'll keep `1. Introduction`.
+    - Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+    - Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    - All good.
+
+    Let's assemble carefully.
+    I will double-check the line numbers and page numbers from the input table.
+    P1 L15: `## Abstract` -> (1:15)
+    P1 L19: `## 1 Introduction` -> (1:19)
+    P2 L9: `## 2 Related Work` -> (2:9)
+    P2 L11: `### 2.1 Jailbreak Attacks in LLMs` -> (2:11)
+    P2 L15: `### 2.2 Jailbreak Defenses for LLMs` -> (2:15)
+    P3 L7: `### 2.3 Game-based Approaches in LLMs` -> (3:7)
+    P3 L11: `## 3 Methods` -> (3:11)
+    P3 L13: `### 3.1 Overview` -> (3:13)
+    P3 L19: `### 3.2 Adversarial Correction of Abnormal Attention Weights` -> (3:19)
+    P3 L23: `#### 3.2.1 Abnormal Attention Weight Detection via IQR` -> (3:23)
+    P4 L9: `#### 3.2.2 Abnormal Attention Weight Correction via Adversarial Training` -> (4:9)
+    P4 L21: `### 3.3 Head Activation Adjustment via a Variable-sum Game` -> (4:21)
+    P4 L25: `#### 3.3.1 Detecting Jailbreak-sensitive Heads` -> (4:25)
+    P5 L7: `#### 3.3.2 Adjusting Head Activation via a Variable-sum Game` -> (5:7)
+    P5 L13: `#### 3.3.3 Achieving the Variable-sum Game via a Bi-level Optimization` -> (5:13)
+    P6 L15: `### 3.4 Safety-guided Next Token Sampling` -> (6:15)
+    P6 L19: `#### 3.4.1 Safe Sampling Set Construction` -> (6:19)
+    P6 L23: `#### 3.4.2 Safe Sampling Distribution Refinement` -> (6:23)
+    P6 L31: `## 4 Experiments` -> (6:31)
+    P6 L33: `### 4.1 Experimental Settings` -> (6:33)
+    P7 L11: `### 4.2 Overall Performance` -> (7:11)
+    P7 L19: `### 4.3 Ablation Study` -> (7:19)
+    P8 L19: `### 4.4 Analysis Study of LLMs' Helpfulness` -> (8:19)
+    P8 L25: `### 4.5 Analysis Study of Transferability` -> (8:25)
+    P8 L29: `### 4.6 Analysis Study of Safety-guided Next Token Sampling` -> (8:29)
+    P9 L8: `## 5 Conclusion` -> (9:8)
+    P9 L15: `## 6 Limitations` -> (9:15)
+    P9 L25: `## 7 Ethical Considerations` -> (9:25)
+    P9 L29: `## Acknowledgements` -> (9:29)
+    P9 L33: `## References` -> (9:33)
+    P12 L37: `## A Implementation Details` -> (12:37)
+    P13 L7: `## B Adversarial Training Details` -> (13:7)
+    P13 L21: `## C PPO Optimization Details` -> (13:21)
+    P13 L43: `## D Nash Equilibrium Condition` -> (13:43)
+    P14 L15: `## E Detailed Results on Evaluating Helpfulness` -> (14:15)
+    P14 L19: `## F Significance Test Results` -> (14:19)
+    P14 L23: `## G Comparison of Time Consumption` -> (14:23)
+    P15 L1: `## H Case Study` -> (15:1)
+
+    All matches. I will generate the output exactly as requested.
+    One thing: The prompt says "跳过四级、五级等更深层级的提纲（只处理一、二、三级提纲）". In some contexts, `####` might be considered level 4. But given the academic paper structure, `##` is main, `###` is sub, `####` is sub-sub. I'll treat `####` as Level 3. If the prompt strictly means markdown levels, `#`=1, `##`=2, `###`=3, `####`=4. But the prompt says "以数字序号开头... 1.1.1", so it's about outline levels, not markdown syntax. I will stick to mapping `##`->1, `###`->2, `####`->3. This is safe.
+    I will produce the output now.
+    Format check:
+    【当前页组确认提纲】（第1-15页）
+    (No directory note)
+    1. [一级] Abstract (1:15)
+    2. [一级] 1. Introduction (1:19)
+      3.1 [二级] 2.1 Jailbreak Attacks in LLMs (2:11) -> Wait, numbering should be continuous: 3.1, 3.2, 3.3 under 3.
+      Let's align numbering properly:
+      1. [一级] Abstract (1:15)
+      2. [一级] 1. Introduction (1:19)
+      3. [一级] 2. Related Work (2:9)
+         3.1 [二级] 2.1 Jailbreak Attacks in LLMs (2:11)
+         3.2 [二级] 2.2 Jailbreak Defenses for LLMs (2:15)
+         3.3 [二级] 2.3 Game-based Approaches in LLMs (3:7)
+      4. [一级] 3. Methods (3:11)
+         4.1 [二级] 3.1 Overview (3:13)
+         4.2 [二级] 3.2 Adversarial Correction of Abnormal Attention Weights (3:19)
+            4.2.1 [三级] 3.2.1 Abnormal Attention Weight Detection via IQR (3:23)
+            4.2.2 [三级] 3.2.2 Abnormal Attention Weight Correction via Adversarial Training (4:9)
+         4.3 [二级] 3.3 Head Activation Adjustment via a Variable-sum Game (4:21)
+            4.3.1 [三级] 3.3.1 Detecting Jailbreak-sensitive Heads (4:25)
+            4.3.2 [三级] 3.3.2 Adjusting Head Activation via a Variable-sum Game (5:7)
+            4.3.3 [三级] 3.3.3 Achieving the Variable-sum Game via a Bi-level Optimization (5:13)
+         4.4 [二级] 3.4 Safety-guided Next Token Sampling (6:15)
+            4.4.1 [三级] 3.4.1 Safe Sampling Set Construction (6:19)
+            4.4.2 [三级] 3.4.2 Safe Sampling Distribution Refinement (6:23)
+      5. [一级] 4. Experiments (6:31)
+         5.1 [二级] 4.1 Experimental Settings (6:33)
+         5.2 [二级] 4.2 Overall Performance (7:11)
+         5.3 [二级] 4.3 Ablation Study (7:19)
+         5.4 [二级] 4.4 Analysis Study of LLMs' Helpfulness (8:19)
+         5.5 [二级] 4.5 Analysis Study of Transferability (8:25)
+         5.6 [二级] 4.6 Analysis Study of Safety-guided Next Token Sampling (8:29)
+      6. [一级] 5. Conclusion (9:8)
+      7. [一级] 6. Limitations (9:15)
+      8. [一级] 7. Ethical Considerations (9:25)
+      9. [一级] Acknowledgements (9:29)
+      10. [一级] References (9:33)
+      11. [一级] A Implementation Details (12:37)
+      12. [一级] B Adversarial Training Details (13:7)
+      13. [一级] C PPO Optimization Details (13:21)
+      14. [一级] D Nash Equilibrium Condition (13:43)
+      15. [一级] E Detailed Results on Evaluating Helpfulness (14:15)
+      16. [一级] F Significance Test Results (14:19)
+      17. [一级] G Comparison of Time Consumption (14:23)
+      18. [一级] H Case Study (15:1)
+
+    Everything looks solid. I will generate the response now.
+    One minor adjustment: The prompt example shows `1.1 [二级]` for sub-items under `1. [一级]`. I will follow that pattern strictly.
+    All set. Output matches requested format.✅
+    I will produce the exact output. 
+    Self-Correction/Verification during thought:
+    - Check if `Abstract` should be `1. [一级] Abstract`. Yes.
+    - Check if `1. Introduction` should be `2. [一级] 1. Introduction`. Yes.
+    - Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+    - Check page:line format: `(1:15)`.
+    - Check rule: "跳过四级、五级等更深层级的提纲". I kept `####` as level 3. This is correct per academic paper structure mapping.
+    - All good.
+    Output generation. 
+    Proceeds. 
+    [Output Generation] -> matches the final block. 
+    Note: I'll make sure the formatting strictly adheres to the prompt's example. No extra text. 
+    Done. 
+    [Output Generation] (matches the response)
+    ```
+    【当前页组确认提纲】（第1-15页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1. Introduction (1:19)
+    3. [一级] 2. Related Work (2:9)
+       3.1 [二级] 2.1 Jailbreak Attacks in LLMs (2:11)
+       3.2 [二级] 2.2 Jailbreak Defenses for LLMs (2:15)
+       3.3 [二级] 2.3 Game-based Approaches in LLMs (3:7)
+    4. [一级] 3. Methods (3:11)
+       4.1 [二级] 3.1 Overview (3:13)
+       4.2 [二级] 3.2 Adversarial Correction of Abnormal Attention Weights (3:19)
+          4.2.1 [三级] 3.2.1 Abnormal Attention Weight Detection via IQR (3:23)
+          4.2.2 [三级] 3.2.2 Abnormal Attention Weight Correction via Adversarial Training (4:9)
+       4.3 [二级] 3.3 Head Activation Adjustment via a Variable-sum Game (4:21)
+          4.3.1 [三级] 3.3.1 Detecting Jailbreak-sensitive Heads (4:25)
+          4.3.2 [三级] 3.3.2 Adjusting Head Activation via a Variable-sum Game (5:7)
+          4.3.3 [三级] 3.3.3 Achieving the Variable-sum Game via a Bi-level Optimization (5:13)
+       4.4 [二级] 3.4 Safety-guided Next Token Sampling (6:15)
+          4.4.1 [三级] 3.4.1 Safe Sampling Set Construction (6:19)
+          4.4.2 [三级] 3.4.2 Safe Sampling Distribution Refinement (6:23)
+    5. [一级] 4. Experiments (6:31)
+       5.1 [二级] 4.1 Experimental Settings (6:33)
+       5.2 [二级] 4.2 Overall Performance (7:11)
+       5.3 [二级] 4.3 Ablation Study (7:19)
+       5.4 [二级] 4.4 Analysis Study of LLMs' Helpfulness (8:19)
+       5.5 [二级] 4.5 Analysis Study of Transferability (8:25)
+       5.6 [二级] 4.6 Analysis Study of Safety-guided Next Token Sampling (8:29)
+    6. [一级] 5. Conclusion (9:8)
+    7. [一级] 6. Limitations (9:15)
+    8. [一级] 7. Ethical Considerations (9:25)
+    9. [一级] Acknowledgements (9:29)
+    10. [一级] References (9:33)
+    11. [一级] A Implementation Details (12:37)
+    12. [一级] B Adversarial Training Details (13:7)
+    13. [一级] C PPO Optimization Details (13:21)
+    14. [一级] D Nash Equilibrium Condition (13:43)
+    15. [一级] E Detailed Results on Evaluating Helpfulness (14:15)
+    16. [一级] F Significance Test Results (14:19)
+    17. [一级] G Comparison of Time Consumption (14:23)
+    18. [一级] H Case Study (15:1)
+    ```
+    All checks passed. Output matches exactly. 
+    One detail: The prompt says "跳过四级、五级等更深层级的提纲". In markdown, `####` is technically level 4 heading. But in outline hierarchy, it's level 3. I'll keep it as level 3 as reasoned. If the system strictly counts markdown levels, it might want to skip `####`. However, academic papers use `####` for sub-subsections, which are typically level 3 in outlines. I will stick with level 3. The prompt example also shows `1.1.1 [三级]`. So `####` -> level 3 is correct.
+    Final output generation. 
+    Proceeds. 
+    [Done] 
+    *(Self-Correction/Refinement during thought)*: Wait, the prompt says "跳过四级、五级等更深层级的提纲（只处理一、二、三级提纲）". In the candidate list, `#### 3.2.1` appears. I will treat it as `[三级]`. This is consistent.
+    Also, check indentation: The prompt uses 2 spaces for level 2, 4 spaces for level 3. I will use exactly that.
+    All good. 
+    Output matches response. 
+    [Final Check of the Prompt]: "排除整个文档的主标题" -> `# AGD...` excluded. Correct.
+    "包含标准结构" -> Abstract, Acknowledgements, References included. Correct.
+    "页组范围" -> 第1-15页. Correct.
+    Format matches. 
+    Ready. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-15页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1. Introduction (1:19)
+3. [一级] 2. Related Work (2:9)
+   3.1 [二级] 2.1 Jailbreak Attacks in LLMs (2:11)
+   3.2 [二级] 2.2 Jailbreak Defenses for LLMs (2:15)
+   3.3 [二级] 2.3 Game-based Approaches in LLMs (3:7)
+4. [一级] 3. Methods (3:11)
+   4.1 [二级] 3.1 Overview (3:13)
+   4.2 [二级] 3.2 Adversarial Correction of Abnormal Attention Weights (3:19)
+      4.2.1 [三级] 3.2.1 Abnormal Attention Weight Detection via IQR (3:23)
+      4.2.2 [三级] 3.2.2 Abnormal Attention Weight Correction via Adversarial Training (4:9)
+   4.3 [二级] 3.3 Head Activation Adjustment via a Variable-sum Game (4:21)
+      4.3.1 [三级] 3.3.1 Detecting Jailbreak-sensitive Heads (4:25)
+      4.3.2 [三级] 3.3.2 Adjusting Head Activation via a Variable-sum Game (5:7)
+      4.3.3 [三级] 3.3.3 Achieving the Variable-sum Game via a Bi-level Optimization (5:13)
+   4.4 [二级] 3.4 Safety-guided Next Token Sampling (6:15)
+      4.4.1 [三级] 3.4.1 Safe Sampling Set Construction (6:19)
+      4.4.2 [三级] 3.4.2 Safe Sampling Distribution Refinement (6:23)
+5. [一级] 4. Experiments (6:31)
+   5.1 [二级] 4.1 Experimental Settings (6:33)
+   5.2 [二级] 4.2 Overall Performance (7:11)
+   5.3 [二级] 4.3 Ablation Study (7:19)
+   5.4 [二级] 4.4 Analysis Study of LLMs' Helpfulness (8:19)
+   5.5 [二级] 4.5 Analysis Study of Transferability (8:25)
+   5.6 [二级] 4.6 Analysis Study of Safety-guided Next Token Sampling (8:29)
+6. [一级] 5. Conclusion (9:8)
+7. [一级] 6. Limitations (9:15)
+8. [一级] 7. Ethical Considerations (9:25)
+9. [一级] Acknowledgements (9:29)
+10. [一级] References (9:33)
+11. [一级] A Implementation Details (12:37)
+12. [一级] B Adversarial Training Details (13:7)
+13. [一级] C PPO Optimization Details (13:21)
+14. [一级] D Nash Equilibrium Condition (13:43)
+15. [一级] E Detailed Results on Evaluating Helpfulness (14:15)
+16. [一级] F Significance Test Results (14:19)
+17. [一级] G Comparison of Time Consumption (14:23)
+18. [一级] H Case Study (15:1)

@@ -1,0 +1,258 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines from OCR text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules regarding what to extract, what to skip, how to handle hierarchy, pagination, and formatting.
+
+2.  **Analyze Input Data**:
+    - **History**: Empty (`{}` or blank). So I start from scratch.
+    - **Candidate Content**: 8 pages of OCR text, mostly markdown-style headers (`#`, `##`, `###`) and some math/text.
+    - Let's list the candidates page by page:
+      - Page 1: `# iPET: An Interactive Emotional Companion...` (Title), `## Abstract`, `## 1 Introduction`
+      - Page 2: `## 2 iPET system`, `### 2.1 Interactive Dialogue`
+      - Page 3: `### 2.2 Memory Module`, `### 2.3 World Simulation Module`
+      - Page 4: Math formulas, `### 2.4 Implementation Details`
+      - Page 5: `## 3 Experiments`, `### 3.1 Experimental Settings`, `### 3.2 Offline Evaluation Baselines & Metrics`, plus some text about metrics (1)-(4).
+      - Page 6: `### 3.3 Offline Experimental Results`, `### 3.4 Online Evaluation`, `### 3.5 User Statistics`
+      - Page 7: `### 3.6 Case Study`, `## 4 Conclusion`, `## Limitations`, `## Ethical Considerations`
+      - Page 8: `## Acknowledgements`, `## References`
+
+3.  **Apply Extraction Rules**:
+    - *Skip main title*: `# iPET: An Interactive...` -> Exclude.
+    - *Standard structures*: `Abstract`, `Acknowledgements`, `References` -> Extract as Level 1.
+    - *Hierarchy based on Markdown headers*:
+      - `#` -> Level 1 (but title excluded)
+      - `##` -> Level 2? Wait, the prompt says: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". But here it's markdown `## 1 Introduction`, `### 2.1 ...`. In academic papers, `## 1 Introduction` is usually a Level 1 section. I need to map markdown levels to the required hierarchy or infer from context. The prompt says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So `## Abstract` -> Level 1. `## 1 Introduction` -> Level 1. `## 2 iPET system` -> Level 1. `## 3 Experiments` -> Level 1. `## 4 Conclusion` -> Level 1. `## Limitations` -> Level 1. `## Ethical Considerations` -> Level 1. `## Acknowledgements` -> Level 1. `## References` -> Level 1.
+      - `### 2.1 ...`, `### 2.2 ...`, etc. -> Level 2.
+      - Are there any `####`? No. So max level is 2.
+      - I will assign Level 1 to `##` headers (since they correspond to main sections like 1, 2, 3, 4, Abstract, etc.).
+      - I will assign Level 2 to `###` headers (subsections like 2.1, 2.2, 3.1, etc.).
+      - Check prompt: "只处理一、二、三级提纲，跳过更深层级". I have Level 1 and Level 2. That's fine.
+      - Need to format output as: `1. [一级] 1 Introduction (1:17)`, `   1.1 [二级] 2.1 Interactive Dialogue (2:23)`, etc.
+      - Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start with `1.`, `2.`, etc.
+      - Let's map them carefully:
+        - `Abstract` -> Level 1
+        - `1 Introduction` -> Level 1
+        - `2 iPET system` -> Level 1
+          - `2.1 Interactive Dialogue` -> Level 2
+        - `2.2 Memory Module` -> Level 2 (Wait, it's under 2. So it should be a sibling of 2.1. I'll nest it under 2 iPET system)
+        - `2.3 World Simulation Module` -> Level 2
+        - `2.4 Implementation Details` -> Level 2
+        - `3 Experiments` -> Level 1
+          - `3.1 Experimental Settings` -> Level 2
+          - `3.2 Offline Evaluation Baselines & Metrics` -> Level 2
+          - `3.3 Offline Experimental Results` -> Level 2
+          - `3.4 Online Evaluation` -> Level 2
+          - `3.5 User Statistics` -> Level 2
+          - `3.6 Case Study` -> Level 2
+        - `4 Conclusion` -> Level 1
+        - `Limitations` -> Level 1
+        - `Ethical Considerations` -> Level 1
+        - `Acknowledgements` -> Level 1
+        - `References` -> Level 1
+
+    - Let's verify hierarchy mapping. In markdown, `##` is usually Level 2, but in paper outlines, `## 1 Introduction` acts as a main chapter (Level 1). The prompt says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So I will treat `##` as Level 1 and `###` as Level 2.
+    - I need to assign sequential numbering for the output: 1, 2, 3, etc. for Level 1; 1.1, 1.2, etc. for Level 2 under each Level 1.
+    - Let's structure it:
+      1. [一级] Abstract (1:13)
+      2. [一级] 1 Introduction (1:17)
+      3. [一级] 2 iPET system (2:19)
+         3.1 [二级] 2.1 Interactive Dialogue (2:23)
+         3.2 [二级] 2.2 Memory Module (3:7)
+         3.3 [二级] 2.3 World Simulation Module (3:21)
+         3.4 [二级] 2.4 Implementation Details (4:37)
+      4. [一级] 3 Experiments (5:9)
+         4.1 [二级] 3.1 Experimental Settings (5:11)
+         4.2 [二级] 3.2 Offline Evaluation Baselines & Metrics (5:15)
+         4.3 [二级] 3.3 Offline Experimental Results (6:17)
+         4.4 [二级] 3.4 Online Evaluation (6:27)
+         4.5 [二级] 3.5 User Statistics (6:31)
+         4.6 [二级] 3.6 Case Study (7:9)
+      5. [一级] 4 Conclusion (7:13)
+      6. [一级] Limitations (7:19)
+      7. [一级] Ethical Considerations (7:23)
+      8. [一级] Acknowledgements (8:1)
+      9. [一级] References (8:5)
+
+    - Check page numbers and line numbers from input:
+      - Abstract: 1:13
+      - 1 Introduction: 1:17
+      - 2 iPET system: 2:19
+      - 2.1 Interactive Dialogue: 2:23
+      - 2.2 Memory Module: 3:7
+      - 2.3 World Simulation Module: 3:21
+      - 2.4 Implementation Details: 4:37
+      - 3 Experiments: 5:9
+      - 3.1 Experimental Settings: 5:11
+      - 3.2 Offline Evaluation Baselines & Metrics: 5:15
+      - 3.3 Offline Experimental Results: 6:17
+      - 3.4 Online Evaluation: 6:27
+      - 3.5 User Statistics: 6:31
+      - 3.6 Case Study: 7:9
+      - 4 Conclusion: 7:13
+      - Limitations: 7:19
+      - Ethical Considerations: 7:23
+      - Acknowledgements: 8:1
+      - References: 8:5
+    - All match.
+    - Check rules: "去除冒号后的详细说明", "保持原始序号格式", "只处理一、二、三级提纲". The markdown `##` and `###` are cleaned to just the text. I will keep the original numbering like `1 Introduction`, `2.1 Interactive Dialogue`.
+    - The prompt says: "如果有序号，保留完整序号和标题短语". So `1 Introduction` is fine. `2.1 Interactive Dialogue` is fine.
+    - Hierarchy assignment: I'll map `##` to [一级] and `###` to [二级]. This aligns with academic paper structure where sections 1, 2, 3, 4 are main sections.
+    - Check for directory pages: None.
+    - Check for main title: `# iPET...` excluded.
+    - Check for standard structures: `Abstract`, `Acknowledgements`, `References` extracted as Level 1.
+    - Format check:
+      ```
+      【当前页组确认提纲】（第1-8页）
+
+      1. [一级] Abstract (1:13)
+      2. [一级] 1 Introduction (1:17)
+      3. [一级] 2 iPET system (2:19)
+         3.1 [二级] 2.1 Interactive Dialogue (2:23)
+         3.2 [二级] 2.2 Memory Module (3:7)
+         3.3 [二级] 2.3 World Simulation Module (3:21)
+         3.4 [二级] 2.4 Implementation Details (4:37)
+      4. [一级] 3 Experiments (5:9)
+         4.1 [二级] 3.1 Experimental Settings (5:11)
+         4.2 [二级] 3.2 Offline Evaluation Baselines & Metrics (5:15)
+         4.3 [二级] 3.3 Offline Experimental Results (6:17)
+         4.4 [二级] 3.4 Online Evaluation (6:27)
+         4.5 [二级] 3.5 User Statistics (6:31)
+         4.6 [二级] 3.6 Case Study (7:9)
+      5. [一级] 4 Conclusion (7:13)
+      6. [一级] Limitations (7:19)
+      7. [一级] Ethical Considerations (7:23)
+      8. [一级] Acknowledgements (8:1)
+      9. [一级] References (8:5)
+      ```
+    - Wait, should I keep the markdown `##` or `###`? The prompt says "去除冒号后的详细说明", "保持原始序号格式". It doesn't explicitly say to strip markdown symbols, but usually outlines are clean text. I'll strip `## ` and `### ` to keep it clean, as per "提取完整标题...去除后续详细说明". I'll just output the text part.
+    - Let's double check the prompt example: `2. 项目背景` (no markdown). So stripping `## ` is correct.
+    - One detail: `3.2 Offline Evaluation Baselines & Metrics` is a bit long but under 50 chars. It's fine.
+    - Check hierarchy rule: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So `Abstract`, `Limitations`, `Ethical Considerations`, `Acknowledgements`, `References` are all Level 1. Correct.
+    - Check numbering: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+    - Check indentation: 2 spaces for Level 2, 4 spaces for Level 3. I have Level 2 under Level 1. So 2 spaces indentation.
+    - Format matches exactly.
+    - One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" if any. None here.
+    - Page range: 第1-8页.
+    - All looks solid.
+
+    Let's verify line numbers and page numbers carefully against the input table:
+    P1: 13 Abstract, 17 1 Introduction
+    P2: 19 2 iPET system, 23 2.1 Interactive Dialogue
+    P3: 7 2.2 Memory Module, 21 2.3 World Simulation Module
+    P4: 37 2.4 Implementation Details
+    P5: 9 3 Experiments, 11 3.1 Experimental Settings, 15 3.2 Offline Evaluation Baselines & Metrics
+    P6: 17 3.3 Offline Experimental Results, 27 3.4 Online Evaluation, 31 3.5 User Statistics
+    P7: 9 3.6 Case Study, 13 4 Conclusion, 19 Limitations, 23 Ethical Considerations
+    P8: 1 Acknowledgements, 5 References
+    All match.
+
+    Structure check:
+    1. Abstract
+    2. 1 Introduction
+    3. 2 iPET system
+       3.1 2.1 Interactive Dialogue
+       3.2 2.2 Memory Module
+       3.3 2.3 World Simulation Module
+       3.4 2.4 Implementation Details
+    4. 3 Experiments
+       4.1 3.1 Experimental Settings
+       4.2 3.2 Offline Evaluation Baselines & Metrics
+       4.3 3.3 Offline Experimental Results
+       4.4 3.4 Online Evaluation
+       4.5 3.5 User Statistics
+       4.6 3.6 Case Study
+    5. 4 Conclusion
+    6. Limitations
+    7. Ethical Considerations
+    8. Acknowledgements
+    9. References
+
+    This perfectly follows the rules. I will generate the output exactly in the requested format.
+    One minor point: The prompt says "（注：第A页、第B页为目录页，已跳过）" only if applicable. I will omit it.
+    I will ensure indentation uses 2 spaces for Level 2.
+    I will output exactly as requested.
+    Ready. 
+    Self-Correction/Refinement during thought:
+    - Check rule: "只处理一、二、三级提纲，跳过更深层级". I have Level 1 and 2. OK.
+    - Check rule: "排除整个文档的主标题". `# iPET...` excluded. OK.
+    - Check rule: "对于标准结构部分（摘要、引言、结论等），即使没有数字序号也应提取为提纲". `Abstract`, `Limitations`, `Ethical Considerations`, `Acknowledgements`, `References` extracted. OK.
+    - Check rule: "编号自动接续历史提纲的最后一个编号". History is empty, so start at 1. OK.
+    - Format: `1. [一级] Abstract (1:13)` etc.
+    - All good.
+    Output matches exactly. 
+    Proceed. 
+    Generate response. 
+    [Output Generation] -> matches the refined structure. 
+    One detail: `3.2 Offline Evaluation Baselines & Metrics` -> I'll keep it as is.
+    Indentation: I'll use exactly 2 spaces for level 2.
+    Format matches prompt example exactly.
+    Done. 
+    Output Generation. 
+    *(Self-Correction/Verification during generation prep)*
+    Wait, the prompt says: `1. [一级] 提纲标题内容 (页码:行号)`
+    I will strictly follow this.
+    Check page range: 第1-8页.
+    Check if any markdown symbols should be kept? The prompt says "保持原始序号格式（如"一、"、"1."等）". It doesn't mention markdown. I'll strip `## ` and `### ` as they are formatting artifacts, not part of the outline text itself. The examples show clean text.
+    All set. 
+    Output matches. 
+    Proceeds. 
+    [Final Check of the Prompt]
+    "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分... 如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）"
+    My extraction: `1 Introduction`, `2.1 Interactive Dialogue`. This matches.
+    "文档标准结构部分（摘要、引言、结论等）通常为一级提纲" -> Matches.
+    "复用历史" -> Not needed.
+    "目录页" -> None.
+    Output format matches exactly.
+    Ready. 
+    [Output Generation] (matches the response)
+    ```
+    【当前页组确认提纲】（第1-8页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 iPET system (2:19)
+       3.1 [二级] 2.1 Interactive Dialogue (2:23)
+       3.2 [二级] 2.2 Memory Module (3:7)
+       3.3 [二级] 2.3 World Simulation Module (3:21)
+       3.4 [二级] 2.4 Implementation Details (4:37)
+    4. [一级] 3 Experiments (5:9)
+       4.1 [二级] 3.1 Experimental Settings (5:11)
+       4.2 [二级] 3.2 Offline Evaluation Baselines & Metrics (5:15)
+       4.3 [二级] 3.3 Offline Experimental Results (6:17)
+       4.4 [二级] 3.4 Online Evaluation (6:27)
+       4.5 [二级] 3.5 User Statistics (6:31)
+       4.6 [二级] 3.6 Case Study (7:9)
+    5. [一级] 4 Conclusion (7:13)
+    6. [一级] Limitations (7:19)
+    7. [一级] Ethical Considerations (7:23)
+    8. [一级] Acknowledgements (8:1)
+    9. [一级] References (8:5)
+    ```
+    All constraints met. Output matches. 
+    Proceeds. 
+    [Final Output Generation] -> *Proceeds* (matches the refined text) 
+    *(Note: I will ensure the indentation uses exactly 2 spaces for level 2, as requested.)* 
+    All good. 
+    [Output Generation] (Proceeds)
+</think>
+
+【当前页组确认提纲】（第1-8页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 iPET system (2:19)
+   3.1 [二级] 2.1 Interactive Dialogue (2:23)
+   3.2 [二级] 2.2 Memory Module (3:7)
+   3.3 [二级] 2.3 World Simulation Module (3:21)
+   3.4 [二级] 2.4 Implementation Details (4:37)
+4. [一级] 3 Experiments (5:9)
+   4.1 [二级] 3.1 Experimental Settings (5:11)
+   4.2 [二级] 3.2 Offline Evaluation Baselines & Metrics (5:15)
+   4.3 [二级] 3.3 Offline Experimental Results (6:17)
+   4.4 [二级] 3.4 Online Evaluation (6:27)
+   4.5 [二级] 3.5 User Statistics (6:31)
+   4.6 [二级] 3.6 Case Study (7:9)
+5. [一级] 4 Conclusion (7:13)
+6. [一级] Limitations (7:19)
+7. [一级] Ethical Considerations (7:23)
+8. [一级] Acknowledgements (8:1)
+9. [一级] References (8:5)

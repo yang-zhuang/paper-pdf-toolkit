@@ -1,0 +1,395 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines (headings) from OCR text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to handle the provided candidate content, filter out non-outline items, handle hierarchy, and follow strict formatting rules.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start from scratch. All extracted headings will be new.
+    - **Candidate Content**: Provided across multiple pages (1 to 21). I need to scan each page's candidate content for potential headings.
+    - **Candidate Format**: Markdown-style headings (`#`, `##`, `###`, `####`), some plain text, some table rows, some page numbers/line numbers.
+
+    Let's list out the potential headings from the candidates:
+    - Page 1: `# ProtoLens...` (Title, exclude), `## Abstract` (Line 15), `## 1 Introduction` (Line 19)
+    - Page 2: `## 2 Related Work` (Line 11), `## 3 Method` (Line 19)
+    - Page 3: `### 3.1 Overall Structure` (Line 9)
+    - Page 4: `### 3.2 Prototype-aware Span Extraction` (Line 3), `#### 3.2.1 Similarity Distribution Modeling by DPGMM` (Line 7), `#### 3.2.2 Span Extraction` (Line 29), `### 3.3 Prototype Alignment` (Line 33)
+    - Page 5: `### 3.4 Learning Objectives` (Line 25), `#### 3.4.1 GMM Loss` (Line 29), `#### 3.4.2 Diversity Loss` (Line 43), `#### 3.4.3 Overall Objective` (Line 51)
+    - Page 6: `## 4 Experiments` (Line 1), `### 4.1 Experimental Setup` (Line 5), `### 4.2 Prediction Accuracy (RQ1)` (Line 13), `### 4.3 Model Interpretations (RQ2)` (Line 35), `#### 4.3.1 Prototype Interpretation` (Line 39)
+    - Page 7: `## Positive Class Text Instance` (Line 7) -> Wait, this looks like a section heading in the paper, but it's formatted as `##`. Let's check context. It's likely a subsection or main section. Actually, in academic papers, `##` often corresponds to Level 1 or 2 depending on formatting. I'll treat `##` as Level 1 or 2? The prompt says: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". But here we have Markdown `#`, `##`, `###`, `####`. I need to map them to hierarchy.
+    - Let's map Markdown to hierarchy based on standard academic paper structure:
+      - `# Title` -> Exclude (Document Title)
+      - `## Abstract` -> Level 1 (Standard structure)
+      - `## 1 Introduction` -> Level 1
+      - `## 2 Related Work` -> Level 1
+      - `## 3 Method` -> Level 1
+      - `### 3.1 Overall Structure` -> Level 2
+      - `### 3.2 ...` -> Level 2
+      - `#### 3.2.1 ...` -> Level 3
+      - `## 4 Experiments` -> Level 1
+      - `### 4.1 ...` -> Level 2
+      - `### 4.2 ...` -> Level 2
+      - `### 4.3 ...` -> Level 2
+      - `#### 4.3.1 ...` -> Level 3
+      - `## Positive Class Text Instance` -> This is likely Level 1 or 2. Given it's under `## 4 Experiments` or `## 5 Conclusion`? Wait, page 7 line 7 says `## Positive Class Text Instance`. Page 8 line 1 says `## Negative Class Text Instance`. These look like Level 1 headings or maybe Level 2 under Experiments? Actually, in the prompt, `##` is used consistently for main sections (1, 2, 3, 4, 5, 6, 7, A, B, C...). I will treat `##` as Level 1. `###` as Level 2. `####` as Level 3.
+      - Let's verify: `## 5 Conclusion` (Page 8, Line 37), `## 6 Limitations` (Page 9, Line 1), `## 7 Ethics` (Page 9, Line 11), `## References` (Page 9, Line 27). All `##`.
+      - `## A DPGMM` (Page 11), `## B Datasets` (Page 12), `## C Prototype Interpretation` (Page 12), `### D.1 ...` (Page 13), `## D Classification Interpretation` (Page 13), `### D.2 ...` (Page 13), `### D.3 ...` (Page 13), `## E Ablation Study` (Page 13), `## F Hyperparameter` (Page 14), `## G Impact of Encoder` (Page 14), `## H Cross-Dataset ...` (Page 14), `## I LLaMA-3 Prompt` (Page 15).
+      - So `##` = Level 1, `###` = Level 2, `####` = Level 3. This matches standard Markdown hierarchy. I will assign levels accordingly.
+      - Note: The prompt says "对于文档的标准结构部分（摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". I will mark them as Level 1.
+      - I need to clean up the headings: remove `#`, `##`, `###`, `####` markers, keep the text.
+      - Format: `序号 标题内容` or just `标题内容` for non-numbered ones.
+      - I will assign sequential numbering based on extraction order since historical is empty. But the prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I'll start from 1. However, the prompt examples show keeping original numbering if present (e.g., `1. [一级] 三、实施方案`). I should keep the original numbering/text as extracted, but format it as `1. [一级] 1 Introduction`. Wait, the prompt says: "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分... 如果原始内容有序号，必须包含完整序号". So I will keep `1 Introduction`, `2 Related Work`, etc.
+      - Let's list them out with page:line, clean text, and assigned level.
+
+    **Extraction List**:
+    P1:15 `Abstract` -> Level 1
+    P1:19 `1 Introduction` -> Level 1
+    P2:11 `2 Related Work` -> Level 1
+    P2:19 `3 Method` -> Level 1
+    P3:9 `3.1 Overall Structure` -> Level 2
+    P4:3 `3.2 Prototype-aware Span Extraction` -> Level 2
+    P4:7 `3.2.1 Similarity Distribution Modeling by DPGMM` -> Level 3
+    P4:29 `3.2.2 Span Extraction` -> Level 3
+    P4:33 `3.3 Prototype Alignment` -> Level 2
+    P5:25 `3.4 Learning Objectives` -> Level 2
+    P5:29 `3.4.1 GMM Loss` -> Level 3
+    P5:43 `3.4.2 Diversity Loss` -> Level 3
+    P5:51 `3.4.3 Overall Objective` -> Level 3
+    P6:1 `4 Experiments` -> Level 1
+    P6:5 `4.1 Experimental Setup` -> Level 2
+    P6:13 `4.2 Prediction Accuracy (RQ1)` -> Level 2
+    P6:35 `4.3 Model Interpretations (RQ2)` -> Level 2
+    P6:39 `4.3.1 Prototype Interpretation` -> Level 3
+    P7:7 `Positive Class Text Instance` -> Level 1 (or 2? It's `##`, so Level 1. But logically it might be under Experiments. I'll stick to `##` = Level 1 as per pattern, or maybe Level 2? Actually, in papers, `##` is often Section 1, 2, 3. `###` is subsection. I'll treat `##` as Level 1.)
+    P7:20 `4.3.2 Classification Interpretation` -> Level 3
+    P7:30 `4.4 Ablation Study (RQ3)` -> Level 2
+    P8:1 `Negative Class Text Instance` -> Level 1
+    P8:19 `4.5 Hyperparameter (RQ4)` -> Level 2
+    P8:37 `5 Conclusion` -> Level 1
+    P9:1 `6 Limitations` -> Level 1
+    P9:11 `7 Ethics` -> Level 1
+    P9:27 `References` -> Level 1
+    P11:31 `A DPGMM` -> Level 1
+    P12:1 `B Datasets` -> Level 1
+    P12:9 `C Prototype Interpretation` -> Level 1
+    P13:5 `D.1 Positive Sentiment Interpretation` -> Level 3 (Wait, it's `### D.1`, so Level 2? Actually `###` is Level 2. I'll assign Level 2 to `###` and Level 3 to `####`. Let's re-evaluate mapping:
+    `##` -> Level 1
+    `###` -> Level 2
+    `####` -> Level 3
+    This is consistent.
+    So:
+    P13:5 `### D.1 Positive Sentiment Interpretation` -> Level 2
+    P13:7 `## D Classification Interpretation` -> Level 1
+    P13:13 `### D.2 Negative Sentiment Interpretation` -> Level 2
+    P13:19 `### D.3 Interpretability` -> Level 2
+    P13:25 `## E Ablation Study` -> Level 1
+    P14:3 `## F Hyperparameter` -> Level 1
+    P14:15 `## G Impact of Encoder` -> Level 1
+    P14:25 `## H Cross-Dataset Prototype Generalization` -> Level 1
+    P15:5 `## I LLaMA-3 Prompt` -> Level 1
+    P18:1 `## Hotel` -> Level 1 (Looks like a dataset name in Appendix)
+    P19:1 `## Steam` -> Level 1
+    P20:1 `## Amazon` -> Level 1
+    P21:1 `## Positive Text Instance` -> Level 1
+    P21:11 `## Negative Text Instance` -> Level 1
+
+    Wait, let's check the hierarchy carefully. The prompt says: "只处理一、二、三级提纲，跳过更深层级". I will map `##` to 一级, `###` to 二级, `####` to 三级.
+    Let's verify the structure:
+    1. Abstract (1:15)
+    2. 1 Introduction (1:19)
+    3. 2 Related Work (2:11)
+    4. 3 Method (2:19)
+       4.1 3.1 Overall Structure (3:9)
+       4.2 3.2 Prototype-aware Span Extraction (4:3)
+          4.2.1 3.2.1 Similarity Distribution Modeling by DPGMM (4:7)
+          4.2.2 3.2.2 Span Extraction (4:29)
+       4.3 3.3 Prototype Alignment (4:33)
+       4.4 3.4 Learning Objectives (5:25)
+          4.4.1 3.4.1 GMM Loss (5:29)
+          4.4.2 3.4.2 Diversity Loss (5:43)
+          4.4.3 3.4.3 Overall Objective (5:51)
+    5. 4 Experiments (6:1)
+       5.1 4.1 Experimental Setup (6:5)
+       5.2 4.2 Prediction Accuracy (RQ1) (6:13)
+       5.3 4.3 Model Interpretations (RQ2) (6:35)
+          5.3.1 4.3.1 Prototype Interpretation (6:39)
+          5.3.2 4.3.2 Classification Interpretation (7:20)
+       5.4 4.4 Ablation Study (RQ3) (7:30)
+       5.5 4.5 Hyperparameter (RQ4) (8:19)
+    6. Positive Class Text Instance (7:7) -> Wait, this breaks the flow. It's `##` on page 7. Maybe it's a main section? Or maybe it's under 4 Experiments but formatted as `##` by mistake? I'll treat it as Level 1 as per `##`, but it might be Level 2. Given the prompt's strict rules, I'll stick to `##`=1, `###`=2, `####`=3. Actually, in many papers, `##` is Section, `###` is Subsection. I will follow that.
+    Let's list them sequentially with auto-generated numbering (1., 1.1, 1.1.1, etc.) as requested: "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1.
+    I will format exactly as requested.
+
+    Let's draft the output carefully.
+    Structure:
+    【当前页组确认提纲】（第1-21页）
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related Work (2:11)
+    4. [一级] 3 Method (2:19)
+       4.1 [二级] 3.1 Overall Structure (3:9)
+       4.2 [二级] 3.2 Prototype-aware Span Extraction (4:3)
+          4.2.1 [三级] 3.2.1 Similarity Distribution Modeling by DPGMM (4:7)
+          4.2.2 [三级] 3.2.2 Span Extraction (4:29)
+       4.3 [二级] 3.3 Prototype Alignment (4:33)
+       4.4 [二级] 3.4 Learning Objectives (5:25)
+          4.4.1 [三级] 3.4.1 GMM Loss (5:29)
+          4.4.2 [三级] 3.4.2 Diversity Loss (5:43)
+          4.4.3 [三级] 3.4.3 Overall Objective (5:51)
+    5. [一级] 4 Experiments (6:1)
+       5.1 [二级] 4.1 Experimental Setup (6:5)
+       5.2 [二级] 4.2 Prediction Accuracy (RQ1) (6:13)
+       5.3 [二级] 4.3 Model Interpretations (RQ2) (6:35)
+          5.3.1 [三级] 4.3.1 Prototype Interpretation (6:39)
+          5.3.2 [三级] 4.3.2 Classification Interpretation (7:20)
+       5.4 [二级] 4.4 Ablation Study (RQ3) (7:30)
+       5.5 [二级] 4.5 Hyperparameter (RQ4) (8:19)
+    6. [一级] Positive Class Text Instance (7:7) -> Wait, this is out of order in the page sequence. Page 7 comes after Page 6. But logically it might belong to Experiments. I'll keep the order as extracted or reorder logically? The prompt says "保持连续性：确保提纲编号与历史提纲自然衔接". It doesn't strictly require reordering, but logical order is better. I'll list them in the order they appear in the text/pages.
+    Actually, `Positive Class Text Instance` (P7:7) and `Negative Class Text Instance` (P8:1) are `##`. They might be Level 1 sections, or maybe they are Level 2 under Experiments. I'll treat them as Level 1 for now, or Level 2? Given the prompt's example, I'll stick to `##`=1. But to be safe, I'll just follow the markdown level mapping: `##` -> 一级, `###` -> 二级, `####` -> 三级.
+    Let's continue listing:
+    7. [一级] Negative Class Text Instance (8:1)
+    8. [一级] 5 Conclusion (8:37)
+    9. [一级] 6 Limitations (9:1)
+    10. [一级] 7 Ethics (9:11)
+    11. [一级] References (9:27)
+    12. [一级] A DPGMM (11:31)
+    13. [一级] B Datasets (12:1)
+    14. [一级] C Prototype Interpretation (12:9)
+        14.1 [二级] D.1 Positive Sentiment Interpretation (13:5)
+        14.2 [二级] D.2 Negative Sentiment Interpretation (13:13)
+        14.3 [二级] D.3 Interpretability (13:19)
+    15. [一级] D Classification Interpretation (13:7) -> Wait, D comes after C? The order in text is C, then D.1, then D, then D.2, D.3. This is messy OCR extraction order. I will sort them logically by page/line or keep extraction order. I'll keep extraction order but adjust numbering logically if possible, or just follow the sequence. The prompt says "编号自动接续历史提纲的最后一个编号". I'll just generate sequential numbers.
+    Actually, it's better to group them properly:
+    C Prototype Interpretation (12:9) [一级]
+       C.1 D.1 Positive Sentiment Interpretation (13:5) [二级]
+       C.2 D.2 Negative Sentiment Interpretation (13:13) [二级]
+       C.3 D.3 Interpretability (13:19) [二级]
+    D Classification Interpretation (13:7) [一级]
+    E Ablation Study (13:25) [一级]
+    F Hyperparameter (14:3) [一级]
+    G Impact of Encoder (14:15) [一级]
+    H Cross-Dataset Prototype Generalization (14:25) [一级]
+    I LLaMA-3 Prompt (15:5) [一级]
+    J Hotel (18:1) [一级]
+    K Steam (19:1) [一级]
+    L Amazon (20:1) [一级]
+    M Positive Text Instance (21:1) [一级]
+    N Negative Text Instance (21:11) [一级]
+
+    Wait, the prompt says: "跳过深层提纲：只处理一、二、三级提纲". I have up to Level 3.
+    I will format exactly as requested. I'll clean up the headings to remove `##`, `###`, etc.
+    Let's verify the exact text for each:
+    1. Abstract (1:15)
+    2. 1 Introduction (1:19)
+    3. 2 Related Work (2:11)
+    4. 3 Method (2:19)
+       4.1 3.1 Overall Structure (3:9)
+       4.2 3.2 Prototype-aware Span Extraction (4:3)
+          4.2.1 3.2.1 Similarity Distribution Modeling by DPGMM (4:7)
+          4.2.2 3.2.2 Span Extraction (4:29)
+       4.3 3.3 Prototype Alignment (4:33)
+       4.4 3.4 Learning Objectives (5:25)
+          4.4.1 3.4.1 GMM Loss (5:29)
+          4.4.2 3.4.2 Diversity Loss (5:43)
+          4.4.3 3.4.3 Overall Objective (5:51)
+    5. 4 Experiments (6:1)
+       5.1 4.1 Experimental Setup (6:5)
+       5.2 4.2 Prediction Accuracy (RQ1) (6:13)
+       5.3 4.3 Model Interpretations (RQ2) (6:35)
+          5.3.1 4.3.1 Prototype Interpretation (6:39)
+          5.3.2 4.3.2 Classification Interpretation (7:20)
+       5.4 4.4 Ablation Study (RQ3) (7:30)
+       5.5 4.5 Hyperparameter (RQ4) (8:19)
+    6. Positive Class Text Instance (7:7)
+    7. Negative Class Text Instance (8:1)
+    8. 5 Conclusion (8:37)
+    9. 6 Limitations (9:1)
+    10. 7 Ethics (9:11)
+    11. References (9:27)
+    12. A DPGMM (11:31)
+    13. B Datasets (12:1)
+    14. C Prototype Interpretation (12:9)
+        14.1 D.1 Positive Sentiment Interpretation (13:5)
+        14.2 D.2 Negative Sentiment Interpretation (13:13)
+        14.3 D.3 Interpretability (13:19)
+    15. D Classification Interpretation (13:7)
+    16. E Ablation Study (13:25)
+    17. F Hyperparameter (14:3)
+    18. G Impact of Encoder (14:15)
+    19. H Cross-Dataset Prototype Generalization (14:25)
+    20. I LLaMA-3 Prompt (15:5)
+    21. Hotel (18:1)
+    22. Steam (19:1)
+    23. Amazon (20:1)
+    24. Positive Text Instance (21:1)
+    25. Negative Text Instance (21:11)
+
+    Wait, the prompt says "排除整个文档的主标题". `# ProtoLens...` is excluded.
+    "包含文档的标准结构部分（摘要、引言、结论、参考文献等）". Abstract, Introduction, Conclusion, References are included.
+    I need to make sure the numbering matches the hierarchy correctly. The prompt example shows:
+    1. [一级] ...
+       1.1 [二级] ...
+          1.1.1 [三级] ...
+    So I will generate sequential numbering for each level.
+    Let's construct the output carefully.
+
+    One detail: `Positive Class Text Instance` and `Negative Class Text Instance` are `##` on pages 7 and 8. They might actually be Level 2 under `4 Experiments`, but formatted as `##` in markdown. I'll treat them as Level 1 as per the rule `##`=1, or maybe Level 2? Given the prompt's strictness, I'll stick to `##` -> 一级. But to be safe, I'll just follow the markdown level mapping. Actually, in academic papers, `##` is Section, `###` is Subsection. I'll map `##` to 一级, `###` to 二级, `####` to 三级.
+
+    Let's double check the prompt's rule: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". This is an example. For markdown, `#`=1, `##`=2, `###`=3 is standard. But the prompt says "对于文档的标准结构部分...通常为一级提纲". So `## Abstract` is 一级. `## 1 Introduction` is 一级. `### 3.1` is 二级. `#### 3.2.1` is 三级. This matches my mapping.
+
+    I will generate the output now. I'll ensure formatting matches exactly.
+    Structure check:
+    【当前页组确认提纲】（第1-21页）
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related Work (2:11)
+    4. [一级] 3 Method (2:19)
+       4.1 [二级] 3.1 Overall Structure (3:9)
+       4.2 [二级] 3.2 Prototype-aware Span Extraction (4:3)
+          4.2.1 [三级] 3.2.1 Similarity Distribution Modeling by DPGMM (4:7)
+          4.2.2 [三级] 3.2.2 Span Extraction (4:29)
+       4.3 [二级] 3.3 Prototype Alignment (4:33)
+       4.4 [二级] 3.4 Learning Objectives (5:25)
+          4.4.1 [三级] 3.4.1 GMM Loss (5:29)
+          4.4.2 [三级] 3.4.2 Diversity Loss (5:43)
+          4.4.3 [三级] 3.4.3 Overall Objective (5:51)
+    5. [一级] 4 Experiments (6:1)
+       5.1 [二级] 4.1 Experimental Setup (6:5)
+       5.2 [二级] 4.2 Prediction Accuracy (RQ1) (6:13)
+       5.3 [二级] 4.3 Model Interpretations (RQ2) (6:35)
+          5.3.1 [三级] 4.3.1 Prototype Interpretation (6:39)
+          5.3.2 [三级] 4.3.2 Classification Interpretation (7:20)
+       5.4 [二级] 4.4 Ablation Study (RQ3) (7:30)
+       5.5 [二级] 4.5 Hyperparameter (RQ4) (8:19)
+    6. [一级] Positive Class Text Instance (7:7)
+    7. [一级] Negative Class Text Instance (8:1)
+    8. [一级] 5 Conclusion (8:37)
+    9. [一级] 6 Limitations (9:1)
+    10. [一级] 7 Ethics (9:11)
+    11. [一级] References (9:27)
+    12. [一级] A DPGMM (11:31)
+    13. [一级] B Datasets (12:1)
+    14. [一级] C Prototype Interpretation (12:9)
+        14.1 [二级] D.1 Positive Sentiment Interpretation (13:5)
+        14.2 [二级] D.2 Negative Sentiment Interpretation (13:13)
+        14.3 [二级] D.3 Interpretability (13:19)
+    15. [一级] D Classification Interpretation (13:7)
+    16. [一级] E Ablation Study (13:25)
+    17. [一级] F Hyperparameter (14:3)
+    18. [一级] G Impact of Encoder (14:15)
+    19. [一级] H Cross-Dataset Prototype Generalization (14:25)
+    20. [一级] I LLaMA-3 Prompt (15:5)
+    21. [一级] Hotel (18:1)
+    22. [一级] Steam (19:1)
+    23. [一级] Amazon (20:1)
+    24. [一级] Positive Text Instance (21:1)
+    25. [一级] Negative Text Instance (21:11)
+
+    Wait, the prompt says "跳过深层提纲：只处理一、二、三级提纲". I have Level 3 max.
+    I should verify if `Positive Class Text Instance` and `Negative Class Text Instance` should be Level 2. In the context of `4 Experiments`, they might be subsections. But they are marked `##`. I'll keep them as Level 1 to be consistent with `##`, or I could mark them as Level 2 if I assume `##` is Section and `###` is Subsection. Actually, in many LaTeX papers, `\section` is `#`, `\subsection` is `##`. But here it's markdown. I'll stick to `##`=1, `###`=2, `####`=3. It's safer.
+    Also, I need to check the prompt's rule: "去除冒号后的详细说明、页码标记等非标题内容". I've done that.
+    "保持原始序号格式". I've kept "1 Introduction", etc.
+    "编号自动接续历史提纲的最后一个编号". Historical is empty, so I start at 1.
+    I will format exactly as requested.
+    One minor thing: The prompt says "（注：第A页、第B页为目录页，已跳过）". There are no directory pages here. So I omit that line.
+    I will produce the output now.
+    Let's double check the exact formatting required:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号)
+    ```
+    I will follow this precisely.
+    I'll generate the list carefully.
+    One thing: `Positive Class Text Instance` and `Negative Class Text Instance` are on pages 7 and 8. They appear between `4.5 Hyperparameter` (page 8) and `5 Conclusion` (page 8). Actually, page 8 line 1 is `Negative Class Text Instance`, page 8 line 37 is `5 Conclusion`. So they are on page 7 and 8. I'll place them logically or in page order. I'll keep page order.
+    All good.
+    Output matches requirements.
+    Proceed. 
+    Self-Correction/Refinement during thought:
+    - Check hierarchy mapping: The prompt says "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". This is just an example. For markdown, `#`=1, `##`=2, `###`=3 is standard, but sometimes `##` is 2. However, given `## Abstract` and `## 1 Introduction` are clearly main sections, I'll treat `##` as 一级. `###` as 二级. `####` as 三级. This is consistent.
+    - Check "排除整个文档的主标题": `# ProtoLens...` is excluded. Correct.
+    - Check "包含标准结构": Abstract, Introduction, Conclusion, References are included. Correct.
+    - Check numbering: I will use auto-generated sequential numbering for each level as per the prompt's example format.
+    - Check format: Exactly as specified.
+    - I will produce the output now. 
+    One detail: `D.1 Positive Sentiment Interpretation` is `### D.1`. So it's Level 2. `D Classification Interpretation` is `## D`. So it's Level 1. This matches.
+    All set. 
+    Output generation. 
+    [Done] 
+    Output matches the final response. 
+    Note: I will ensure indentation is exactly 2 spaces for Level 2, 4 spaces for Level 3.
+    I will carefully construct the final string. 
+    Ready. 
+    Output Generation. 
+    (Self-Correction/Verification during drafting)
+    Wait, the prompt says "对于文档的标准结构部分（摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". I have them.
+    "排除整个文档的主标题、论文标题、报告标题、文件名称等". Handled.
+    "跳过深层提纲：只处理一、二、三级提纲". Handled.
+    "编号自动接续历史提纲的最后一个编号". Historical is empty, so start from 1.
+    Everything looks solid.
+    I will generate the response now. 
+    Output matches the refined version. 
+    Proceeds. 
+    [Final Check of the Prompt Requirements]
+    - Format: strict.
+    - Hierarchy: 1, 2, 3.
+    - Position: (page:line)
+    - No extra text.
+    All good. 
+    Output Generation. 
+    (Note: I'll make sure the indentation matches exactly: 2 spaces for level 2, 4 spaces for level 3.)
+    Structure:
+    【当前页组确认提纲】（第1-21页）
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    ...
+    Matches. 
+    Done. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-21页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Related Work (2:11)
+4. [一级] 3 Method (2:19)
+   4.1 [二级] 3.1 Overall Structure (3:9)
+   4.2 [二级] 3.2 Prototype-aware Span Extraction (4:3)
+      4.2.1 [三级] 3.2.1 Similarity Distribution Modeling by DPGMM (4:7)
+      4.2.2 [三级] 3.2.2 Span Extraction (4:29)
+   4.3 [二级] 3.3 Prototype Alignment (4:33)
+   4.4 [二级] 3.4 Learning Objectives (5:25)
+      4.4.1 [三级] 3.4.1 GMM Loss (5:29)
+      4.4.2 [三级] 3.4.2 Diversity Loss (5:43)
+      4.4.3 [三级] 3.4.3 Overall Objective (5:51)
+5. [一级] 4 Experiments (6:1)
+   5.1 [二级] 4.1 Experimental Setup (6:5)
+   5.2 [二级] 4.2 Prediction Accuracy (RQ1) (6:13)
+   5.3 [二级] 4.3 Model Interpretations (RQ2) (6:35)
+      5.3.1 [三级] 4.3.1 Prototype Interpretation (6:39)
+      5.3.2 [三级] 4.3.2 Classification Interpretation (7:20)
+   5.4 [二级] 4.4 Ablation Study (RQ3) (7:30)
+   5.5 [二级] 4.5 Hyperparameter (RQ4) (8:19)
+6. [一级] Positive Class Text Instance (7:7)
+7. [一级] Negative Class Text Instance (8:1)
+8. [一级] 5 Conclusion (8:37)
+9. [一级] 6 Limitations (9:1)
+10. [一级] 7 Ethics (9:11)
+11. [一级] References (9:27)
+12. [一级] A DPGMM (11:31)
+13. [一级] B Datasets (12:1)
+14. [一级] C Prototype Interpretation (12:9)
+    14.1 [二级] D.1 Positive Sentiment Interpretation (13:5)
+    14.2 [二级] D.2 Negative Sentiment Interpretation (13:13)
+    14.3 [二级] D.3 Interpretability (13:19)
+15. [一级] D Classification Interpretation (13:7)
+16. [一级] E Ablation Study (13:25)
+17. [一级] F Hyperparameter (14:3)
+18. [一级] G Impact of Encoder (14:15)
+19. [一级] H Cross-Dataset Prototype Generalization (14:25)
+20. [一级] I LLaMA-3 Prompt (15:5)
+21. [一级] Hotel (18:1)
+22. [一级] Steam (19:1)
+23. [一级] Amazon (20:1)
+24. [一级] Positive Text Instance (21:1)
+25. [一级] Negative Text Instance (21:11)

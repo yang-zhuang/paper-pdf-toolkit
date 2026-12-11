@@ -1,0 +1,396 @@
+# 任务描述
+你是一个专业的文档分析助手，负责从OCR提取的文本中识别真正的文档提纲内容，并确定其层级关系。这是一个**提取任务**，你需要从给定的候选内容中提取出真正属于提纲的标题部分，并按照指定格式输出。
+
+# 提纲判断标准
+## 1. 典型的提纲标题形式
+以下形式的内容**可能**属于提纲：
+- 以数字序号开头：如"1."、"2、"、"3．"、"1.1"、"1.1.1"
+- 以中文数字序号开头：如"一、"、"二、"、"（一）"、"（二）"、"第一章"、"第一节"
+- 以字母序号开头：如"A."、"B、"、"（A）"、"（B）"
+- 以特定词语开头：如"附录"、"附表"、"附件"、"附则"、"摘要"、"Abstract"、"引言"、"结论"、"参考文献"、"致谢"等文档标准结构部分
+- 带有明显的层级标记：如"§1"、"§2"、"第1条"、"第2条"
+
+## 2. 提纲内容特征
+- 提纲标题通常较短（一般不超过50个字符）
+- 提纲标题后通常有换行或明显的内容分隔
+- 提纲标题往往概括性较强，而不是具体的论述内容
+- **排除整个文档的主标题**（如论文标题、报告标题、文件名称等）
+- **包含文档的标准结构部分**（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）
+
+## 3. 需要排除的非提纲内容
+以下情况**不应**作为提纲提取：
+- 整个文档的主标题、论文标题、报告标题、文件名称等
+- 虽然以序号开头，但实际上是正文内容（如"1. 我们知道，在历史上..."）
+- 序号后跟着详细说明或冒号后的具体内容（只提取提纲标题部分，去除后续说明）
+- 目录页内容（当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面）
+- 页眉、页脚、页码等非正文内容
+- 表格内的序号内容（除非整个表格是提纲列表）
+- 四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）
+
+## 4. 提取规则
+- **提取完整标题**：提取从序号或特定标题词开始，直到标题核心语义结束的部分
+  - 如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）
+  - 如果以"附录"、"附件"、"摘要"等特定词语开头，包含该词语及后续标题（如"附录A：数据表格"提取为"附录A"）
+  - **对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身**（如"摘要"、"Abstract"）
+  - 去除冒号后的详细说明、页码标记等非标题内容
+  - 保持原始格式，不修改序号样式
+- **示例**：
+  - 输入："2. 项目背景：本项目旨在..." → 提取："2. 项目背景"
+  - 输入："附录A：数据表格" → 提取："附录A"
+  - 输入："致谢" → 提取："致谢"
+  - 输入："3.2 预算安排（单位：万元）" → 提取："3.2 预算安排"
+  - 输入："《XX项目可行性研究报告》" → 排除：这是文档标题
+  - 输入："基于深度学习的图像识别算法研究" → 排除：这是论文标题
+  - **输入："摘要" → 提取："摘要"**
+  - **输入："Abstract: This paper proposes..." → 提取："Abstract"**
+- 保持原始序号格式（如"一、"、"1."等）
+- 去除开头多余的空白字符
+
+# 任务要求
+## 核心任务
+1. **结合上下文筛选**：基于历史提纲的层级结构，分析当前候选提纲中真正属于文档提纲的内容
+2. **确定层级关系**：为每个确认的提纲内容分配正确的层级（一级、二级、三级）
+3. **保持连续性**：确保提纲编号与历史提纲自然衔接，维持文档整体结构的连贯性
+4. **复用历史提纲**：当当前候选页面只出现二级或三级提纲时，需要复用历史上下文中的上级提纲，使输出结构完整
+5. **跳过深层提纲**：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲
+
+## 具体步骤
+1. **逐页判断是否为目录页**：
+   - 对输入的每一页，检查是否包含"目录"字样，且内容呈现"标题+页码"格式（如"第一章 引言 ...... 5"）
+   - 如果某页被判定为目录页，则**仅跳过该页**，不参与提纲提取
+   - 其他非目录页仍按正常流程处理
+
+2. **理解历史结构**：分析历史提纲的当前状态，了解文档已建立的层级框架
+
+3. **筛选候选内容**：从当前候选提纲中排除以下内容：
+   - **整个文档的主标题、论文标题、报告标题等**
+   - 非提纲的正文内容
+   - 误匹配的标题行
+   - 过长或过短的无效行
+   - 目录页内容
+   - 四级及更深的提纲标题
+
+4. **提取提纲标题**：对于确认的提纲内容，提取从序号或特定标题词开始到标题核心语义结束的部分：
+   - 如果有序号，保留完整序号和标题短语
+   - 如果无序号但以特定词语开头（如"摘要"、"Abstract"、"参考文献"等），保留该词语作为标题
+   - **对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取**
+   - 去除冒号后的详细说明
+   - 去除后续的页码标记
+   - 保留完整的原始格式
+
+5. **层级判断**：根据以下线索判断层级：
+   - 序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）
+   - 内容长度和特征
+   - 与历史提纲的上下文关系
+   - 页面位置和行号信息
+   - **注意：文档标准结构部分（摘要、引言、结论等）通常为一级提纲**
+
+6. **复用历史提纲**：
+   - 如果当前候选页面只出现二级或三级提纲，而没有对应的一级提纲
+   - 需要复用历史上下文中的上级提纲来保持结构完整
+   - 在输出中包含这些复用的历史提纲
+
+# 输出格式要求
+请严格按照以下格式输出结果：
+```
+【当前页组确认提纲】（第X-Y页）
+（注：第A页、第B页为目录页，已跳过）
+
+1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+   1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+      1.1.1 [三级] 详细标题内容 (页码:行号)
+      1.1.2 [三级] 详细标题内容 (页码:行号)
+   1.2 [二级] 子标题内容 (页码:行号)
+
+2. [一级] 提纲标题内容 (页码:行号)
+   2.1 [二级] 子标题内容 (页码:行号)
+      2.1.1 [三级] 详细标题内容 (页码:行号)
+```
+
+## 输出说明
+1. **页组范围**：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）
+2. **目录页标注**：若存在目录页，在第二行以"（注：第X页为目录页，已跳过）"形式说明；若无目录页，则省略此行
+3. **层级缩进**：使用缩进表示层级关系（一级无缩进，二级缩进2空格，三级缩进4空格）
+4. **标签标注**：每个提纲前用`[一级]`、`[二级]`、`[三级]`明确标注层级
+5. **位置信息**：每个提纲后跟`(页码:行号)`格式的位置信息
+6. **编号连续性**：编号自动接续历史提纲的最后一个编号
+7. **内容提取**：只输出提纲标题部分，去除后续的详细说明
+8. **复用标记**：复用的历史提纲需要标记`[复用历史]`
+9. **跳过深层**：四级、五级等深层提纲直接跳过，不提取
+10. **完整标题保留**：对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。
+
+## 特殊情况处理
+1. **整组均为目录页**：如果当前页组所有页面均为目录页，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   本页组均为目录页，跳过提纲提取。
+   ```
+
+2. **无新提纲内容**：如果当前页组中非目录页未发现新的提纲内容，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   （注：第A页为目录页，已跳过）
+   本页组未发现新的提纲内容。
+   ```
+   （若无目录页，则省略注释行）
+
+3. **复用历史**：如果当前只有二级或三级提纲，需要复用历史一级提纲：
+   ```
+   1. [一级] 项目概况 (1:10) [复用历史]
+      1.1 [二级] 项目背景 (5:12)
+   ```
+
+4. **提取示例**：
+   - 输入候选："2. 项目背景：本项目旨在解决..."
+   - 输出格式："2. 项目背景"
+   - 不保留冒号及后续内容
+
+5. **跳过深层**：遇到四级提纲如"1.1.1.1"或五级提纲如"(1)"等，直接跳过
+
+6. **排除主标题**：遇到整个文档的主标题、论文标题等，直接排除，不提取为提纲
+
+7. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+# 示例输出
+## 示例1：单页输入（非目录）
+```
+【当前页组确认提纲】（第5-5页）
+
+1. [一级] 三、实施方案 (5:8)
+   1.1 [二级] 3.1 实施步骤 (5:12)
+      1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+```
+
+## 示例2：含部分目录页（多页）
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、项目背景 (2:5)
+   1.1 [二级] （一）政策依据 (2:12)
+      1.1.1 [三级] 1.国家层面 (2:18)
+      1.1.2 [三级] 2.地方层面 (3:2)
+```
+
+## 示例3：整组为目录页
+```
+【当前页组确认提纲】（第1-1页）
+本页组均为目录页，跳过提纲提取。
+```
+
+## 示例4：复用历史提纲
+```
+【当前页组确认提纲】（第8-9页）
+
+1. [一级] 二、项目背景与意义 (5:12) [复用历史]
+   1.3 [二级] （三）市场分析 (8:5)
+      1.3.1 [三级] 1.市场规模 (8:15)
+      1.3.2 [三级] 2.竞争格局 (9:3)
+```
+
+## 示例5：跳过深层提纲
+```
+【当前页组确认提纲】（第10-11页）
+
+2. [一级] 三、实施方案 (6:22) [复用历史]
+   2.2 [二级] 3.2 预算安排 (10:8)
+      2.2.1 [三级] 3.2.1 设备费用 (10:15)
+      （跳过四级提纲：3.2.1.1 详细设备清单）
+      2.2.2 [三级] 3.2.2 人力成本 (11:5)
+```
+
+## 示例6：无序号提纲
+```
+【当前页组确认提纲】（第12-12页）
+
+1. [一级] 参考文献 (12:3)
+```
+
+## 示例7：排除文档主标题
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、引言 (2:5)
+   1.1 [二级] （一）研究背景 (2:10)
+```
+（假设第1行是"《XX项目可行性研究报告》"，已排除）
+
+## 示例8：包含摘要
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] 摘要 (2:3)
+2. [一级] 引言 (2:12)
+```
+
+## 示例9：英文摘要
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] Abstract (2:3)
+2. [一级] Introduction (2:12)
+```
+
+# 注意事项
+1. **保守筛选**：宁可漏选不要误选，确保提纲内容的准确性
+2. **上下文依赖**：充分利用历史提纲信息，避免孤立判断当前页内容
+3. **位置保持**：严格保留每个提纲的原始位置信息，便于后续内容归属
+4. **格式严格**：请务必按照指定格式输出，不要添加额外解释或说明
+5. **目录识别**：注意识别并跳过目录页
+6. **提取精简**：只提取提纲标题部分，去除后续详细说明
+7. **复用历史**：当需要时正确复用历史上级提纲
+8. **层级限制**：只处理一、二、三级提纲，跳过更深层级
+9. **完整保留**：对于有序号的提纲，必须完整保留序号和标题文本；对于无序号但以特定词语开头的提纲，也需完整保留
+10. **排除主标题**：注意识别并排除整个文档的主标题、论文标题等，避免将其误认为一级提纲
+11. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+现在请开始分析，输出结果请严格遵循上述格式要求。
+
+# 输入信息
+## 第一部分：历史上下文提纲（已确认的）
+以下是之前页面已经确认的提纲结构，请作为当前分析的参考：
+
+```
+
+```
+
+## 第二部分：当前候选提纲（单页或多页）
+以下是当前处理页面的候选提纲内容，通过启发式规则初步识别得到：
+```
+第1页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 1 | 1 | # Evaluating Multimodal Large Language Models on Video Captioning via Monte Carlo Tree Search |
+| 1 | 7 | $^{2}$Independent Researcher |
+| 1 | 9 | linhaoyu@tju.edu.cn, dyxiong@tju.edu.cn |
+| 1 | 11 | ## Abstract |
+| 1 | 15 | ## 1 Introduction |
+
+第2页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 2 | 9 | 1. We propose an automated captioning framework, named AutoCaption, that leverages Monte Carlo Tree Search (MCTS) to iteratively analyze and describe video details, achieving a comprehensive understanding of the video content. |
+| 2 | 11 | 2. We develop a fine-grained video captioning evaluation benchmark MCTS-VCB for MLLMs. To the best of our knowledge, it is the first MCTS based benchmark in this field. |
+| 2 | 13 | 3. We prove that AutoCaption can be applied to generate data for fine-tuning existing MLLMs. Experimental results indicate that it is a more efficient method to boost the captioning capability of MLLMs. |
+| 2 | 15 | ## 2 Related Work |
+
+第3页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 3 | 9 | ## 3 Preliminary |
+| 3 | 19 | ## 4 AutoCaption |
+
+第4页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 4 | 3 | ### 4.1 MCTS Iteration |
+
+第5页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 5 | 29 | ### 4.2 Data Post-processing |
+| 5 | 33 | ## 5 MCTS-VCB |
+
+第6页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 6 | 11 | ## 6 Experiments |
+| 6 | 19 | ### 6.1 Evaluation Results |
+
+第9页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 9 | 11 | ## 7 Conclusion |
+| 9 | 15 | ## Acknowledgments |
+| 9 | 19 | ## Limitations |
+| 9 | 23 | ## Ethics Policy |
+| 9 | 27 | ## References |
+
+第11页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 11 | 11 | Owen Team. 2025. Owen2.5-vl. |
+
+第13页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 13 | 1 | ## A AutoCaption |
+| 13 | 3 | ### A.1 Video Screening Details |
+| 13 | 7 | ### A.2 Prompts Utilized for Different Action Types |
+| 13 | 11 | ### A.3 MCTS Evaluation Phase Details |
+| 13 | 31 | 1. Paraphrase + Multi-Verify: We initially create three paraphrased versions of each key point extracted from the video and employed a Verifier to ascertain if each paraphrased point is indeed present in the video. The Verifier we used is Qwen2-VL-72B. However, during our experiments, it becomes evident that the Verifier has issues with misclassification. For instance, it mistakenly recognizes the number 5 on an athlete's jersey as 6 in all three paraphrased versions of the key point, resulting ... |
+| 13 | 33 | 2. Key-Info as Answer: In this approach, we first use GPT-4 to identify key information and then formulate three questions with the key information as the answer. We then use GPT-4o to answer these three questions, considering the key point correct if at least two out of the three answers matched the key information. However, most of the generated questions are open-ended, leading to non-unique answers for the same video. Figure 5 illustrates the drawbacks of this method. As shown in Figure 5, i... |
+
+第14页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 14 | 11 | ### A.4 Post Processing Details |
+
+第15页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 15 | 1 | 3. To further address the issue of key point data distribution, we used GPT-4 to paraphrase all key points. However, this operation had almost no impact on the evaluation results, possibly because the data distribution correction was already performed when using GPT-4 to extract key points from the nodes. The prompt we used during filtering phase and paraphrasing phase can be found in Figure 18 and Figure 15 respectively. As a benchmark, it is essential to ensure that the key points generated by... |
+| 15 | 3 | ## B MCTS-VCB |
+| 15 | 5 | ### B.1 MCTS-VCB Statistics |
+
+第16页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 16 | 15 | ### B.2 Evaluation Experiments Setting |
+| 16 | 19 | 1. For VILA series, we use the prompt displayed on GitHub  $ ^{4} $: “Elaborate on the visual and narrative elements of the video in detail.” |
+| 16 | 23 | 2. For Pllava series, we use the prompt shown on official script 5: “You are to assist me in accomplishing a task about the input video. Reply to me with a precise yet detailed response. For how you would succeed in the recaptioning task, read the following Instructions section and Then, make your response with a elaborate paragraph.\n# Instructions\n1. Avoid providing over detailed information such as color, counts of any objects as you are terrible regarding observing these details\n2. Instead... |
+| 16 | 25 | 3. For all other MLLMs, we use “Please describe the video in detail.” |
+| 16 | 27 | ### B.3 Supplementary Experiment Results |
+
+第17页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 17 | 9 | 2. This girl possesses curly hair.</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Action Description</td><td style='text-align: center; word-wrap: break-word;'>Action description focuses on the specific behavior or activity that takes place in the video. Task states associated with actions can also fall into this category.</td><td style='text-align: center; word-wrap: break-word;'>1. The young boy returns the flask to the table. |
+| 17 | 10 | 2. The actions of the young boy are careful and well-measured.</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Environment Description</td><td style='text-align: center; word-wrap: break-word;'>Environment description covers the background and environmental features of the scene in the video.</td><td style='text-align: center; word-wrap: break-word;'>1. The background is kept tidy and orderly. |
+| 17 | 11 | 2. The room fosters an educational and orderly atmosphere.</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Object Description</td><td style='text-align: center; word-wrap: break-word;'>Describes the features, characteristics, or details of inanimate objects or items present in the scene.</td><td style='text-align: center; word-wrap: break-word;'>1. The artwork includes various colors like blue, red, and yellow. |
+| 17 | 12 | 2. The glassware items include beakers, test tubes, and flasks.</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Camera Movement</td><td style='text-align: center; word-wrap: break-word;'>Describes the camera angles, movements, framing, or other cinematographic techniques used in the scene.</td><td style='text-align: center; word-wrap: break-word;'>1. The camera is fixed, providing a consistent and clear view of the activity.</td></tr></table> |
+| 17 | 23 | ## C Training Data Curation Detail & Example |
+
+第18页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 18 | 1 | ## D Complete Experimental Results |
+
+第20页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 20 | 3 | Requirement: |
+| 20 | 4 | 1. Make sure to substitute pronouns in split individual sentences by the nouns they refer to. |
+| 20 | 5 | 2. If a individual sentence contains uncertain expressions, these expressions should not be included as key points. |
+| 20 | 7 | For clarity, consider these examples: |
+| 20 | 8 | ## Example 1 |
+| 20 | 9 | ### Video Description: |
+| 20 | 10 | The video showcases ... |
+| 20 | 11 | ### Result: |
+| 20 | 12 | > {Atomic key point} |
+| 20 | 13 | > {Atomic key point} |
+| 20 | 14 | > ... |
+| 20 | 16 | {two more examples} |
+| 20 | 20 | ### Video Description: |
+| 20 | 21 | description |
+| 20 | 22 | ### Result: |
+| 20 | 27 | Algorithm 1 AutoCaption Workflow |
+| 20 | 29 | 1: Input: 64 video frames uniformly sampled from video v. |
+| 20 | 30 | 2: Output: Final video key points |
+| 20 | 31 | 3: Initialize search tree T with root node containing video v |
+| 20 | 32 | 4: for iteration i = 1 to 25 do |
+| 20 | 33 | 5:     Selection: Select node  $ s_i $ with highest value using PUCT |
+| 20 | 34 | 6:     Expansion: Expand node  $ s_i $ with possible actions |
+| 20 | 35 | 7:     Evaluation: Calculate state value  $ Q(s, a) $ for new nodes |
+| 20 | 36 | 8:     Backpropagation: Update  $ N(s) $ and  $ Q(s, a) $ for nodes in  $ t(s_i) $ |
+| 20 | 37 | 9: end for |
+| 20 | 38 | 10: Data Post-processing: |
+| 20 | 39 | 11:    Filter: Remove irrelevant descriptions. |
+| 20 | 40 | 12:    Deduplicate: Eliminate duplicate descriptions. |
+| 20 | 41 | 13:    Paraphrase: Rephrase descriptions to alleviate data distribution of the generator. |
+| 20 | 42 | 14:    Human Check: Double check final key points. |
+| 20 | 43 | 15: Return Final key points of the video |
+```

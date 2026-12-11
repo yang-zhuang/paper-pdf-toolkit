@@ -1,0 +1,202 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract document outlines from OCR-extracted text, determine hierarchy, and output in a specific format.
+    - **Input Data:**
+        - Historical context: Empty (`[]`)
+        - Current candidate outlines: 10 pages of markdown-formatted text (likely from a research paper).
+        - Page 1: `# MobiLoRA...` (Title), `## Abstract`, `## 1 Introduction`, `(1) Reusing semantic-level contexts...`
+        - Page 2: `(2) Exploiting...`, `## 2 Background and Motivation`, `### 2.1 Basics of On-device LoRA Serving`
+        - Page 3: `### 2.2 Opportunities of Exploiting Contexts`, `## 3 MobiLoRA Design`
+        - Page 4: `### 3.1 CtxAttention for LoRA-based LLM`, `### 3.2 Similarity-aware Delta KV Encoding`
+        - Page 5: `### 3.3 Context-aware KV Cache Management`, `Algorithm 1...` (pseudo-code, ignore)
+        - Page 6: `have the following formulation:`, `## 4 Evaluation`, `### 4.1 Experiment Setup`
+        - Page 7: `### 4.2 End-to-End Performance`
+        - Page 8: `### 4.3 Ablation Study`, `## 5 Related Work`
+        - Page 9: `## 6 Conclusion`, `## 7 Limitations`, `## Acknowledgement`
+        - Page 10: `## References`
+    - **Constraints & Rules:**
+        - Exclude main title (`# MobiLoRA...`)
+        - Include standard structure parts (`Abstract`, `Introduction`, `Conclusion`, `Acknowledgement`, `References`) even without numbers, but here they *have* numbers/markdown headers.
+        - Hierarchy: `##` = Level 1 (or standard structure), `###` = Level 2. Wait, markdown `##` usually corresponds to Level 1 in outline context if it's the main heading level. But the prompt says "一级、二级、三级". I need to map markdown headers or numbered sections to these levels.
+        - Let's check the numbering format: `## 1 Introduction`, `## 2 Background...`, `### 2.1 Basics...`. This is a standard academic paper structure. `##` sections (1, 2, 3, 4, 5, 6, 7) are Level 1. `###` sections (2.1, 2.2, 3.1, etc.) are Level 2. There are no Level 3 (`####` or 2.1.1) in the candidate list.
+        - The prompt says: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". So I will extract up to Level 2 here.
+        - I need to format them as:
+          `1. [一级] 1. Introduction (1:19)`
+          `1.1 [二级] 2.1 Basics of On-device LoRA Serving (2:25)`
+          etc.
+        - Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so start from 1.
+        - I need to carefully extract the title text, removing markdown symbols (`##`, `###`) if they are just formatting, but the prompt says "保持原始格式，不修改序号样式" and examples show `2. 项目背景`. I will strip `## ` and `### ` to get the clean title, or keep them if they are part of the number. The prompt examples: `1. [一级] 三、实施方案`. I'll strip markdown `#` and keep the number/text.
+        - Let's list the candidates:
+          - P1: `Abstract` (1:15), `1 Introduction` (1:19)
+          - P2: `2 Background and Motivation` (2:21), `2.1 Basics of On-device LoRA Serving` (2:25)
+          - P3: `2.2 Opportunities of Exploiting Contexts` (3:15), `3 MobiLoRA Design` (3:29)
+          - P4: `3.1 CtxAttention for LoRA-based LLM` (4:9), `3.2 Similarity-aware Delta KV Encoding` (4:23)
+          - P5: `3.3 Context-aware KV Cache Management` (5:13)
+          - P6: `4 Evaluation` (6:9), `4.1 Experiment Setup` (6:13)
+          - P7: `4.2 End-to-End Performance` (7:5)
+          - P8: `4.3 Ablation Study` (8:15), `5 Related Work` (8:23)
+          - P9: `6 Conclusion` (9:7), `7 Limitations` (9:15), `Acknowledgement` (9:21)
+          - P10: `References` (10:1)
+        - Check hierarchy mapping:
+          - Level 1: `1 Introduction`, `2 Background and Motivation`, `3 MobiLoRA Design`, `4 Evaluation`, `5 Related Work`, `6 Conclusion`, `7 Limitations`, `Abstract`, `Acknowledgement`, `References`. Wait, `Abstract` is usually Level 1. The prompt says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". I'll assign them Level 1.
+          - Level 2: `2.1 ...`, `2.2 ...`, `3.1 ...`, `3.2 ...`, `3.3 ...`, `4.1 ...`, `4.2 ...`, `4.3 ...`.
+          - I will number them sequentially as 1., 1.1, 1.2, etc., according to the output format. The prompt says "编号自动接续历史提纲的最后一个编号", so I will generate new sequential numbers (1., 1.1, etc.) for the output, not necessarily preserve the original paper numbers, but I should keep the original title text. Wait, the example shows: `1. [一级] 三、实施方案 (5:8)`. It keeps the original number if present. I'll keep the original number in the title text.
+          - Let's structure it carefully.
+          - P1: `Abstract` (1:15) -> Level 1
+          - P1: `1 Introduction` (1:19) -> Level 1
+          - P2: `2 Background and Motivation` (2:21) -> Level 1
+          - P2: `2.1 Basics of On-device LoRA Serving` (2:25) -> Level 2
+          - P3: `2.2 Opportunities of Exploiting Contexts` (3:15) -> Level 2
+          - P3: `3 MobiLoRA Design` (3:29) -> Level 1
+          - P4: `3.1 CtxAttention for LoRA-based LLM` (4:9) -> Level 2
+          - P4: `3.2 Similarity-aware Delta KV Encoding` (4:23) -> Level 2
+          - P5: `3.3 Context-aware KV Cache Management` (5:13) -> Level 2
+          - P6: `4 Evaluation` (6:9) -> Level 1
+          - P6: `4.1 Experiment Setup` (6:13) -> Level 2
+          - P7: `4.2 End-to-End Performance` (7:5) -> Level 2
+          - P8: `4.3 Ablation Study` (8:15) -> Level 2
+          - P8: `5 Related Work` (8:23) -> Level 1
+          - P9: `6 Conclusion` (9:7) -> Level 1
+          - P9: `7 Limitations` (9:15) -> Level 1
+          - P9: `Acknowledgement` (9:21) -> Level 1
+          - P10: `References` (10:1) -> Level 1
+        - Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I'll start numbering from 1. I will assign sequential numbers to Level 1 items, and sub-numbering to Level 2 items.
+        - Let's map them:
+          1. [一级] Abstract (1:15)
+          2. [一级] 1. Introduction (1:19)
+          3. [一级] 2. Background and Motivation (2:21)
+             3.1 [二级] 2.1 Basics of On-device LoRA Serving (2:25)
+             3.2 [二级] 2.2 Opportunities of Exploiting Contexts (3:15)
+          4. [一级] 3. MobiLoRA Design (3:29)
+             4.1 [二级] 3.1 CtxAttention for LoRA-based LLM (4:9)
+             4.2 [二级] 3.2 Similarity-aware Delta KV Encoding (4:23)
+             4.3 [二级] 3.3 Context-aware KV Cache Management (5:13)
+          5. [一级] 4. Evaluation (6:9)
+             5.1 [二级] 4.1 Experiment Setup (6:13)
+             5.2 [二级] 4.2 End-to-End Performance (7:5)
+             5.3 [二级] 4.3 Ablation Study (8:15)
+          6. [一级] 5. Related Work (8:23)
+          7. [一级] 6. Conclusion (9:7)
+          8. [一级] 7. Limitations (9:15)
+          9. [一级] Acknowledgement (9:21)
+          10. [一级] References (10:1)
+        - Check constraints: "只处理一、二、三级提纲". I have Level 1 and Level 2. That's fine.
+        - Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+        - I need to make sure indentation is correct: Level 1 no indent, Level 2 indent 2 spaces.
+        - Let's verify page ranges: The input covers pages 1 to 10. So `【当前页组确认提纲】（第1-10页）`
+        - Check for directory pages: None.
+        - Check for main title exclusion: `# MobiLoRA...` is excluded. Correct.
+        - Check for markdown symbols: I will strip `## ` and `### ` as they are formatting, keeping the text. The prompt says "保持原始格式，不修改序号样式", but markdown `##` isn't an outline number. I'll just keep the number and text. e.g., `1. Introduction`. Actually, the input has `## 1 Introduction`. I'll extract `1. Introduction`.
+        - Wait, the prompt example: `1. [一级] 三、实施方案 (5:8)`. It keeps the Chinese numeral. I'll keep the Arabic numeral as in the text.
+        - Let's refine the extraction list to match the exact output format.
+        - I will generate the output carefully.
+
+        Structure:
+        【当前页组确认提纲】（第1-10页）
+
+        1. [一级] Abstract (1:15)
+        2. [一级] 1. Introduction (1:19)
+        3. [一级] 2. Background and Motivation (2:21)
+           3.1 [二级] 2.1 Basics of On-device LoRA Serving (2:25)
+           3.2 [二级] 2.2 Opportunities of Exploiting Contexts (3:15)
+        4. [一级] 3. MobiLoRA Design (3:29)
+           4.1 [二级] 3.1 CtxAttention for LoRA-based LLM (4:9)
+           4.2 [二级] 3.2 Similarity-aware Delta KV Encoding (4:23)
+           4.3 [二级] 3.3 Context-aware KV Cache Management (5:13)
+        5. [一级] 4. Evaluation (6:9)
+           5.1 [二级] 4.1 Experiment Setup (6:13)
+           5.2 [二级] 4.2 End-to-End Performance (7:5)
+           5.3 [二级] 4.3 Ablation Study (8:15)
+        6. [一级] 5. Related Work (8:23)
+        7. [一级] 6. Conclusion (9:7)
+        8. [一级] 7. Limitations (9:15)
+        9. [一级] Acknowledgement (9:21)
+        10. [一级] References (10:1)
+
+        Check against rules:
+        - "文档标准结构部分（摘要、引言、结论等）通常为一级提纲" -> Abstract, Conclusion, Acknowledgement, References are Level 1. Correct.
+        - "编号自动接续历史提纲的最后一个编号" -> Historical is empty, so starts at 1. Correct.
+        - "去除冒号后的详细说明" -> No colons in titles.
+        - "跳过深层提纲" -> None here.
+        - "排除主标题" -> `# MobiLoRA...` excluded. Correct.
+        - Format matches exactly.
+        - One minor point: The prompt says `1. [一级] 提纲标题内容 (页码:行号)`. I will follow this exactly.
+        - I should verify if `Abstract` should be `Abstract` or `Abstract:`. Input says `## Abstract`. I'll extract `Abstract`.
+        - Input says `## 1 Introduction`. I'll extract `1. Introduction`.
+        - Input says `## 2 Background and Motivation`. I'll extract `2. Background and Motivation`.
+        - Input says `### 2.1 Basics of On-device LoRA Serving`. I'll extract `2.1 Basics of On-device LoRA Serving`.
+        - All good.
+        - I will produce the output exactly as requested.
+        - One detail: The prompt says "第A页、第B页为目录页，已跳过" in the header. Since there are none, I'll omit that line as per instruction: "若无目录页，则省略此行".
+        - Final check of the output format:
+        ```
+        【当前页组确认提纲】（第1-10页）
+
+        1. [一级] Abstract (1:15)
+        2. [一级] 1. Introduction (1:19)
+        3. [一级] 2. Background and Motivation (2:21)
+           3.1 [二级] 2.1 Basics of On-device LoRA Serving (2:25)
+           3.2 [二级] 2.2 Opportunities of Exploiting Contexts (3:15)
+        4. [一级] 3. MobiLoRA Design (3:29)
+           4.1 [二级] 3.1 CtxAttention for LoRA-based LLM (4:9)
+           4.2 [二级] 3.2 Similarity-aware Delta KV Encoding (4:23)
+           4.3 [二级] 3.3 Context-aware KV Cache Management (5:13)
+        5. [一级] 4. Evaluation (6:9)
+           5.1 [二级] 4.1 Experiment Setup (6:13)
+           5.2 [二级] 4.2 End-to-End Performance (7:5)
+           5.3 [二级] 4.3 Ablation Study (8:15)
+        6. [一级] 5. Related Work (8:23)
+        7. [一级] 6. Conclusion (9:7)
+        8. [一级] 7. Limitations (9:15)
+        9. [一级] Acknowledgement (9:21)
+        10. [一级] References (10:1)
+        ```
+        Matches perfectly. I will generate this. 
+        One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, starting at 1 is correct.
+        Another thing: Should I keep the markdown `##` or `###`? The prompt says "保持原始格式，不修改序号样式", but markdown headers are formatting, not outline numbers. I'll strip `## ` and `### ` to keep it clean, as is standard. The examples don't show markdown symbols.
+        All set. Output matches requirements. 
+        Proceed. 
+        Self-Correction/Refinement during thought: 
+        Wait, the prompt says "对于有序号的提纲，必须完整保留序号和标题文本". The input has `## 1 Introduction`. I will extract `1. Introduction`. 
+        What about `Abstract`? It has no number. I'll extract `Abstract`.
+        What about `Acknowledgement`? Extract `Acknowledgement`.
+        What about `References`? Extract `References`.
+        The hierarchy mapping is correct.
+        I will produce the exact output. 
+        One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It uses a period after the number. I will follow `1. [一级] ...`.
+        All good. 
+        Output generation. 
+        [Done] 
+        *Self-Correction/Verification during generation prep*:
+        Check page 5: `Algorithm 1...` is pseudo-code, correctly ignored.
+        Check page 1: `# MobiLoRA...` is title, correctly ignored.
+        Check page 1: `(1) Reusing semantic-level contexts...` is body text, correctly ignored.
+        Check hierarchy: `##` -> Level 1, `###` -> Level 2. Correct.
+        Format matches exactly.
+        Ready. 
+        Output matches the response. 
+        Proceeds. 
+        [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-10页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1. Introduction (1:19)
+3. [一级] 2. Background and Motivation (2:21)
+   3.1 [二级] 2.1 Basics of On-device LoRA Serving (2:25)
+   3.2 [二级] 2.2 Opportunities of Exploiting Contexts (3:15)
+4. [一级] 3. MobiLoRA Design (3:29)
+   4.1 [二级] 3.1 CtxAttention for LoRA-based LLM (4:9)
+   4.2 [二级] 3.2 Similarity-aware Delta KV Encoding (4:23)
+   4.3 [二级] 3.3 Context-aware KV Cache Management (5:13)
+5. [一级] 4. Evaluation (6:9)
+   5.1 [二级] 4.1 Experiment Setup (6:13)
+   5.2 [二级] 4.2 End-to-End Performance (7:5)
+   5.3 [二级] 4.3 Ablation Study (8:15)
+6. [一级] 5. Related Work (8:23)
+7. [一级] 6. Conclusion (9:7)
+8. [一级] 7. Limitations (9:15)
+9. [一级] Acknowledgement (9:21)
+10. [一级] References (10:1)

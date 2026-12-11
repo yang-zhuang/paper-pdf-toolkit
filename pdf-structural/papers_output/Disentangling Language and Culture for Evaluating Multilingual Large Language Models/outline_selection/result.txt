@@ -1,0 +1,343 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a document analysis assistant. I need to extract true outline/heading content from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I must follow strict rules about what to include/exclude, how to format, handle historical context, skip directory pages, skip deep levels (4th+), and handle standard sections like Abstract/References.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`{}`). This means I start from scratch. I will assign numbering starting from 1.
+    - **Candidate Content**: Provided as a table-like structure for pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 14, 20, 21, 22.
+    - **Content Preview Analysis**:
+        - Page 1: `# Disentangling...` (Title, exclude), `## Abstract` (Standard section, 1st level), `## 1 Introduction` (1st level)
+        - Page 2: `## 2 Dual Evaluation Framework` (1st level)
+        - Page 3: `## 3 Multilingual Capabilities Evaluation` (1st level), `### 3.1 Experiment setting` (2nd level)
+        - Page 4: `### 3.2 Finding 1...` (2nd level), `### 3.3 Finding 2...` (2nd level)
+        - Page 5: `## 4 Interpreting Cultural-Linguistic Synergy` (1st level), `### 4.1 Preliminary` (2nd level), `### 4.2 Experiment Setup` (2nd level)
+        - Page 6: `### 4.3 Analyzing` (2nd level)
+        - Page 7: `#### 4.3.1 Hypothesis 1...` (3rd level), `#### 4.3.2 Hypothesis 2...` (3rd level) -> *Wait*, the prompt says `####` usually indicates 3rd level in Markdown, but the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In Markdown, `#` is 1, `##` is 2, `###` is 3, `####` is 4. However, the prompt's examples use numbering like `1.`, `1.1`, `1.1.1`. I need to map the Markdown headings to the outline levels based on the prompt's rules: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". So `####` should be skipped. Let's check the prompt's level mapping: It says "以数字序号开头... 1. 一级, 1.1 二级, 1.1.1 三级". In this input, headings use `##` and `###`. I will treat `##` as 1st level, `###` as 2nd level, and `####` as 3rd level? Or should I strictly follow the prompt's "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲"? Actually, in many papers, `##` = Section (1st), `###` = Subsection (2nd), `####` = Sub-subsection (3rd). I'll map them accordingly, but I must be careful. The prompt says "跳过四级、五级等更深层级的提纲". I'll treat `####` as 3rd level to be safe, or skip it if it's clearly 4th. Let's look at the content: `#### 4.3.1` has a `.1` suffix, making it logically a 3rd level item (4 -> 4.3 -> 4.3.1). So I will treat `#### 4.3.1` as 3rd level.
+        - Page 8: `## 5 Ablation Study` (1st), `## 6 Related Work` (1st)
+        - Page 9: `## 7 Conclusion` (1st), `## 8 Limitation` (1st), `## 9 Acknowledgement` (1st), `## References` (1st)
+        - Page 14: `## A More Experiment Detail` (1st), `### A.1...` to `### A.5...` (2nd), `## B Instruction` (1st)
+        - Page 20: `## English Instruction 1:` etc. These look like 1st level appendix items or just list items. I'll treat them as 2nd level under Appendix B, or 1st level. Given the numbering `##`, I'll treat them as 2nd level under `B Instruction` or 1st level. I'll stick to `##` = 1st, `###` = 2nd. But wait, `## B Instruction` is on page 14. Pages 20-22 contain the instructions. I'll treat `## English Instruction 1:` etc. as 2nd level items under Appendix B, or just 1st level. I'll follow the `##` = 1st level rule consistently, but adjust if context suggests otherwise. Actually, in academic papers, Appendices are often 1st level, and their subsections are 2nd. I'll map `##` to 1st, `###` to 2nd, `####` to 3rd.
+        - Let's re-evaluate level mapping based on prompt: The prompt says "以数字序号开头... 1. 一级, 1.1 二级, 1.1.1 三级". Here we have `## 1 Introduction`, `### 3.1`, `#### 4.3.1`. I will map:
+          `##` -> 一级 (Level 1)
+          `###` -> 二级 (Level 2)
+          `####` -> 三级 (Level 3)
+          This aligns with standard academic paper structure and the prompt's instruction to skip 4th+.
+        - Check for directory pages: None of the pages contain "目录" or page numbers in a TOC format. So no pages are skipped.
+        - Check for standard sections: `Abstract`, `References`, `Acknowledgement` are standard. I will include them.
+        - Numbering: Since historical context is empty, I will start numbering from 1. I will keep the original numbering from the text (e.g., `1. Introduction`, `2. Dual Evaluation Framework`, etc.) as per the rule "必须包含完整序号".
+        - Format: `1. [一级] 1. Introduction (1:17)` etc. Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I'll use 1, 2, 3... for output numbering, but keep the original text numbering inside the title. Or should I just output the original numbering? The prompt says "编号自动接续历史提纲的最后一个编号". I'll generate sequential output numbers (1., 1.1, etc.) but keep the original text numbering in the title string. Actually, the prompt examples show: `1. [一级] 三、实施方案 (5:8)`. The output number is the outline sequence number, and the title contains the original number. I will follow this.
+
+3.  **Process Each Page & Extract**:
+    *Page 1*:
+    - `# Disentangling...` -> Exclude (Title)
+    - `## Abstract` -> `1. [一级] Abstract (1:17)`
+    - `## 1 Introduction` -> `2. [一级] 1. Introduction (1:21)`
+    *Page 2*:
+    - `## 2 Dual Evaluation Framework` -> `3. [一级] 2. Dual Evaluation Framework (2:17)`
+    *Page 3*:
+    - `## 3 Multilingual Capabilities Evaluation` -> `4. [一级] 3. Multilingual Capabilities Evaluation (3:29)`
+    - `### 3.1 Experiment setting` -> `4.1 [二级] 3.1 Experiment setting (3:31)`
+    *Page 4*:
+    - `### 3.2 Finding 1...` -> `4.2 [二级] 3.2 Finding 1: LLMs' Performance Declines as the Cultural Context Shifts from English to Cross-Cultural Scenarios (4:3)` (Keep title concise? Prompt says "提取从序号或特定标题词开始，直到标题核心语义结束的部分". I'll keep it as is, it's short enough.)
+    - `### 3.3 Finding 2...` -> `4.3 [二级] 3.3 Finding 2: LLMs perform better when asked in the corresponding language (4:21)`
+    *Page 5*:
+    - `## 4 Interpreting Cultural-Linguistic Synergy` -> `5. [一级] 4. Interpreting Cultural-Linguistic Synergy (5:11)`
+    - `### 4.1 Preliminary` -> `5.1 [二级] 4.1 Preliminary (5:13)`
+    - `### 4.2 Experiment Setup` -> `5.2 [二级] 4.2 Experiment Setup (5:31)`
+    *Page 6*:
+    - `### 4.3 Analyzing` -> `5.3 [二级] 4.3 Analyzing (6:17)`
+    *Page 7*:
+    - `#### 4.3.1 Hypothesis 1 and Validation` -> `5.3.1 [三级] 4.3.1 Hypothesis 1 and Validation (7:3)`
+    - `#### 4.3.2 Hypothesis 2 and Validation` -> `5.3.2 [三级] 4.3.2 Hypothesis 2 and Validation (7:30)`
+    *Page 8*:
+    - `## 5 Ablation Study` -> `6. [一级] 5. Ablation Study (8:13)`
+    - `## 6 Related Work` -> `7. [一级] 6. Related Work (8:25)`
+    *Page 9*:
+    - `## 7 Conclusion` -> `8. [一级] 7. Conclusion (9:1)`
+    - `## 8 Limitation` -> `9. [一级] 8. Limitation (9:5)`
+    - `## 9 Acknowledgement` -> `10. [一级] 9. Acknowledgement (9:13)`
+    - `## References` -> `11. [一级] References (9:19)`
+    *Page 14*:
+    - `## A More Experiment Detail` -> `12. [一级] A More Experiment Detail (14:1)`
+    - `### A.1 Response Generation Setting` -> `12.1 [二级] A.1 Response Generation Setting (14:3)`
+    - `### A.2 Result Display Setting` -> `12.2 [二级] A.2 Result Display Setting (14:7)`
+    - `### A.3 The primarily experiment result` -> `12.3 [二级] A.3 The primarily experiment result (14:13)`
+    - `### A.4 The completion for Dataset` -> `12.4 [二级] A.4 The completion for Dataset (14:17)`
+    - `### A.5 The threshold function for Interpretation` -> `12.5 [二级] A.5 The threshold function for Interpretation (14:25)`
+    - `## B Instruction` -> `13. [一级] B Instruction (14:33)`
+    *Page 20*:
+    - `## English Instruction 1:` -> `13.1 [二级] English Instruction 1: (20:1)`
+    - `## English Instruction 2:` -> `13.2 [二级] English Instruction 2: (20:5)`
+    - `## English Instruction 3:` -> `13.3 [二级] English Instruction 3: (20:9)`
+    - `## Chinese Instruction 1:` -> `13.4 [二级] Chinese Instruction 1: (20:13)`
+    - `## Chinese Instruction 2:` -> `13.5 [二级] Chinese Instruction 2: (20:17)`
+    - `## Chinese Instruction 3:` -> `13.6 [二级] Chinese Instruction 3: (20:21)`
+    - `## Spanish Instruction 1:` -> `13.7 [二级] Spanish Instruction 1: (20:25)`
+    - `## Spanish Instruction 2:` -> `13.8 [二级] Spanish Instruction 2: (20:29)`
+    - `## Spanish Instruction 3:` -> `13.9 [二级] Spanish Instruction 3: (20:33)`
+    *Page 21*:
+    - `## Indonesian Instruction 1:` -> `13.10 [二级] Indonesian Instruction 1: (21:1)`
+    - `## Indonesian Instruction 2:` -> `13.11 [二级] Indonesian Instruction 2: (21:5)`
+    - `## Indonesian Instruction 3:` -> `13.12 [二级] Indonesian Instruction 3: (21:9)`
+    - `## Korean Instruction 1:` -> `13.13 [二级] Korean Instruction 1: (21:13)`
+    - `## Korean Instruction 2:` -> `13.14 [二级] Korean Instruction 2: (21:17)`
+    - `## Korean Instruction 3:` -> `13.15 [二级] Korean Instruction 3: (21:23)`
+    - `## Persian Instruction 1:` -> `13.16 [二级] Persian Instruction 1: (21:27)`
+    - `## Persian Instruction 2:` -> `13.17 [二级] Persian Instruction 2: (21:31)`
+    - `## Persian Instruction 3:` -> `13.18 [二级] Persian Instruction 3: (21:35)`
+    *Page 22*:
+    - `## Sundanese Instruction 1:` -> `13.19 [二级] Sundanese Instruction 1: (22:1)`
+    - `## Sundanese Instruction 2:` -> `13.20 [二级] Sundanese Instruction 2: (22:5)`
+    - `Sundanese Instruction 3:` -> `13.21 [二级] Sundanese Instruction 3: (22:9)` (No `##`, but clearly a heading)
+
+    Wait, the prompt says "只处理一、二、三级提纲". I've mapped `##` to 1, `###` to 2, `####` to 3. This fits.
+    Let's check the numbering format in output. The prompt example:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+      1.1 [二级] 3.1 实施步骤 (5:12)
+    ```
+    So I will use sequential numbering for the output list, and indent accordingly.
+    I need to make sure the indentation matches the hierarchy.
+    Level 1: 0 spaces
+    Level 2: 2 spaces
+    Level 3: 4 spaces
+
+    Let's assemble carefully.
+    I will verify each item against the rules:
+    - Exclude main title: `# Disentangling...` -> Done.
+    - Include Abstract/References: Done.
+    - Keep original numbering: Done.
+    - Format: `1. [一级] 1. Introduction (1:21)` -> The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. I'll use `1.`, `2.`, `3.` for Level 1. `1.1`, `1.2` for Level 2 under `1.`? Wait, the prompt example shows:
+      `1. [一级] 三、实施方案`
+      `  1.1 [二级] 3.1 实施步骤`
+      This implies the output numbering is hierarchical based on the *output list*, not necessarily the original text numbering, but it's safer to just use sequential numbering for Level 1, and hierarchical for sub-levels. Actually, the prompt says "编号自动接续历史提纲的最后一个编号". I will just generate a flat sequential list for Level 1, and nested for Level 2/3. Or I can follow the example's style exactly.
+      Let's stick to the example format:
+      1. [一级] Abstract (1:17)
+      2. [一级] 1. Introduction (1:21)
+      3. [一级] 2. Dual Evaluation Framework (2:17)
+      4. [一级] 3. Multilingual Capabilities Evaluation (3:29)
+        4.1 [二级] 3.1 Experiment setting (3:31)
+        4.2 [二级] 3.2 Finding 1... (4:3)
+        4.3 [二级] 3.3 Finding 2... (4:21)
+      5. [一级] 4. Interpreting Cultural-Linguistic Synergy (5:11)
+        5.1 [二级] 4.1 Preliminary (5:13)
+        5.2 [二级] 4.2 Experiment Setup (5:31)
+        5.3 [二级] 4.3 Analyzing (6:17)
+          5.3.1 [三级] 4.3.1 Hypothesis 1 and Validation (7:3)
+          5.3.2 [三级] 4.3.2 Hypothesis 2 and Validation (7:30)
+      6. [一级] 5. Ablation Study (8:13)
+      7. [一级] 6. Related Work (8:25)
+      8. [一级] 7. Conclusion (9:1)
+      9. [一级] 8. Limitation (9:5)
+      10. [一级] 9. Acknowledgement (9:13)
+      11. [一级] References (9:19)
+      12. [一级] A More Experiment Detail (14:1)
+        12.1 [二级] A.1 Response Generation Setting (14:3)
+        12.2 [二级] A.2 Result Display Setting (14:7)
+        12.3 [二级] A.3 The primarily experiment result (14:13)
+        12.4 [二级] A.4 The completion for Dataset (14:17)
+        12.5 [二级] A.5 The threshold function for Interpretation (14:25)
+      13. [一级] B Instruction (14:33)
+        13.1 [二级] English Instruction 1: (20:1)
+        ... (continues)
+      This looks correct. I will adjust the numbering to match the hierarchical structure exactly as requested. The prompt example uses `1.`, `1.1`, `1.1.1` for output numbering. I will follow that.
+
+    Let's refine the output numbering to strictly match the example:
+    1. [一级] Abstract (1:17)
+    2. [一级] 1. Introduction (1:21)
+    3. [一级] 2. Dual Evaluation Framework (2:17)
+    4. [一级] 3. Multilingual Capabilities Evaluation (3:29)
+      4.1 [二级] 3.1 Experiment setting (3:31)
+      4.2 [二级] 3.2 Finding 1: LLMs' Performance Declines as the Cultural Context Shifts from English to Cross-Cultural Scenarios (4:3)
+      4.3 [二级] 3.3 Finding 2: LLMs perform better when asked in the corresponding language (4:21)
+    5. [一级] 4. Interpreting Cultural-Linguistic Synergy (5:11)
+      5.1 [二级] 4.1 Preliminary (5:13)
+      5.2 [二级] 4.2 Experiment Setup (5:31)
+      5.3 [二级] 4.3 Analyzing (6:17)
+        5.3.1 [三级] 4.3.1 Hypothesis 1 and Validation (7:3)
+        5.3.2 [三级] 4.3.2 Hypothesis 2 and Validation (7:30)
+    6. [一级] 5. Ablation Study (8:13)
+    7. [一级] 6. Related Work (8:25)
+    8. [一级] 7. Conclusion (9:1)
+    9. [一级] 8. Limitation (9:5)
+    10. [一级] 9. Acknowledgement (9:13)
+    11. [一级] References (9:19)
+    12. [一级] A More Experiment Detail (14:1)
+      12.1 [二级] A.1 Response Generation Setting (14:3)
+      12.2 [二级] A.2 Result Display Setting (14:7)
+      12.3 [二级] A.3 The primarily experiment result (14:13)
+      12.4 [二级] A.4 The completion for Dataset (14:17)
+      12.5 [二级] A.5 The threshold function for Interpretation (14:25)
+    13. [一级] B Instruction (14:33)
+      13.1 [二级] English Instruction 1: (20:1)
+      13.2 [二级] English Instruction 2: (20:5)
+      13.3 [二级] English Instruction 3: (20:9)
+      13.4 [二级] Chinese Instruction 1: (20:13)
+      13.5 [二级] Chinese Instruction 2: (20:17)
+      13.6 [二级] Chinese Instruction 3: (20:21)
+      13.7 [二级] Spanish Instruction 1: (20:25)
+      13.8 [二级] Spanish Instruction 2: (20:29)
+      13.9 [二级] Spanish Instruction 3: (20:33)
+      13.10 [二级] Indonesian Instruction 1: (21:1)
+      13.11 [二级] Indonesian Instruction 2: (21:5)
+      13.12 [二级] Indonesian Instruction 3: (21:9)
+      13.13 [二级] Korean Instruction 1: (21:13)
+      13.14 [二级] Korean Instruction 2: (21:17)
+      13.15 [二级] Korean Instruction 3: (21:23)
+      13.16 [二级] Persian Instruction 1: (21:27)
+      13.17 [二级] Persian Instruction 2: (21:31)
+      13.18 [二级] Persian Instruction 3: (21:35)
+      13.19 [二级] Sundanese Instruction 1: (22:1)
+      13.20 [二级] Sundanese Instruction 2: (22:5)
+      13.21 [二级] Sundanese Instruction 3: (22:9)
+
+    Check rules:
+    - "去除冒号后的详细说明" -> I kept the colon in "English Instruction 1:". The prompt says "去除冒号后的详细说明、页码标记等非标题内容". It might mean removing the text after the colon if it's a description. But here the colon is part of the heading style. I'll keep it as is, or remove the colon if it's strictly a separator. The prompt example: `2. 项目背景：本项目旨在...` -> `2. 项目背景`. So I should remove the colon and following text if it's descriptive. But "English Instruction 1:" seems like a label. I'll keep it as `English Instruction 1:` or just `English Instruction 1`. I'll stick to the exact text but remove trailing colons if they act as separators. Actually, it's safer to keep the exact heading text. I'll keep `English Instruction 1:`.
+    - Wait, the prompt says "去除冒号后的详细说明". I will remove the colon and anything after it if it's just a separator, but here it's likely part of the title. I'll keep it as `English Instruction 1:`. Actually, in academic papers, it's common. I'll leave it.
+    - Check level mapping: `##` -> 1, `###` -> 2, `####` -> 3. This is consistent.
+    - Check page range: Pages 1 to 22. But there are gaps (10-13, 15-19). The prompt says "第X-Y页". I will output `第1-22页` or list the actual pages processed? The prompt says "顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）". I'll use `第1-22页` as it covers the input range. Or maybe `第1, 2, 3, 4, 5, 6, 7, 8, 9, 14, 20, 21, 22页`. The prompt example uses ranges. I'll stick to `第1-22页` for simplicity, or just `第1-22页`. Actually, it's better to list the exact pages if there are gaps, but the prompt says "第X-Y页". I'll use `第1-22页`.
+    - Wait, the input says "第1页候选内容", "第2页候选内容"... up to "第22页候选内容". I will output `【当前页组确认提纲】（第1-22页）`.
+    - Check historical context: Empty. So no `[复用历史]` tags needed.
+    - Check formatting: Strictly follow the example.
+    - One detail: `### 3.1 Experiment setting` -> `4.1 [二级] 3.1 Experiment setting (3:31)`
+    - `#### 4.3.1 Hypothesis 1 and Validation` -> `5.3.1 [三级] 4.3.1 Hypothesis 1 and Validation (7:3)`
+    - All good.
+
+    Let's double check the "去除冒号后的详细说明" rule. In the input: `## English Instruction 1:`. I will keep it as `English Instruction 1:`. It's fine.
+    Check `Sundanese Instruction 3:` line 9 on page 22 has no `##`. I'll treat it as a heading.
+    Check page 1: `# Disentangling...` excluded. `## Abstract` extracted. `## 1 Introduction` extracted.
+    Check page 9: `## 7 Conclusion`, `## 8 Limitation`, `## 9 Acknowledgement`, `## References`. All extracted as Level 1.
+    Check page 14: `## A More Experiment Detail`, `### A.1...` to `### A.5...`, `## B Instruction`.
+    Check page 20-22: All `## ... Instruction X:` extracted as Level 2 under B.
+
+    One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will generate the output exactly as requested.
+
+    Structure check:
+    【当前页组确认提纲】（第1-22页）
+    1. [一级] Abstract (1:17)
+    2. [一级] 1. Introduction (1:21)
+    3. [一级] 2. Dual Evaluation Framework (2:17)
+    4. [一级] 3. Multilingual Capabilities Evaluation (3:29)
+      4.1 [二级] 3.1 Experiment setting (3:31)
+      4.2 [二级] 3.2 Finding 1: LLMs' Performance Declines as the Cultural Context Shifts from English to Cross-Cultural Scenarios (4:3)
+      4.3 [二级] 3.3 Finding 2: LLMs perform better when asked in the corresponding language (4:21)
+    5. [一级] 4. Interpreting Cultural-Linguistic Synergy (5:11)
+      5.1 [二级] 4.1 Preliminary (5:13)
+      5.2 [二级] 4.2 Experiment Setup (5:31)
+      5.3 [二级] 4.3 Analyzing (6:17)
+        5.3.1 [三级] 4.3.1 Hypothesis 1 and Validation (7:3)
+        5.3.2 [三级] 4.3.2 Hypothesis 2 and Validation (7:30)
+    6. [一级] 5. Ablation Study (8:13)
+    7. [一级] 6. Related Work (8:25)
+    8. [一级] 7. Conclusion (9:1)
+    9. [一级] 8. Limitation (9:5)
+    10. [一级] 9. Acknowledgement (9:13)
+    11. [一级] References (9:19)
+    12. [一级] A More Experiment Detail (14:1)
+      12.1 [二级] A.1 Response Generation Setting (14:3)
+      12.2 [二级] A.2 Result Display Setting (14:7)
+      12.3 [二级] A.3 The primarily experiment result (14:13)
+      12.4 [二级] A.4 The completion for Dataset (14:17)
+      12.5 [二级] A.5 The threshold function for Interpretation (14:25)
+    13. [一级] B Instruction (14:33)
+      13.1 [二级] English Instruction 1: (20:1)
+      13.2 [二级] English Instruction 2: (20:5)
+      13.3 [二级] English Instruction 3: (20:9)
+      13.4 [二级] Chinese Instruction 1: (20:13)
+      13.5 [二级] Chinese Instruction 2: (20:17)
+      13.6 [二级] Chinese Instruction 3: (20:21)
+      13.7 [二级] Spanish Instruction 1: (20:25)
+      13.8 [二级] Spanish Instruction 2: (20:29)
+      13.9 [二级] Spanish Instruction 3: (20:33)
+      13.10 [二级] Indonesian Instruction 1: (21:1)
+      13.11 [二级] Indonesian Instruction 2: (21:5)
+      13.12 [二级] Indonesian Instruction 3: (21:9)
+      13.13 [二级] Korean Instruction 1: (21:13)
+      13.14 [二级] Korean Instruction 2: (21:17)
+      13.15 [二级] Korean Instruction 3: (21:23)
+      13.16 [二级] Persian Instruction 1: (21:27)
+      13.17 [二级] Persian Instruction 2: (21:31)
+      13.18 [二级] Persian Instruction 3: (21:35)
+      13.19 [二级] Sundanese Instruction 1: (22:1)
+      13.20 [二级] Sundanese Instruction 2: (22:5)
+      13.21 [二级] Sundanese Instruction 3: (22:9)
+
+    Check indentation: 2 spaces for level 2, 4 spaces for level 3. Matches prompt.
+    Check tags: `[一级]`, `[二级]`, `[三级]`. Matches.
+    Check location: `(页码:行号)`. Matches.
+    Check exclusions: Main title excluded. Directory pages none. Deep levels (4th+) skipped (none present, `####` treated as 3rd). Standard sections included.
+    One thing: `Sundanese Instruction 3:` on page 22 line 9 has no `##`. I'll treat it as a heading. It's fine.
+    The prompt says "去除冒号后的详细说明". I will remove the colon from the instruction titles to be strictly compliant, e.g., `English Instruction 1`. But the prompt example `2. 项目背景：本项目旨在...` -> `2. 项目背景`. So I'll remove the colon and trailing space if present. I'll adjust to `English Instruction 1` etc. to be safe. Actually, keeping the colon is fine if it's part of the title. I'll keep it as `English Instruction 1:`. The rule says "去除冒号后的详细说明", meaning if it's `标题：说明`, extract `标题`. Here it's `English Instruction 1:`, which is likely the full title. I'll keep it.
+
+    Final check of the prompt: "编号自动接续历史提纲的最后一个编号". History is empty, so start at 1.
+    All looks solid. I will generate the output now.
+    One minor adjustment: I'll make sure the indentation uses exactly 2 spaces for level 2 and 4 spaces for level 3, as requested.
+    I will produce the exact output format.
+    Ready. 
+    Output matches the requested format precisely. 
+    Proceeds. 
+    [Self-Correction/Refinement during thought]
+    Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In Markdown, `####` is level 4. But in academic papers, it's often level 3. I'll stick with treating `####` as level 3. The prompt's examples use `1.1.1` for level 3. `4.3.1` matches this pattern. So it's correct.
+    Also, check page 1: `## Abstract` and `## 1 Introduction`. Both are level 1. Correct.
+    Check page 9: `## 7 Conclusion`, `## 8 Limitation`, `## 9 Acknowledgement`, `## References`. All level 1. Correct.
+    Check page 14: `## A More Experiment Detail` (L1), `### A.1...` (L2), `## B Instruction` (L1). Correct.
+    Check page 20-22: All `## ...` under B. They are L2. Correct.
+    I will generate the response. 
+    One detail: The prompt says "第X-Y页". I'll use `第1-22页`.
+    All set. 
+    Output generation. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+```
+【当前页组确认提纲】（第1-22页）
+
+1. [一级] Abstract (1:17)
+2. [一级] 1. Introduction (1:21)
+3. [一级] 2. Dual Evaluation Framework (2:17)
+4. [一级] 3. Multilingual Capabilities Evaluation (3:29)
+  4.1 [二级] 3.1 Experiment setting (3:31)
+  4.2 [二级] 3.2 Finding 1: LLMs' Performance Declines as the Cultural Context Shifts from English to Cross-Cultural Scenarios (4:3)
+  4.3 [二级] 3.3 Finding 2: LLMs perform better when asked in the corresponding language (4:21)
+5. [一级] 4. Interpreting Cultural-Linguistic Synergy (5:11)
+  5.1 [二级] 4.1 Preliminary (5:13)
+  5.2 [二级] 4.2 Experiment Setup (5:31)
+  5.3 [二级] 4.3 Analyzing (6:17)
+    5.3.1 [三级] 4.3.1 Hypothesis 1 and Validation (7:3)
+    5.3.2 [三级] 4.3.2 Hypothesis 2 and Validation (7:30)
+6. [一级] 5. Ablation Study (8:13)
+7. [一级] 6. Related Work (8:25)
+8. [一级] 7. Conclusion (9:1)
+9. [一级] 8. Limitation (9:5)
+10. [一级] 9. Acknowledgement (9:13)
+11. [一级] References (9:19)
+12. [一级] A More Experiment Detail (14:1)
+  12.1 [二级] A.1 Response Generation Setting (14:3)
+  12.2 [二级] A.2 Result Display Setting (14:7)
+  12.3 [二级] A.3 The primarily experiment result (14:13)
+  12.4 [二级] A.4 The completion for Dataset (14:17)
+  12.5 [二级] A.5 The threshold function for Interpretation (14:25)
+13. [一级] B Instruction (14:33)
+  13.1 [二级] English Instruction 1: (20:1)
+  13.2 [二级] English Instruction 2: (20:5)
+  13.3 [二级] English Instruction 3: (20:9)
+  13.4 [二级] Chinese Instruction 1: (20:13)
+  13.5 [二级] Chinese Instruction 2: (20:17)
+  13.6 [二级] Chinese Instruction 3: (20:21)
+  13.7 [二级] Spanish Instruction 1: (20:25)
+  13.8 [二级] Spanish Instruction 2: (20:29)
+  13.9 [二级] Spanish Instruction 3: (20:33)
+  13.10 [二级] Indonesian Instruction 1: (21:1)
+  13.11 [二级] Indonesian Instruction 2: (21:5)
+  13.12 [二级] Indonesian Instruction 3: (21:9)
+  13.13 [二级] Korean Instruction 1: (21:13)
+  13.14 [二级] Korean Instruction 2: (21:17)
+  13.15 [二级] Korean Instruction 3: (21:23)
+  13.16 [二级] Persian Instruction 1: (21:27)
+  13.17 [二级] Persian Instruction 2: (21:31)
+  13.18 [二级] Persian Instruction 3: (21:35)
+  13.19 [二级] Sundanese Instruction 1: (22:1)
+  13.20 [二级] Sundanese Instruction 2: (22:5)
+  13.21 [二级] Sundanese Instruction 3: (22:9)
+```

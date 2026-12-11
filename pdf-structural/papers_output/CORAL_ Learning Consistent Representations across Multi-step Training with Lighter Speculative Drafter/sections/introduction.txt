@@ -1,0 +1,44 @@
+Large Language Models (LLMs), such as GPT (OpenAI, 2023) and Llama series (Touvron et al., 2023a,b; Grattafiori et al., 2024), have demonstrated exceptional capabilities in various natural language processing tasks. However, achieving stronger model performance often depends on increasing the number of model parameters (Kaplan et al., 2020; Hoffmann et al., 2022), which leads to higher costs in both training and inference. Thus, achieving strong performance while maintaining
+
+<div style="text-align: center;"><img src="imgs/img_in_chart_box_615_439_1030_677.jpg" alt="Image" width="34%" /></div>
+
+
+<div style="text-align: center;">Figure 1: Speedup ratios of different methods on Llama3-8B and Qwen2.5-7B at temperature=0, averaging on MT-bench, HumanEval, and GSM8K datasets. We present full results in Table 2 and this chart is only a subset of all comparisons.</div>
+
+
+quick response is a crucial part in LLM implementations. Under common hardware conditions, transformer decoder-based LLMs are memory-bound (Dao et al., 2022), which means that the generation speed is mainly determined by memory access and bandwidth, rather than arithmetic computations. This allows for the acceleration of generation using speculative decoding (Chen et al., 2023; Leviathan et al., 2023). The general idea of speculative decoding is to utilize one or multiple lightweight draft models to predict the output of target LLM for several upcoming timesteps, and then verify the drafted predictions in parallel using the target model. The memory-bound characteristic guarantees that the parallel verification of multiple tokens does not incur a significant increase in latency compared to generating a single token.
+
+Recently, autoregressive draft models, such as EAGLE (Li et al., 2024b), have received widespread attention for their excellent speedup performance. For training, EAGLE uses not only the output tokens but also the last hidden states from target LLM as input to the draft model, while during the drafting phase, the draft model uses its own hidden states from the previous timestep,
+
+<table border=1 style='margin: auto; word-wrap: break-word;'><tr><td style='text-align: center; word-wrap: break-word;'>Model</td><td style='text-align: center; word-wrap: break-word;'>Hidden</td><td style='text-align: center; word-wrap: break-word;'>Inter. size</td><td style='text-align: center; word-wrap: break-word;'>Vocab</td><td style='text-align: center; word-wrap: break-word;'>W_{d}/W_{t}</td><td style='text-align: center; word-wrap: break-word;'>L_{d}/L_{t}</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Llama2-7B</td><td style='text-align: center; word-wrap: break-word;'>4096</td><td style='text-align: center; word-wrap: break-word;'>11008</td><td style='text-align: center; word-wrap: break-word;'>32000</td><td style='text-align: center; word-wrap: break-word;'>350M/6301M(5.6%)</td><td style='text-align: center; word-wrap: break-word;'>1.36ms/23.65ms(5.8%)</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Llama3-8B</td><td style='text-align: center; word-wrap: break-word;'>4096</td><td style='text-align: center; word-wrap: break-word;'>14336</td><td style='text-align: center; word-wrap: break-word;'>128256</td><td style='text-align: center; word-wrap: break-word;'>741M/7157M(10.4%)</td><td style='text-align: center; word-wrap: break-word;'>2.58ms/26.06ms(9.9%)</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Qwen2.5-7B</td><td style='text-align: center; word-wrap: break-word;'>3584</td><td style='text-align: center; word-wrap: break-word;'>18944</td><td style='text-align: center; word-wrap: break-word;'>152064</td><td style='text-align: center; word-wrap: break-word;'>767M/6743M(11.4%)</td><td style='text-align: center; word-wrap: break-word;'>2.69ms/24.58ms(10.9%)</td></tr></table>
+
+<div style="text-align: center;">Table 1: Parameters and latencies of Llama3-8B, Llama2-7B, and Qwen2.5-7B draft and target models.  $ W_d $,  $ W_t $ and  $ L_d $,  $ L_t $ denote the parameter counts and latency of draft and target model. In the table, M represents  $ 1024 \times 1024 $. Parameters of the embedding layer are not calculated because they do not participate in general matrix multiplication (GEMM). Latencies are tested with one token on a single NVIDIA A6000 GPU.</div>
+
+
+<div style="text-align: center;"><img src="imgs/img_in_chart_box_150_426_538_583.jpg" alt="Image" width="32%" /></div>
+
+
+<div style="text-align: center;">Figure 2: Parameters and latencies of Llama3-8B, Llama2-7B, Qwen2.5-7B draft model. For a model with large vocabulary, the LM head takes the majority of the drafting latency.</div>
+
+
+which may contain biases. This misalignment leads to a decrease in the prediction accuracy of the draft model. HASS (Zhang et al., 2024) proposes a multi-step training strategy, where the hidden states output by the draft model are fed back into itself multiple times during training, allowing the draft model to learn the feature distribution of the inference phase. In Section 2 we will provide more detailed discussions on them.
+
+Although HASS exhibits impressive performance, there are still some limitations to multi-step training. Specifically, their design causes the input features at different training steps to vary, which might be challenging for a lightweight draft model to adapt to. The discrepancy of each training step may also introduce potential gradient conflicts. Furthermore, modern LLMs are increasingly moving towards large vocabularies to obtain better performance (Tao et al., 2024). For example, previous model such as Llama2 has a small vocabulary size of only 32000 (Touvron et al., 2023b), while the vocabulary size of Llama3 (Grattafiori et al., 2024) is 128256, and that of Qwen2.5 (Yang et al., 2024) is 152064. Such large vocabularies lead to an increase in the parameter size of the Language Model head (LM head), resulting in increased overhead of drafting, which is presented in Table 1. As demonstrated in Figure 2, the heavy LM head could potentially dominate the latency of draft model. However, few studies have focused on this aspect.
+
+
+
+In this paper, we introduce CORAL (learning COnsistent Representations Across multi-step training with Lighter speculative drafter), a speculative decoding method that improves the alignment between the draft model and the target model while maintaining high drafting speed. We first propose Cross-Step Representation Alignment (CSRA), which leverages the idea of contrastive learning to enforce consistency among the output features of each training step. The constraint on features makes them more stable, and thus improves the training efficiency and the performance of the draft model. Furthermore, by grouping the LM heads, we significantly reduce the activated parameters of the draft model with large vocabulary size, thereby decreasing the wall time of speculative decoding.
+
+We evaluate acceleration capability of CORAL on multi-turn conversation, code generation, and mathematical reasoning tasks using the MT-Bench, HumanEval and GSM8K datasets, respectively. The results show that our method achieves  $ 2.50 \times 4.07 \times $ speedup over vanilla decoding at a temperature of 0, surpassing state-of-the-art methods such as EAGLE-2 and HASS.
+
+Our key contributions can be summarized as follows.
+
+1. We propose Cross-Step Representation Alignment, a technique that enables the draft model to learn consistent representations across multiple timesteps.
+
+2. We find that the vocabulary size can significantly influence the latency of the draft model, and propose a novel method which selectively activates a subset of LM head parameters during inference using a router.
+
+3. CORAL achieves speedup ratios of  $ 2.50 \times 4.07 \times $ on various LLMs and datasets, outperforming existing speculative decoding methods such as EAGLE-2 and HASS.
+<div style="text-align: center;"><img src="imgs/img_in_image_box_141_147_1039_385.jpg" alt="Image" width="75%" /></div>
+
+
+<div style="text-align: center;">Figure 3: Demonstration of EAGLE training / inference and multi-step training with CSRA.  $ f $ denotes feature and  $ e $ denotes embedding. Superscripts indicate the source of the variable, with  $ t $ and  $ d $ denoting the target model and draft model. Subscripts index the position of a feature or embedding. For example,  $ f_3^t $ means the feature in position 3 and comes from the target model. For multi-step training, we use apostrophes to distinguish the outputs of different training steps. Specifically, we denote the output feature of step 1 as  $ f^d $, and for step 2 and 3 we use  $ f^d' $ and  $ f^{d'' $}, respectively. Compared to HASS, CSRA introduces additional constraints on feature consistency. The training target is applied at each step, and we only illustrate it once for the sake of clarity.</div>

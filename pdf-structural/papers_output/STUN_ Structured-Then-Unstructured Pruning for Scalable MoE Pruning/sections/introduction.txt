@@ -1,0 +1,42 @@
+Large language models (LLMs) have become state-of-the-art for various tasks (OpenAI, 2023; Touvron et al., 2023; Jiang et al., 2023; Lieber et al., 2024). However, their prohibitive inference cost is becoming a bottleneck to deployment (Kaddour et al., 2023), and detrimental to the environment (Strubell et al., 2019; Zeng et al., 2023).
+
+Mixture-of-experts (MoE) presents a promising alternative, by sparsely activating a specific subset of parameters, named as experts, to reduce the
+
+<div style="text-align: center;"><img src="imgs/img_in_chart_box_611_441_1050_735.jpg" alt="Image" width="36%" /></div>
+
+
+<div style="text-align: center;">Figure 1: GSM8K 5-shot accuracy by pruning Mixtral-8x7B-Instruct by 50% of sparsity. We probe interpolation of structured and unstructured pruning, by varying the ratio of structured pruning.</div>
+
+
+inference cost. This architecture has been empirically proven effective, in training cost (Fedus et al., 2022), and inference cost (Du et al., 2022).
+
+Despite these reductions, the massive number of parameters remains unchanged, requiring significantly more GPU memory, which makes serving large MoE models challenging for many. Additionally, recent MoEs tend to increase the number of experts n, resulting in even larger MoEs. For instance, accommodating 56B parameters of Mixtral (Jiang et al., 2024) with 8 experts or 132B of DBRX (Databricks, 2024) with 16 experts, or 480B of Snowflake Arctic (Snowflake, 2024) with 128 experts, requires an ever-growing amount of memory and more GPUs to serve.
+
+To reduce the number of parameters, unstructured (Frantar and Alistarh, 2023; Sun et al., 2024), or structured pruning (Ma et al., 2023) can be considered. Unstructured pruning allows weight tensors to be sparse anywhere, while structured pruning imposes patterns on sparsification, such as removing rows, entire weight tensors (Ma et al., 2023), or pruning experts in MoE (Lu et al., 2024a).
+
+In this paper, we propose the interpolation of two,
+
+<table border=1 style='margin: auto; word-wrap: break-word;'><tr><td style='text-align: center; word-wrap: break-word;'>Inter-Expert Sparsity</td><td style='text-align: center; word-wrap: break-word;'>Intra-Expert Sparsity</td><td style='text-align: center; word-wrap: break-word;'>Figure 1</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>✓</td><td style='text-align: center; word-wrap: break-word;'>✗</td><td style='text-align: center; word-wrap: break-word;'>Lu et al., 2024a ( $ \bullet $)</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>✗</td><td style='text-align: center; word-wrap: break-word;'>✓</td><td style='text-align: center; word-wrap: break-word;'>LLM-Pruner ( $ \bullet $), Wanda, OWL ( $ \bullet $)</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>✓</td><td style='text-align: center; word-wrap: break-word;'>✓</td><td style='text-align: center; word-wrap: break-word;'>Ours ( $ \bullet $)</td></tr></table>
+
+<div style="text-align: center;">Table 1: Comparison of existing pruning methods for MoEs.</div>
+
+
+Structured-Then-UNstructured pruning (STUN). Figure 1 motivates our interpolated method, where unstructured- or structured-only, x = 0 and x = 1, respectively, is outperformed by the peak, combining both.
+
+Our first phase, expert pruning, by leveraging model-inherent expert for pruning, significantly outperforms row/column-level structured pruning (Figure 1 blue; Ma et al., 2023) However, existing expert-level pruning for MoE (Figure 1 grey; Lu et al., 2024a) often does not scale well over the solution space, requiring an exhaustive combination of experts, leading to  $ O(\frac{k^n}{\sqrt{n}}) $ GPU calls, with  $ k = \frac{1}{\phi^\phi(1-\phi)^{1-\phi}} $, and  $ \phi < 1 $ is sparsity (Lu et al., 2024a). While this was acceptable in an early MoE work with few experts, it does not scale to recent trends in MoEs with large  $ n $ (Bai et al., 2023; Dai et al., 2024; Snowflake, 2024), or even infinity (He, 2024). Our distinction is drastically reducing the number of GPU calls to  $ O(1) $, without compromising the performance. The main intuition is leveraging a latent structure between experts, based on behavior similarity, such that the greedy decision of whether to prune closely captures the joint pruning effect.
+
+The second contribution is allowing unstructured phase to follow, to consider both inter- and intra-expert sparsity (Table 1). STUN removes redundant experts by expert-level structured pruning first, then desires fine-grained sparsity within individual experts. $ ^{2} $
+
+We support STUN with the findings of Mason-Williams and Dahlqvist (2024), which show that higher kurtosis in the weight distribution (indicating many outliers) suggests more weights can be pruned while maintaining performance, highlighting the robustness of unstructured pruning. We argue that expert-level pruning does not reduce kurtosis, thereby preserving the network’s resilience to unstructured pruning.
+
+Our contributions can be summarized as follows:
+
+• We propose STUN, the first method to combine structured and unstructured pruning, outperforming both approaches.
+
+
+
+• Scalable first phase: We design an expert-level pruning method with  $ O(1) $ GPU calls, outperforming the  $ O\left(\frac{k^{n}}{\sqrt{n}}\right) $ solution (Lu et al., 2024a).
+
+• Justifying the second phase: We show the expert-pruned network remains robust to unstructured pruning to follow.
+
+• State-of-the-art efficiency and compression: For Snowflake Arctic (480B, 128 experts), it requires just 1 H100 and two hours, with no backpropagation or fine-tuning needed. Compression reaches up to 40% sparsity without compromising performance, even in generative tasks like GSM8K, where unstructured pruning fails. We report consistent results for Mixtral models.

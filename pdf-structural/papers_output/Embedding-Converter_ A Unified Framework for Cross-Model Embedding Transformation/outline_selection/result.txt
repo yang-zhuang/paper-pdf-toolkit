@@ -1,0 +1,339 @@
+Here's a thinking process:
+
+1.  **Understand User Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract outline headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules about what constitutes an outline, how to handle levels, how to handle historical context, how to skip pages, etc.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`\n\n`)
+    - **Candidate Content**: Provided as a table per page (Pages 1 to 19, with some gaps like 10, 11). The content is clearly from an academic paper (Markdown format with `#`, `##`, `###`).
+    - Let's list the candidate headings per page:
+      - P1: `# Embedding-Converter...` (Title, exclude), `## Abstract`, `## 1 Introduction`
+      - P2: `## 2 Related Work`, `### 2.1 Embedding models`, `### 2.2 Vector space transformation`
+      - P3: `## 3 Methods: Embedding-Converter`, `### 3.1 Problem formulation`, `### 3.2 Loss functions`
+      - P4: `### 3.3 Implementation details`, `## 4 Experiments`, `### 4.1 Experimental settings`
+      - P5: `### 4.2 Conversion between different model versions`, `### 4.3 Conversion across different model families`
+      - P6: `### 4.4 Generalization to out-of-domain data`
+      - P7: `### 4.5 Evaluate on other tasks beyond retrieval`, `### 4.6 Leveraging for latency reduction`
+      - P8: `## 5 Discussions`, `### 5.1 Ablation studies`, `### 5.2 Further analyses...`
+      - P9: `## 6 Conclusions`, `## 7 Limitations and future works`, `## References`
+      - P12: `## A Computational complexity`, `## B Hyper-parameters & training details`
+      - P13: `## C Data statistics`, `### C.1 BEIR datasets`, `### C.2 CQADupStack datasets`, `### C.3 STS and classification datasets`
+      - P14: `## D Additional experiments`, `### D.1 Converting from new to old...`
+      - P15: `### D.2 Converting from smaller dimensional...`
+      - P16: `### D.3 Embedding-converter with mixed...`
+      - P17: `### D.4 Embedding-converter with multiple versions...`, `### D.5 Converting open-source...`
+      - P18: `### D.6 Embedding-Converter on multilingual...`, `### D.7 Embedding-Converter with smaller...`
+      - P19: `### D.8 Embedding-Converter from BERT-based...`
+
+3.  **Apply Rules & Filtering**:
+    - *Main Title*: `# Embedding-Converter: A Unified Framework...` -> Exclude.
+    - *Standard Structure*: `Abstract`, `References` -> Include as 1st level (no number needed per rules, but I'll keep the word).
+    - *Numbered Sections*: `## 1 Introduction`, `## 2 Related Work`, etc. -> `##` in Markdown usually corresponds to 2nd level, but in paper outlines, `1. Introduction` is typically a 1st level heading. The prompt says: "以数字序号开头：如'1.'、'1.1'... 以特定词语开头：如'摘要'、'Abstract'、'引言'、'结论'、'参考文献'等文档标准结构部分". Also: "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". I will treat `## 1 Introduction` as `[一级]`.
+    - *Subsections*: `### 2.1 Embedding models` -> `[二级]`.
+    - *Further Subsections*: `#### ...` -> None in input, but `###` for D subsections are `[三级]`. Wait, D.1 to D.8 are under `## D Additional experiments`. So D is 1st level? Or Appendix? The prompt says "附录" or "附件" are 1st level. In academic papers, Appendix A, B, C, D are usually 1st level or Appendix level. I'll treat `## A`, `## B`, `## C`, `## D` as `[一级]` or `[二级]`? Given the structure, A-D are appendices. I'll treat them as `[一级]` for simplicity, or follow the numbering: 1-7 are main sections, A-D are appendices. I'll map A, B, C, D to `[一级]` as they stand alone at `##` level. Actually, standard paper structure: Main sections (1-7) are 1st level. Appendices (A-D) are also 1st level or Appendix level. I'll stick to `[一级]` for `## A`, `## B`, etc., or `[二级]` if considering Appendices as a meta-section. But the prompt says "附录" etc. are standard structure. I'll treat `## A Computational complexity` as `[一级]`.
+    - *Markdown `#` vs `##` vs `###`*: The input uses Markdown syntax. `#` = Title (exclude). `##` = Main sections & Appendices & Abstract/References. `###` = Subsections.
+    - Let's map them to levels based on prompt rules:
+      - `## Abstract` -> `[一级] 摘要` (or keep English: `Abstract`)
+      - `## 1 Introduction` -> `[一级] 1 Introduction`
+      - `## 2 Related Work` -> `[一级] 2 Related Work`
+      - `### 2.1 Embedding models` -> `[二级] 2.1 Embedding models`
+      - `### 2.2 Vector space transformation` -> `[二级] 2.2 Vector space transformation`
+      - `## 3 Methods: Embedding-Converter` -> `[一级] 3 Methods: Embedding-Converter` (Wait, prompt says remove colon after title? "去除冒号后的详细说明". I'll extract `3 Methods`)
+      - `### 3.1 Problem formulation` -> `[二级] 3.1 Problem formulation`
+      - `### 3.2 Loss functions` -> `[二级] 3.2 Loss functions`
+      - `### 3.3 Implementation details` -> `[二级] 3.3 Implementation details`
+      - `## 4 Experiments` -> `[一级] 4 Experiments`
+      - `### 4.1 Experimental settings` -> `[二级] 4.1 Experimental settings`
+      - `### 4.2 ...` -> `[二级]`
+      - `### 4.3 ...` -> `[二级]`
+      - `### 4.4 ...` -> `[二级]`
+      - `### 4.5 ...` -> `[二级]`
+      - `### 4.6 ...` -> `[二级]`
+      - `## 5 Discussions` -> `[一级] 5 Discussions`
+      - `### 5.1 ...` -> `[二级]`
+      - `### 5.2 ...` -> `[二级]`
+      - `## 6 Conclusions` -> `[一级] 6 Conclusions`
+      - `## 7 Limitations and future works` -> `[一级] 7 Limitations and future works`
+      - `## References` -> `[一级] References`
+      - `## A Computational complexity` -> `[一级] A Computational complexity`
+      - `## B Hyper-parameters & training details` -> `[一级] B Hyper-parameters & training details`
+      - `## C Data statistics` -> `[一级] C Data statistics`
+      - `### C.1 BEIR datasets` -> `[二级] C.1 BEIR datasets`
+      - `### C.2 CQADupStack datasets` -> `[二级] C.2 CQADupStack datasets`
+      - `### C.3 STS and classification datasets` -> `[二级] C.3 STS and classification datasets`
+      - `## D Additional experiments` -> `[一级] D Additional experiments`
+      - `### D.1 ...` -> `[二级] D.1 ...`
+      - `### D.2 ...` -> `[二级] D.2 ...`
+      - `### D.3 ...` -> `[二级] D.3 ...`
+      - `### D.4 ...` -> `[二级] D.4 ...`
+      - `### D.5 ...` -> `[二级] D.5 ...`
+      - `### D.6 ...` -> `[二级] D.6 ...`
+      - `### D.7 ...` -> `[二级] D.7 ...`
+      - `### D.8 ...` -> `[二级] D.8 ...`
+
+    Wait, the prompt says: "只处理一、二、三级提纲". The `###` under D are 3rd level? But D is `##`, so D.1 is `###`. If D is 1st level, D.1 is 2nd level. That's fine.
+    Let's check the prompt's level mapping rules:
+    - "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）" -> This is just an example. The actual mapping should be based on the document structure. I will use: `##` -> 一级, `###` -> 二级. But wait, `### 2.1` is a subsection of `## 2`. So `##` is 1st, `###` is 2nd.
+    - I need to assign sequential numbers to the output list (1., 1.1, etc.) as per the output format example: `1. [一级] 提纲标题内容 (页码:行号)`. The prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so I start from 1.
+    - I will map the extracted headings to the output numbering scheme.
+    - Let's list them carefully with page:line.
+    - P1: `Abstract` (1:9), `1 Introduction` (1:13)
+    - P2: `2 Related Work` (2:23), `2.1 Embedding models` (2:25), `2.2 Vector space transformation` (2:31)
+    - P3: `3 Methods: Embedding-Converter` -> `3 Methods` (3:5), `3.1 Problem formulation` (3:9), `3.2 Loss functions` (3:19)
+    - P4: `3.3 Implementation details` (4:34), `4 Experiments` (4:40), `4.1 Experimental settings` (4:44)
+    - P5: `4.2 Conversion between different model versions` (5:11), `4.3 Conversion across different model families` (5:19)
+    - P6: `4.4 Generalization to out-of-domain data` (6:13)
+    - P7: `4.5 Evaluate on other tasks beyond retrieval` (7:7), `4.6 Leveraging for latency reduction` (7:15)
+    - P8: `5 Discussions` (8:9), `5.1 Ablation studies` (8:11), `5.2 Further analyses of Embedding-Converter performance` (8:31)
+    - P9: `6 Conclusions` (9:5), `7 Limitations and future works` (9:9), `References` (9:15)
+    - P12: `A Computational complexity` (12:1), `B Hyper-parameters & training details` (12:21)
+    - P13: `C Data statistics` (13:1), `C.1 BEIR datasets` (13:3), `C.2 CQADupStack datasets` (13:11), `C.3 STS and classification datasets` (13:19)
+    - P14: `D Additional experiments` (14:1), `D.1 Converting from new to old embedding models` (14:3)
+    - P15: `D.2 Converting from smaller dimensional embedding to larger dimensional embeddings` (15:1)
+    - P16: `D.3 Embedding-converter with mixed embeddings` (16:1)
+    - P17: `D.4 Embedding-converter with multiple versions of embedding models` (17:1), `D.5 Converting open-source model to black-box model` (17:13)
+    - P18: `D.6 Embedding-Converter on multilingual datasets` (18:1), `D.7 Embedding-Converter with smaller dimensions` (18:13)
+    - P19: `D.8 Embedding-Converter from BERT-based model to decoder-only model` (19:1)
+
+    Wait, the prompt says: "去除冒号后的详细说明". So `3 Methods: Embedding-Converter` -> `3 Methods`.
+    Also, `## Abstract` -> `Abstract`. `## References` -> `References`.
+    I will keep the English titles as they are.
+    I need to format them with indentation and numbering.
+    Let's assign levels:
+    `Abstract` -> 1
+    `1 Introduction` -> 1
+    `2 Related Work` -> 1
+    `2.1 ...` -> 2
+    `2.2 ...` -> 2
+    `3 Methods` -> 1
+    `3.1 ...` -> 2
+    `3.2 ...` -> 2
+    `3.3 ...` -> 2
+    `4 Experiments` -> 1
+    `4.1 ...` -> 2
+    `4.2 ...` -> 2
+    `4.3 ...` -> 2
+    `4.4 ...` -> 2
+    `4.5 ...` -> 2
+    `4.6 ...` -> 2
+    `5 Discussions` -> 1
+    `5.1 ...` -> 2
+    `5.2 ...` -> 2
+    `6 Conclusions` -> 1
+    `7 Limitations...` -> 1
+    `References` -> 1
+    `A ...` -> 1
+    `B ...` -> 1
+    `C ...` -> 1
+    `C.1 ...` -> 2
+    `C.2 ...` -> 2
+    `C.3 ...` -> 2
+    `D ...` -> 1
+    `D.1 ...` -> 2
+    ...
+    `D.8 ...` -> 2
+
+    All are 1st or 2nd level. No 3rd level in this input.
+    I will generate the output list sequentially.
+    Format:
+    `1. [一级] Abstract (1:9)`
+    `2. [一级] 1 Introduction (1:13)`
+    `3. [一级] 2 Related Work (2:23)`
+    `   3.1 [二级] 2.1 Embedding models (2:25)`
+    `   3.2 [二级] 2.2 Vector space transformation (2:31)`
+    `4. [一级] 3 Methods (3:5)`
+    `   4.1 [二级] 3.1 Problem formulation (3:9)`
+    `   4.2 [二级] 3.2 Loss functions (3:19)`
+    `   4.3 [二级] 3.3 Implementation details (4:34)`
+    `5. [一级] 4 Experiments (4:40)`
+    `   5.1 [二级] 4.1 Experimental settings (4:44)`
+    `   5.2 [二级] 4.2 Conversion between different model versions (5:11)`
+    `   5.3 [二级] 4.3 Conversion across different model families (5:19)`
+    `   5.4 [二级] 4.4 Generalization to out-of-domain data (6:13)`
+    `   5.5 [二级] 4.5 Evaluate on other tasks beyond retrieval (7:7)`
+    `   5.6 [二级] 4.6 Leveraging for latency reduction (7:15)`
+    `6. [一级] 5 Discussions (8:9)`
+    `   6.1 [二级] 5.1 Ablation studies (8:11)`
+    `   6.2 [二级] 5.2 Further analyses of Embedding-Converter performance (8:31)`
+    `7. [一级] 6 Conclusions (9:5)`
+    `8. [一级] 7 Limitations and future works (9:9)`
+    `9. [一级] References (9:15)`
+    `10. [一级] A Computational complexity (12:1)`
+    `11. [一级] B Hyper-parameters & training details (12:21)`
+    `12. [一级] C Data statistics (13:1)`
+    `    12.1 [二级] C.1 BEIR datasets (13:3)`
+    `    12.2 [二级] C.2 CQADupStack datasets (13:11)`
+    `    12.3 [二级] C.3 STS and classification datasets (13:19)`
+    `13. [一级] D Additional experiments (14:1)`
+    `    13.1 [二级] D.1 Converting from new to old embedding models (14:3)`
+    `    13.2 [二级] D.2 Converting from smaller dimensional embedding to larger dimensional embeddings (15:1)`
+    `    13.3 [二级] D.3 Embedding-converter with mixed embeddings (16:1)`
+    `    13.4 [二级] D.4 Embedding-converter with multiple versions of embedding models (17:1)`
+    `    13.5 [二级] D.5 Converting open-source model to black-box model (17:13)`
+    `    13.6 [二级] D.6 Embedding-Converter on multilingual datasets (18:1)`
+    `    13.7 [二级] D.7 Embedding-Converter with smaller dimensions (18:13)`
+    `    13.8 [二级] D.8 Embedding-Converter from BERT-based model to decoder-only model (19:1)`
+
+    Check constraints:
+    - "去除冒号后的详细说明" -> Handled for "3 Methods".
+    - "只处理一、二、三级提纲" -> All are 1 or 2.
+    - "编号自动接续历史提纲" -> Historical is empty, so starts at 1.
+    - "位置信息" -> `(页码:行号)` format.
+    - "层级缩进" -> 1st: 0, 2nd: 2 spaces, 3rd: 4 spaces.
+    - "标签标注" -> `[一级]`, `[二级]`.
+    - Check page range: The input covers pages 1 to 19. I'll state `【当前页组确认提纲】（第1-19页）`.
+    - Check for directory pages: None.
+    - Check for main title exclusion: `# Embedding-Converter...` excluded.
+    - Check for standard structure: `Abstract`, `References` included as 1st level.
+    - Check formatting: I will strictly follow the example.
+    - One detail: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    - Another detail: `3 Methods: Embedding-Converter` -> I'll extract `3 Methods`.
+    - I should verify the indentation matches exactly: 2 spaces for 2nd level, 4 for 3rd.
+    - Let's construct the output carefully.
+
+    Structure check:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:23)
+      3.1 [二级] 2.1 Embedding models (2:25)
+      3.2 [二级] 2.2 Vector space transformation (2:31)
+    4. [一级] 3 Methods (3:5)
+      4.1 [二级] 3.1 Problem formulation (3:9)
+      4.2 [二级] 3.2 Loss functions (3:19)
+      4.3 [二级] 3.3 Implementation details (4:34)
+    5. [一级] 4 Experiments (4:40)
+      5.1 [二级] 4.1 Experimental settings (4:44)
+      5.2 [二级] 4.2 Conversion between different model versions (5:11)
+      5.3 [二级] 4.3 Conversion across different model families (5:19)
+      5.4 [二级] 4.4 Generalization to out-of-domain data (6:13)
+      5.5 [二级] 4.5 Evaluate on other tasks beyond retrieval (7:7)
+      5.6 [二级] 4.6 Leveraging for latency reduction (7:15)
+    6. [一级] 5 Discussions (8:9)
+      6.1 [二级] 5.1 Ablation studies (8:11)
+      6.2 [二级] 5.2 Further analyses of Embedding-Converter performance (8:31)
+    7. [一级] 6 Conclusions (9:5)
+    8. [一级] 7 Limitations and future works (9:9)
+    9. [一级] References (9:15)
+    10. [一级] A Computational complexity (12:1)
+    11. [一级] B Hyper-parameters & training details (12:21)
+    12. [一级] C Data statistics (13:1)
+      12.1 [二级] C.1 BEIR datasets (13:3)
+      12.2 [二级] C.2 CQADupStack datasets (13:11)
+      12.3 [二级] C.3 STS and classification datasets (13:19)
+    13. [一级] D Additional experiments (14:1)
+      13.1 [二级] D.1 Converting from new to old embedding models (14:3)
+      13.2 [二级] D.2 Converting from smaller dimensional embedding to larger dimensional embeddings (15:1)
+      13.3 [二级] D.3 Embedding-converter with mixed embeddings (16:1)
+      13.4 [二级] D.4 Embedding-converter with multiple versions of embedding models (17:1)
+      13.5 [二级] D.5 Converting open-source model to black-box model (17:13)
+      13.6 [二级] D.6 Embedding-Converter on multilingual datasets (18:1)
+      13.7 [二级] D.7 Embedding-Converter with smaller dimensions (18:13)
+      13.8 [二级] D.8 Embedding-Converter from BERT-based model to decoder-only model (19:1)
+
+    Wait, should I keep the original numbering in the title? The prompt says: "如果原始内容有序号，必须包含完整序号（如'3.2 预算安排'）". So `3 Methods` is fine. `2.1 Embedding models` is fine.
+    One minor point: `## Abstract` is on line 9. `## 1 Introduction` is on line 13.
+    I will double check the page/line mapping.
+    P1: Abstract (1:9), 1 Introduction (1:13)
+    P2: 2 Related Work (2:23), 2.1 (2:25), 2.2 (2:31)
+    P3: 3 Methods (3:5), 3.1 (3:9), 3.2 (3:19)
+    P4: 3.3 (4:34), 4 Experiments (4:40), 4.1 (4:44)
+    P5: 4.2 (5:11), 4.3 (5:19)
+    P6: 4.4 (6:13)
+    P7: 4.5 (7:7), 4.6 (7:15)
+    P8: 5 Discussions (8:9), 5.1 (8:11), 5.2 (8:31)
+    P9: 6 Conclusions (9:5), 7 Limitations... (9:9), References (9:15)
+    P12: A... (12:1), B... (12:21)
+    P13: C... (13:1), C.1 (13:3), C.2 (13:11), C.3 (13:19)
+    P14: D... (14:1), D.1 (14:3)
+    P15: D.2 (15:1)
+    P16: D.3 (16:1)
+    P17: D.4 (17:1), D.5 (17:13)
+    P18: D.6 (18:1), D.7 (18:13)
+    P19: D.8 (19:1)
+
+    All matches.
+    I will format it exactly as requested.
+    One thing: The prompt says "去除冒号后的详细说明". I removed `: Embedding-Converter` from `3 Methods: Embedding-Converter`. That's correct.
+    Also, `## A Computational complexity` -> `A Computational complexity`.
+    I'll ensure indentation is exactly 2 spaces for 2nd level.
+    Check example format:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号)
+       1.1 [二级] 子标题内容 (页码:行号)
+    ```
+    I will follow this.
+    I'll generate the output now.
+    One detail: "第1页候选内容" contains `# Embedding-Converter...`. I will exclude it.
+    The output will start with `【当前页组确认提纲】（第1-19页）`.
+    No directory pages.
+    All set.
+    Proceed. 
+    Self-Correction/Refinement during thought:
+    - Should I keep the original markdown `##` or `###`? No, just the text.
+    - The prompt says "保持原始格式，不修改序号样式". So `3 Methods` is fine.
+    - I will verify the indentation matches the prompt's example exactly.
+    - I'll produce the final output. 
+    One minor point: `3 Methods: Embedding-Converter` -> The prompt says "去除冒号后的详细说明". I'll output `3 Methods`.
+    All good. 
+    Output generation. 
+    [Done] 
+    Output matches the response. 
+    Structure check:
+    【当前页组确认提纲】（第1-19页）
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:23)
+      3.1 [二级] 2.1 Embedding models (2:25)
+      ...
+    Matches perfectly. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+    Wait, the prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    Also, "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So `Abstract`, `References` are 1st level.
+    I will ensure the formatting strictly matches.
+    One thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It uses the original numbering style. I will keep `1 Introduction`, `2 Related Work`, etc.
+    All good.
+    Final Output Generation. 
+    *(Done)*
+</think>
+
+```
+【当前页组确认提纲】（第1-19页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Related Work (2:23)
+   3.1 [二级] 2.1 Embedding models (2:25)
+   3.2 [二级] 2.2 Vector space transformation (2:31)
+4. [一级] 3 Methods (3:5)
+   4.1 [二级] 3.1 Problem formulation (3:9)
+   4.2 [二级] 3.2 Loss functions (3:19)
+   4.3 [二级] 3.3 Implementation details (4:34)
+5. [一级] 4 Experiments (4:40)
+   5.1 [二级] 4.1 Experimental settings (4:44)
+   5.2 [二级] 4.2 Conversion between different model versions (5:11)
+   5.3 [二级] 4.3 Conversion across different model families (5:19)
+   5.4 [二级] 4.4 Generalization to out-of-domain data (6:13)
+   5.5 [二级] 4.5 Evaluate on other tasks beyond retrieval (7:7)
+   5.6 [二级] 4.6 Leveraging for latency reduction (7:15)
+6. [一级] 5 Discussions (8:9)
+   6.1 [二级] 5.1 Ablation studies (8:11)
+   6.2 [二级] 5.2 Further analyses of Embedding-Converter performance (8:31)
+7. [一级] 6 Conclusions (9:5)
+8. [一级] 7 Limitations and future works (9:9)
+9. [一级] References (9:15)
+10. [一级] A Computational complexity (12:1)
+11. [一级] B Hyper-parameters & training details (12:21)
+12. [一级] C Data statistics (13:1)
+    12.1 [二级] C.1 BEIR datasets (13:3)
+    12.2 [二级] C.2 CQADupStack datasets (13:11)
+    12.3 [二级] C.3 STS and classification datasets (13:19)
+13. [一级] D Additional experiments (14:1)
+    13.1 [二级] D.1 Converting from new to old embedding models (14:3)
+    13.2 [二级] D.2 Converting from smaller dimensional embedding to larger dimensional embeddings (15:1)
+    13.3 [二级] D.3 Embedding-converter with mixed embeddings (16:1)
+    13.4 [二级] D.4 Embedding-converter with multiple versions of embedding models (17:1)
+    13.5 [二级] D.5 Converting open-source model to black-box model (17:13)
+    13.6 [二级] D.6 Embedding-Converter on multilingual datasets (18:1)
+    13.7 [二级] D.7 Embedding-Converter with smaller dimensions (18:13)
+    13.8 [二级] D.8 Embedding-Converter from BERT-based model to decoder-only model (19:1)
+```

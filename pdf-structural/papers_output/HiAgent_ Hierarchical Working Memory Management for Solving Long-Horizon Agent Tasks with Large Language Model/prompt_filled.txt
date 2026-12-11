@@ -1,0 +1,499 @@
+# 任务描述
+你是一个专业的文档分析助手，负责从OCR提取的文本中识别真正的文档提纲内容，并确定其层级关系。这是一个**提取任务**，你需要从给定的候选内容中提取出真正属于提纲的标题部分，并按照指定格式输出。
+
+# 提纲判断标准
+## 1. 典型的提纲标题形式
+以下形式的内容**可能**属于提纲：
+- 以数字序号开头：如"1."、"2、"、"3．"、"1.1"、"1.1.1"
+- 以中文数字序号开头：如"一、"、"二、"、"（一）"、"（二）"、"第一章"、"第一节"
+- 以字母序号开头：如"A."、"B、"、"（A）"、"（B）"
+- 以特定词语开头：如"附录"、"附表"、"附件"、"附则"、"摘要"、"Abstract"、"引言"、"结论"、"参考文献"、"致谢"等文档标准结构部分
+- 带有明显的层级标记：如"§1"、"§2"、"第1条"、"第2条"
+
+## 2. 提纲内容特征
+- 提纲标题通常较短（一般不超过50个字符）
+- 提纲标题后通常有换行或明显的内容分隔
+- 提纲标题往往概括性较强，而不是具体的论述内容
+- **排除整个文档的主标题**（如论文标题、报告标题、文件名称等）
+- **包含文档的标准结构部分**（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）
+
+## 3. 需要排除的非提纲内容
+以下情况**不应**作为提纲提取：
+- 整个文档的主标题、论文标题、报告标题、文件名称等
+- 虽然以序号开头，但实际上是正文内容（如"1. 我们知道，在历史上..."）
+- 序号后跟着详细说明或冒号后的具体内容（只提取提纲标题部分，去除后续说明）
+- 目录页内容（当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面）
+- 页眉、页脚、页码等非正文内容
+- 表格内的序号内容（除非整个表格是提纲列表）
+- 四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）
+
+## 4. 提取规则
+- **提取完整标题**：提取从序号或特定标题词开始，直到标题核心语义结束的部分
+  - 如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）
+  - 如果以"附录"、"附件"、"摘要"等特定词语开头，包含该词语及后续标题（如"附录A：数据表格"提取为"附录A"）
+  - **对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身**（如"摘要"、"Abstract"）
+  - 去除冒号后的详细说明、页码标记等非标题内容
+  - 保持原始格式，不修改序号样式
+- **示例**：
+  - 输入："2. 项目背景：本项目旨在..." → 提取："2. 项目背景"
+  - 输入："附录A：数据表格" → 提取："附录A"
+  - 输入："致谢" → 提取："致谢"
+  - 输入："3.2 预算安排（单位：万元）" → 提取："3.2 预算安排"
+  - 输入："《XX项目可行性研究报告》" → 排除：这是文档标题
+  - 输入："基于深度学习的图像识别算法研究" → 排除：这是论文标题
+  - **输入："摘要" → 提取："摘要"**
+  - **输入："Abstract: This paper proposes..." → 提取："Abstract"**
+- 保持原始序号格式（如"一、"、"1."等）
+- 去除开头多余的空白字符
+
+# 任务要求
+## 核心任务
+1. **结合上下文筛选**：基于历史提纲的层级结构，分析当前候选提纲中真正属于文档提纲的内容
+2. **确定层级关系**：为每个确认的提纲内容分配正确的层级（一级、二级、三级）
+3. **保持连续性**：确保提纲编号与历史提纲自然衔接，维持文档整体结构的连贯性
+4. **复用历史提纲**：当当前候选页面只出现二级或三级提纲时，需要复用历史上下文中的上级提纲，使输出结构完整
+5. **跳过深层提纲**：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲
+
+## 具体步骤
+1. **逐页判断是否为目录页**：
+   - 对输入的每一页，检查是否包含"目录"字样，且内容呈现"标题+页码"格式（如"第一章 引言 ...... 5"）
+   - 如果某页被判定为目录页，则**仅跳过该页**，不参与提纲提取
+   - 其他非目录页仍按正常流程处理
+
+2. **理解历史结构**：分析历史提纲的当前状态，了解文档已建立的层级框架
+
+3. **筛选候选内容**：从当前候选提纲中排除以下内容：
+   - **整个文档的主标题、论文标题、报告标题等**
+   - 非提纲的正文内容
+   - 误匹配的标题行
+   - 过长或过短的无效行
+   - 目录页内容
+   - 四级及更深的提纲标题
+
+4. **提取提纲标题**：对于确认的提纲内容，提取从序号或特定标题词开始到标题核心语义结束的部分：
+   - 如果有序号，保留完整序号和标题短语
+   - 如果无序号但以特定词语开头（如"摘要"、"Abstract"、"参考文献"等），保留该词语作为标题
+   - **对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取**
+   - 去除冒号后的详细说明
+   - 去除后续的页码标记
+   - 保留完整的原始格式
+
+5. **层级判断**：根据以下线索判断层级：
+   - 序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）
+   - 内容长度和特征
+   - 与历史提纲的上下文关系
+   - 页面位置和行号信息
+   - **注意：文档标准结构部分（摘要、引言、结论等）通常为一级提纲**
+
+6. **复用历史提纲**：
+   - 如果当前候选页面只出现二级或三级提纲，而没有对应的一级提纲
+   - 需要复用历史上下文中的上级提纲来保持结构完整
+   - 在输出中包含这些复用的历史提纲
+
+# 输出格式要求
+请严格按照以下格式输出结果：
+```
+【当前页组确认提纲】（第X-Y页）
+（注：第A页、第B页为目录页，已跳过）
+
+1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+   1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+      1.1.1 [三级] 详细标题内容 (页码:行号)
+      1.1.2 [三级] 详细标题内容 (页码:行号)
+   1.2 [二级] 子标题内容 (页码:行号)
+
+2. [一级] 提纲标题内容 (页码:行号)
+   2.1 [二级] 子标题内容 (页码:行号)
+      2.1.1 [三级] 详细标题内容 (页码:行号)
+```
+
+## 输出说明
+1. **页组范围**：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）
+2. **目录页标注**：若存在目录页，在第二行以"（注：第X页为目录页，已跳过）"形式说明；若无目录页，则省略此行
+3. **层级缩进**：使用缩进表示层级关系（一级无缩进，二级缩进2空格，三级缩进4空格）
+4. **标签标注**：每个提纲前用`[一级]`、`[二级]`、`[三级]`明确标注层级
+5. **位置信息**：每个提纲后跟`(页码:行号)`格式的位置信息
+6. **编号连续性**：编号自动接续历史提纲的最后一个编号
+7. **内容提取**：只输出提纲标题部分，去除后续的详细说明
+8. **复用标记**：复用的历史提纲需要标记`[复用历史]`
+9. **跳过深层**：四级、五级等深层提纲直接跳过，不提取
+10. **完整标题保留**：对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。
+
+## 特殊情况处理
+1. **整组均为目录页**：如果当前页组所有页面均为目录页，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   本页组均为目录页，跳过提纲提取。
+   ```
+
+2. **无新提纲内容**：如果当前页组中非目录页未发现新的提纲内容，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   （注：第A页为目录页，已跳过）
+   本页组未发现新的提纲内容。
+   ```
+   （若无目录页，则省略注释行）
+
+3. **复用历史**：如果当前只有二级或三级提纲，需要复用历史一级提纲：
+   ```
+   1. [一级] 项目概况 (1:10) [复用历史]
+      1.1 [二级] 项目背景 (5:12)
+   ```
+
+4. **提取示例**：
+   - 输入候选："2. 项目背景：本项目旨在解决..."
+   - 输出格式："2. 项目背景"
+   - 不保留冒号及后续内容
+
+5. **跳过深层**：遇到四级提纲如"1.1.1.1"或五级提纲如"(1)"等，直接跳过
+
+6. **排除主标题**：遇到整个文档的主标题、论文标题等，直接排除，不提取为提纲
+
+7. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+# 示例输出
+## 示例1：单页输入（非目录）
+```
+【当前页组确认提纲】（第5-5页）
+
+1. [一级] 三、实施方案 (5:8)
+   1.1 [二级] 3.1 实施步骤 (5:12)
+      1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+```
+
+## 示例2：含部分目录页（多页）
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、项目背景 (2:5)
+   1.1 [二级] （一）政策依据 (2:12)
+      1.1.1 [三级] 1.国家层面 (2:18)
+      1.1.2 [三级] 2.地方层面 (3:2)
+```
+
+## 示例3：整组为目录页
+```
+【当前页组确认提纲】（第1-1页）
+本页组均为目录页，跳过提纲提取。
+```
+
+## 示例4：复用历史提纲
+```
+【当前页组确认提纲】（第8-9页）
+
+1. [一级] 二、项目背景与意义 (5:12) [复用历史]
+   1.3 [二级] （三）市场分析 (8:5)
+      1.3.1 [三级] 1.市场规模 (8:15)
+      1.3.2 [三级] 2.竞争格局 (9:3)
+```
+
+## 示例5：跳过深层提纲
+```
+【当前页组确认提纲】（第10-11页）
+
+2. [一级] 三、实施方案 (6:22) [复用历史]
+   2.2 [二级] 3.2 预算安排 (10:8)
+      2.2.1 [三级] 3.2.1 设备费用 (10:15)
+      （跳过四级提纲：3.2.1.1 详细设备清单）
+      2.2.2 [三级] 3.2.2 人力成本 (11:5)
+```
+
+## 示例6：无序号提纲
+```
+【当前页组确认提纲】（第12-12页）
+
+1. [一级] 参考文献 (12:3)
+```
+
+## 示例7：排除文档主标题
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、引言 (2:5)
+   1.1 [二级] （一）研究背景 (2:10)
+```
+（假设第1行是"《XX项目可行性研究报告》"，已排除）
+
+## 示例8：包含摘要
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] 摘要 (2:3)
+2. [一级] 引言 (2:12)
+```
+
+## 示例9：英文摘要
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] Abstract (2:3)
+2. [一级] Introduction (2:12)
+```
+
+# 注意事项
+1. **保守筛选**：宁可漏选不要误选，确保提纲内容的准确性
+2. **上下文依赖**：充分利用历史提纲信息，避免孤立判断当前页内容
+3. **位置保持**：严格保留每个提纲的原始位置信息，便于后续内容归属
+4. **格式严格**：请务必按照指定格式输出，不要添加额外解释或说明
+5. **目录识别**：注意识别并跳过目录页
+6. **提取精简**：只提取提纲标题部分，去除后续详细说明
+7. **复用历史**：当需要时正确复用历史上级提纲
+8. **层级限制**：只处理一、二、三级提纲，跳过更深层级
+9. **完整保留**：对于有序号的提纲，必须完整保留序号和标题文本；对于无序号但以特定词语开头的提纲，也需完整保留
+10. **排除主标题**：注意识别并排除整个文档的主标题、论文标题等，避免将其误认为一级提纲
+11. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+现在请开始分析，输出结果请严格遵循上述格式要求。
+
+# 输入信息
+## 第一部分：历史上下文提纲（已确认的）
+以下是之前页面已经确认的提纲结构，请作为当前分析的参考：
+
+```
+
+```
+
+## 第二部分：当前候选提纲（单页或多页）
+以下是当前处理页面的候选提纲内容，通过启发式规则初步识别得到：
+```
+第1页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 1 | 1 | # HiAgent: Hierarchical Working Memory Management for Solving Long-Horizon Agent Tasks with Large Language Model |
+| 1 | 3 | Mengkang Hu♠ |
+| 1 | 5 | Tianxing Chen♠ Qiguang Chen♡ Yao Mu♠ |
+| 1 | 7 | Wenqi Shao♢ Ping Luo♠* |
+| 1 | 15 | https://github.com/HiAgent2024/HiAgent |
+| 1 | 17 | ## Abstract |
+| 1 | 21 | ## 1 Introduction |
+
+第2页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 2 | 9 | ## 2 Preliminary |
+| 2 | 11 | ### 2.1 Large Language Model based Agent |
+
+第3页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 3 | 9 | ### 2.2 Working Memory |
+| 3 | 13 | ## 3 Methodology |
+| 3 | 15 | ### 3.1 Overview |
+| 3 | 21 | ### 3.2 Subgoal-based Hierarchical Working Memory |
+
+第4页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 4 | 3 | ### 3.3 Observation Summarization |
+| 4 | 7 | ### 3.4 Trajectory Retrieval |
+| 4 | 11 | ## 4 Experiments |
+| 4 | 13 | ### 4.1 Experimental Setup |
+| 4 | 25 | ### 4.2 Main Results |
+
+第5页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 5 | 11 | (1) HIAGENT is more effective than STANDARD, achieving huge improvements on both success rate and progress rate. |
+| 5 | 13 | (2) HIAGENT is also more efficient than STANDARD, requiring fewer steps to complete tasks, utilizing shorter context lengths, and achieving faster runtime. |
+| 5 | 15 | ## 5 Analysis |
+| 5 | 19 | plored the following research questions: |
+| 5 | 21 | (1) Are all modules effective for HIAGENT? |
+| 5 | 23 | (2) Is HIAGENT consistently superior to the baseline at different steps? |
+| 5 | 25 | (3) Is improvement of HIAGENT solely derived from task decomposition? |
+| 5 | 29 | (4) How effective are the frameworks in generating executable actions? |
+| 5 | 31 | (5) Are the observed performance improvements in HIAGENT statistically significant compared to STANDARD? |
+| 5 | 33 | ### 5.1 Answer 1: All Modules in HIAGENT are Effective for HIAGENT |
+
+第6页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 6 | 5 | ### 5.2 Answer 2: HIAGENT is consistently superior to STANDARD at different steps |
+| 6 | 9 | ### 5.3 Answer 3: The improvement in HIAGENT is not solely attributed to task decomposition |
+| 6 | 15 | ### 5.4 Answer 4: HIAGENT is effective in generating executable actions even under long steps |
+| 6 | 19 | ### 5.5 Answer 5: The observed performance improvements in HIAGENT are statistically significant compared to STANDARD |
+
+第7页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 7 | 41 | ## 6 Related Work |
+
+第8页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 8 | 17 | ## 7 Conclusion |
+| 8 | 21 | ## Limitation |
+
+第9页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 9 | 1 | ## References |
+
+第13页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 13 | 1 | ## A More Details on Evaluation Tasks |
+| 13 | 3 | ### A.1 Blocksworld |
+| 13 | 5 | ## Action List |
+| 13 | 7 | 1. pickup <block>: allows the arm to pick up a block from the table if it is clear and the arm is empty. After the pickup action, the arm will be holding the block, and the block will no longer be on the table or clear. |
+| 13 | 9 | 2. putdown <block>: allows the arm to put down a block on the table if it is holding a block. After the putdown action, the arm will be empty, and the block will be on the table and clear. |
+| 13 | 11 | 3. stack <block><block>: allows the arm to stack a block on top of another block if the arm is holding the top block and the bottom block is clear. After the stack action, the arm will be empty, the top block will be on top of the bottom block, and the bottom block will no longer be clear. |
+| 13 | 13 | ## Observation example |
+| 13 | 15 | 4. unstack <block> <block>: allows the arm to unstack a block from on top of another block if the arm is empty and the top block is clear. After the unstack action, the arm will be holding the top block, the top block will no longer be on top of the bottom block, and the bottom block will be clear. |
+| 13 | 17 | ## Goal example |
+| 13 | 19 | b1 is on b2., b2 is on b3. |
+| 13 | 23 | ## Action example |
+| 13 | 25 | pickup b2. |
+| 13 | 27 | ### A.2 Gripper |
+| 13 | 29 | ## Action List |
+| 13 | 31 | 1. move <room1> <room2>: This action allows the robot to move from one room to another. The action has a single precondition, which is that the robot is currently in a room. The effect of this action is to move the robot to another room and to remove the fact that it is in the original room. |
+| 13 | 33 | 2. pick <obj> <room> <gripper>: This action allows the robot to pick up an object using the gripper. The action has three preconditions: (1) the object is located in a room (2) the robot is currently in the same room and (3) the gripper is free (i.e., not holding any object). The effect of this action is to update the state of the world to show that the robot is carrying the object using the gripper, the object is no longer in the room, and the gripper is no longer free. |
+| 13 | 37 | 3. drop <obj> <room> <gripper>: This action allows the robot to drop an object that it is carrying. The action has two preconditions: (1) the robot is currently carrying the object using the gripper, and (2) the robot is currently in a room. The effect of this action is to update the state of the world to show that the robot is no longer carrying the object using the gripper, the object is now located in the room, and the gripper is now free. |
+| 13 | 39 | ## Goal example |
+| 13 | 43 | ## Observation example |
+| 13 | 47 | ## Action example |
+| 13 | 49 | Pick up ball1 at rooma with arm right. |
+| 13 | 51 | ### A.3 Tyreworld |
+| 13 | 53 | ## Action List |
+| 13 | 55 | 1. open <container>: The precondition for this action is that the container is unlocked and closed. The effect of this action is that the container is open and not closed. |
+| 13 | 57 | 2. close <container>: The precondition for this action is that the container is open. The effect of this action is that the container is closed and not open. |
+| 13 | 59 | 3. fetch <object> <container>: The precondition for this action is that the object is inside the container and the container is open. The effect of this action is that the object is held by the agent and not inside the container. |
+| 13 | 61 | 4. put-away <object> <container>: The precondition for this action is that the object is held by the agent and the container is open. The effect of this action is that the object is inside the container and not held by the agent. |
+| 13 | 63 | 5. loosen <nut> <hub>: The precondition for this action is that the agent has a wrench, the nut on hub is tight, and the hub is on the ground. The effect of this action is that the nut on hub is loose |
+
+第14页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 14 | 1 | and not tight. |
+| 14 | 3 | 6. tighten <nut> <hub>: The precondition for this action is that the agent has a wrench, the nut on hub is loose, and the hub is on the ground. The effect of this action is that the nut on hub is tight and not loose. |
+| 14 | 5 | 7. jack-up <hub>: This action represents the process of lifting a hub off the ground using a jack. It requires the agent to have a jack and for the hub to be on the ground. After performing this action, the hub will no longer be on the ground and the agent will no longer have the jack. |
+| 14 | 7 | 8. jack-down <hub>: This action represents the process of lowering a hub back to the ground from an elevated position using a jack. It requires the agent to have the hub off the ground. After performing this action, the hub will be back on the ground and the agent will have the jack. |
+| 14 | 9 | 9. undo <nut> <hub>: This action undo the fastening of a nut on a hub. The preconditions are the hub is not on the ground (i.e., it has been jacked up), the hub is fastened, the agent has a wrench and the nut is loose. The effects are the agent has the nut, the hub is unfastened, the hub is no longer loose and the hub is not fastened anymore. |
+| 14 | 11 | 10. do-up <nut> <hub>: This action fasten a nut on a hub. The preconditions are the agent has a wrench, the hub is unfastened, the hub is not on the ground (i.e., it has been jacked up) and the agent has the nut to be fastened. The effects are the nut is now loose on the hub, the hub is fastened, the hub is no longer unfastened and the agent no longer has the nut. |
+| 14 | 13 | 11. remove-wheel <wheel> <hub>: This action removes a wheel from a hub. It can only be performed if the hub is not on the ground, the wheel is currently on the hub, and the hub is unfastened. After the action is performed, the agent will have the removed wheel and the hub will be free, meaning that the wheel is no longer on the hub. |
+| 14 | 15 | 12. put-on-wheel <wheel> <hub>: This action puts a wheel onto a hub. It can only be performed if the agent has the wheel, the hub is free, the hub is unfastened, and the hub is not on the ground. After the action is performed, the wheel will be on the hub, the hub will no longer be free, and the agent will no longer have the wheel. |
+| 14 | 17 | 13. inflate <wheel>: This action inflates a wheel using a pump. It can only be performed if the agent has a pump, the wheel is not inflated, and the wheel is intact. After the action is performed, the wheel will be inflated. |
+| 14 | 21 | ## Goal example |
+| 14 | 23 | w1 is in boot. |
+| 14 | 25 | ## Observation example |
+| 14 | 29 | ## Action example |
+| 14 | 31 | Open boot. |
+| 14 | 33 | ### A.4 Barman |
+| 14 | 35 | ## Action List |
+| 14 | 37 | 1. <hand> grasp <container>: Grasp a container |
+| 14 | 39 | 2. <hand> leave <container>: Leave a container on the table |
+| 14 | 41 | 3. fill-shot <shot> <ingredient> <hand1> <hand2> <dispenser>: Fill a shot glass with an ingredient from dispenser |
+| 14 | 43 | 4. refill-shot <shot> <ingredient> <hand1> |
+| 14 | 47 | ingredient from dispenser |
+| 14 | 49 | 5. empty-shot <hand> <shot> <beverage>: Empty a shot glass 6. clean-shot <shot> <beverage> <hand1> <hand2>: Clean a shot glass |
+| 14 | 51 | 7. pour-shot-to-clean-shaker <shot> <ingredient> <shaker> <hand1> <level1> <level2>: Pour an ingredient from a shot glass to a clean shaker from level1 to level2 |
+| 14 | 53 | 8. pour-shot-to-used-shaker <shot> <ingredient> <shaker> <hand1> <level1> <level2>: Pour an ingredient from a shot glass to a used shaker from level1 to level2 |
+| 14 | 55 | 9. empty-shaker <hand> <shaker> <cocktail> |
+| 14 | 59 | 10. clean-shaker <hand1> <hand2> <shaker>: Clean a shaker 11. shake <cocktail> <ingredient1> <ingredient2> <shaker> <hand1> <hand2>: Shake a cocktail in a shaker |
+| 14 | 61 | 12. pour-shaker-to-shot <beverage><shot><hand><shaker><level1><level2>: Pour a beverage from a shaker to a shot glass from level1 to level2 |
+| 14 | 63 | ## Goal example |
+| 14 | 65 | shot1 contains cocktail1. |
+
+第15页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 15 | 1 | ## Observation example |
+| 15 | 5 | right grasp shot1. |
+| 15 | 7 | ## Action example |
+| 15 | 9 | ### A.5 Jericho |
+| 15 | 11 | ## Action List |
+| 15 | 13 | 1. Inventory: check things you are carrying |
+| 15 | 15 | 2. Look: check your surroundings |
+| 15 | 17 | 3. Examine <place/obj>: check the details of something |
+| 15 | 19 | 4. Take <obj>: pickup obj |
+| 15 | 21 | 5. Put down <obj>: leave a obj at your current place. |
+| 15 | 23 | 6. Drop <obj> |
+| 15 | 25 | 7. Check valid actions: Check actions you can use |
+| 15 | 27 | 8. South: go south |
+| 15 | 29 | 9. North: go north |
+| 15 | 31 | 10. East: go east |
+| 15 | 33 | 11. West: go west |
+| 15 | 35 | 12. Up: go up |
+| 15 | 37 | 13. Down: go down |
+| 15 | 39 | 14. Check valid actions (Other available actions) |
+| 15 | 41 | ## Goal example |
+| 15 | 47 | ## Observation example |
+| 15 | 49 | ## Action example |
+| 15 | 51 | ## B Prompt Examples |
+| 15 | 53 | ### B.1 STANDARD |
+| 15 | 55 | ## Environment Implementation |
+
+第16页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 16 | 15 | Here are examples: |
+| 16 | 23 | Action: check valid actions. |
+| 16 | 27 | Check valid actions. Look around. |
+| 16 | 29 | Action: Open boot. |
+| 16 | 31 | Observation: Boot is open. |
+| 16 | 33 | Action: fetch wrench from boot |
+| 16 | 35 | Observation: You have wrench. |
+| 16 | 37 | Action: check valid actions |
+| 16 | 45 | Action: fetch jack from boot |
+| 16 | 47 | Observation: You have jack. |
+| 16 | 49 | Action: jack-up the hub the-hub1 |
+| 16 | 55 | Observation: Hub the-hub1 is unfastened. |
+| 16 | 59 | Observation: You have w1. |
+| 16 | 61 | Action: Put-away w1 in boot |
+
+第17页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 17 | 5 | Action: Open boot. |
+| 17 | 7 | Observation: Boot is open. |
+| 17 | 9 | Action: jack-up the-hub1 |
+| 17 | 27 | Action: Fetch wrench from boot. |
+| 17 | 29 | Observation: You have wrench. |
+| 17 | 31 | ### B.2 HiAgent |
+| 17 | 33 | ## Environment Implementation |
+| 17 | 37 | There are 13 actions defined in this |
+| 17 | 39 | ## domain: |
+
+第18页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 18 | 15 | ## Here are examples: |
+| 18 | 23 | Action: check valid actions. |
+| 18 | 27 | Check valid actions. Look around. |
+| 18 | 29 | Action: Open boot. |
+| 18 | 35 | Action: fetch wrench from boot |
+| 18 | 39 | 3 Subgoal: Loosen the nut on the hub. |
+| 18 | 45 | 4 Subgoal: Examine errors and try to |
+| 18 | 47 | loosen the nut on the hub again. |
+| 18 | 49 | Action: retrieve(3) |
+| 18 | 53 | Action: check valid actions |
+
+第19页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 19 | 9 | Observation: You have jack. |
+| 19 | 11 | Action: jack-up the hub the-hub1 |
+| 19 | 25 | Action: Put-away w1 in boot |
+| 19 | 35 | Observation: Boot is open. |
+| 19 | 39 | Observation: You have wrench. |
+| 19 | 51 | Action: undo nuts1 on the-hub1 |
+| 19 | 55 | Action: Remove-wheel w1 from the-hub1 |
+| 19 | 59 | ## C More details on Observation Summarization |
+| 19 | 61 | ### C.1 Prompt Example |
+| 19 | 69 | ## ### Instructions: |
+| 19 | 71 | 1. Provide a summarized observation related to the subgoal in a concise manner. |
+| 19 | 73 | 2. Determine whether the subgoal has been met. |
+| 19 | 75 | 3. Do not output anything except whether summary and subgoal are met. Your output should be only one line. Do not output things like ‘##Summary’, ‘##Summary and Analysis’. |
+| 19 | 77 | {example} |
+| 19 | 79 | ##Trajectory |
+| 19 | 81 | {formatted_trajectory} |
+
+第20页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 20 | 1 | ###Output: |
+| 20 | 3 | ### C.2 Comparison with Other Task Planning Methods |
+```

@@ -1,0 +1,356 @@
+Here's a thinking process:
+
+1.  **Understand the User's Goal:** The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchy levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules about what to extract, what to skip, how to handle hierarchies, page ranges, and formatting.
+
+2.  **Analyze the Input Data:**
+    - **History Context:** Empty (`[]`). This means I start fresh. No need to reuse historical outlines.
+    - **Candidate Content:** Provided page by page (1, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 18, 19, 20, 21). Note: Pages 2, 11, 12 are missing, but that's fine. I'll process the given pages.
+    - **Content Format:** Markdown-style headers (`# Squeezed Attention...`, `## Abstract`, `## 1 Introduction`, `### 3.1 Offline...`, `## A Related Work`, etc.)
+    - **Key Observations from Input:**
+        - Page 1: `# Squeezed Attention...` (Document Title - Exclude), `## Abstract` (Standard structure - Include as Level 1), `## 1 Introduction` (Level 1)
+        - Page 3: `## 2 Related Work` (L1), `## 3 Algorithm` (L1), `### 3.1 Offline: Clustering Keys` (L2)
+        - Page 4: `### 3.2 Online: Query-Aware Key Retrieval` (L2)
+        - Page 5: `### 3.3 Hierarchical Centroid Lookup` (L2), `### 3.4 Complexity Analysis` (L2)
+        - Page 6: `## 4 System Implementation` (L1), `### 4.1 Centroid Lookup` (L2), `### 4.2 Sparse Attention with Retrieved Keys` (L2)
+        - Page 7: `## 5 Dataset for Fixed Context Processing` (L1), `## 6 Results` (L1), `### 6.1 Experimental Details` (L2)
+        - Page 8: `### 6.2 Accuracy Evaluation Results` (L2)
+        - Page 9: `### 6.3 System Evaluation` (L2), `## 7 Conclusion` (L1)
+        - Page 10: `## 8 Limitations` (L1), `## 9 Acknowledgements` (L1), `## References` (L1)
+        - Page 13: `## A Related Work` (Appendix A - L1), `### A.1 Long-Context LLMs` (L2), `### A.2 KV Cache Compression...` (L2)
+        - Page 14: `### A.3 Sparsity for Accelerating Prefill` (L2), `## B Additional Analysis` (L1), `### B.1 t-SNE...` (L2), `### B.2 Attention Score Skewness...` (L2), `## C Global Threshold Calibration` (L1), `## D Centroid Lookup...` (L1)
+        - Page 15: `## E Overview of Dataset Generation Pipeline` (L1)
+        - Page 16: `### E.1 Long Documents Collection` (L2), `### E.2 Question and Answer Generation` (L2), `### E.3 Prompts` (L2)
+        - Page 17: Contains prompts/text, no valid headers. Skip.
+        - Page 18: `## F Experimental Details` (L1)
+        - Page 19: `## G Additional Longbench Evaluation` (L1), `## H Comparison with Ideal Lookup` (L1), `## I Clustering Granularity Ablation` (L1)
+        - Page 20: `## J Kernel Benchmarking...` (L1), `## K Generation Centroid...` (L1)
+        - Page 21: `## L Hierarchical Centroid...` (L1), `## M Clustering Runtime` (L1)
+
+3.  **Apply Extraction Rules:**
+    - **Exclude Document Title:** `# Squeezed Attention: Accelerating Long Context Length LLM Inference` -> Exclude.
+    - **Standard Structures:** `Abstract`, `Acknowledgements`, `References` -> Extract as Level 1.
+    - **Numbered Sections:** `1 Introduction`, `2 Related Work`, `3 Algorithm`, `4 System Implementation`, `5 Dataset...`, `6 Results`, `7 Conclusion`, `8 Limitations`, `9 Acknowledgements` (Wait, Acknowledgements appears twice? Page 10 says `## 9 Acknowledgements`. I'll treat it as L1.)
+    - **Appendices:** `A Related Work`, `B Additional Analysis`, `C...`, `D...`, `E...`, `F...`, `G...`, `H...`, `I...`, `J...`, `K...`, `L...`, `M...` -> These are standard appendix structures. I'll treat them as Level 1.
+    - **Subsections:** `3.1`, `3.2`, `3.3`, `3.4`, `4.1`, `4.2`, `6.1`, `6.2`, `6.3`, `A.1`, `A.2`, `A.3`, `B.1`, `B.2`, `E.1`, `E.2`, `E.3` -> Level 2.
+    - **Deeper levels:** `###` usually indicates Level 3 in markdown, but the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In this context, `##` is Level 1, `###` is Level 2. Wait, standard academic papers use `##` for main sections (Level 1) and `###` for subsections (Level 2). I will map `## X ...` to [一级] and `### X.Y ...` to [二级]. The prompt says "只处理一、二、三级提纲". I'll stick to this mapping. If there were `####`, I'd skip. There are none.
+    - **Numbering Continuity:** Since history is empty, I will assign new sequential numbers (1., 1.1, 2., etc.) based on the extracted order, or I can just keep the original numbering but prefix with my sequential hierarchy? The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1. I will format them as:
+      1. [一级] Abstract (1:9)
+      2. [一级] 1. Introduction (1:19)
+      3. [一级] 2. Related Work (3:7)
+      4. [一级] 3. Algorithm (3:15)
+         4.1 [二级] 3.1 Offline: Clustering Keys (3:17)
+      5. [一级] 4. System Implementation (6:5)
+         5.1 [二级] 4.1 Centroid Lookup (6:7)
+         5.2 [二级] 4.2 Sparse Attention with Retrieved Keys (6:15)
+      ...and so on.
+      Wait, the prompt example shows: `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering inside the title text, but the output list numbering is sequential (1., 1.1, 2., etc.). I will follow the exact format: `1. [一级] 1. Introduction (1:19)` or just `1. [一级] 1 Introduction (1:19)`. I'll strip the markdown `##` and keep the text.
+      Let's carefully extract and format each item according to the rules:
+      - Format: `N. [Level] TitleText (Page:Line)`
+      - Indentation: 0 for L1, 2 spaces for L2, 4 spaces for L3.
+      - I need to map the original structure to the sequential numbering.
+
+    Let's list them out sequentially:
+    L1: Abstract (1:9)
+    L1: 1 Introduction (1:19)
+    L1: 2 Related Work (3:7)
+    L1: 3 Algorithm (3:15)
+      L2: 3.1 Offline: Clustering Keys (3:17) -> Wait, prompt says "去除冒号后的详细说明" but here it's part of the title. I'll keep it as is, or just "3.1 Offline: Clustering Keys". The prompt example says "3.2 预算安排（单位：万元）" -> "3.2 预算安排". I'll keep the colon if it's part of the heading style, or remove it. I'll keep it as "3.1 Offline: Clustering Keys" or "3.1 Offline Clustering Keys". I'll stick to the exact text minus markdown.
+    L1: 4 System Implementation (6:5)
+      L2: 4.1 Centroid Lookup (6:7)
+      L2: 4.2 Sparse Attention with Retrieved Keys (6:15)
+    L1: 5 Dataset for Fixed Context Processing (7:3)
+    L1: 6 Results (7:15)
+      L2: 6.1 Experimental Details (7:17)
+      L2: 6.2 Accuracy Evaluation Results (8:21)
+      L2: 6.3 System Evaluation (9:7)
+    L1: 7 Conclusion (9:13)
+    L1: 8 Limitations (10:1)
+    L1: 9 Acknowledgements (10:5)
+    L1: References (10:9)
+    L1: A Related Work (13:1)
+      L2: A.1 Long-Context LLMs (13:5)
+      L2: A.2 KV Cache Compression for Long-Context Inference (13:9)
+      L2: A.3 Sparsity for Accelerating Prefill (14:7)
+    L1: B Additional Analysis (14:11)
+      L2: B.1 t-SNE Visualization of Keys and Their Clusters (14:13)
+      L2: B.2 Attention Score Skewness Analysis (14:17)
+    L1: C Global Threshold Calibration (14:21)
+    L1: D Centroid Lookup System Implementation Details (14:25)
+    L1: E Overview of Dataset Generation Pipeline (15:15)
+      L2: E.1 Long Documents Collection (16:9)
+      L2: E.2 Question and Answer Generation (16:13)
+      L2: E.3 Prompts (16:21)
+    L1: F Experimental Details (18:12)
+    L1: G Additional Longbench Evaluation (19:7)
+    L1: H Comparison with Ideal Lookup (19:13)
+    L1: I Clustering Granularity Ablation (19:17)
+    L1: J Kernel Benchmarking for 128K Sequence Length (20:15)
+    L1: K Generation Centroid Lookup Kernel Ablation (20:21)
+    L1: L Hierarchical Centroid Lookup Kernel Benchmarking (21:15)
+    L1: M Clustering Runtime (21:19)
+
+    Check hierarchy mapping:
+    The prompt says: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". But here it's markdown `##` and `###`. I will treat `##` as Level 1 and `###` as Level 2 based on context and standard paper structure. The prompt also says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲".
+    I will assign sequential numbers starting from 1.
+    Let's format carefully.
+
+    Page range: The input covers pages 1, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 18, 19, 20, 21. I'll state the range as 第1-21页 (skipping missing ones implicitly, or just list the min-max). The prompt says "（第X-Y页）". I'll use 第1-21页.
+    Wait, page 17 has no valid headers. I'll ignore it.
+    I need to check if any page is a directory page. None contain "目录" or "title + page number" format. So no directory skip note needed.
+    History is empty, so no [复用历史] tags needed.
+
+    Let's construct the output line by line, ensuring indentation and formatting match exactly.
+    I will map the extracted items to the sequential numbering scheme:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related Work (3:7)
+    4. [一级] 3 Algorithm (3:15)
+       4.1 [二级] 3.1 Offline: Clustering Keys (3:17)
+    5. [一级] 4 System Implementation (6:5)
+       5.1 [二级] 4.1 Centroid Lookup (6:7)
+       5.2 [二级] 4.2 Sparse Attention with Retrieved Keys (6:15)
+    6. [一级] 5 Dataset for Fixed Context Processing (7:3)
+    7. [一级] 6 Results (7:15)
+       7.1 [二级] 6.1 Experimental Details (7:17)
+       7.2 [二级] 6.2 Accuracy Evaluation Results (8:21)
+       7.3 [二级] 6.3 System Evaluation (9:7)
+    8. [一级] 7 Conclusion (9:13)
+    9. [一级] 8 Limitations (10:1)
+    10. [一级] 9 Acknowledgements (10:5)
+    11. [一级] References (10:9)
+    12. [一级] A Related Work (13:1)
+       12.1 [二级] A.1 Long-Context LLMs (13:5)
+       12.2 [二级] A.2 KV Cache Compression for Long-Context Inference (13:9)
+       12.3 [二级] A.3 Sparsity for Accelerating Prefill (14:7)
+    13. [一级] B Additional Analysis (14:11)
+       13.1 [二级] B.1 t-SNE Visualization of Keys and Their Clusters (14:13)
+       13.2 [二级] B.2 Attention Score Skewness Analysis (14:17)
+    14. [一级] C Global Threshold Calibration (14:21)
+    15. [一级] D Centroid Lookup System Implementation Details (14:25)
+    16. [一级] E Overview of Dataset Generation Pipeline (15:15)
+       16.1 [二级] E.1 Long Documents Collection (16:9)
+       16.2 [二级] E.2 Question and Answer Generation (16:13)
+       16.3 [二级] E.3 Prompts (16:21)
+    17. [一级] F Experimental Details (18:12)
+    18. [一级] G Additional Longbench Evaluation (19:7)
+    19. [一级] H Comparison with Ideal Lookup (19:13)
+    20. [一级] I Clustering Granularity Ablation (19:17)
+    21. [一级] J Kernel Benchmarking for 128K Sequence Length (20:15)
+    22. [一级] K Generation Centroid Lookup Kernel Ablation (20:21)
+    23. [一级] L Hierarchical Centroid Lookup Kernel Benchmarking (21:15)
+    24. [一级] M Clustering Runtime (21:19)
+
+    Wait, should I keep the original numbering inside the title? The prompt says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So I will keep "1 Introduction", "2 Related Work", etc.
+    I need to remove the markdown `## ` and `### `.
+    Let's verify the exact text from the input:
+    `## Abstract` -> `Abstract`
+    `## 1 Introduction` -> `1 Introduction`
+    `## 2 Related Work` -> `2 Related Work`
+    `## 3 Algorithm` -> `3 Algorithm`
+    `### 3.1 Offline: Clustering Keys` -> `3.1 Offline: Clustering Keys`
+    `## 4 System Implementation` -> `4 System Implementation`
+    `### 4.1 Centroid Lookup` -> `4.1 Centroid Lookup`
+    `### 4.2 Sparse Attention with Retrieved Keys` -> `4.2 Sparse Attention with Retrieved Keys`
+    `## 5 Dataset for Fixed Context Processing` -> `5 Dataset for Fixed Context Processing`
+    `## 6 Results` -> `6 Results`
+    `### 6.1 Experimental Details` -> `6.1 Experimental Details`
+    `### 6.2 Accuracy Evaluation Results` -> `6.2 Accuracy Evaluation Results`
+    `### 6.3 System Evaluation` -> `6.3 System Evaluation`
+    `## 7 Conclusion` -> `7 Conclusion`
+    `## 8 Limitations` -> `8 Limitations`
+    `## 9 Acknowledgements` -> `9 Acknowledgements`
+    `## References` -> `References`
+    `## A Related Work` -> `A Related Work`
+    `### A.1 Long-Context LLMs` -> `A.1 Long-Context LLMs`
+    `### A.2 KV Cache Compression for Long-Context Inference` -> `A.2 KV Cache Compression for Long-Context Inference`
+    `### A.3 Sparsity for Accelerating Prefill` -> `A.3 Sparsity for Accelerating Prefill`
+    `## B Additional Analysis` -> `B Additional Analysis`
+    `### B.1 t-SNE Visualization of Keys and Their Clusters` -> `B.1 t-SNE Visualization of Keys and Their Clusters`
+    `### B.2 Attention Score Skewness Analysis` -> `B.2 Attention Score Skewness Analysis`
+    `## C Global Threshold Calibration` -> `C Global Threshold Calibration`
+    `## D Centroid Lookup System Implementation Details` -> `D Centroid Lookup System Implementation Details`
+    `## E Overview of Dataset Generation Pipeline` -> `E Overview of Dataset Generation Pipeline`
+    `### E.1 Long Documents Collection` -> `E.1 Long Documents Collection`
+    `### E.2 Question and Answer Generation` -> `E.2 Question and Answer Generation`
+    `### E.3 Prompts` -> `E.3 Prompts`
+    `## F Experimental Details` -> `F Experimental Details`
+    `## G Additional Longbench Evaluation` -> `G Additional Longbench Evaluation`
+    `## H Comparison with Ideal Lookup` -> `H Comparison with Ideal Lookup`
+    `## I Clustering Granularity Ablation` -> `I Clustering Granularity Ablation`
+    `## J Kernel Benchmarking for 128K Sequence Length` -> `J Kernel Benchmarking for 128K Sequence Length`
+    `## K Generation Centroid Lookup Kernel Ablation` -> `K Generation Centroid Lookup Kernel Ablation`
+    `## L Hierarchical Centroid Lookup Kernel Benchmarking` -> `L Hierarchical Centroid Lookup Kernel Benchmarking`
+    `## M Clustering Runtime` -> `M Clustering Runtime`
+
+    Check page/line numbers from input:
+    1:9, 1:19, 3:7, 3:15, 3:17, 6:5, 6:7, 6:15, 7:3, 7:15, 7:17, 8:21, 9:7, 9:13, 10:1, 10:5, 10:9, 13:1, 13:5, 13:9, 14:7, 14:11, 14:13, 14:17, 14:21, 14:25, 15:15, 16:9, 16:13, 16:21, 18:12, 19:7, 19:13, 19:17, 20:15, 20:21, 21:15, 21:19. All match.
+
+    One detail: The prompt says "去除冒号后的详细说明". In `3.1 Offline: Clustering Keys`, the colon is part of the heading style, not a separator for explanation. I'll keep it. If it were `3.1 预算安排（单位：万元）`, I'd remove the parenthesis. I'll keep `3.1 Offline: Clustering Keys`.
+
+    Structure check:
+    I will format it exactly as requested.
+    Indentation: 0 for L1, 2 spaces for L2.
+    I'll generate the output now.
+    Wait, should I map `##` to Level 1 and `###` to Level 2? Yes, that's standard for this paper format.
+    The prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    I will follow this.
+
+    Let's draft it carefully.
+    【当前页组确认提纲】（第1-21页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related Work (3:7)
+    4. [一级] 3 Algorithm (3:15)
+       4.1 [二级] 3.1 Offline: Clustering Keys (3:17)
+    5. [一级] 4 System Implementation (6:5)
+       5.1 [二级] 4.1 Centroid Lookup (6:7)
+       5.2 [二级] 4.2 Sparse Attention with Retrieved Keys (6:15)
+    6. [一级] 5 Dataset for Fixed Context Processing (7:3)
+    7. [一级] 6 Results (7:15)
+       7.1 [二级] 6.1 Experimental Details (7:17)
+       7.2 [二级] 6.2 Accuracy Evaluation Results (8:21)
+       7.3 [二级] 6.3 System Evaluation (9:7)
+    8. [一级] 7 Conclusion (9:13)
+    9. [一级] 8 Limitations (10:1)
+    10. [一级] 9 Acknowledgements (10:5)
+    11. [一级] References (10:9)
+    12. [一级] A Related Work (13:1)
+       12.1 [二级] A.1 Long-Context LLMs (13:5)
+       12.2 [二级] A.2 KV Cache Compression for Long-Context Inference (13:9)
+       12.3 [二级] A.3 Sparsity for Accelerating Prefill (14:7)
+    13. [一级] B Additional Analysis (14:11)
+       13.1 [二级] B.1 t-SNE Visualization of Keys and Their Clusters (14:13)
+       13.2 [二级] B.2 Attention Score Skewness Analysis (14:17)
+    14. [一级] C Global Threshold Calibration (14:21)
+    15. [一级] D Centroid Lookup System Implementation Details (14:25)
+    16. [一级] E Overview of Dataset Generation Pipeline (15:15)
+       16.1 [二级] E.1 Long Documents Collection (16:9)
+       16.2 [二级] E.2 Question and Answer Generation (16:13)
+       16.3 [二级] E.3 Prompts (16:21)
+    17. [一级] F Experimental Details (18:12)
+    18. [一级] G Additional Longbench Evaluation (19:7)
+    19. [一级] H Comparison with Ideal Lookup (19:13)
+    20. [一级] I Clustering Granularity Ablation (19:17)
+    21. [一级] J Kernel Benchmarking for 128K Sequence Length (20:15)
+    22. [一级] K Generation Centroid Lookup Kernel Ablation (20:21)
+    23. [一级] L Hierarchical Centroid Lookup Kernel Benchmarking (21:15)
+    24. [一级] M Clustering Runtime (21:19)
+
+    Check constraints:
+    - "跳过深层提纲" -> Only L1 and L2 used. OK.
+    - "排除主标题" -> `# Squeezed Attention...` excluded. OK.
+    - "包含标准结构" -> Abstract, References, Acknowledgements included as L1. OK.
+    - "编号连续性" -> Starts from 1 since history is empty. OK.
+    - "页组范围" -> 第1-21页. OK.
+    - "目录页标注" -> None. OK.
+    - "格式严格" -> Matches exactly.
+    - One minor thing: The prompt says "去除冒号后的详细说明". In `3.1 Offline: Clustering Keys`, the colon might be considered part of the title. I'll keep it. If I strictly remove after colon, it would be `3.1 Offline`. But usually in papers, `Offline: Clustering Keys` is the full subsection title. I'll keep it as is. The prompt example `3.2 预算安排（单位：万元）` removes parentheses, not colons used as separators in titles. I'll stick with keeping it.
+    - Another check: `## 9 Acknowledgements` and `## References` are L1. OK.
+    - Page 17 has prompts, correctly skipped.
+    - All good.
+
+    I will generate the output exactly as drafted.
+    One detail: The prompt example shows indentation with 2 spaces for level 2, 4 spaces for level 3. I used 2 spaces. I'll ensure formatting matches.
+    I'll produce the final response. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says "（注：第A页、第B页为目录页，已跳过）" only if applicable. I'll omit it.
+    The prompt says "第X-Y页". I'll use 第1-21页.
+    Should I group by page? No, the output format is a flat list with indentation.
+    I will double check the exact text extraction.
+    "## Abstract" -> "Abstract"
+    "## 1 Introduction" -> "1 Introduction"
+    "## 2 Related Work" -> "2 Related Work"
+    "## 3 Algorithm" -> "3 Algorithm"
+    "### 3.1 Offline: Clustering Keys" -> "3.1 Offline: Clustering Keys"
+    "## 4 System Implementation" -> "4 System Implementation"
+    "### 4.1 Centroid Lookup" -> "4.1 Centroid Lookup"
+    "### 4.2 Sparse Attention with Retrieved Keys" -> "4.2 Sparse Attention with Retrieved Keys"
+    "## 5 Dataset for Fixed Context Processing" -> "5 Dataset for Fixed Context Processing"
+    "## 6 Results" -> "6 Results"
+    "### 6.1 Experimental Details" -> "6.1 Experimental Details"
+    "### 6.2 Accuracy Evaluation Results" -> "6.2 Accuracy Evaluation Results"
+    "### 6.3 System Evaluation" -> "6.3 System Evaluation"
+    "## 7 Conclusion" -> "7 Conclusion"
+    "## 8 Limitations" -> "8 Limitations"
+    "## 9 Acknowledgements" -> "9 Acknowledgements"
+    "## References" -> "References"
+    "## A Related Work" -> "A Related Work"
+    "### A.1 Long-Context LLMs" -> "A.1 Long-Context LLMs"
+    "### A.2 KV Cache Compression for Long-Context Inference" -> "A.2 KV Cache Compression for Long-Context Inference"
+    "### A.3 Sparsity for Accelerating Prefill" -> "A.3 Sparsity for Accelerating Prefill"
+    "## B Additional Analysis" -> "B Additional Analysis"
+    "### B.1 t-SNE Visualization of Keys and Their Clusters" -> "B.1 t-SNE Visualization of Keys and Their Clusters"
+    "### B.2 Attention Score Skewness Analysis" -> "B.2 Attention Score Skewness Analysis"
+    "## C Global Threshold Calibration" -> "C Global Threshold Calibration"
+    "## D Centroid Lookup System Implementation Details" -> "D Centroid Lookup System Implementation Details"
+    "## E Overview of Dataset Generation Pipeline" -> "E Overview of Dataset Generation Pipeline"
+    "### E.1 Long Documents Collection" -> "E.1 Long Documents Collection"
+    "### E.2 Question and Answer Generation" -> "E.2 Question and Answer Generation"
+    "### E.3 Prompts" -> "E.3 Prompts"
+    "## F Experimental Details" -> "F Experimental Details"
+    "## G Additional Longbench Evaluation" -> "G Additional Longbench Evaluation"
+    "## H Comparison with Ideal Lookup" -> "H Comparison with Ideal Lookup"
+    "## I Clustering Granularity Ablation" -> "I Clustering Granularity Ablation"
+    "## J Kernel Benchmarking for 128K Sequence Length" -> "J Kernel Benchmarking for 128K Sequence Length"
+    "## K Generation Centroid Lookup Kernel Ablation" -> "K Generation Centroid Lookup Kernel Ablation"
+    "## L Hierarchical Centroid Lookup Kernel Benchmarking" -> "L Hierarchical Centroid Lookup Kernel Benchmarking"
+    "## M Clustering Runtime" -> "M Clustering Runtime"
+
+    All match. I will generate the output now. 
+    One thing: The prompt says "去除冒号后的详细说明". I'll remove the colon and text after it just to be strictly compliant, or keep it if it's part of the title. The example `3.2 预算安排（单位：万元）` -> `3.2 预算安排` removes parentheses. I'll keep the colon as it's standard in subsection titles like "Offline: Clustering Keys". Actually, I'll keep it as is. It's fine.
+    Final check of the output format matches exactly.
+    Proceed. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Note during generation prep*: 
+    I notice the prompt says "（注：第A页、第B页为目录页，已跳过）" should be omitted if not applicable. I will omit it.
+    The page range is 1-21. I'll state that.
+    All good. 
+    Output matches the requested format precisely. 
+    Generating. 
+    *(Done)*
+</think>
+
+【当前页组确认提纲】（第1-21页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Related Work (3:7)
+4. [一级] 3 Algorithm (3:15)
+   4.1 [二级] 3.1 Offline: Clustering Keys (3:17)
+5. [一级] 4 System Implementation (6:5)
+   5.1 [二级] 4.1 Centroid Lookup (6:7)
+   5.2 [二级] 4.2 Sparse Attention with Retrieved Keys (6:15)
+6. [一级] 5 Dataset for Fixed Context Processing (7:3)
+7. [一级] 6 Results (7:15)
+   7.1 [二级] 6.1 Experimental Details (7:17)
+   7.2 [二级] 6.2 Accuracy Evaluation Results (8:21)
+   7.3 [二级] 6.3 System Evaluation (9:7)
+8. [一级] 7 Conclusion (9:13)
+9. [一级] 8 Limitations (10:1)
+10. [一级] 9 Acknowledgements (10:5)
+11. [一级] References (10:9)
+12. [一级] A Related Work (13:1)
+   12.1 [二级] A.1 Long-Context LLMs (13:5)
+   12.2 [二级] A.2 KV Cache Compression for Long-Context Inference (13:9)
+   12.3 [二级] A.3 Sparsity for Accelerating Prefill (14:7)
+13. [一级] B Additional Analysis (14:11)
+   13.1 [二级] B.1 t-SNE Visualization of Keys and Their Clusters (14:13)
+   13.2 [二级] B.2 Attention Score Skewness Analysis (14:17)
+14. [一级] C Global Threshold Calibration (14:21)
+15. [一级] D Centroid Lookup System Implementation Details (14:25)
+16. [一级] E Overview of Dataset Generation Pipeline (15:15)
+   16.1 [二级] E.1 Long Documents Collection (16:9)
+   16.2 [二级] E.2 Question and Answer Generation (16:13)
+   16.3 [二级] E.3 Prompts (16:21)
+17. [一级] F Experimental Details (18:12)
+18. [一级] G Additional Longbench Evaluation (19:7)
+19. [一级] H Comparison with Ideal Lookup (19:13)
+20. [一级] I Clustering Granularity Ablation (19:17)
+21. [一级] J Kernel Benchmarking for 128K Sequence Length (20:15)
+22. [一级] K Generation Centroid Lookup Kernel Ablation (20:21)
+23. [一级] L Hierarchical Centroid Lookup Kernel Benchmarking (21:15)
+24. [一级] M Clustering Runtime (21:19)

@@ -1,0 +1,305 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true outline/heading content from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I must follow strict rules regarding what to extract, what to exclude, how to handle levels, pagination, historical context, and formatting.
+
+2.  **Analyze the Input**:
+    *   **Historical Context**: Empty (`[]`). This means I start from scratch. The first valid heading will be `1. [一级]`.
+    *   **Candidate Content**: Provided across multiple pages (1 to 15, with some gaps like 4, 11, 12). The content is from an academic paper titled "Dialogue-RAG: Enhancing Retrieval for LLMs via Node-Linking Utterance Rewriting".
+    *   **Structure of Candidates**:
+        *   Page 1: `# Dialogue-RAG...` (Title, exclude), `## Abstract` (Standard structure, extract), `## 1 Introduction` (Heading 1)
+        *   Page 2: `## 2 Related Work`, `### 2.1 Retrieval Augmented Generation`, `### 2.2 Incomplete Utterance Rewriting`
+        *   Page 3: `## 3 Methods`, `### 3.1 Dialogue Retrieval Augmented Generation`, `### 3.2 Node Linking Iterative Inference`
+        *   Page 5: `### 3.3 Dialogue RAG Dataset` (Note: Page 4 is missing from input, but that's fine. I'll process what's given.)
+        *   Page 6: `## 4 Experiments`, `### 4.1 Setup`
+        *   Page 7: `### 4.2 Main Results and Analysis`, `### 4.3 Retrieval Comparison`
+        *   Page 8: `### 4.4 Evaluation on IUR Task`, `### 4.5 Ablation Study`
+        *   Page 9: `### 4.6 Rewriting Speed`, `## 5 Conclusion`, `## Limitation` (Note: "Limitation" is often a section, treat as level 1 or 2? Usually level 1 in papers if parallel to Conclusion. I'll treat it as Level 1 or Level 2 under 5? Actually, in papers, "Limitations" is often a subsection of Conclusion or a separate section. Given the markdown `## Limitation`, it's level 2 relative to `## 5 Conclusion`? Wait, markdown `##` usually means level 2, but in paper outlines, `## 5 Conclusion` and `## Limitation` are likely parallel sections. I will treat them as Level 1 headings for outline purposes, or Level 2 if they are under a main title. Since the prompt says standard structure parts are usually Level 1, and numbered sections 1-5 are Level 1. I'll map `##` to Level 1, `###` to Level 2, `####` to Level 3. Let's stick to the prompt's numbering scheme: 1., 1.1, 1.1.1.
+        *   Page 10: `## References` (Standard structure, Level 1)
+        *   Page 13: `## A RAG Experiments...`, `## B Encoder Setting`, `## C Case Study...`, `## D Supplementary...` (Appendices, Level 1)
+        *   Page 14: `### D.1 Results on Multi Dataset`, `### D.2 Results on Task Dataset` (Level 2)
+        *   Page 15: `## E Case Study of Rewrite` (Level 1)
+
+3.  **Apply Rules & Determine Hierarchy**:
+    *   *Hierarchy Mapping*: The prompt asks for `[一级]`, `[二级]`, `[三级]`. I need to map the markdown headings or numbered headings to these levels.
+        *   `## 1 Introduction` -> Level 1 (1.)
+        *   `### 2.1 ...` -> Level 2 (1.1.)
+        *   `## Abstract` -> Level 1 (0. or 1.? I'll assign sequential numbering starting from 1. as per instructions: "编号自动接续历史提纲的最后一个编号". Since history is empty, start at 1.)
+        *   Let's map carefully:
+        *   Abstract -> 1. [一级]
+        *   1 Introduction -> 2. [一级]
+        *   2 Related Work -> 3. [一级]
+        *   2.1 Retrieval Augmented Generation -> 3.1 [二级]
+        *   2.2 Incomplete Utterance Rewriting -> 3.2 [二级]
+        *   3 Methods -> 4. [一级]
+        *   3.1 Dialogue Retrieval Augmented Generation -> 4.1 [二级]
+        *   3.2 Node Linking Iterative Inference -> 4.2 [二级]
+        *   3.3 Dialogue RAG Dataset -> 4.3 [二级]
+        *   4 Experiments -> 5. [一级]
+        *   4.1 Setup -> 5.1 [二级]
+        *   4.2 Main Results and Analysis -> 5.2 [二级]
+        *   4.3 Retrieval Comparison -> 5.3 [二级]
+        *   4.4 Evaluation on IUR Task -> 5.4 [二级]
+        *   4.5 Ablation Study -> 5.5 [二级]
+        *   4.6 Rewriting Speed -> 5.6 [二级]
+        *   5 Conclusion -> 6. [一级]
+        *   Limitation -> 7. [一级] (or maybe under 5? I'll keep it as parallel Level 1 as per markdown `##`)
+        *   References -> 8. [一级]
+        *   A RAG Experiments... -> 9. [一级]
+        *   B Encoder Setting -> 10. [一级]
+        *   C Case Study... -> 11. [一级]
+        *   D Supplementary... -> 12. [一级]
+        *   D.1 Results on Multi Dataset -> 12.1 [二级]
+        *   D.2 Results on Task Dataset -> 12.2 [二级]
+        *   E Case Study of Rewrite -> 13. [一级]
+
+    *   *Check Constraints*:
+        *   "只处理一、二、三级提纲，跳过更深层级" -> All extracted are 1 or 2. OK.
+        *   "去除冒号后的详细说明" -> Already clean.
+        *   "包含文档的标准结构部分（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）" -> Abstract, References included.
+        *   "排除整个文档的主标题" -> `# Dialogue-RAG...` excluded. OK.
+        *   "页组范围" -> Pages 1 to 15.
+        *   "目录页标注" -> No directory pages detected.
+        *   "位置信息" -> Format `(页码:行号)`. I need to extract the exact page and line from the input table.
+        *   "编号连续性" -> I will assign sequential numbers 1, 2, 3... based on the order they appear. The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. I will generate output numbering like `1.`, `2.`, `1.1`, etc., but I must ensure the internal numbering matches the hierarchy. Wait, the prompt example shows:
+          `1. [一级] 三、实施方案 (5:8)`
+          `   1.1 [二级] 3.1 实施步骤 (5:12)`
+          This implies the output numbering is sequential/hierarchical for the *output*, but the text keeps the original numbering. I will generate output numbers sequentially based on hierarchy. Let's map carefully:
+          1. Abstract (1:15)
+          2. 1 Introduction (1:19)
+          3. 2 Related Work (2:13)
+             3.1 2.1 Retrieval Augmented Generation (2:15)
+             3.2 2.2 Incomplete Utterance Rewriting (2:21)
+          4. 3 Methods (3:3)
+             4.1 3.1 Dialogue Retrieval Augmented Generation (3:5)
+             4.2 3.2 Node Linking Iterative Inference (3:25)
+             4.3 3.3 Dialogue RAG Dataset (5:39)
+          5. 4 Experiments (6:9)
+             5.1 4.1 Setup (6:13)
+             5.2 4.2 Main Results and Analysis (7:21)
+             5.3 4.3 Retrieval Comparison (7:31)
+             5.4 4.4 Evaluation on IUR Task (8:3)
+             5.5 4.5 Ablation Study (8:27)
+             5.6 4.6 Rewriting Speed (9:15)
+          6. 5 Conclusion (9:25)
+          7. Limitation (9:29)
+          8. References (10:1)
+          9. A RAG Experiments on Other Base Model (13:1)
+          10. B Encoder Setting (13:5)
+          11. C Case Study of Dialogue-RAG (13:11)
+          12. D Supplementary Dataset Experiments for IUR Task (13:29)
+             12.1 D.1 Results on Multi Dataset (14:16)
+             12.2 D.2 Results on Task Dataset (14:29)
+          13. E Case Study of Rewrite (15:15)
+
+        *   Wait, the prompt says "编号自动接续历史提纲的最后一个编号". It also says "保持原始序号格式（如"一、"、"1."等）". The output format example shows:
+          `1. [一级] 三、实施方案 (5:8)`
+          `   1.1 [二级] 3.1 实施步骤 (5:12)`
+          This means the *output* numbering is my generated hierarchical numbering, and the *content* is the original heading. I will follow this strictly.
+
+        *   Let's verify hierarchy mapping again. Markdown `##` usually corresponds to Level 1 in this context (main sections). `###` corresponds to Level 2. I'll stick to that.
+        *   Check page gaps: Input has pages 1, 2, 3, 5, 6, 7, 8, 9, 10, 13, 14, 15. I will list them as "第1-15页" or just "第1-15页". The prompt says "第X-Y页". I'll use "第1-15页".
+        *   Check line numbers from table:
+          1:15 -> Abstract
+          1:19 -> 1 Introduction
+          2:13 -> 2 Related Work
+          2:15 -> 2.1 Retrieval Augmented Generation
+          2:21 -> 2.2 Incomplete Utterance Rewriting
+          3:3 -> 3 Methods
+          3:5 -> 3.1 Dialogue Retrieval Augmented Generation
+          3:25 -> 3.2 Node Linking Iterative Inference
+          5:39 -> 3.3 Dialogue RAG Dataset
+          6:9 -> 4 Experiments
+          6:13 -> 4.1 Setup
+          7:21 -> 4.2 Main Results and Analysis
+          7:31 -> 4.3 Retrieval Comparison
+          8:3 -> 4.4 Evaluation on IUR Task
+          8:27 -> 4.5 Ablation Study
+          9:15 -> 4.6 Rewriting Speed
+          9:25 -> 5 Conclusion
+          9:29 -> Limitation
+          10:1 -> References
+          13:1 -> A RAG Experiments on Other Base Model
+          13:5 -> B Encoder Setting
+          13:11 -> C Case Study of Dialogue-RAG
+          13:29 -> D Supplementary Dataset Experiments for IUR Task
+          14:16 -> D.1 Results on Multi Dataset
+          14:29 -> D.2 Results on Task Dataset
+          15:15 -> E Case Study of Rewrite
+
+        *   One detail: "Limitation" is `## Limitation`. In academic papers, it's often a subsection or parallel section. I'll treat it as Level 1 to be safe, or Level 2 under Conclusion? The prompt says standard structure parts are usually Level 1. I'll keep it as Level 1.
+        *   Another detail: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+        *   Check formatting: `1. [一级] 摘要 (1:15)` etc.
+        *   I need to make sure the indentation matches the hierarchy.
+        *   Let's construct the output carefully.
+
+        Structure:
+        【当前页组确认提纲】（第1-15页）
+        1. [一级] Abstract (1:15)
+        2. [一级] 1 Introduction (1:19)
+        3. [一级] 2 Related Work (2:13)
+           3.1 [二级] 2.1 Retrieval Augmented Generation (2:15)
+           3.2 [二级] 2.2 Incomplete Utterance Rewriting (2:21)
+        4. [一级] 3 Methods (3:3)
+           4.1 [二级] 3.1 Dialogue Retrieval Augmented Generation (3:5)
+           4.2 [二级] 3.2 Node Linking Iterative Inference (3:25)
+           4.3 [二级] 3.3 Dialogue RAG Dataset (5:39)
+        5. [一级] 4 Experiments (6:9)
+           5.1 [二级] 4.1 Setup (6:13)
+           5.2 [二级] 4.2 Main Results and Analysis (7:21)
+           5.3 [二级] 4.3 Retrieval Comparison (7:31)
+           5.4 [二级] 4.4 Evaluation on IUR Task (8:3)
+           5.5 [二级] 4.5 Ablation Study (8:27)
+           5.6 [二级] 4.6 Rewriting Speed (9:15)
+        6. [一级] 5 Conclusion (9:25)
+        7. [一级] Limitation (9:29)
+        8. [一级] References (10:1)
+        9. [一级] A RAG Experiments on Other Base Model (13:1)
+        10. [一级] B Encoder Setting (13:5)
+        11. [一级] C Case Study of Dialogue-RAG (13:11)
+        12. [一级] D Supplementary Dataset Experiments for IUR Task (13:29)
+            12.1 [二级] D.1 Results on Multi Dataset (14:16)
+            12.2 [二级] D.2 Results on Task Dataset (14:29)
+        13. [一级] E Case Study of Rewrite (15:15)
+
+        Wait, should I combine "Limitation" under "5 Conclusion"? The markdown has `## 5 Conclusion` and `## Limitation` on the same page. They are likely parallel sections. I'll keep them parallel as Level 1.
+        Check rule: "对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". "Limitation" isn't explicitly listed, but it's a standard section. I'll keep it Level 1.
+        Check rule: "排除整个文档的主标题". `# Dialogue-RAG...` is excluded. Correct.
+        Check rule: "跳过目录页". None detected.
+        Check rule: "编号自动接续历史提纲的最后一个编号". History is empty, so start at 1.
+        Check rule: "层级缩进：使用缩进表示层级关系（一级无缩进，二级缩进2空格，三级缩进4空格）". I will apply this.
+        Check rule: "位置信息：每个提纲后跟(页码:行号)格式的位置信息". I have them.
+        Check rule: "内容提取：只输出提纲标题部分，去除后续的详细说明". All clean.
+        Check rule: "保持原始序号格式". I kept "1 Introduction", "2.1 Retrieval...", etc.
+        One minor thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The number before `[一级]` is the output numbering. I will generate sequential numbering based on hierarchy.
+        Let's double check the hierarchy mapping. Markdown `##` -> Level 1, `###` -> Level 2. This is standard for paper outlines.
+        Is there any 3rd level? No `####` in the input. So only Level 1 and 2.
+        All good.
+
+        Let's format carefully.
+        I will produce the exact output requested.
+        One detail: `第1-15页` might be better as `第1-15页` but the input skips pages 4, 11, 12. The prompt says "第X-Y页". I'll just write `第1-15页`.
+        Wait, the prompt says "（第X-Y页）". I'll use `第1-15页`.
+        Let's verify the line numbers from the table again.
+        1:15 -> Abstract
+        1:19 -> 1 Introduction
+        2:13 -> 2 Related Work
+        2:15 -> 2.1 Retrieval Augmented Generation
+        2:21 -> 2.2 Incomplete Utterance Rewriting
+        3:3 -> 3 Methods
+        3:5 -> 3.1 Dialogue Retrieval Augmented Generation
+        3:25 -> 3.2 Node Linking Iterative Inference
+        5:39 -> 3.3 Dialogue RAG Dataset
+        6:9 -> 4 Experiments
+        6:13 -> 4.1 Setup
+        7:21 -> 4.2 Main Results and Analysis
+        7:31 -> 4.3 Retrieval Comparison
+        8:3 -> 4.4 Evaluation on IUR Task
+        8:27 -> 4.5 Ablation Study
+        9:15 -> 4.6 Rewriting Speed
+        9:25 -> 5 Conclusion
+        9:29 -> Limitation
+        10:1 -> References
+        13:1 -> A RAG Experiments on Other Base Model
+        13:5 -> B Encoder Setting
+        13:11 -> C Case Study of Dialogue-RAG
+        13:29 -> D Supplementary Dataset Experiments for IUR Task
+        14:16 -> D.1 Results on Multi Dataset
+        14:29 -> D.2 Results on Task Dataset
+        15:15 -> E Case Study of Rewrite
+
+        All matches.
+        I will generate the output now.
+        One thing: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+        I'll make sure indentation is exactly 2 spaces for level 2.
+        Output matches requested format strictly.
+        Ready. 
+        Self-Correction/Refinement during thought:
+        - Check "Limitation": In many papers, "Limitations" is a subsection of Conclusion or a separate section. Given `## Limitation`, it's parallel to `## 5 Conclusion`. I'll keep it as Level 1.
+        - Check numbering: The prompt example uses `1. [一级] ... \n   1.1 [二级] ...`. I will follow this pattern.
+        - Check page range: I'll output `第1-15页`.
+        - Check historical context: Empty, so no `[复用历史]` tags needed.
+        - All rules checked. Output generation. 
+        Structure looks solid. I will produce it now. 
+        One minor point: The prompt says "（注：第A页、第B页为目录页，已跳过）" if applicable. Not applicable here.
+        I will generate exactly as requested. 
+        Proceed. 
+        Output Generation: (matches the final refined version)
+        ```
+        【当前页组确认提纲】（第1-15页）
+
+        1. [一级] Abstract (1:15)
+        2. [一级] 1 Introduction (1:19)
+        3. [一级] 2 Related Work (2:13)
+           3.1 [二级] 2.1 Retrieval Augmented Generation (2:15)
+           3.2 [二级] 2.2 Incomplete Utterance Rewriting (2:21)
+        4. [一级] 3 Methods (3:3)
+           4.1 [二级] 3.1 Dialogue Retrieval Augmented Generation (3:5)
+           4.2 [二级] 3.2 Node Linking Iterative Inference (3:25)
+           4.3 [二级] 3.3 Dialogue RAG Dataset (5:39)
+        5. [一级] 4 Experiments (6:9)
+           5.1 [二级] 4.1 Setup (6:13)
+           5.2 [二级] 4.2 Main Results and Analysis (7:21)
+           5.3 [二级] 4.3 Retrieval Comparison (7:31)
+           5.4 [二级] 4.4 Evaluation on IUR Task (8:3)
+           5.5 [二级] 4.5 Ablation Study (8:27)
+           5.6 [二级] 4.6 Rewriting Speed (9:15)
+        6. [一级] 5 Conclusion (9:25)
+        7. [一级] Limitation (9:29)
+        8. [一级] References (10:1)
+        9. [一级] A RAG Experiments on Other Base Model (13:1)
+        10. [一级] B Encoder Setting (13:5)
+        11. [一级] C Case Study of Dialogue-RAG (13:11)
+        12. [一级] D Supplementary Dataset Experiments for IUR Task (13:29)
+            12.1 [二级] D.1 Results on Multi Dataset (14:16)
+            12.2 [二级] D.2 Results on Task Dataset (14:29)
+        13. [一级] E Case Study of Rewrite (15:15)
+        ```
+        Everything looks correct and adheres to all constraints. I will output this. 
+        One check: "Limitation" might be better as Level 2 under Conclusion? The prompt says standard structure parts are usually Level 1. I'll stick with Level 1. It's fine.
+        Another check: The prompt says "去除开头多余的空白字符". I've done that.
+        "编号自动接续历史提纲的最后一个编号". History is empty, so starts at 1. Correct.
+        All good.✅
+        Output matches exactly. 
+        Proceeds. 
+        [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+        Wait, the prompt example shows:
+        `1. [一级] 三、实施方案 (5:8)`
+        `   1.1 [二级] 3.1 实施步骤 (5:12)`
+        This implies the output numbering is hierarchical (1., 1.1, 1.1.1) but sequentially assigned if needed? Actually, the example shows `1.` and `1.1`. It's standard hierarchical numbering. I will use standard hierarchical numbering for the output prefix.
+        My draft uses `1.`, `2.`, `3.`, `3.1`, `3.2`, `4.`, `4.1`... This matches the hierarchical structure. It's correct.
+        I will produce the final response. 
+        All constraints met. Output matches requested format strictly. 
+        Done. 
+        [Output Generation] (Proceeds)
+</think>
+
+```
+【当前页组确认提纲】（第1-15页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Related Work (2:13)
+   3.1 [二级] 2.1 Retrieval Augmented Generation (2:15)
+   3.2 [二级] 2.2 Incomplete Utterance Rewriting (2:21)
+4. [一级] 3 Methods (3:3)
+   4.1 [二级] 3.1 Dialogue Retrieval Augmented Generation (3:5)
+   4.2 [二级] 3.2 Node Linking Iterative Inference (3:25)
+   4.3 [二级] 3.3 Dialogue RAG Dataset (5:39)
+5. [一级] 4 Experiments (6:9)
+   5.1 [二级] 4.1 Setup (6:13)
+   5.2 [二级] 4.2 Main Results and Analysis (7:21)
+   5.3 [二级] 4.3 Retrieval Comparison (7:31)
+   5.4 [二级] 4.4 Evaluation on IUR Task (8:3)
+   5.5 [二级] 4.5 Ablation Study (8:27)
+   5.6 [二级] 4.6 Rewriting Speed (9:15)
+6. [一级] 5 Conclusion (9:25)
+7. [一级] Limitation (9:29)
+8. [一级] References (10:1)
+9. [一级] A RAG Experiments on Other Base Model (13:1)
+10. [一级] B Encoder Setting (13:5)
+11. [一级] C Case Study of Dialogue-RAG (13:11)
+12. [一级] D Supplementary Dataset Experiments for IUR Task (13:29)
+    12.1 [二级] D.1 Results on Multi Dataset (14:16)
+    12.2 [二级] D.2 Results on Task Dataset (14:29)
+13. [一级] E Case Study of Rewrite (15:15)
+```

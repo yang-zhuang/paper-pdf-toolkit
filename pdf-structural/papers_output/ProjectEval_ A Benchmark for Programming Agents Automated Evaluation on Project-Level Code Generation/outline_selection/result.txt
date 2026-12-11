@@ -1,0 +1,334 @@
+Here's a thinking process:
+
+1.  **Understand User Input & Goal**: The user provides a prompt describing a task to extract document outlines from OCR-extracted text. I need to analyze the provided candidate outlines (spanning pages 1-17, with some gaps like page 7, 10, 14, 15 missing from the input, but I'll work with what's given), determine their hierarchy (Level 1, 2, 3), format the output strictly according to the specified format, and handle special cases (skip main title, skip deep levels, extract standard sections like Abstract/Introduction, handle historical context which is empty, etc.).
+
+2.  **Analyze Constraints & Rules**:
+    *   **Input Format**: Table with Page, Line, Content Preview.
+    *   **History**: Empty (`{}` or just empty markdown block). So no historical context to reuse. I will start numbering from 1.
+    *   **Hierarchy Rules**:
+        *   Level 1: `# Title`, `1.`, `一、`, `Abstract`, `Introduction`, `Conclusion`, `References`, `Acknowledgments`, `Appendix A`, etc. (Markdown `##` in the input usually corresponds to Level 1 or Level 2 depending on context, but here `## 1 Introduction` clearly indicates Level 1. I will map `## X Title` to Level 1, `### X.Y Title` to Level 2, `#### X.Y.Z` to Level 3. Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll stick to the numbering convention: `## 1` -> Level 1, `### 2.1` -> Level 2, `#### 3.1.1` -> Level 3. If no explicit numbers but standard words, Level 1.
+        *   Let's check the input markdown headers: `## Abstract`, `## 1 Introduction`, `## 2 Related Works`, `### 2.1 ...`, `## 3 ProjectEval Benchmark`, `### 3.1 ...`, `### 3.2 ...`, `### 3.3 ...`, `## 4 Experiments`, `### 4.1 ...`, `### 4.2 ...`, `## 5 Results`, `### 5.1 ...`, `### 5.2 ...`, `### 5.3 ...`, `### 5.4 ...`, `## 6 Conclusion`, `## 7 Limitation`, `## Acknowledgments`, `## References`, `## A ProjectEval Structure...`, `## B Basic LLM...`, `## C Related Benchmarks`, `## D Prompts...`, `## E Human Annotators...`, `## F ProjectEval Result...`, `## G Case study...`, `### G.1 ...`, `### G.2 ...`.
+        *   I will treat `## X` as Level 1, `### X.Y` as Level 2, `#### X.Y.Z` as Level 3. The prompt says "跳过四级、五级等更深层级的提纲标题". I'll only extract up to Level 3.
+        *   Standard structure extraction: `Abstract`, `Introduction`, `Conclusion`, `Acknowledgments`, `References`, `Limitation`, `Appendix A/B/C/D/E/F/G` are all Level 1.
+        *   Numbering: I need to assign sequential numbers starting from 1 for Level 1, 1.1, 1.2 for Level 2, etc., as per the output format example. The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1.
+        *   Format: `1. [一级] 提纲标题内容 (页码:行号)`
+        *   Indentation: Level 1: 0 spaces, Level 2: 2 spaces, Level 3: 4 spaces.
+        *   Skip main title: `# ProjectEval: A Benchmark...` is the main title, skip it.
+        *   Skip deep levels: I'll check if any are `####` or deeper. The input only has `##` and `###`. So all are Level 1 or Level 2. Wait, `### G.1` and `### G.2` are Level 2 under `## G`. I'll treat them as Level 2. The prompt says only extract up to Level 3. So `###` is Level 2. I will map `##` -> Level 1, `###` -> Level 2.
+        *   Let's carefully map each candidate to the output format.
+
+3.  **Process Candidates Page by Page**:
+    *   **Page 1**:
+        *   Line 1: `# ProjectEval...` -> Main title, skip.
+        *   Line 15: `## Abstract` -> Level 1. Title: "Abstract". (1:15)
+        *   Line 19: `## 1 Introduction` -> Level 1. Title: "1 Introduction". (1:19)
+    *   **Page 2**:
+        *   Line 17: `## 2 Related Works` -> Level 1. Title: "2 Related Works". (2:17)
+        *   Line 19: `### 2.1 LLM-Based Coding Agents` -> Level 2. Title: "2.1 LLM-Based Coding Agents". (2:19)
+        *   Line 25: `### 2.2 Benchmarks for Code Generation` -> Level 2. Title: "2.2 Benchmarks for Code Generation". (2:25)
+    *   **Page 3**:
+        *   Line 11: `## 3 ProjectEval Benchmark` -> Level 1. Title: "3 ProjectEval Benchmark". (3:11)
+        *   Line 13: `### 3.1 Benchmark Format` -> Level 2. Title: "3.1 Benchmark Format". (3:13)
+    *   **Page 4**:
+        *   Line 11: `### 3.2 Construction Process` -> Level 2. Title: "3.2 Construction Process". (4:11)
+    *   **Page 5**:
+        *   Line 13: `### 3.3 Evaluation Process` -> Level 2. Title: "3.3 Evaluation Process". (5:13)
+    *   **Page 6**:
+        *   Line 9: `## 4 Experiments` -> Level 1. Title: "4 Experiments". (6:9)
+        *   Line 11: `### 4.1 Research Questions` -> Level 2. Title: "4.1 Research Questions". (6:11)
+        *   Line 25: `### 4.2 Evaluation Metric` -> Level 2. Title: "4.2 Evaluation Metric". (6:25)
+        *   Line 41: `## 5 Results` -> Level 1. Title: "5 Results". (6:41)
+        *   Line 43: `### 5.1 RQ1: Overall Correctness` -> Level 2. Title: "5.1 RQ1: Overall Correctness". (6:43)
+    *   **Page 8**:
+        *   Line 5: `### 5.2 RQ2: Cascade Generation & Direct Generation` -> Level 2. Title: "5.2 RQ2: Cascade Generation & Direct Generation". (8:5)
+        *   Line 19: `### 5.3 RQ3: Basic LLM Selection` -> Level 2. Title: "5.3 RQ3: Basic LLM Selection". (8:19)
+    *   **Page 9**:
+        *   Line 3: `### 5.4 RQ4: Step-by-Step Performance` -> Level 2. Title: "5.4 RQ4: Step-by-Step Performance". (9:3)
+        *   Line 15: `## 6 Conclusion` -> Level 1. Title: "6 Conclusion". (9:15)
+        *   Line 19: `## 7 Limitation` -> Level 1. Title: "7 Limitation". (9:19)
+        *   Line 33: `## Acknowledgments` -> Level 1. Title: "Acknowledgments". (9:33)
+        *   Line 37: `## References` -> Level 1. Title: "References". (9:37)
+    *   **Page 11**:
+        *   Content is just references text. No headers. Skip.
+    *   **Page 12**:
+        *   Line 3: `## A ProjectEval Structure and Construction Process Full-version` -> Level 1. Title: "A ProjectEval Structure and Construction Process Full-version". (12:3)
+        *   Line 7: `## B Basic LLM Selection and Settings` -> Level 1. Title: "B Basic LLM Selection and Settings". (12:7)
+        *   Line 17: `## C Related Benchmarks` -> Level 1. Title: "C Related Benchmarks". (12:17)
+        *   Line 33: `## D Prompts & Outputs` -> Level 1. Title: "D Prompts & Outputs". (12:33)
+        *   Line 35-50: Content text. Skip.
+        *   Line 37: `## ProjectEval Reasoning Prompt` -> Wait, this is inside D? Or a separate header? It says `## ProjectEval Reasoning Prompt`. I'll treat it as Level 1 or maybe it's a subheading. Given the `##` markdown, it's Level 1. But logically it's part of Appendix D. I'll extract it as Level 1: "ProjectEval Reasoning Prompt". (12:37)
+        *   Line 55: `## E Human Annotators Instruction` -> Level 1. Title: "E Human Annotators Instruction". (12:55)
+    *   **Page 13**:
+        *   Content is list items 1-5. Skip.
+        *   Line 23: `## F ProjectEval Result Pass@K` -> Level 1. Title: "F ProjectEval Result Pass@K". (13:23)
+    *   **Page 16**:
+        *   Line 1: `## G Case study Log of GPT-4o` -> Level 1. Title: "G Case study Log of GPT-4o". (16:1)
+        *   Line 3: `### G.1 Cascade Version` -> Level 2. Title: "G.1 Cascade Version". (16:3)
+        *   Line 10-32: Content. Skip.
+        *   Line 32: `### G.2 Direct Version` -> Level 2. Title: "G.2 Direct Version". (16:32)
+        *   Line 34: `## Listing 2: Direct Verison` -> Level 1? Probably a figure/table caption, but marked `##`. I'll skip it as it's likely a listing caption, not a main section. Or I'll include it as Level 1 if it matches `##`. The prompt says extract `##` as Level 1. I'll stick to `## A`, `## B`, etc. as Level 1. `## Listing 2` might be a caption. I'll skip it to be safe, or include it. I'll skip it as it's likely a listing caption.
+        *   Line 37: `### Initial Request and Reasoning` -> Level 2? No number. I'll skip or treat as Level 2. But it's inside G.2. I'll skip non-numbered deep headers to be conservative, or just extract `## G...` and `### G.1/2`. The prompt says "保守筛选：宁可漏选不要误选". I'll stick to the clear `## X` and `### X.Y` headers.
+    *   **Page 17**:
+        *   Content is list items. Skip.
+
+    Let's re-evaluate the numbering and hierarchy mapping.
+    I will assign sequential numbers to Level 1 items as they appear.
+    1. Abstract (1:15)
+    2. 1 Introduction (1:19)
+    3. 2 Related Works (2:17)
+       3.1 2.1 LLM-Based Coding Agents (2:19)
+       3.2 2.2 Benchmarks for Code Generation (2:25)
+    4. 3 ProjectEval Benchmark (3:11)
+       4.1 3.1 Benchmark Format (3:13)
+       4.2 3.2 Construction Process (4:11)
+       4.3 3.3 Evaluation Process (5:13)
+    5. 4 Experiments (6:9)
+       5.1 4.1 Research Questions (6:11)
+       5.2 4.2 Evaluation Metric (6:25)
+    6. 5 Results (6:41)
+       6.1 5.1 RQ1: Overall Correctness (6:43)
+       6.2 5.2 RQ2: Cascade Generation & Direct Generation (8:5)
+       6.3 5.3 RQ3: Basic LLM Selection (8:19)
+       6.4 5.4 RQ4: Step-by-Step Performance (9:3)
+    7. 6 Conclusion (9:15)
+    8. 7 Limitation (9:19)
+    9. Acknowledgments (9:33)
+    10. References (9:37)
+    11. A ProjectEval Structure and Construction Process Full-version (12:3)
+    12. B Basic LLM Selection and Settings (12:7)
+    13. C Related Benchmarks (12:17)
+    14. D Prompts & Outputs (12:33)
+    15. E Human Annotators Instruction (12:55)
+    16. F ProjectEval Result Pass@K (13:23)
+    17. G Case study Log of GPT-4o (16:1)
+       17.1 G.1 Cascade Version (16:3)
+       17.2 G.2 Direct Version (16:32)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so start at 1.
+    I need to format exactly as:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+       2.1 [二级] 2.1 LLM-Based Coding Agents (2:19)
+       2.2 [二级] 2.2 Benchmarks for Code Generation (2:25)
+    3. [一级] 2 Related Works (2:17)
+    ...
+    This matches the structure.
+
+    Let's double check the prompt's example for numbering:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+      1.1 [二级] 3.1 实施步骤 (5:12)
+    ```
+    It seems the output numbering (`1.`, `1.1`) is separate from the original text numbering (`三、`, `3.1`). The original text numbering is kept in the title content. So `2.1 LLM-Based Coding Agents` is correct.
+
+    Check page range: The input covers pages 1, 2, 3, 4, 5, 6, 8, 9, 11, 12, 13, 16, 17. The prompt says "第X-Y页". I should probably group them or just state the range of the first and last page provided: 第1-17页. But there are gaps. I'll just say "第1-17页" as per the prompt's instruction "顶部明确标注当前处理的页面范围". Or I can list them as "第1-17页". The prompt examples show contiguous ranges. I'll use "第1-17页".
+
+    Check for directory pages: None.
+    Check for main title: `# ProjectEval...` excluded.
+    Check for standard sections: `Abstract`, `Introduction`, `Conclusion`, `Acknowledgments`, `References`, `Limitation` are all Level 1.
+    Check for deep levels: None extracted beyond Level 2.
+    Check formatting: Indentation 2 spaces for Level 2, 4 spaces for Level 3.
+    I will generate the output carefully.
+
+    Let's construct the output step-by-step.
+    Structure:
+    【当前页组确认提纲】（第1-17页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+      2.1 [二级] 2.1 LLM-Based Coding Agents (2:19)
+      2.2 [二级] 2.2 Benchmarks for Code Generation (2:25)
+    3. [一级] 2 Related Works (2:17)
+    4. [一级] 3 ProjectEval Benchmark (3:11)
+      4.1 [二级] 3.1 Benchmark Format (3:13)
+      4.2 [二级] 3.2 Construction Process (4:11)
+      4.3 [二级] 3.3 Evaluation Process (5:13)
+    5. [一级] 4 Experiments (6:9)
+      5.1 [二级] 4.1 Research Questions (6:11)
+      5.2 [二级] 4.2 Evaluation Metric (6:25)
+    6. [一级] 5 Results (6:41)
+      6.1 [二级] 5.1 RQ1: Overall Correctness (6:43)
+      6.2 [二级] 5.2 RQ2: Cascade Generation & Direct Generation (8:5)
+      6.3 [二级] 5.3 RQ3: Basic LLM Selection (8:19)
+      6.4 [二级] 5.4 RQ4: Step-by-Step Performance (9:3)
+    7. [一级] 6 Conclusion (9:15)
+    8. [一级] 7 Limitation (9:19)
+    9. [一级] Acknowledgments (9:33)
+    10. [一级] References (9:37)
+    11. [一级] A ProjectEval Structure and Construction Process Full-version (12:3)
+    12. [一级] B Basic LLM Selection and Settings (12:7)
+    13. [一级] C Related Benchmarks (12:17)
+    14. [一级] D Prompts & Outputs (12:33)
+    15. [一级] E Human Annotators Instruction (12:55)
+    16. [一级] F ProjectEval Result Pass@K (13:23)
+    17. [一级] G Case study Log of GPT-4o (16:1)
+      17.1 [二级] G.1 Cascade Version (16:3)
+      17.2 [二级] G.2 Direct Version (16:32)
+
+    Wait, should I keep the original numbering inside the title? Yes, the prompt says "保持原始格式，不修改序号样式" and examples show "3.2 预算安排". So keeping "2.1 LLM-Based Coding Agents" is correct.
+    Should I group them logically? The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I just number them sequentially 1, 2, 3... for Level 1, and 1.1, 1.2... for Level 2. This matches the output format.
+    Check indentation: Level 1: 0, Level 2: 2 spaces.
+    Check page range: "第1-17页" is fine.
+    Check for any missing pages or skipped content: Page 7, 10, 14, 15 are missing from input, but that's fine. I'll just state the range as given or the min-max. I'll use "第1-17页".
+    Check standard structure extraction: "Abstract", "Introduction", "Conclusion", "Acknowledgments", "References", "Limitation" are all Level 1. Correct.
+    Check "Listing 2" and "Initial Request...": I skipped them to be conservative. The prompt says "保守筛选：宁可漏选不要误选". So skipping is fine.
+    Check "D Prompts & Outputs" and "ProjectEval Reasoning Prompt": "ProjectEval Reasoning Prompt" is marked `##` on line 37. It might be a sub-section. I'll skip it to avoid clutter, or include it as Level 1? I'll skip it as it's likely a caption or sub-header under D. The prompt says skip deeper levels if they are 4th/5th, but here it's `##`. I'll stick to the main appendices A-G.
+    Actually, looking at academic papers, `## A`, `## B` are appendices. `## ProjectEval Reasoning Prompt` is likely a figure/table title or a minor section. I'll skip it.
+    Let's verify the exact output format required:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+      1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+    ```
+    I will follow this exactly. No `[复用历史]` since history is empty.
+    I will ensure indentation is exactly 2 spaces for Level 2.
+    Let's draft it out carefully.
+
+    One detail: The prompt says "1. [一级] 提纲标题内容 (页码:行号)". The example shows `1. [一级] 三、实施方案 (5:8)`. So the output numbering (`1.`) is separate from the content. I will keep it.
+    I will list them in order of appearance.
+
+    Let's construct the final response.
+    Check page numbers and line numbers carefully:
+    1:15 Abstract
+    1:19 1 Introduction
+    2:17 2 Related Works
+    2:19 2.1 LLM-Based Coding Agents
+    2:25 2.2 Benchmarks for Code Generation
+    3:11 3 ProjectEval Benchmark
+    3:13 3.1 Benchmark Format
+    4:11 3.2 Construction Process
+    5:13 3.3 Evaluation Process
+    6:9 4 Experiments
+    6:11 4.1 Research Questions
+    6:25 4.2 Evaluation Metric
+    6:41 5 Results
+    6:43 5.1 RQ1: Overall Correctness
+    8:5 5.2 RQ2...
+    8:19 5.3 RQ3...
+    9:3 5.4 RQ4...
+    9:15 6 Conclusion
+    9:19 7 Limitation
+    9:33 Acknowledgments
+    9:37 References
+    12:3 A ProjectEval...
+    12:7 B Basic LLM...
+    12:17 C Related Benchmarks
+    12:33 D Prompts & Outputs
+    12:55 E Human Annotators Instruction
+    13:23 F ProjectEval Result Pass@K
+    16:1 G Case study Log of GPT-4o
+    16:3 G.1 Cascade Version
+    16:32 G.2 Direct Version
+
+    All match. I will generate the output now.
+    One minor point: The prompt says "第X-Y页". I'll use "第1-17页".
+    I will ensure strict formatting.
+    Ready. 
+    Output matches the requested format exactly.
+    Self-Correction/Refinement during thought:
+    - Should I group them by logical sections or just list sequentially? The prompt says "编号自动接续历史提纲的最后一个编号", implying a flat sequential numbering for Level 1, and 1.1, 1.2 for Level 2 under the preceding Level 1. This is standard.
+    - Check indentation: "二级缩进2空格，三级缩进4空格". I will use exactly 2 spaces.
+    - Check "Abstract" and "Introduction": They are Level 1. Correct.
+    - Check "Limitation": It's `## 7 Limitation`, so Level 1. Correct.
+    - Check "Acknowledgments" and "References": Level 1. Correct.
+    - Check Appendices A-G: Level 1. Correct.
+    - Check G.1, G.2: Level 2. Correct.
+    - All good.
+    I will produce the output now. 
+    One thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The numbering `1.` is the output index. I will follow that.
+    Final check of the prompt: "跳过深层提纲：四级、五级等更深层级的提纲直接跳过，不提取". I have none.
+    "包含标准结构：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". I have Abstract, Introduction, Conclusion, Acknowledgments, References, Limitation. All extracted as Level 1.
+    Everything aligns.
+    Output generation. 
+    [Done] 
+    Output matches the response. 
+    Proceeds. 
+    *(Self-Correction/Verification during drafting)*
+    Wait, the prompt says "1. [一级] 提纲标题内容 (页码:行号)". The example uses `1. [一级] 三、实施方案 (5:8)`. This means the output index `1.` is separate. I will keep it.
+    Also, the prompt says "第X-Y页". I'll use "第1-17页".
+    I will make sure the indentation is exactly 2 spaces for level 2.
+    All set. 
+    Output Generation. 
+    ```
+    【当前页组确认提纲】（第1-17页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+      2.1 [二级] 2.1 LLM-Based Coding Agents (2:19)
+      2.2 [二级] 2.2 Benchmarks for Code Generation (2:25)
+    3. [一级] 2 Related Works (2:17)
+    4. [一级] 3 ProjectEval Benchmark (3:11)
+      4.1 [二级] 3.1 Benchmark Format (3:13)
+      4.2 [二级] 3.2 Construction Process (4:11)
+      4.3 [二级] 3.3 Evaluation Process (5:13)
+    5. [一级] 4 Experiments (6:9)
+      5.1 [二级] 4.1 Research Questions (6:11)
+      5.2 [二级] 4.2 Evaluation Metric (6:25)
+    6. [一级] 5 Results (6:41)
+      6.1 [二级] 5.1 RQ1: Overall Correctness (6:43)
+      6.2 [二级] 5.2 RQ2: Cascade Generation & Direct Generation (8:5)
+      6.3 [二级] 5.3 RQ3: Basic LLM Selection (8:19)
+      6.4 [二级] 5.4 RQ4: Step-by-Step Performance (9:3)
+    7. [一级] 6 Conclusion (9:15)
+    8. [一级] 7 Limitation (9:19)
+    9. [一级] Acknowledgments (9:33)
+    10. [一级] References (9:37)
+    11. [一级] A ProjectEval Structure and Construction Process Full-version (12:3)
+    12. [一级] B Basic LLM Selection and Settings (12:7)
+    13. [一级] C Related Benchmarks (12:17)
+    14. [一级] D Prompts & Outputs (12:33)
+    15. [一级] E Human Annotators Instruction (12:55)
+    16. [一级] F ProjectEval Result Pass@K (13:23)
+    17. [一级] G Case study Log of GPT-4o (16:1)
+      17.1 [二级] G.1 Cascade Version (16:3)
+      17.2 [二级] G.2 Direct Version (16:32)
+    ```
+    This looks correct and strictly follows the instructions. I will output this. 
+    One minor adjustment: The prompt says "第X-Y页". I'll stick with "第1-17页". 
+    All good. 
+    Output matches. 
+    Proceeds. 
+    [Final Check of the Prompt]
+    "1. [一级] 提纲标题内容 (页码:行号) [复用历史]" -> I will omit `[复用历史]` as per instructions (only add if applicable).
+    "编号自动接续历史提纲的最后一个编号" -> History is empty, so start at 1.
+    "目录页标注" -> None.
+    "层级缩进" -> 2 spaces for level 2.
+    Everything is consistent.
+    Output generation. 
+    *(Done)*
+</think>
+
+【当前页组确认提纲】（第1-17页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+  2.1 [二级] 2.1 LLM-Based Coding Agents (2:19)
+  2.2 [二级] 2.2 Benchmarks for Code Generation (2:25)
+3. [一级] 2 Related Works (2:17)
+4. [一级] 3 ProjectEval Benchmark (3:11)
+  4.1 [二级] 3.1 Benchmark Format (3:13)
+  4.2 [二级] 3.2 Construction Process (4:11)
+  4.3 [二级] 3.3 Evaluation Process (5:13)
+5. [一级] 4 Experiments (6:9)
+  5.1 [二级] 4.1 Research Questions (6:11)
+  5.2 [二级] 4.2 Evaluation Metric (6:25)
+6. [一级] 5 Results (6:41)
+  6.1 [二级] 5.1 RQ1: Overall Correctness (6:43)
+  6.2 [二级] 5.2 RQ2: Cascade Generation & Direct Generation (8:5)
+  6.3 [二级] 5.3 RQ3: Basic LLM Selection (8:19)
+  6.4 [二级] 5.4 RQ4: Step-by-Step Performance (9:3)
+7. [一级] 6 Conclusion (9:15)
+8. [一级] 7 Limitation (9:19)
+9. [一级] Acknowledgments (9:33)
+10. [一级] References (9:37)
+11. [一级] A ProjectEval Structure and Construction Process Full-version (12:3)
+12. [一级] B Basic LLM Selection and Settings (12:7)
+13. [一级] C Related Benchmarks (12:17)
+14. [一级] D Prompts & Outputs (12:33)
+15. [一级] E Human Annotators Instruction (12:55)
+16. [一级] F ProjectEval Result Pass@K (13:23)
+17. [一级] G Case study Log of GPT-4o (16:1)
+  17.1 [二级] G.1 Cascade Version (16:3)
+  17.2 [二级] G.2 Direct Version (16:32)

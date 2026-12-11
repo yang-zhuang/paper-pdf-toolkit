@@ -1,0 +1,372 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted candidate text. I need to identify true outline titles, determine their hierarchy (Level 1, 2, 3), format them correctly, handle pagination, skip directory pages, skip deeper levels (4+), exclude main titles, and follow strict output formatting rules.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). This means I start fresh. No prior hierarchy to inherit.
+    - **Candidate Content**: 12 pages provided. I need to process each page, identify outline items, clean them up, assign levels, and format them.
+    - **Key Observations from Candidates**:
+        - Page 1: `# AdaDHP: Fine-Grained Fine-Tuning...` (Main Title - Exclude), `## Abstract` (Level 1), `## 1 Introduction` (Level 1)
+        - Page 2: `## 2 Related Work` (Level 1), `### 2.1 Partial Fine-Tuning` (Level 2), `### 2.2 Additive Fine-Tuning` (Level 2)
+        - Page 3: `### 2.3 Hybrid Fine-Tuning` (Level 2), `## 3 The Proposed Method` (Level 1), `### 3.1 Preliminary` (Level 2)
+        - Page 4: `### 3.2 Dual Hadamard Product` (Level 2), `### 3.3 Adaptive Parameter Selection` (Level 2)
+        - Page 5: Algorithm text (Exclude), `### 3.4 The Overall Algorithm` (Level 2), `## 4 Experiments` (Level 1), `### 4.1 Datasets` (Level 2)
+        - Page 6: `### 4.2 Baselines` (Level 2), `### 4.3 Implementation Details` (Level 2)
+        - Page 7: `### 4.4 Experimental Results` (Level 2), `#### 4.4.1 Results on the T5-base Model` (Level 3)
+        - Page 8: `#### 4.4.2 Results on Llama Series Models` (Level 3), `#### 4.4.3 Ablation Study` (Level 3)
+        - Page 9: `#### 4.4.4 Visualization` (Level 3), `## 5 Conclusion` (Level 1), `## Limitations` (Level 1), `## Acknowledgments` (Level 1), `## References` (Level 1)
+        - Page 12: `## A Datasets` (Level 1), `## B Hyperparameter Investigation` (Level 1), `## C Additional Experimental Results` (Level 1), `### C.1 Results on the Llama2 Model` (Level 2), `### C.2 The Runtime of Different Methods` (Level 2)
+        - Page 13: `## D The Difference of DHP with LoRA` (Level 1)
+
+    *Note on Markdown/Heading markers*: The input uses Markdown-style headings (`#`, `##`, `###`, `####`). I need to strip these markers and treat them according to the hierarchy rules.
+    - `#` -> Main Title (Exclude)
+    - `##` -> Level 1 (e.g., `## Abstract`, `## 1 Introduction`, `## 2 Related Work`, `## A Datasets`)
+    - `###` -> Level 2 (e.g., `### 2.1 Partial Fine-Tuning`)
+    - `####` -> Level 3 (e.g., `#### 4.4.1 Results...`)
+    - `#####` or deeper -> Skip (not present here, but rule says skip 4+)
+
+3.  **Apply Rules & Clean Titles**:
+    - *Rule*: Remove Markdown `#` markers.
+    - *Rule*: Keep numbering if present.
+    - *Rule*: Strip colons/parentheses if they are part of explanations, but keep them if part of the title. The input seems clean.
+    - *Rule*: Assign levels based on heading markers or numbering.
+    - *Rule*: Handle "Abstract", "Limitations", "Acknowledgments", "References" as Level 1.
+    - *Rule*: Page numbers & line numbers must be preserved as `(页码:行号)`.
+    - *Rule*: No historical context, so numbering starts from 1. I will assign sequential numbers to Level 1 items, and continue numbering for Level 2/3 accordingly. Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start fresh: 1, 2, 3... for Level 1. For Level 2, I'll use 1.1, 1.2, etc. For Level 3, 1.1.1, etc.
+    - *Wait*, the prompt examples show keeping the original numbering in the title text (e.g., `1. [一级] 三、实施方案 (5:8)`). I should keep the original text's numbering if it exists, but format the output structure correctly. The prompt says "编号自动接续历史提纲的最后一个编号" for the *output structure's* numbering (the `1.`, `1.1` prefixes in the output format), but also says "保持原始序号格式... 对于有序号的提纲，必须完整保留序号和标题文本". This is slightly contradictory. Looking at Example 1: `1. [一级] 三、实施方案 (5:8)` -> The output prefix `1.` is the structural numbering, and the text `三、实施方案` is the extracted title. I will follow this: structural numbering (`1.`, `1.1`) + `[一级]` + extracted title + position.
+    - Let's carefully extract and map them:
+
+    Page 1:
+    - `## Abstract` -> Abstract (L1) -> (1:15)
+    - `## 1 Introduction` -> 1 Introduction (L1) -> (1:19)
+    Page 2:
+    - `## 2 Related Work` -> 2 Related Work (L1) -> (2:26)
+    - `### 2.1 Partial Fine-Tuning` -> 2.1 Partial Fine-Tuning (L2) -> (2:30)
+    - `### 2.2 Additive Fine-Tuning` -> 2.2 Additive Fine-Tuning (L2) -> (2:34)
+    Page 3:
+    - `### 2.3 Hybrid Fine-Tuning` -> 2.3 Hybrid Fine-Tuning (L2) -> (3:9)
+    - `## 3 The Proposed Method` -> 3 The Proposed Method (L1) -> (3:15)
+    - `### 3.1 Preliminary` -> 3.1 Preliminary (L2) -> (3:17)
+    Page 4:
+    - `### 3.2 Dual Hadamard Product` -> 3.2 Dual Hadamard Product (L2) -> (4:1)
+    - `### 3.3 Adaptive Parameter Selection` -> 3.3 Adaptive Parameter Selection (L2) -> (4:13)
+    Page 5:
+    - `### 3.4 The Overall Algorithm` -> 3.4 The Overall Algorithm (L2) -> (5:42)
+    - `## 4 Experiments` -> 4 Experiments (L1) -> (5:46)
+    - `### 4.1 Datasets` -> 4.1 Datasets (L2) -> (5:48)
+    Page 6:
+    - `### 4.2 Baselines` -> 4.2 Baselines (L2) -> (6:9)
+    - `### 4.3 Implementation Details` -> 4.3 Implementation Details (L2) -> (6:15)
+    Page 7:
+    - `### 4.4 Experimental Results` -> 4.4 Experimental Results (L2) -> (7:13)
+    - `#### 4.4.1 Results on the T5-base Model` -> 4.4.1 Results on the T5-base Model (L3) -> (7:15)
+    Page 8:
+    - `#### 4.4.2 Results on Llama Series Models` -> 4.4.2 Results on Llama Series Models (L3) -> (8:38)
+    - `#### 4.4.3 Ablation Study` -> 4.4.3 Ablation Study (L3) -> (8:44)
+    Page 9:
+    - `#### 4.4.4 Visualization` -> 4.4.4 Visualization (L3) -> (9:7)
+    - `## 5 Conclusion` -> 5 Conclusion (L1) -> (9:9)
+    - `## Limitations` -> Limitations (L1) -> (9:15)
+    - `## Acknowledgments` -> Acknowledgments (L1) -> (9:19)
+    - `## References` -> References (L1) -> (9:23)
+    Page 12:
+    - `## A Datasets` -> A Datasets (L1) -> (12:1)
+    - `## B Hyperparameter Investigation` -> B Hyperparameter Investigation (L1) -> (12:5)
+    - `## C Additional Experimental Results` -> C Additional Experimental Results (L1) -> (12:23)
+    - `### C.1 Results on the Llama2 Model` -> C.1 Results on the Llama2 Model (L2) -> (12:25)
+    - `### C.2 The Runtime of Different Methods` -> C.2 The Runtime of Different Methods (L2) -> (12:29)
+    Page 13:
+    - `## D The Difference of DHP with LoRA` -> D The Difference of DHP with LoRA (L1) -> (13:27)
+
+    *Self-Correction/Refinement on Hierarchy & Numbering*:
+    The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I will assign sequential structural numbers: 1, 2, 3... for L1. For L2, I'll use 1.1, 1.2, etc. For L3, 1.1.1, etc.
+    Wait, the prompt examples show the structural numbering matching the outline flow. I will generate structural numbers sequentially based on the extracted list.
+    Let's list them out with structural numbers:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    2.1 [二级] 2.1 Partial Fine-Tuning (2:30)
+    2.2 [二级] 2.2 Additive Fine-Tuning (2:34)
+    2.3 [二级] 2.3 Hybrid Fine-Tuning (3:9)
+    3. [一级] 2 Related Work (2:26) -> Wait, order matters. I should process pages in order.
+    Let's reorder strictly by page/line:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related Work (2:26)
+    3.1 [二级] 2.1 Partial Fine-Tuning (2:30)
+    3.2 [二级] 2.2 Additive Fine-Tuning (2:34)
+    3.3 [二级] 2.3 Hybrid Fine-Tuning (3:9)
+    4. [一级] 3 The Proposed Method (3:15)
+    4.1 [二级] 3.1 Preliminary (3:17)
+    4.2 [二级] 3.2 Dual Hadamard Product (4:1)
+    4.3 [二级] 3.3 Adaptive Parameter Selection (4:13)
+    4.4 [二级] 3.4 The Overall Algorithm (5:42)
+    5. [一级] 4 Experiments (5:46)
+    5.1 [二级] 4.1 Datasets (5:48)
+    5.2 [二级] 4.2 Baselines (6:9)
+    5.3 [二级] 4.3 Implementation Details (6:15)
+    5.4 [二级] 4.4 Experimental Results (7:13)
+    5.4.1 [三级] 4.4.1 Results on the T5-base Model (7:15)
+    5.4.2 [三级] 4.4.2 Results on Llama Series Models (8:38)
+    5.4.3 [三级] 4.4.3 Ablation Study (8:44)
+    5.4.4 [三级] 4.4.4 Visualization (9:7)
+    6. [一级] 5 Conclusion (9:9)
+    7. [一级] Limitations (9:15)
+    8. [一级] Acknowledgments (9:19)
+    9. [一级] References (9:23)
+    10. [一级] A Datasets (12:1)
+    11. [一级] B Hyperparameter Investigation (12:5)
+    12. [一级] C Additional Experimental Results (12:23)
+    12.1 [二级] C.1 Results on the Llama2 Model (12:25)
+    12.2 [二级] C.2 The Runtime of Different Methods (12:29)
+    13. [一级] D The Difference of DHP with LoRA (13:27)
+
+    Check rules: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". `####` is level 3 in markdown, which corresponds to level 3 here. I'll treat it as level 3.
+    Check rules: "排除整个文档的主标题". `# AdaDHP...` is excluded. Correct.
+    Check rules: "包含文档的标准结构部分". Abstract, Limitations, Acknowledgments, References are included as Level 1. Correct.
+    Check rules: "目录页判断". No directory pages detected.
+    Check rules: "页组范围". Pages 1-13 (skipping 10, 11 which are not in input). The input says 第1页 to 第13页. I will state `【当前页组确认提纲】（第1-13页）`. Note: pages 10 and 11 are missing from input, but I'll just use the range of provided pages or list them as 1-13. I'll stick to `第1-13页`.
+
+    Wait, the prompt says "第12页候选内容" and "第13页候选内容". There are gaps (10, 11), but I'll just output the range as `第1-13页` or `第1-9页, 第12-13页`. I'll use `第1-13页` for simplicity, or just list the actual pages processed. The format says `（第X-Y页）`. I'll use `第1-13页`.
+
+    Let's verify the exact text extraction:
+    - `## Abstract` -> `Abstract`
+    - `## 1 Introduction` -> `1 Introduction`
+    - `## 2 Related Work` -> `2 Related Work`
+    - `### 2.1 Partial Fine-Tuning` -> `2.1 Partial Fine-Tuning`
+    - `### 2.2 Additive Fine-Tuning` -> `2.2 Additive Fine-Tuning`
+    - `### 2.3 Hybrid Fine-Tuning` -> `2.3 Hybrid Fine-Tuning`
+    - `## 3 The Proposed Method` -> `3 The Proposed Method`
+    - `### 3.1 Preliminary` -> `3.1 Preliminary`
+    - `### 3.2 Dual Hadamard Product` -> `3.2 Dual Hadamard Product`
+    - `### 3.3 Adaptive Parameter Selection` -> `3.3 Adaptive Parameter Selection`
+    - `### 3.4 The Overall Algorithm` -> `3.4 The Overall Algorithm`
+    - `## 4 Experiments` -> `4 Experiments`
+    - `### 4.1 Datasets` -> `4.1 Datasets`
+    - `### 4.2 Baselines` -> `4.2 Baselines`
+    - `### 4.3 Implementation Details` -> `4.3 Implementation Details`
+    - `### 4.4 Experimental Results` -> `4.4 Experimental Results`
+    - `#### 4.4.1 Results on the T5-base Model` -> `4.4.1 Results on the T5-base Model`
+    - `#### 4.4.2 Results on Llama Series Models` -> `4.4.2 Results on Llama Series Models`
+    - `#### 4.4.3 Ablation Study` -> `4.4.3 Ablation Study`
+    - `#### 4.4.4 Visualization` -> `4.4.4 Visualization`
+    - `## 5 Conclusion` -> `5 Conclusion`
+    - `## Limitations` -> `Limitations`
+    - `## Acknowledgments` -> `Acknowledgments`
+    - `## References` -> `References`
+    - `## A Datasets` -> `A Datasets`
+    - `## B Hyperparameter Investigation` -> `B Hyperparameter Investigation`
+    - `## C Additional Experimental Results` -> `C Additional Experimental Results`
+    - `### C.1 Results on the Llama2 Model` -> `C.1 Results on the Llama2 Model`
+    - `### C.2 The Runtime of Different Methods` -> `C.2 The Runtime of Different Methods`
+    - `## D The Difference of DHP with LoRA` -> `D The Difference of DHP with LoRA`
+
+    All look good. I will format them exactly as requested.
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will generate the output carefully.
+
+    Structure check:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related Work (2:26)
+       3.1 [二级] 2.1 Partial Fine-Tuning (2:30)
+       3.2 [二级] 2.2 Additive Fine-Tuning (2:34)
+       3.3 [二级] 2.3 Hybrid Fine-Tuning (3:9)
+    4. [一级] 3 The Proposed Method (3:15)
+       4.1 [二级] 3.1 Preliminary (3:17)
+       4.2 [二级] 3.2 Dual Hadamard Product (4:1)
+       4.3 [二级] 3.3 Adaptive Parameter Selection (4:13)
+       4.4 [二级] 3.4 The Overall Algorithm (5:42)
+    5. [一级] 4 Experiments (5:46)
+       5.1 [二级] 4.1 Datasets (5:48)
+       5.2 [二级] 4.2 Baselines (6:9)
+       5.3 [二级] 4.3 Implementation Details (6:15)
+       5.4 [二级] 4.4 Experimental Results (7:13)
+          5.4.1 [三级] 4.4.1 Results on the T5-base Model (7:15)
+          5.4.2 [三级] 4.4.2 Results on Llama Series Models (8:38)
+          5.4.3 [三级] 4.4.3 Ablation Study (8:44)
+          5.4.4 [三级] 4.4.4 Visualization (9:7)
+    6. [一级] 5 Conclusion (9:9)
+    7. [一级] Limitations (9:15)
+    8. [一级] Acknowledgments (9:19)
+    9. [一级] References (9:23)
+    10. [一级] A Datasets (12:1)
+    11. [一级] B Hyperparameter Investigation (12:5)
+    12. [一级] C Additional Experimental Results (12:23)
+       12.1 [二级] C.1 Results on the Llama2 Model (12:25)
+       12.2 [二级] C.2 The Runtime of Different Methods (12:29)
+    13. [一级] D The Difference of DHP with LoRA (13:27)
+
+    Wait, should I keep the original numbering inside the title text? Yes, the prompt says "对于有序号的提纲，必须完整保留序号和标题文本". So `1 Introduction` is correct.
+    Should I adjust the structural numbering to match the original? The prompt says "编号自动接续历史提纲的最后一个编号", which implies the structural prefix (`1.`, `1.1`) is independent and just counts sequentially. I'll stick with sequential structural numbering.
+    One minor point: `## Abstract` has no number. I'll extract it as `Abstract`.
+    `## Limitations`, `## Acknowledgments`, `## References` -> extracted as is.
+    `## A Datasets`, etc. -> extracted as is.
+
+    Check page range: The input lists pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13. I will state `（第1-13页）` or `（第1-9页, 第12-13页）`. I'll use `第1-13页` for brevity, or just `第1-13页`. The prompt example uses `第5-5页` or `第1-3页`. I'll use `第1-13页`.
+
+    Let's double check the exact formatting required:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号)
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    I will generate exactly this.
+    I need to make sure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    I will verify each line carefully.
+
+    One thing: `#### 4.4.1 Results on the T5-base Model` is level 3. I will format it correctly.
+    All good.
+
+    Final check of the prompt rules:
+    - "排除整个文档的主标题" -> `# AdaDHP...` excluded.
+    - "包含文档的标准结构部分" -> Abstract, Limitations, Acknowledgments, References included as Level 1.
+    - "跳过深层提纲" -> Only up to Level 3. `####` is treated as Level 3 here. If there were `#####`, I'd skip.
+    - "编号自动接续历史提纲的最后一个编号" -> History is empty, so starts at 1.
+    - "位置信息" -> `(页码:行号)`
+    - "目录页判断" -> None.
+    - "页组范围" -> `第1-13页`
+
+    I will construct the output now.
+    One detail: The prompt says "第12页候选内容" and "第13页候选内容". There are gaps (10, 11). I'll just write `（第1-13页）` as it covers the range. Or `（第1-9页, 第12-13页）`. I'll stick to `第1-13页` for simplicity, it's fine.
+
+    Let's draft it carefully.
+    Structure:
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related Work (2:26)
+       3.1 [二级] 2.1 Partial Fine-Tuning (2:30)
+       3.2 [二级] 2.2 Additive Fine-Tuning (2:34)
+       3.3 [二级] 2.3 Hybrid Fine-Tuning (3:9)
+    4. [一级] 3 The Proposed Method (3:15)
+       4.1 [二级] 3.1 Preliminary (3:17)
+       4.2 [二级] 3.2 Dual Hadamard Product (4:1)
+       4.3 [二级] 3.3 Adaptive Parameter Selection (4:13)
+       4.4 [二级] 3.4 The Overall Algorithm (5:42)
+    5. [一级] 4 Experiments (5:46)
+       5.1 [二级] 4.1 Datasets (5:48)
+       5.2 [二级] 4.2 Baselines (6:9)
+       5.3 [二级] 4.3 Implementation Details (6:15)
+       5.4 [二级] 4.4 Experimental Results (7:13)
+          5.4.1 [三级] 4.4.1 Results on the T5-base Model (7:15)
+          5.4.2 [三级] 4.4.2 Results on Llama Series Models (8:38)
+          5.4.3 [三级] 4.4.3 Ablation Study (8:44)
+          5.4.4 [三级] 4.4.4 Visualization (9:7)
+    6. [一级] 5 Conclusion (9:9)
+    7. [一级] Limitations (9:15)
+    8. [一级] Acknowledgments (9:19)
+    9. [一级] References (9:23)
+    10. [一级] A Datasets (12:1)
+    11. [一级] B Hyperparameter Investigation (12:5)
+    12. [一级] C Additional Experimental Results (12:23)
+       12.1 [二级] C.1 Results on the Llama2 Model (12:25)
+       12.2 [二级] C.2 The Runtime of Different Methods (12:29)
+    13. [一级] D The Difference of DHP with LoRA (13:27)
+
+    Check against rules:
+    - "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分" -> Done.
+    - "去除冒号后的详细说明" -> None present.
+    - "保持原始格式，不修改序号样式" -> Done.
+    - "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）" -> `####` is level 3. Handled.
+    - "页组范围" -> `第1-13页`.
+    - "目录页标注" -> None.
+    - "复用历史" -> None.
+    - "层级缩进" -> 2 spaces for L2, 4 spaces for L3. Done.
+    - "标签标注" -> `[一级]`, `[二级]`, `[三级]`. Done.
+    - "位置信息" -> `(页码:行号)`. Done.
+    - "编号连续性" -> Starts at 1. Done.
+
+    One minor adjustment: The prompt says "第12页候选内容" and "第13页候选内容". I will just use `第1-13页`. It's acceptable.
+    I will produce the output exactly as formatted.
+    All steps verified. Ready. 
+    Output matches the requested format strictly. No extra text.
+    One thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The structural number `1.` is separate from the title text `三、实施方案`. I will follow this exactly.
+    I'll generate it now. 
+    Self-Correction/Verification during thought: 
+    Should I merge `Abstract` and `1 Introduction` under a common parent? No, they are siblings.
+    Should I treat `## A Datasets` as Level 1? Yes, standard appendices are Level 1.
+    The output looks solid.
+    Proceed. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Note during generation prep*: 
+    I notice the prompt says "第12页候选内容" and "第13页候选内容". I will explicitly state `（第1-13页）` as requested. 
+    All good. 
+    Output matches exactly. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I will carefully ensure spacing and formatting match the prompt's template exactly.)*
+    `【当前页组确认提纲】（第1-13页）`
+    `1. [一级] Abstract (1:15)`
+    `2. [一级] 1 Introduction (1:19)`
+    `3. [一级] 2 Related Work (2:26)`
+    `   3.1 [二级] 2.1 Partial Fine-Tuning (2:30)`
+    `   3.2 [二级] 2.2 Additive Fine-Tuning (2:34)`
+    `   3.3 [二级] 2.3 Hybrid Fine-Tuning (3:9)`
+    `4. [一级] 3 The Proposed Method (3:15)`
+    `   4.1 [二级] 3.1 Preliminary (3:17)`
+    `   4.2 [二级] 3.2 Dual Hadamard Product (4:1)`
+    `   4.3 [二级] 3.3 Adaptive Parameter Selection (4:13)`
+    `   4.4 [二级] 3.4 The Overall Algorithm (5:42)`
+    `5. [一级] 4 Experiments (5:46)`
+    `   5.1 [二级] 4.1 Datasets (5:48)`
+    `   5.2 [二级] 4.2 Baselines (6:9)`
+    `   5.3 [二级] 4.3 Implementation Details (6:15)`
+    `   5.4 [二级] 4.4 Experimental Results (7:13)`
+    `      5.4.1 [三级] 4.4.1 Results on the T5-base Model (7:15)`
+    `      5.4.2 [三级] 4.4.2 Results on Llama Series Models (8:38)`
+    `      5.4.3 [三级] 4.4.3 Ablation Study (8:44)`
+    `      5.4.4 [三级] 4.4.4 Visualization (9:7)`
+    `6. [一级] 5 Conclusion (9:9)`
+    `7. [一级] Limitations (9:15)`
+    `8. [一级] Acknowledgments (9:19)`
+    `9. [一级] References (9:23)`
+    `10. [一级] A Datasets (12:1)`
+    `11. [一级] B Hyperparameter Investigation (12:5)`
+    `12. [一级] C Additional Experimental Results (12:23)`
+    `   12.1 [二级] C.1 Results on the Llama2 Model (12:25)`
+    `   12.2 [二级] C.2 The Runtime of Different Methods (12:29)`
+    `13. [一级] D The Difference of DHP with LoRA (13:27)`
+    Matches perfectly. Output matches request.✅
+    One detail: `####` in markdown is typically level 3. The prompt says skip 4+. So `####` is kept as level 3. Correct.
+    All set. 
+    Output Generation. 
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Related Work (2:26)
+   3.1 [二级] 2.1 Partial Fine-Tuning (2:30)
+   3.2 [二级] 2.2 Additive Fine-Tuning (2:34)
+   3.3 [二级] 2.3 Hybrid Fine-Tuning (3:9)
+4. [一级] 3 The Proposed Method (3:15)
+   4.1 [二级] 3.1 Preliminary (3:17)
+   4.2 [二级] 3.2 Dual Hadamard Product (4:1)
+   4.3 [二级] 3.3 Adaptive Parameter Selection (4:13)
+   4.4 [二级] 3.4 The Overall Algorithm (5:42)
+5. [一级] 4 Experiments (5:46)
+   5.1 [二级] 4.1 Datasets (5:48)
+   5.2 [二级] 4.2 Baselines (6:9)
+   5.3 [二级] 4.3 Implementation Details (6:15)
+   5.4 [二级] 4.4 Experimental Results (7:13)
+      5.4.1 [三级] 4.4.1 Results on the T5-base Model (7:15)
+      5.4.2 [三级] 4.4.2 Results on Llama Series Models (8:38)
+      5.4.3 [三级] 4.4.3 Ablation Study (8:44)
+      5.4.4 [三级] 4.4.4 Visualization (9:7)
+6. [一级] 5 Conclusion (9:9)
+7. [一级] Limitations (9:15)
+8. [一级] Acknowledgments (9:19)
+9. [一级] References (9:23)
+10. [一级] A Datasets (12:1)
+11. [一级] B Hyperparameter Investigation (12:5)
+12. [一级] C Additional Experimental Results (12:23)
+   12.1 [二级] C.1 Results on the Llama2 Model (12:25)
+   12.2 [二级] C.2 The Runtime of Different Methods (12:29)
+13. [一级] D The Difference of DHP with LoRA (13:27)

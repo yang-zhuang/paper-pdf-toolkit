@@ -1,0 +1,586 @@
+# 任务描述
+你是一个专业的文档分析助手，负责从OCR提取的文本中识别真正的文档提纲内容，并确定其层级关系。这是一个**提取任务**，你需要从给定的候选内容中提取出真正属于提纲的标题部分，并按照指定格式输出。
+
+# 提纲判断标准
+## 1. 典型的提纲标题形式
+以下形式的内容**可能**属于提纲：
+- 以数字序号开头：如"1."、"2、"、"3．"、"1.1"、"1.1.1"
+- 以中文数字序号开头：如"一、"、"二、"、"（一）"、"（二）"、"第一章"、"第一节"
+- 以字母序号开头：如"A."、"B、"、"（A）"、"（B）"
+- 以特定词语开头：如"附录"、"附表"、"附件"、"附则"、"摘要"、"Abstract"、"引言"、"结论"、"参考文献"、"致谢"等文档标准结构部分
+- 带有明显的层级标记：如"§1"、"§2"、"第1条"、"第2条"
+
+## 2. 提纲内容特征
+- 提纲标题通常较短（一般不超过50个字符）
+- 提纲标题后通常有换行或明显的内容分隔
+- 提纲标题往往概括性较强，而不是具体的论述内容
+- **排除整个文档的主标题**（如论文标题、报告标题、文件名称等）
+- **包含文档的标准结构部分**（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）
+
+## 3. 需要排除的非提纲内容
+以下情况**不应**作为提纲提取：
+- 整个文档的主标题、论文标题、报告标题、文件名称等
+- 虽然以序号开头，但实际上是正文内容（如"1. 我们知道，在历史上..."）
+- 序号后跟着详细说明或冒号后的具体内容（只提取提纲标题部分，去除后续说明）
+- 目录页内容（当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面）
+- 页眉、页脚、页码等非正文内容
+- 表格内的序号内容（除非整个表格是提纲列表）
+- 四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）
+
+## 4. 提取规则
+- **提取完整标题**：提取从序号或特定标题词开始，直到标题核心语义结束的部分
+  - 如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）
+  - 如果以"附录"、"附件"、"摘要"等特定词语开头，包含该词语及后续标题（如"附录A：数据表格"提取为"附录A"）
+  - **对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身**（如"摘要"、"Abstract"）
+  - 去除冒号后的详细说明、页码标记等非标题内容
+  - 保持原始格式，不修改序号样式
+- **示例**：
+  - 输入："2. 项目背景：本项目旨在..." → 提取："2. 项目背景"
+  - 输入："附录A：数据表格" → 提取："附录A"
+  - 输入："致谢" → 提取："致谢"
+  - 输入："3.2 预算安排（单位：万元）" → 提取："3.2 预算安排"
+  - 输入："《XX项目可行性研究报告》" → 排除：这是文档标题
+  - 输入："基于深度学习的图像识别算法研究" → 排除：这是论文标题
+  - **输入："摘要" → 提取："摘要"**
+  - **输入："Abstract: This paper proposes..." → 提取："Abstract"**
+- 保持原始序号格式（如"一、"、"1."等）
+- 去除开头多余的空白字符
+
+# 任务要求
+## 核心任务
+1. **结合上下文筛选**：基于历史提纲的层级结构，分析当前候选提纲中真正属于文档提纲的内容
+2. **确定层级关系**：为每个确认的提纲内容分配正确的层级（一级、二级、三级）
+3. **保持连续性**：确保提纲编号与历史提纲自然衔接，维持文档整体结构的连贯性
+4. **复用历史提纲**：当当前候选页面只出现二级或三级提纲时，需要复用历史上下文中的上级提纲，使输出结构完整
+5. **跳过深层提纲**：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲
+
+## 具体步骤
+1. **逐页判断是否为目录页**：
+   - 对输入的每一页，检查是否包含"目录"字样，且内容呈现"标题+页码"格式（如"第一章 引言 ...... 5"）
+   - 如果某页被判定为目录页，则**仅跳过该页**，不参与提纲提取
+   - 其他非目录页仍按正常流程处理
+
+2. **理解历史结构**：分析历史提纲的当前状态，了解文档已建立的层级框架
+
+3. **筛选候选内容**：从当前候选提纲中排除以下内容：
+   - **整个文档的主标题、论文标题、报告标题等**
+   - 非提纲的正文内容
+   - 误匹配的标题行
+   - 过长或过短的无效行
+   - 目录页内容
+   - 四级及更深的提纲标题
+
+4. **提取提纲标题**：对于确认的提纲内容，提取从序号或特定标题词开始到标题核心语义结束的部分：
+   - 如果有序号，保留完整序号和标题短语
+   - 如果无序号但以特定词语开头（如"摘要"、"Abstract"、"参考文献"等），保留该词语作为标题
+   - **对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取**
+   - 去除冒号后的详细说明
+   - 去除后续的页码标记
+   - 保留完整的原始格式
+
+5. **层级判断**：根据以下线索判断层级：
+   - 序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）
+   - 内容长度和特征
+   - 与历史提纲的上下文关系
+   - 页面位置和行号信息
+   - **注意：文档标准结构部分（摘要、引言、结论等）通常为一级提纲**
+
+6. **复用历史提纲**：
+   - 如果当前候选页面只出现二级或三级提纲，而没有对应的一级提纲
+   - 需要复用历史上下文中的上级提纲来保持结构完整
+   - 在输出中包含这些复用的历史提纲
+
+# 输出格式要求
+请严格按照以下格式输出结果：
+```
+【当前页组确认提纲】（第X-Y页）
+（注：第A页、第B页为目录页，已跳过）
+
+1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+   1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+      1.1.1 [三级] 详细标题内容 (页码:行号)
+      1.1.2 [三级] 详细标题内容 (页码:行号)
+   1.2 [二级] 子标题内容 (页码:行号)
+
+2. [一级] 提纲标题内容 (页码:行号)
+   2.1 [二级] 子标题内容 (页码:行号)
+      2.1.1 [三级] 详细标题内容 (页码:行号)
+```
+
+## 输出说明
+1. **页组范围**：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）
+2. **目录页标注**：若存在目录页，在第二行以"（注：第X页为目录页，已跳过）"形式说明；若无目录页，则省略此行
+3. **层级缩进**：使用缩进表示层级关系（一级无缩进，二级缩进2空格，三级缩进4空格）
+4. **标签标注**：每个提纲前用`[一级]`、`[二级]`、`[三级]`明确标注层级
+5. **位置信息**：每个提纲后跟`(页码:行号)`格式的位置信息
+6. **编号连续性**：编号自动接续历史提纲的最后一个编号
+7. **内容提取**：只输出提纲标题部分，去除后续的详细说明
+8. **复用标记**：复用的历史提纲需要标记`[复用历史]`
+9. **跳过深层**：四级、五级等深层提纲直接跳过，不提取
+10. **完整标题保留**：对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。
+
+## 特殊情况处理
+1. **整组均为目录页**：如果当前页组所有页面均为目录页，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   本页组均为目录页，跳过提纲提取。
+   ```
+
+2. **无新提纲内容**：如果当前页组中非目录页未发现新的提纲内容，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   （注：第A页为目录页，已跳过）
+   本页组未发现新的提纲内容。
+   ```
+   （若无目录页，则省略注释行）
+
+3. **复用历史**：如果当前只有二级或三级提纲，需要复用历史一级提纲：
+   ```
+   1. [一级] 项目概况 (1:10) [复用历史]
+      1.1 [二级] 项目背景 (5:12)
+   ```
+
+4. **提取示例**：
+   - 输入候选："2. 项目背景：本项目旨在解决..."
+   - 输出格式："2. 项目背景"
+   - 不保留冒号及后续内容
+
+5. **跳过深层**：遇到四级提纲如"1.1.1.1"或五级提纲如"(1)"等，直接跳过
+
+6. **排除主标题**：遇到整个文档的主标题、论文标题等，直接排除，不提取为提纲
+
+7. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+# 示例输出
+## 示例1：单页输入（非目录）
+```
+【当前页组确认提纲】（第5-5页）
+
+1. [一级] 三、实施方案 (5:8)
+   1.1 [二级] 3.1 实施步骤 (5:12)
+      1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+```
+
+## 示例2：含部分目录页（多页）
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、项目背景 (2:5)
+   1.1 [二级] （一）政策依据 (2:12)
+      1.1.1 [三级] 1.国家层面 (2:18)
+      1.1.2 [三级] 2.地方层面 (3:2)
+```
+
+## 示例3：整组为目录页
+```
+【当前页组确认提纲】（第1-1页）
+本页组均为目录页，跳过提纲提取。
+```
+
+## 示例4：复用历史提纲
+```
+【当前页组确认提纲】（第8-9页）
+
+1. [一级] 二、项目背景与意义 (5:12) [复用历史]
+   1.3 [二级] （三）市场分析 (8:5)
+      1.3.1 [三级] 1.市场规模 (8:15)
+      1.3.2 [三级] 2.竞争格局 (9:3)
+```
+
+## 示例5：跳过深层提纲
+```
+【当前页组确认提纲】（第10-11页）
+
+2. [一级] 三、实施方案 (6:22) [复用历史]
+   2.2 [二级] 3.2 预算安排 (10:8)
+      2.2.1 [三级] 3.2.1 设备费用 (10:15)
+      （跳过四级提纲：3.2.1.1 详细设备清单）
+      2.2.2 [三级] 3.2.2 人力成本 (11:5)
+```
+
+## 示例6：无序号提纲
+```
+【当前页组确认提纲】（第12-12页）
+
+1. [一级] 参考文献 (12:3)
+```
+
+## 示例7：排除文档主标题
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、引言 (2:5)
+   1.1 [二级] （一）研究背景 (2:10)
+```
+（假设第1行是"《XX项目可行性研究报告》"，已排除）
+
+## 示例8：包含摘要
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] 摘要 (2:3)
+2. [一级] 引言 (2:12)
+```
+
+## 示例9：英文摘要
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] Abstract (2:3)
+2. [一级] Introduction (2:12)
+```
+
+# 注意事项
+1. **保守筛选**：宁可漏选不要误选，确保提纲内容的准确性
+2. **上下文依赖**：充分利用历史提纲信息，避免孤立判断当前页内容
+3. **位置保持**：严格保留每个提纲的原始位置信息，便于后续内容归属
+4. **格式严格**：请务必按照指定格式输出，不要添加额外解释或说明
+5. **目录识别**：注意识别并跳过目录页
+6. **提取精简**：只提取提纲标题部分，去除后续详细说明
+7. **复用历史**：当需要时正确复用历史上级提纲
+8. **层级限制**：只处理一、二、三级提纲，跳过更深层级
+9. **完整保留**：对于有序号的提纲，必须完整保留序号和标题文本；对于无序号但以特定词语开头的提纲，也需完整保留
+10. **排除主标题**：注意识别并排除整个文档的主标题、论文标题等，避免将其误认为一级提纲
+11. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+现在请开始分析，输出结果请严格遵循上述格式要求。
+
+# 输入信息
+## 第一部分：历史上下文提纲（已确认的）
+以下是之前页面已经确认的提纲结构，请作为当前分析的参考：
+
+```
+
+```
+
+## 第二部分：当前候选提纲（单页或多页）
+以下是当前处理页面的候选提纲内容，通过启发式规则初步识别得到：
+```
+第1页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 1 | 1 | # Nested-Refinement Metamorphosis: Reflective Evolution for Efficient Optimization of Networking Problems |
+| 1 | 13 | ## Abstract |
+| 1 | 17 | ## 1 Introduction |
+
+第2页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 2 | 13 | ## 2 Related Works |
+| 2 | 21 | ## 3 Methodology |
+
+第3页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 3 | 9 | ### 3.1 Nested-Refinement Metamorphosis |
+
+第4页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 4 | 9 | ### 3.2 Predictor-assisted Code Evaluation |
+
+第5页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 5 | 1 | Algorithm 1 Learning Process of NeRM. |
+| 5 | 4 | LLM; interactive times t of MoP and MoA; |
+| 5 | 7 | Output: Generated optimal algorithm. |
+| 5 | 9 | 1: // Nested-Refinement Metamorphosis |
+| 5 | 10 | 2: Initial population with a diverse set of prompts |
+| 5 | 11 | and heuristics. |
+| 5 | 12 | 3: for  $ k = 1, 2, \cdots, T $ do |
+| 5 | 13 | 4: // Metamorphosis on Prompts (MoP) |
+| 5 | 14 | 5: for  $ i = 1, 2, \cdots, t $ do |
+| 5 | 15 | 6: Initial population; |
+| 5 | 16 | 7: Reflection & Evolution; |
+| 5 | 17 | 8: Update prompts with code predictor; |
+| 5 | 18 | 9: Update predictor parameters; |
+| 5 | 19 | 10: end for |
+| 5 | 20 | 11: // Metamorphosis on Algorithms (MoA) |
+| 5 | 21 | 12: for  $ j = 1, 2, \cdots, t $ do |
+| 5 | 22 | 13: Initial population; |
+| 5 | 23 | 14: Reflection & Evolution; |
+| 5 | 24 | 15: Update algorithms with code predictor; |
+| 5 | 25 | 16: Update predictor parameters; |
+| 5 | 26 | 17: end for |
+| 5 | 27 | 18: end for |
+| 5 | 33 | ### 3.3 Comparison with Existing Works |
+| 5 | 45 | ## 4 Experiments |
+| 5 | 47 | ### 4.1 Experimental Settings |
+
+第6页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 6 | 7 | (1997), TS (Fred Glover, 1997), and ACO (Dorigo and Di Caro, 1999), while keeping the comparisons with prompt and evolution-based methods consistent with those used for TSP. Details of experimental settings are illustrated in Appendix A.2. |
+| 6 | 15 | ### 4.2 Implementation Details |
+| 6 | 25 | ### 4.3 Performance Comparison |
+
+第7页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 7 | 7 | quality algorithm generation. |
+| 7 | 19 | ### 4.4 Ablation Study |
+
+第8页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 8 | 31 | ## 5 Conclusion |
+
+第9页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 9 | 3 | ## Limitation |
+| 9 | 7 | ## Acknowledgments |
+| 9 | 11 | ## References |
+
+第11页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 11 | 1 | ## A Appendix |
+| 11 | 3 | ### A.1 Dataset Construction for Code Predictor |
+| 11 | 9 | ### A.2 Details of Experimental Settings |
+| 11 | 13 | Methods in comparison includes: |
+| 11 | 23 | Methods in comparison includes: |
+
+第12页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 12 | 7 | Methods in comparison includes: |
+| 12 | 13 | ### A.3 Additional Experiments |
+
+第13页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 13 | 18 | ### A.4 Additional Ablation Studies |
+
+第14页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 14 | 9 | ### A.5 Generated Prompts and Heuristics |
+
+第17页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 17 | 1 | Best Prompt:: |
+| 17 | 5 | Best Algorithm: |
+| 17 | 8 | n = distance_matrix.shape[0] |
+| 17 | 10 | # Normalize distance matrix |
+| 17 | 14 | # Normalize demands |
+| 17 | 15 | max_demand = demands.max().item() |
+| 17 | 18 | # Calculate the potential value for each edge using a balance heuristic |
+| 17 | 19 | # The heuristic now includes a dynamic weight based on the distance and demand |
+| 17 | 20 | # The weight increases with distance but is dampened by high demands |
+| 17 | 21 | distance_weight = 0.5 |
+| 17 | 22 | demand_weight = 2.0 |
+| 17 | 26 | # Create a penalty term for high demand nodes |
+| 17 | 28 | normalized_demands - average_demand, |
+| 17 | 29 | torch.zeros_like(normalized_demands)) |
+| 17 | 31 | # Introduce a node partitioning approach to separate nodes based on their demand |
+| 17 | 32 | # Higher demand nodes are more likely to be penalized or have lower potential |
+| 17 | 33 | partitioning_factor = 0.5 |
+| 17 | 35 | normalized_demands, |
+| 17 | 36 | torch.zeros_like(normalized_demands)) |
+| 17 | 38 | # Adjust potential values based on partitioning |
+| 17 | 40 | distance_weight * normalized_distances + |
+| 17 | 41 | demand_weight * normalized_demands - |
+| 17 | 42 | penalty_term * partitioning).abs() |
+| 17 | 44 | # Set the depot to 0 potential value |
+| 17 | 45 | potential_values[0, :] = 0 |
+| 17 | 46 | potential_values[:, 0] = 0 |
+| 17 | 48 | # Introduce a dynamic window approach to adapt weights based on current vehicle capacity |
+| 17 | 49 | # Assume vehicle_capacity is passed as an argument |
+| 17 | 52 | potential_values = dynamic_weight |
+| 17 | 53 | return potential_values |
+
+第21页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 21 | 13 | 17418 |
+
+第22页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 22 | 1 | MoA Revolution: |
+| 22 | 3 | Request |
+| 22 | 8 | Algorithm: |
+| 22 | 11 | # Calculate the prize-to-weight ratio for each item |
+| 22 | 13 | # Normalize the prize-to-weight ratio to sum to 1 |
+| 22 | 15 | # Use a probabilistic sampling mechanism to select items |
+| 22 | 18 | p=normalized_prize_to_weight_ratio) |
+| 22 | 19 | return heuristics |
+| 22 | 21 | Algorithm Reflection: |
+| 22 | 23 | Use averages instead of max values. |
+| 22 | 28 | Response |
+| 22 | 30 | Algorithm Revolution: |
+| 22 | 33 | # Calculate the prize-to-weight ratio for each item |
+| 22 | 35 | # Normalize the prize-to-weight ratio to sum to 1 |
+| 22 | 37 | # Incorporate adaptive learning mechanism: adjust the heuristic based on past performance |
+| 22 | 38 | # This is a simplified example of an adaptive learning mechanism, which could be more complex |
+| 22 | 39 | # in a real-world scenario. |
+| 22 | 40 | # Assume we have a learning rate and an exploration factor |
+| 22 | 41 | learning_rate = 0.1 |
+| 22 | 42 | exploration_factor = 0.2 |
+| 22 | 43 | # Initialize the heuristic array with normalized ratio |
+| 22 | 45 | # Iterate over each item to calculate its heuristic value |
+| 22 | 46 | for i in range(len(prize)): |
+| 22 | 47 | # Calculate a heuristic value that combines exploration and exploitation |
+| 22 | 49 | # Apply dimensionality reduction to simplify the problem space |
+| 22 | 50 | # This could be a PCA or any other suitable dimensionality reduction technique |
+| 22 | 51 | # For simplicity, we'll just take the top-k items based on prize-to-weight ratio |
+| 22 | 55 | return heuristics |
+
+第26页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 26 | 1 | MoA Revolution: |
+| 26 | 6 | Algorithm: |
+| 26 | 8 | n = distance_matrix.shape[0] |
+| 26 | 9 | total_capacity = demands.sum() |
+| 26 | 11 | # Initialize the heuristics matrix with zeros |
+| 26 | 13 | # Calculate the heuristic value for each edge |
+| 26 | 14 | for i in range(n): |
+| 26 | 15 | for j in range(n): |
+| 26 | 16 | if i != j: |
+| 26 | 17 | # Demand-driven edge assessment |
+| 26 | 19 | # Capacity-based heuristic adjustment |
+| 26 | 21 | return heuristics |
+| 26 | 23 | Algorithm Reflection: |
+| 26 | 24 | 1. Normalize appropriately. |
+| 26 | 25 | 2. Combine demand and distance. |
+| 26 | 26 | 3. Weight factors for balance. |
+| 26 | 27 | 4. Adjust for depot prominence. |
+| 26 | 29 | Response |
+| 26 | 30 | Algorithm Revolution: |
+| 26 | 32 | n = distance_matrix.shape[0] |
+| 26 | 33 | # Initialize the heuristic matrix with zeros |
+| 26 | 35 | # Calculate the cumulative demand from the depot to each customer |
+| 26 | 37 | # Calculate the heuristics based on the distance matrix and cumulative demand |
+| 26 | 38 | for i in range(n): |
+| 26 | 39 | for j in range(n): |
+| 26 | 40 | if i != j: |
+| 26 | 41 | # Calculate the difference in cumulative demand from the depot to j |
+| 26 | 42 | # and from i to j |
+| 26 | 44 | # Use the distance as a weight |
+| 26 | 46 | else: |
+| 26 | 47 | # No cost to go back to the depot |
+| 26 | 48 | heuristic_value = 0 |
+| 26 | 49 | # Update the heuristic matrix |
+| 26 | 50 | heuristic_matrix[i, j] = heuristic_value |
+| 26 | 51 | return heuristic_matrix |
+
+第27页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 27 | 1 | MoP Revolution: |
+| 27 | 6 | Best code: |
+| 27 | 8 | n = distance_matrix.shape[0] |
+| 27 | 9 | # Initialize the heuristic matrix with zeros |
+| 27 | 11 | # Calculate the cumulative demand from the depot to each customer |
+| 27 | 13 | # Calculate the heuristics based on the distance matrix and cumulative demand for i in range(n): |
+| 27 | 14 | for j in range(n): |
+| 27 | 15 | if i != j: |
+| 27 | 16 | # Calculate the difference in cumulative demand from the depot to j |
+| 27 | 17 | # and from i to j |
+| 27 | 19 | # Use the distance as a weight |
+| 27 | 21 | else: |
+| 27 | 22 | # No cost to go back to the depot |
+| 27 | 23 | heuristic_value = 0 |
+| 27 | 24 | # Update the heuristic matrix |
+| 27 | 25 | heuristic_matrix[i, j] = heuristic_value |
+| 27 | 26 | return heuristic_matrix |
+| 27 | 28 | Prompt Reflection: |
+| 27 | 31 | Response |
+| 27 | 33 | Prompt Revolution: |
+
+第30页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 30 | 1 | MoA Revolution: |
+| 30 | 7 | Algorithm: |
+| 30 | 9 | dist_mat = distance_matrix.numpy() |
+| 30 | 10 | demands = demands.numpy() |
+| 30 | 11 | heuristics = np.zeros_like(dist_mat) |
+| 30 | 12 | # Calculate the sum of demands for each vehicle |
+| 30 | 13 | total_demand = demands.sum() |
+| 30 | 14 | # Calculate the heuristic for each edge |
+| 30 | 15 | for i in range(len(demands)): |
+| 30 | 16 | for j in range(len(demands)): |
+| 30 | 17 | if i != j: |
+| 30 | 18 | new_demand = total_demand - demands[j] |
+| 30 | 21 | return torch.from_numpy(heuristics) |
+| 30 | 23 | Algorithm Reflection: |
+| 30 | 24 | 1. Use vectorized operations for efficiency. |
+| 30 | 25 | 2. Incorporate demand and distance in a meaningful way. |
+| 30 | 26 | 3. Avoid unnecessary loops. |
+| 30 | 28 | Response |
+| 30 | 30 | Algorithm Revolution: |
+| 30 | 32 | total_capacity = demands.sum() |
+| 30 | 33 | load_factor = demands / total_capacity |
+| 30 | 36 | demands.unsqueeze(0) |
+| 30 | 37 | # Introduce a penalty for high load factor to encourage load balancing |
+| 30 | 38 | penalty_factor = 0.1 |
+| 30 | 40 | torch.clamp(demand_normalized, min=0.5) |
+| 30 | 41 | heuristic_values = high_load_penalty |
+| 30 | 42 | # Introduce a discount factor for high savings to encourage exploration |
+| 30 | 43 | discount_factor = 0.05 |
+| 30 | 45 | heuristic_values = high_savings_penalty |
+| 30 | 46 | # Introduce a dynamic adjustment for exploration and exploitation |
+| 30 | 51 | # Combine exploration and exploitation factors |
+| 30 | 54 | # Adapt heuristics with nuanced scaling for penalties, discounts, and dynamic conditions |
+| 30 | 55 | dynamic_factor = load_factor ** 0.5 |
+| 30 | 58 | return heuristic_values |
+
+第31页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 31 | 1 | MoP Revolution: |
+| 31 | 2 | ***** |
+| 31 | 6 | Best code: |
+| 31 | 8 | total_capacity = demands.sum() |
+| 31 | 9 | load_factor = demands / total_capacity |
+| 31 | 12 | demands.unsqueeze(0) |
+| 31 | 13 | # Introduce a penalty for high load factor to encourage load balancing |
+| 31 | 14 | penalty_factor = 0.1 |
+| 31 | 16 | torch.clamp(demand_normalized, min=0.5) |
+| 31 | 17 | heuristic_values = high_load_penalty |
+| 31 | 18 | # Introduce a discount factor for high savings to encourage exploration |
+| 31 | 19 | discount_factor = 0.05 |
+| 31 | 21 | heuristic_values = high_savings_penalty |
+| 31 | 22 | # Introduce a dynamic adjustment for exploration and exploitation |
+| 31 | 27 | # Combine exploration and exploitation factors |
+| 31 | 30 | # Adapt heuristics with nuanced scaling for penalties, discounts, and dynamic conditions |
+| 31 | 31 | dynamic_factor = load_factor ** 0.5 |
+| 31 | 34 | return heuristic_values |
+| 31 | 36 | Prompt Reflection: |
+| 31 | 38 | ***** |
+| 31 | 39 | ***** |
+| 31 | 40 | ***** |
+| 31 | 41 | Response |
+| 31 | 42 | Prompt Revolution: |
+
+第32页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 32 | 1 | Evolution Update: |
+| 32 | 3 | Prompt: |
+| 32 | 6 | Seed Algorithm: |
+| 32 | 8 | total_capacity = demands.sum() |
+| 32 | 9 | load_factor = demands / total_capacity |
+| 32 | 12 | demands.unsqueeze(0) |
+| 32 | 13 | # Introduce a penalty for high load factor to encourage load balancing |
+| 32 | 14 | penalty_factor = 0.1 |
+| 32 | 16 | torch.clamp(demand_normalized, min=0.5) |
+| 32 | 17 | heuristic_values = high_load_penalty |
+| 32 | 18 | # Introduce a discount factor for high savings to encourage exploration |
+| 32 | 19 | discount_factor = 0.05 |
+| 32 | 21 | heuristic_values = high_savings_penalty |
+| 32 | 22 | # Introduce a dynamic adjustment for exploration and exploitation |
+| 32 | 27 | # Combine exploration and exploitation factors |
+| 32 | 30 | # Adapt heuristics with nuanced scaling for penalties, discounts, and dynamic conditions |
+| 32 | 31 | dynamic_factor = load_factor ** 0.5 |
+| 32 | 34 | return heuristic_values |
+```

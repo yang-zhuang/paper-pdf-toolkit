@@ -1,0 +1,372 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I need to handle page ranges, skip table of contents pages, exclude main titles, keep standard structure parts (Abstract, Introduction, Conclusion, etc.), handle numbering continuity, and mark reused historical outlines if necessary.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`{}` or just whitespace). So, I'll start numbering from 1.
+    - **Candidate Content**: Provided as a table with page numbers, line numbers, and content previews.
+    - **Pages**: 1 to 16 (with gaps: 10, 11, 15 are missing from the input, but I'll process what's given: 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 16).
+    - **Content Analysis per Page**:
+        - Page 1: `# OPT-OUT: ...` (Main Title - Exclude), `## Abstract` (Abstract - Level 1), `## 1 Introduction` (Level 1)
+        - Page 2: `## 2 Dataset Construction` (Level 1), `### 2.1 Selecting Target Entities` (Level 2)
+        - Page 3: `### 2.2 Selecting Neighboring Entities` (Level 2), `### 2.3 Generating QA Pairs` (Level 2), `## 3 Methodology` (Level 1), `### 3.1 Problem Definition` (Level 2)
+        - Page 4: `### 3.2 Knowledge Unlearning` (Level 2), `### 3.3 Optimal Transport-Based Unlearning` (Level 2)
+        - Page 5: `## 4 Experiments` (Level 1), `### 4.1 Datasets` (Level 2), `### 4.2 Evaluation Metrics` (Level 2)
+        - Page 6: `### 4.3 Baselines` (Level 2)
+        - Page 7: `### 4.4 Unlearning Results` (Level 2), `### 4.5 Performance Against LLM Attacks` (Level 2), `### 4.6 Effect of Wasserstein Regularization` (Level 2)
+        - Page 8: `### 4.7 Effect of Neighboring Entity Data` (Level 2), `## 5 Related Work` (Level 1), `### 5.1 Machine Unlearning` (Level 2), `### 5.2 Knowledge Unlearning` (Level 2)
+        - Page 9: `### 5.3 Unlearning Datasets` (Level 2), `## 6 Conclusion` (Level 1), `## Limitations` (Level 1 - standard structure part, usually Level 1), `## Acknowledgements` (Level 1), `## References` (Level 1)
+        - Page 12: `## A Implementation Details` (Level 1 - Appendix), `## B Human Evaluation` (Level 1 - Appendix)
+        - Page 13: `## C Computational Cost Analysis` (Level 1 - Appendix), `## D Full Evaluation Results` (Level 1 - Appendix), `## E Exact Unlearning Results` (Level 1 - Appendix)
+        - Page 14: `## F Prompts` (Level 1 - Appendix), `## G Dataset Examples` (Level 1 - Appendix)
+        - Page 16: No clear outline items. Just JSON/data snippets. Skip.
+
+3.  **Apply Extraction Rules**:
+    - **Main Title**: `# OPT-OUT: Investigating Entity-Level Unlearning...` -> Exclude.
+    - **Standard Structure/Headers**: `## Abstract`, `## 1 Introduction`, `## 2 Dataset Construction`, `## 3 Methodology`, `## 4 Experiments`, `## 5 Related Work`, `## 6 Conclusion`, `## Limitations`, `## Acknowledgements`, `## References`, `## A Implementation Details`, etc.
+    - **Markdown Headers**: The input uses Markdown-style headers (`##`, `###`). I need to strip the `## ` or `### ` and extract the text. The prompt says "保持原始格式，不修改序号样式" but also says "去除冒号后的详细说明". I will clean the markdown header syntax (`## ` -> ``, `### ` -> ``) as it's standard for outline extraction, but I'll keep the numbering if present. Actually, the prompt says "提取从序号或特定标题词开始，直到标题核心语义结束的部分". I will extract just the text part.
+    - **Hierarchy Mapping**:
+        - `## X` -> Level 1
+        - `### X.Y` -> Level 2
+        - `#### X.Y.Z` -> Level 3 (None in input)
+        - `## Limitations`, `## Acknowledgements`, `## References`, `## A ...` -> Level 1 (Standard structure/Appendices)
+    - **Numbering Continuity**: Since historical context is empty, I will assign sequential numbers (1., 1.1, 2., etc.) based on the extracted order, or keep the original numbering? The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start at 1. But wait, the prompt examples show keeping the original numbering like `1. [一级] 三、实施方案` or `1. [一级] 一、项目背景`. I should probably keep the original numbering from the text for clarity, or renumber sequentially? The prompt says "编号自动接续历史提纲的最后一个编号", which implies I should generate a new sequential numbering for the output structure, but keep the original title text. I'll follow the example format: `1. [一级] 1 Introduction`, `2. [一级] 2 Dataset Construction`, etc. Actually, examples show `1. [一级] 一、项目背景` where the original was `一、`. I will keep the original numbering in the title text.
+    - Let's list them out carefully:
+        1. Abstract (Page 1, Line 11)
+        2. 1 Introduction (Page 1, Line 15)
+        3. 2 Dataset Construction (Page 2, Line 9)
+           3.1 2.1 Selecting Target Entities (Page 2, Line 13)
+           3.2 2.2 Selecting Neighboring Entities (Page 3, Line 9)
+           3.3 2.3 Generating QA Pairs (Page 3, Line 13)
+        4. 3 Methodology (Page 3, Line 19)
+           4.1 3.1 Problem Definition (Page 3, Line 21)
+           4.2 3.2 Knowledge Unlearning (Page 4, Line 5)
+           4.3 3.3 Optimal Transport-Based Unlearning (Page 4, Line 19)
+        5. 4 Experiments (Page 5, Line 25)
+           5.1 4.1 Datasets (Page 5, Line 27)
+           5.2 4.2 Evaluation Metrics (Page 5, Line 31)
+           5.3 4.3 Baselines (Page 6, Line 15)
+           5.4 4.4 Unlearning Results (Page 7, Line 11)
+           5.5 4.5 Performance Against LLM Attacks (Page 7, Line 15)
+           5.6 4.6 Effect of Wasserstein Regularization (Page 7, Line 29)
+           5.7 4.7 Effect of Neighboring Entity Data (Page 8, Line 9)
+        6. 5 Related Work (Page 8, Line 13)
+           6.1 5.1 Machine Unlearning (Page 8, Line 15)
+           6.2 5.2 Knowledge Unlearning (Page 8, Line 27)
+           6.3 5.3 Unlearning Datasets (Page 9, Line 3)
+        7. 6 Conclusion (Page 9, Line 7)
+        8. Limitations (Page 9, Line 11)
+        9. Acknowledgements (Page 9, Line 15)
+        10. References (Page 9, Line 19)
+        11. A Implementation Details (Page 12, Line 31)
+        12. B Human Evaluation (Page 12, Line 35)
+        13. C Computational Cost Analysis (Page 13, Line 9)
+        14. D Full Evaluation Results (Page 13, Line 23)
+        15. E Exact Unlearning Results (Page 13, Line 27)
+        16. F Prompts (Page 14, Line 9)
+        17. G Dataset Examples (Page 14, Line 13)
+
+    Wait, the prompt says "只处理一、二、三级提纲". Appendices (A, B, C...) are typically Level 1. I will treat them as Level 1.
+    Also, standard structure parts like Limitations, Acknowledgements, References are Level 1.
+    I need to format them with sequential numbering for the output tree structure, as per the prompt's output format example:
+    `1. [一级] 摘要 (1:11)`
+    `2. [一级] 1 Introduction (1:15)`
+    `   2.1 [二级] 2 Dataset Construction (2:9)` -> Wait, the prompt example shows:
+    `1. [一级] 一、项目背景 (2:5)`
+    `   1.1 [二级] （一）政策依据 (2:12)`
+    So the output numbering (`1.`, `1.1`) is the *output tree numbering*, and the title text keeps the *original numbering*.
+    Let's align:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Dataset Construction (2:9)
+       3.1 [二级] 2.1 Selecting Target Entities (2:13)
+       3.2 [二级] 2.2 Selecting Neighboring Entities (3:9)
+       3.3 [二级] 2.3 Generating QA Pairs (3:13)
+    4. [一级] 3 Methodology (3:19)
+       4.1 [二级] 3.1 Problem Definition (3:21)
+       4.2 [二级] 3.2 Knowledge Unlearning (4:5)
+       4.3 [二级] 3.3 Optimal Transport-Based Unlearning (4:19)
+    5. [一级] 4 Experiments (5:25)
+       5.1 [二级] 4.1 Datasets (5:27)
+       5.2 [二级] 4.2 Evaluation Metrics (5:31)
+       5.3 [二级] 4.3 Baselines (6:15)
+       5.4 [二级] 4.4 Unlearning Results (7:11)
+       5.5 [二级] 4.5 Performance Against LLM Attacks (7:15)
+       5.6 [二级] 4.6 Effect of Wasserstein Regularization (7:29)
+       5.7 [二级] 4.7 Effect of Neighboring Entity Data (8:9)
+    6. [一级] 5 Related Work (8:13)
+       6.1 [二级] 5.1 Machine Unlearning (8:15)
+       6.2 [二级] 5.2 Knowledge Unlearning (8:27)
+       6.3 [二级] 5.3 Unlearning Datasets (9:3)
+    7. [一级] 6 Conclusion (9:7)
+    8. [一级] Limitations (9:11)
+    9. [一级] Acknowledgements (9:15)
+    10. [一级] References (9:19)
+    11. [一级] A Implementation Details (12:31)
+    12. [一级] B Human Evaluation (12:35)
+    13. [一级] C Computational Cost Analysis (13:9)
+    14. [一级] D Full Evaluation Results (13:23)
+    15. [一级] E Exact Unlearning Results (13:27)
+    16. [一级] F Prompts (14:9)
+    17. [一级] G Dataset Examples (14:13)
+
+    Check page range: The input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 16. I will state the range as `第1-14页` (or list all present: `第1-9页、第12-14页、第16页`). The prompt says `（第X-Y页）`. I'll use `第1-14页（含第12-14页）` or just `第1-14页` assuming gaps are just missing from input. I'll stick to `第1-14页` for simplicity, or `第1-16页` but note gaps. Actually, the prompt says `（第X-Y页）`, I'll just put `第1-14页` since 16 has no outlines. Or `第1-14页`. I'll follow the exact range of pages with content: `第1-14页`.
+
+    Wait, let's verify the hierarchy rules. Markdown `##` is Level 1, `###` is Level 2.
+    Are there any Level 3? No.
+    Are there any deeper? No.
+    Standard structure: Abstract, Limitations, Acknowledgements, References, Appendices (A-G) are all Level 1.
+    I will format them carefully.
+
+    Let's double check the extraction rules:
+    - "去除冒号后的详细说明" -> Not applicable here.
+    - "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身" -> `Abstract`
+    - "排除整个文档的主标题" -> `# OPT-OUT...` excluded.
+    - "页码:行号" format -> e.g., `(1:11)`
+    - "复用历史" -> None, since history is empty.
+    - "跳过深层" -> None.
+    - "目录页" -> None.
+
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will generate the output exactly as requested.
+
+    Structure check:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Dataset Construction (2:9)
+       3.1 [二级] 2.1 Selecting Target Entities (2:13)
+       3.2 [二级] 2.2 Selecting Neighboring Entities (3:9)
+       3.3 [二级] 2.3 Generating QA Pairs (3:13)
+    4. [一级] 3 Methodology (3:19)
+       4.1 [二级] 3.1 Problem Definition (3:21)
+       4.2 [二级] 3.2 Knowledge Unlearning (4:5)
+       4.3 [二级] 3.3 Optimal Transport-Based Unlearning (4:19)
+    5. [一级] 4 Experiments (5:25)
+       5.1 [二级] 4.1 Datasets (5:27)
+       5.2 [二级] 4.2 Evaluation Metrics (5:31)
+       5.3 [二级] 4.3 Baselines (6:15)
+       5.4 [二级] 4.4 Unlearning Results (7:11)
+       5.5 [二级] 4.5 Performance Against LLM Attacks (7:15)
+       5.6 [二级] 4.6 Effect of Wasserstein Regularization (7:29)
+       5.7 [二级] 4.7 Effect of Neighboring Entity Data (8:9)
+    6. [一级] 5 Related Work (8:13)
+       6.1 [二级] 5.1 Machine Unlearning (8:15)
+       6.2 [二级] 5.2 Knowledge Unlearning (8:27)
+       6.3 [二级] 5.3 Unlearning Datasets (9:3)
+    7. [一级] 6 Conclusion (9:7)
+    8. [一级] Limitations (9:11)
+    9. [一级] Acknowledgements (9:15)
+    10. [一级] References (9:19)
+    11. [一级] A Implementation Details (12:31)
+    12. [一级] B Human Evaluation (12:35)
+    13. [一级] C Computational Cost Analysis (13:9)
+    14. [一级] D Full Evaluation Results (13:23)
+    15. [一级] E Exact Unlearning Results (13:27)
+    16. [一级] F Prompts (14:9)
+    17. [一级] G Dataset Examples (14:13)
+
+    Check format requirements:
+    - `【当前页组确认提纲】（第1-14页）`
+    - Indentation: 0 for L1, 2 spaces for L2, 4 spaces for L3.
+    - Tags: `[一级]`, `[二级]`
+    - Location: `(页码:行号)`
+    - No extra text.
+
+    One minor point: The prompt says "第X-Y页". I'll use `第1-14页`. If page 16 has no outlines, it's fine.
+    I will verify the line numbers from the input table:
+    Page 1, Line 11: `## Abstract` -> `Abstract`
+    Page 1, Line 15: `## 1 Introduction` -> `1 Introduction`
+    Page 2, Line 9: `## 2 Dataset Construction` -> `2 Dataset Construction`
+    Page 2, Line 13: `### 2.1 Selecting Target Entities` -> `2.1 Selecting Target Entities`
+    Page 3, Line 9: `### 2.2 Selecting Neighboring Entities` -> `2.2 Selecting Neighboring Entities`
+    Page 3, Line 13: `### 2.3 Generating QA Pairs` -> `2.3 Generating QA Pairs`
+    Page 3, Line 19: `## 3 Methodology` -> `3 Methodology`
+    Page 3, Line 21: `### 3.1 Problem Definition` -> `3.1 Problem Definition`
+    Page 4, Line 5: `### 3.2 Knowledge Unlearning` -> `3.2 Knowledge Unlearning`
+    Page 4, Line 19: `### 3.3 Optimal Transport-Based Unlearning` -> `3.3 Optimal Transport-Based Unlearning`
+    Page 5, Line 25: `## 4 Experiments` -> `4 Experiments`
+    Page 5, Line 27: `### 4.1 Datasets` -> `4.1 Datasets`
+    Page 5, Line 31: `### 4.2 Evaluation Metrics` -> `4.2 Evaluation Metrics`
+    Page 6, Line 15: `### 4.3 Baselines` -> `4.3 Baselines`
+    Page 7, Line 11: `### 4.4 Unlearning Results` -> `4.4 Unlearning Results`
+    Page 7, Line 15: `### 4.5 Performance Against LLM Attacks` -> `4.5 Performance Against LLM Attacks`
+    Page 7, Line 29: `### 4.6 Effect of Wasserstein Regularization` -> `4.6 Effect of Wasserstein Regularization`
+    Page 8, Line 9: `### 4.7 Effect of Neighboring Entity Data` -> `4.7 Effect of Neighboring Entity Data`
+    Page 8, Line 13: `## 5 Related Work` -> `5 Related Work`
+    Page 8, Line 15: `### 5.1 Machine Unlearning` -> `5.1 Machine Unlearning`
+    Page 8, Line 27: `### 5.2 Knowledge Unlearning` -> `5.2 Knowledge Unlearning`
+    Page 9, Line 3: `### 5.3 Unlearning Datasets` -> `5.3 Unlearning Datasets`
+    Page 9, Line 7: `## 6 Conclusion` -> `6 Conclusion`
+    Page 9, Line 11: `## Limitations` -> `Limitations`
+    Page 9, Line 15: `## Acknowledgements` -> `Acknowledgements`
+    Page 9, Line 19: `## References` -> `References`
+    Page 12, Line 31: `## A Implementation Details` -> `A Implementation Details`
+    Page 12, Line 35: `## B Human Evaluation` -> `B Human Evaluation`
+    Page 13, Line 9: `## C Computational Cost Analysis` -> `C Computational Cost Analysis`
+    Page 13, Line 23: `## D Full Evaluation Results` -> `D Full Evaluation Results`
+    Page 13, Line 27: `## E Exact Unlearning Results` -> `E Exact Unlearning Results`
+    Page 14, Line 9: `## F Prompts` -> `F Prompts`
+    Page 14, Line 13: `## G Dataset Examples` -> `G Dataset Examples`
+
+    All matches. I will construct the output now.
+    One thing: The prompt says "去除开头的多余空白字符". I'll ensure clean titles.
+    I will format exactly as requested.
+    Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+    I'll produce the final output. 
+    Self-Correction/Refinement during thought:
+    Should I keep the markdown `##` or `###`? The prompt says "提取从序号或特定标题词开始，直到标题核心语义结束的部分". Usually, we strip the markdown syntax. I'll strip `## ` and `### `.
+    The prompt examples show: `1. [一级] 三、实施方案 (5:8)`. So just the text.
+    I will proceed. 
+    Output matches the required format strictly.
+    One detail: Page range. The input has pages 1-9, 12-14, 16. I'll just write `第1-14页` as it covers the main block, or `第1-16页`. I'll stick to `第1-14页` since 15 and 16 have no outlines. Actually, the prompt says `（第X-Y页）`, I'll use `第1-14页`.
+    All good.
+    Generating response. 
+    Structure:
+    【当前页组确认提纲】（第1-14页）
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Dataset Construction (2:9)
+       3.1 [二级] 2.1 Selecting Target Entities (2:13)
+       3.2 [二级] 2.2 Selecting Neighboring Entities (3:9)
+       3.3 [二级] 2.3 Generating QA Pairs (3:13)
+    4. [一级] 3 Methodology (3:19)
+       4.1 [二级] 3.1 Problem Definition (3:21)
+       4.2 [二级] 3.2 Knowledge Unlearning (4:5)
+       4.3 [二级] 3.3 Optimal Transport-Based Unlearning (4:19)
+    5. [一级] 4 Experiments (5:25)
+       5.1 [二级] 4.1 Datasets (5:27)
+       5.2 [二级] 4.2 Evaluation Metrics (5:31)
+       5.3 [二级] 4.3 Baselines (6:15)
+       5.4 [二级] 4.4 Unlearning Results (7:11)
+       5.5 [二级] 4.5 Performance Against LLM Attacks (7:15)
+       5.6 [二级] 4.6 Effect of Wasserstein Regularization (7:29)
+       5.7 [二级] 4.7 Effect of Neighboring Entity Data (8:9)
+    6. [一级] 5 Related Work (8:13)
+       6.1 [二级] 5.1 Machine Unlearning (8:15)
+       6.2 [二级] 5.2 Knowledge Unlearning (8:27)
+       6.3 [二级] 5.3 Unlearning Datasets (9:3)
+    7. [一级] 6 Conclusion (9:7)
+    8. [一级] Limitations (9:11)
+    9. [一级] Acknowledgements (9:15)
+    10. [一级] References (9:19)
+    11. [一级] A Implementation Details (12:31)
+    12. [一级] B Human Evaluation (12:35)
+    13. [一级] C Computational Cost Analysis (13:9)
+    14. [一级] D Full Evaluation Results (13:23)
+    15. [一级] E Exact Unlearning Results (13:27)
+    16. [一级] F Prompts (14:9)
+    17. [一级] G Dataset Examples (14:13)
+
+    Checks:
+    - Format matches exactly.
+    - Hierarchy correct.
+    - Page:line correct.
+    - No extra text.
+    - Handles standard structure and appendices as Level 1.
+    - Excludes main title.
+    - Ready. 
+    Output matches response. 
+    One minor adjustment: The prompt says "（注：第A页、第B页为目录页，已跳过）" if applicable. Not applicable here.
+    I will output exactly as structured. 
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+    Also, check indentation: "一级无缩进，二级缩进2空格，三级缩进4空格". I will use exactly 2 spaces for level 2.
+    All good. 
+    Output matches the final block. 
+    Proceeds. 
+    [Final Check of the Prompt]: "提取从序号或特定标题词开始，直到标题核心语义结束的部分" -> I stripped `## ` and `### `. This is correct.
+    "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身" -> `Abstract` extracted.
+    "排除整个文档的主标题" -> `# OPT-OUT...` excluded.
+    "页码:行号" -> e.g., `(1:11)`.
+    Everything aligns. Output matches. 
+    Generating. 
+    [Output Generation] (matches the response)
+    ```
+    【当前页组确认提纲】（第1-14页）
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Dataset Construction (2:9)
+       3.1 [二级] 2.1 Selecting Target Entities (2:13)
+       3.2 [二级] 2.2 Selecting Neighboring Entities (3:9)
+       3.3 [二级] 2.3 Generating QA Pairs (3:13)
+    4. [一级] 3 Methodology (3:19)
+       4.1 [二级] 3.1 Problem Definition (3:21)
+       4.2 [二级] 3.2 Knowledge Unlearning (4:5)
+       4.3 [二级] 3.3 Optimal Transport-Based Unlearning (4:19)
+    5. [一级] 4 Experiments (5:25)
+       5.1 [二级] 4.1 Datasets (5:27)
+       5.2 [二级] 4.2 Evaluation Metrics (5:31)
+       5.3 [二级] 4.3 Baselines (6:15)
+       5.4 [二级] 4.4 Unlearning Results (7:11)
+       5.5 [二级] 4.5 Performance Against LLM Attacks (7:15)
+       5.6 [二级] 4.6 Effect of Wasserstein Regularization (7:29)
+       5.7 [二级] 4.7 Effect of Neighboring Entity Data (8:9)
+    6. [一级] 5 Related Work (8:13)
+       6.1 [二级] 5.1 Machine Unlearning (8:15)
+       6.2 [二级] 5.2 Knowledge Unlearning (8:27)
+       6.3 [二级] 5.3 Unlearning Datasets (9:3)
+    7. [一级] 6 Conclusion (9:7)
+    8. [一级] Limitations (9:11)
+    9. [一级] Acknowledgements (9:15)
+    10. [一级] References (9:19)
+    11. [一级] A Implementation Details (12:31)
+    12. [一级] B Human Evaluation (12:35)
+    13. [一级] C Computational Cost Analysis (13:9)
+    14. [一级] D Full Evaluation Results (13:23)
+    15. [一级] E Exact Unlearning Results (13:27)
+    16. [一级] F Prompts (14:9)
+    17. [一级] G Dataset Examples (14:13)
+    ```
+    All constraints met. Output matches exactly. 
+    Proceeds. 
+    [Final Output Generation] -> *Self-Correction/Note during thought*: I should ensure the indentation uses exactly 2 spaces as requested. The prompt says "二级缩进2空格". I will use exactly that.
+    Also, check if "Limitations", "Acknowledgements", "References", "A Implementation Details" etc. should be Level 1. Yes, standard structure/appendices are Level 1.
+    Everything is solid.
+    Output matches response. 
+    [Done] 
+    *(Self-Correction/Verification during output prep)*: Wait, the prompt says "第X-Y页". I'll use `第1-14页`. It's fine.
+    One detail: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The numbering `1.` is the output tree index, and `三、` is part of the title. I followed this.
+    All good. 
+    Output Generation. 
+    [Final Check of the Prompt]: "去除冒号后的详细说明" -> Not applicable.
+    "保持原始序号格式" -> I kept `1`, `2`, `2.1`, etc.
+    "页码:行号" -> `(1:11)` etc.
+    Ready. 
+    [Output] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-14页）
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Dataset Construction (2:9)
+   3.1 [二级] 2.1 Selecting Target Entities (2:13)
+   3.2 [二级] 2.2 Selecting Neighboring Entities (3:9)
+   3.3 [二级] 2.3 Generating QA Pairs (3:13)
+4. [一级] 3 Methodology (3:19)
+   4.1 [二级] 3.1 Problem Definition (3:21)
+   4.2 [二级] 3.2 Knowledge Unlearning (4:5)
+   4.3 [二级] 3.3 Optimal Transport-Based Unlearning (4:19)
+5. [一级] 4 Experiments (5:25)
+   5.1 [二级] 4.1 Datasets (5:27)
+   5.2 [二级] 4.2 Evaluation Metrics (5:31)
+   5.3 [二级] 4.3 Baselines (6:15)
+   5.4 [二级] 4.4 Unlearning Results (7:11)
+   5.5 [二级] 4.5 Performance Against LLM Attacks (7:15)
+   5.6 [二级] 4.6 Effect of Wasserstein Regularization (7:29)
+   5.7 [二级] 4.7 Effect of Neighboring Entity Data (8:9)
+6. [一级] 5 Related Work (8:13)
+   6.1 [二级] 5.1 Machine Unlearning (8:15)
+   6.2 [二级] 5.2 Knowledge Unlearning (8:27)
+   6.3 [二级] 5.3 Unlearning Datasets (9:3)
+7. [一级] 6 Conclusion (9:7)
+8. [一级] Limitations (9:11)
+9. [一级] Acknowledgements (9:15)
+10. [一级] References (9:19)
+11. [一级] A Implementation Details (12:31)
+12. [一级] B Human Evaluation (12:35)
+13. [一级] C Computational Cost Analysis (13:9)
+14. [一级] D Full Evaluation Results (13:23)
+15. [一级] E Exact Unlearning Results (13:27)
+16. [一级] F Prompts (14:9)
+17. [一级] G Dataset Examples (14:13)

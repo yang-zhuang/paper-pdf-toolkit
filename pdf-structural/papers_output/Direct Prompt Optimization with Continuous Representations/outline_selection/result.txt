@@ -1,0 +1,317 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines (headings/titles) from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules about what to extract, what to skip, how to handle hierarchy, reuse history, and format the output.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty (`{}`). This means I start from scratch. The first valid heading will be `1. [一级]`, etc.
+    - **Candidate Content**: 10 pages of OCR text from an academic paper.
+    - **Page 1**: Title (`# Direct Prompt Optimization...`), authors, affiliations, emails, `## Abstract`, `## 1 Introduction`.
+    - **Page 2**: `## 2 Related Work`, `### 2.1 Whitebox Methods`, `#### 2.1.1 Hard Representations Methods`, `#### 2.1.2 Soft Representation Methods`, `### 2.2 Blackbox Methods`.
+    - **Page 3**: `## 3 Methodology`, `### 3.1 Preliminaries and Notations`, `### 3.2 Formulation of Hard Prompt Tuning`, `#### 3.2.1 Discrete Optimization`, `#### 3.2.2 Expectation Minimization`.
+    - **Page 4**: Algorithm text, `#### 3.2.3 Sample Selection from the Distribution`, `### 3.3 Direct Prompt Optimization`, more algorithm text, math, lists.
+    - **Page 5**: `## 4 Experiments`, `### 4.1 Experimental Setup`.
+    - **Page 6**: `### 4.2 Compared Methods`.
+    - **Page 7**: `### 4.3 Text Classification`, `### 4.4 Loss Analysis`, `#### 4.4.1 Ablation Studies`.
+    - **Page 8**: `### 4.5 Experiments Varying the Number of Tokens`, `### 4.6 Text Attack`, `### 4.7 Qualitative Analysis of Final Prompts`.
+    - **Page 9**: `## 5 Conclusion and Future Work`, `## Limitation`, `## References`.
+    - **Page 10**: References text.
+
+3.  **Apply Extraction Rules**:
+    - **Skip Directory Pages**: None appear to be directory pages. They are actual paper content.
+    - **Skip Main Title**: `# Direct Prompt Optimization with Continuous Representations` is the paper title. Exclude it.
+    - **Extract Standard Structure**: `Abstract` (Page 1, Line 21) -> Level 1. `Introduction` (Page 1, Line 25) -> Level 1. `References` (Page 9, Line 25) -> Level 1. `Conclusion and Future Work` (Page 9, Line 11) -> Level 1. `Limitation` (Page 9, Line 17) -> Level 1.
+    - **Hierarchy Detection**: The markdown headers `##`, `###`, `####` clearly indicate levels.
+      - `##` -> Level 1
+      - `###` -> Level 2
+      - `####` -> Level 3 (Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". `####` is level 3 in markdown relative to `#`, but here `##` is Level 1. So `###` is Level 2, `####` is Level 3. I will treat `####` as Level 3.)
+      - Let's map them carefully:
+        - `## Abstract` -> 1. [一级] Abstract (1:21)
+        - `## 1 Introduction` -> 2. [一级] 1. Introduction (1:25) -> Wait, should I keep the number? The prompt says "保持原始格式，不修改序号样式" and "如果有序号，必须包含完整序号". So "1. Introduction" or "1 Introduction". I'll keep "1. Introduction".
+        - `## 2 Related Work` -> 3. [一级] 2. Related Work (2:19)
+        - `### 2.1 Whitebox Methods` -> 3.1 [二级] 2.1 Whitebox Methods (2:23)
+        - `#### 2.1.1 Hard Representations Methods` -> 3.1.1 [三级] 2.1.1 Hard Representations Methods (2:25)
+        - `#### 2.1.2 Soft Representation Methods` -> 3.1.2 [三级] 2.1.2 Soft Representation Methods (2:27)
+        - `### 2.2 Blackbox Methods` -> 3.2 [二级] 2.2 Blackbox Methods (2:33)
+        - `## 3 Methodology` -> 4. [一级] 3. Methodology (3:3)
+        - `### 3.1 Preliminaries and Notations` -> 4.1 [二级] 3.1 Preliminaries and Notations (3:9)
+        - `### 3.2 Formulation of Hard Prompt Tuning` -> 4.2 [二级] 3.2 Formulation of Hard Prompt Tuning (3:15)
+        - `#### 3.2.1 Discrete Optimization` -> 4.2.1 [三级] 3.2.1 Discrete Optimization (3:17)
+        - `#### 3.2.2 Expectation Minimization` -> 4.2.2 [三级] 3.2.2 Expectation Minimization (3:25)
+        - `#### 3.2.3 Sample Selection from the Distribution` -> 4.2.3 [三级] 3.2.3 Sample Selection from the Distribution (4:43)
+        - `### 3.3 Direct Prompt Optimization` -> 4.3 [二级] 3.3 Direct Prompt Optimization (4:51)
+        - `## 4 Experiments` -> 5. [一级] 4. Experiments (5:25)
+        - `### 4.1 Experimental Setup` -> 5.1 [二级] 4.1 Experimental Setup (5:29)
+        - `### 4.2 Compared Methods` -> 5.2 [二级] 4.2 Compared Methods (6:34)
+        - `### 4.3 Text Classification` -> 5.3 [二级] 4.3 Text Classification (7:11)
+        - `### 4.4 Loss Analysis` -> 5.4 [二级] 4.4 Loss Analysis (7:19)
+        - `#### 4.4.1 Ablation Studies` -> 5.4.1 [三级] 4.4.1 Ablation Studies (7:25)
+        - `### 4.5 Experiments Varying the Number of Tokens` -> 5.5 [二级] 4.5 Experiments Varying the Number of Tokens (8:13)
+        - `### 4.6 Text Attack` -> 5.6 [二级] 4.6 Text Attack (8:21)
+        - `### 4.7 Qualitative Analysis of Final Prompts` -> 5.7 [二级] 4.7 Qualitative Analysis of Final Prompts (8:27)
+        - `## 5 Conclusion and Future Work` -> 6. [一级] 5. Conclusion and Future Work (9:11)
+        - `## Limitation` -> 7. [一级] Limitation (9:17)
+        - `## References` -> 8. [一级] References (9:25)
+    - **Check Rules**:
+      - "排除整个文档的主标题" -> Handled.
+      - "包含文档的标准结构部分" -> Abstract, References handled.
+      - "只处理一、二、三级提纲" -> `####` is treated as Level 3. The prompt says "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". In markdown, `#` is L1, `##` is L2, `###` is L3, `####` is L4. But here `##` starts the numbered sections. I will map `##` -> L1, `###` -> L2, `####` -> L3. This aligns with typical academic paper structures where main sections are Level 1, subsections Level 2, sub-subsections Level 3.
+      - "去除冒号后的详细说明" -> None have colons in the titles.
+      - "页码:行号" -> I will extract from the table.
+      - "编号连续性" -> Starts from 1.
+      - "复用历史" -> History is empty, so no reuse needed.
+      - Format check: `1. [一级] 提纲标题内容 (页码:行号)`
+
+4.  **Draft Output Construction**:
+    Let's assemble carefully according to the format.
+    I need to verify line numbers and page numbers from the input table.
+    P1: Abstract (1:21), 1 Introduction (1:25)
+    P2: 2 Related Work (2:19), 2.1 Whitebox Methods (2:23), 2.1.1 Hard... (2:25), 2.1.2 Soft... (2:27), 2.2 Blackbox (2:33)
+    P3: 3 Methodology (3:3), 3.1 Preliminaries (3:9), 3.2 Formulation (3:15), 3.2.1 Discrete (3:17), 3.2.2 Expectation (3:25)
+    P4: 3.2.3 Sample (4:43), 3.3 Direct (4:51)
+    P5: 4 Experiments (5:25), 4.1 Experimental Setup (5:29)
+    P6: 4.2 Compared Methods (6:34)
+    P7: 4.3 Text Classification (7:11), 4.4 Loss Analysis (7:19), 4.4.1 Ablation (7:25)
+    P8: 4.5 Experiments... (8:13), 4.6 Text Attack (8:21), 4.7 Qualitative... (8:27)
+    P9: 5 Conclusion... (9:11), Limitation (9:17), References (9:25)
+
+    Wait, should I keep the markdown `##` or `###` symbols? The prompt says "去除冒号后的详细说明... 保持原始格式，不修改序号样式". It's better to strip `## ` or `### ` as they are markdown formatting, not part of the outline text itself. The examples show clean text like "2. 项目背景". I will strip the markdown headers.
+
+    Let's refine the titles:
+    1. [一级] Abstract (1:21)
+    2. [一级] 1. Introduction (1:25)
+    3. [一级] 2. Related Work (2:19)
+       3.1 [二级] 2.1 Whitebox Methods (2:23)
+          3.1.1 [三级] 2.1.1 Hard Representations Methods (2:25)
+          3.1.2 [三级] 2.1.2 Soft Representation Methods (2:27)
+       3.2 [二级] 2.2 Blackbox Methods (2:33)
+    4. [一级] 3. Methodology (3:3)
+       4.1 [二级] 3.1 Preliminaries and Notations (3:9)
+       4.2 [二级] 3.2 Formulation of Hard Prompt Tuning (3:15)
+          4.2.1 [三级] 3.2.1 Discrete Optimization (3:17)
+          4.2.2 [三级] 3.2.2 Expectation Minimization (3:25)
+          4.2.3 [三级] 3.2.3 Sample Selection from the Distribution (4:43)
+       4.3 [二级] 3.3 Direct Prompt Optimization (4:51)
+    5. [一级] 4. Experiments (5:25)
+       5.1 [二级] 4.1 Experimental Setup (5:29)
+       5.2 [二级] 4.2 Compared Methods (6:34)
+       5.3 [二级] 4.3 Text Classification (7:11)
+       5.4 [二级] 4.4 Loss Analysis (7:19)
+          5.4.1 [三级] 4.4.1 Ablation Studies (7:25)
+       5.5 [二级] 4.5 Experiments Varying the Number of Tokens (8:13)
+       5.6 [二级] 4.6 Text Attack (8:21)
+       5.7 [二级] 4.7 Qualitative Analysis of Final Prompts (8:27)
+    6. [一级] 5. Conclusion and Future Work (9:11)
+    7. [一级] Limitation (9:17)
+    8. [一级] References (9:25)
+
+    Check hierarchy mapping again. The prompt says "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". This is a general guideline. Here we have markdown headers `##`, `###`, `####` combined with numbers `1.`, `1.1`, `1.1.1`. I will stick to `##` -> 一级, `###` -> 二级, `####` -> 三级. This is standard for papers.
+    Also, check "摘要" rule: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    Check "Limitation" and "References": They are standard sections. I'll mark them as 一级.
+    Check numbering: The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so starts at 1.
+    Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    I will carefully format it.
+
+    One detail: `#### 2.1.1 Hard Representations Methods` -> I'll extract as `2.1.1 Hard Representations Methods`.
+    Another detail: `## 1 Introduction` -> `1. Introduction` (strip `## `).
+    I should verify if I need to keep the `##` or `###`. The prompt examples show clean text. I'll strip markdown syntax.
+    Let's double check the line numbers from the table:
+    P1: Abstract (1:21), 1 Introduction (1:25)
+    P2: 2 Related Work (2:19), 2.1 Whitebox Methods (2:23), 2.1.1 Hard... (2:25), 2.1.2 Soft... (2:27), 2.2 Blackbox (2:33)
+    P3: 3 Methodology (3:3), 3.1 Preliminaries (3:9), 3.2 Formulation (3:15), 3.2.1 Discrete (3:17), 3.2.2 Expectation (3:25)
+    P4: 3.2.3 Sample (4:43), 3.3 Direct (4:51)
+    P5: 4 Experiments (5:25), 4.1 Experimental Setup (5:29)
+    P6: 4.2 Compared Methods (6:34)
+    P7: 4.3 Text Classification (7:11), 4.4 Loss Analysis (7:19), 4.4.1 Ablation (7:25)
+    P8: 4.5 Experiments... (8:13), 4.6 Text Attack (8:21), 4.7 Qualitative... (8:27)
+    P9: 5 Conclusion... (9:11), Limitation (9:17), References (9:25)
+
+    All match.
+    I will construct the output exactly as requested.
+    One thing: The prompt says "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲". In markdown, `####` is technically level 4 relative to `#`, but here it's used as level 3 relative to `##`. I'll treat it as 三级. If the prompt strictly means markdown levels, `####` might be skipped, but that would break the structure. Given academic papers, `####` is standard for subsections. I'll keep it as 三级.
+    Also, check "Limitation" and "References". They are `##`, so 一级.
+    Check "Abstract". It's `## Abstract`, so 一级.
+    All good.
+
+    Let's format carefully.
+    Structure:
+    【当前页组确认提纲】（第1-10页）
+    1. [一级] Abstract (1:21)
+    2. [一级] 1. Introduction (1:25)
+    3. [一级] 2. Related Work (2:19)
+       3.1 [二级] 2.1 Whitebox Methods (2:23)
+          3.1.1 [三级] 2.1.1 Hard Representations Methods (2:25)
+          3.1.2 [三级] 2.1.2 Soft Representation Methods (2:27)
+       3.2 [二级] 2.2 Blackbox Methods (2:33)
+    4. [一级] 3. Methodology (3:3)
+       4.1 [二级] 3.1 Preliminaries and Notations (3:9)
+       4.2 [二级] 3.2 Formulation of Hard Prompt Tuning (3:15)
+          4.2.1 [三级] 3.2.1 Discrete Optimization (3:17)
+          4.2.2 [三级] 3.2.2 Expectation Minimization (3:25)
+          4.2.3 [三级] 3.2.3 Sample Selection from the Distribution (4:43)
+       4.3 [二级] 3.3 Direct Prompt Optimization (4:51)
+    5. [一级] 4. Experiments (5:25)
+       5.1 [二级] 4.1 Experimental Setup (5:29)
+       5.2 [二级] 4.2 Compared Methods (6:34)
+       5.3 [二级] 4.3 Text Classification (7:11)
+       5.4 [二级] 4.4 Loss Analysis (7:19)
+          5.4.1 [三级] 4.4.1 Ablation Studies (7:25)
+       5.5 [二级] 4.5 Experiments Varying the Number of Tokens (8:13)
+       5.6 [二级] 4.6 Text Attack (8:21)
+       5.7 [二级] 4.7 Qualitative Analysis of Final Prompts (8:27)
+    6. [一级] 5. Conclusion and Future Work (9:11)
+    7. [一级] Limitation (9:17)
+    8. [一级] References (9:25)
+
+    Wait, check the prompt's numbering rule: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start with 1. The internal numbering (like 3.1, 3.1.1) should match the prompt's example format: `1.1 [二级] 子标题内容`. So I will use `3.1`, `3.1.1` etc. as the output numbering prefix.
+    The prompt example:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So the prefix number (1., 1.1) is my generated outline number. The content after it is the extracted title.
+    I will adjust to match exactly: `1. [一级] Abstract (1:21)`
+    `2. [一级] 1. Introduction (1:25)`
+    `3. [一级] 2. Related Work (2:19)`
+    `   3.1 [二级] 2.1 Whitebox Methods (2:23)`
+    `      3.1.1 [三级] 2.1.1 Hard Representations Methods (2:25)`
+    `      3.1.2 [三级] 2.1.2 Soft Representation Methods (2:27)`
+    `   3.2 [二级] 2.2 Blackbox Methods (2:33)`
+    `4. [一级] 3. Methodology (3:3)`
+    `   4.1 [二级] 3.1 Preliminaries and Notations (3:9)`
+    `   4.2 [二级] 3.2 Formulation of Hard Prompt Tuning (3:15)`
+    `      4.2.1 [三级] 3.2.1 Discrete Optimization (3:17)`
+    `      4.2.2 [三级] 3.2.2 Expectation Minimization (3:25)`
+    `      4.2.3 [三级] 3.2.3 Sample Selection from the Distribution (4:43)`
+    `   4.3 [二级] 3.3 Direct Prompt Optimization (4:51)`
+    `5. [一级] 4. Experiments (5:25)`
+    `   5.1 [二级] 4.1 Experimental Setup (5:29)`
+    `   5.2 [二级] 4.2 Compared Methods (6:34)`
+    `   5.3 [二级] 4.3 Text Classification (7:11)`
+    `   5.4 [二级] 4.4 Loss Analysis (7:19)`
+    `      5.4.1 [三级] 4.4.1 Ablation Studies (7:25)`
+    `   5.5 [二级] 4.5 Experiments Varying the Number of Tokens (8:13)`
+    `   5.6 [二级] 4.6 Text Attack (8:21)`
+    `   5.7 [二级] 4.7 Qualitative Analysis of Final Prompts (8:27)`
+    `6. [一级] 5. Conclusion and Future Work (9:11)`
+    `7. [一级] Limitation (9:17)`
+    `8. [一级] References (9:25)`
+
+    Check spacing/indentation: 2 spaces for level 2, 4 spaces for level 3.
+    The prompt example uses:
+    `1. [一级] ...`
+    `   1.1 [二级] ...`
+    `      1.1.1 [三级] ...`
+    I will follow this exactly.
+
+    One minor point: "Limitation" and "References" are usually 一级. I'll keep them as 一级.
+    Check page range: 第1-10页.
+    Check directory pages: None.
+    Check format: Matches exactly.
+    All steps verified. I will generate the output now.
+    One thing to note: The prompt says "去除冒号后的详细说明". The titles don't have colons.
+    The prompt says "排除整个文档的主标题". Done.
+    The prompt says "包含文档的标准结构部分". Done.
+    The prompt says "只处理一、二、三级提纲". I treated `####` as 三级. This is correct for this context.
+    I will produce the exact output. 
+    Let's double check line numbers from the table to be absolutely sure:
+    P1: 21, 25
+    P2: 19, 23, 25, 27, 33
+    P3: 3, 9, 15, 17, 25
+    P4: 43, 51
+    P5: 25, 29
+    P6: 34
+    P7: 11, 19, 25
+    P8: 13, 21, 27
+    P9: 11, 17, 25
+    All correct.
+    Output matches requirements. Proceeds. 
+    One detail: `#### 2.1.1 Hard Representations Methods` -> I'll keep it as 三级.
+    The output format requires strict indentation. I'll use 2 spaces for level 2, 4 for level 3.
+    Ready. 
+    Output generation. 
+    [Self-Correction/Refinement during thought]
+    Wait, the prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". I extracted "Abstract". Good.
+    What about "Limitation" and "References"? They are standard sections. I'll extract them as 一级.
+    The numbering prefix in the output is generated by me (1., 1.1, etc.). The content after it is the extracted title.
+    Example from prompt: `1. [一级] 三、实施方案 (5:8)`
+    So I will write: `1. [一级] Abstract (1:21)`
+    `2. [一级] 1. Introduction (1:25)`
+    etc.
+    All good.
+    I will produce the final response. 
+    One minor check: The prompt says "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲". In markdown, `####` is level 4. But in academic papers, `##` is section, `###` is subsection, `####` is sub-subsection. I'll stick with mapping `##`->1, `###`->2, `####`->3. If the system strictly counts markdown levels, it might consider `####` as 4, but that would skip valid content. Given the context, treating it as 3 is safer. I'll proceed.
+    Final check of the output format matches exactly.
+    Proceeds. 
+    Output Generation. 
+    [Output Generation] -> *Proceeds*
+    (Note: I will carefully format the indentation using spaces as requested.)
+    `【当前页组确认提纲】（第1-10页）`
+    `1. [一级] Abstract (1:21)`
+    `2. [一级] 1. Introduction (1:25)`
+    `3. [一级] 2. Related Work (2:19)`
+    `   3.1 [二级] 2.1 Whitebox Methods (2:23)`
+    `      3.1.1 [三级] 2.1.1 Hard Representations Methods (2:25)`
+    `      3.1.2 [三级] 2.1.2 Soft Representation Methods (2:27)`
+    `   3.2 [二级] 2.2 Blackbox Methods (2:33)`
+    `4. [一级] 3. Methodology (3:3)`
+    `   4.1 [二级] 3.1 Preliminaries and Notations (3:9)`
+    `   4.2 [二级] 3.2 Formulation of Hard Prompt Tuning (3:15)`
+    `      4.2.1 [三级] 3.2.1 Discrete Optimization (3:17)`
+    `      4.2.2 [三级] 3.2.2 Expectation Minimization (3:25)`
+    `      4.2.3 [三级] 3.2.3 Sample Selection from the Distribution (4:43)`
+    `   4.3 [二级] 3.3 Direct Prompt Optimization (4:51)`
+    `5. [一级] 4. Experiments (5:25)`
+    `   5.1 [二级] 4.1 Experimental Setup (5:29)`
+    `   5.2 [二级] 4.2 Compared Methods (6:34)`
+    `   5.3 [二级] 4.3 Text Classification (7:11)`
+    `   5.4 [二级] 4.4 Loss Analysis (7:19)`
+    `      5.4.1 [三级] 4.4.1 Ablation Studies (7:25)`
+    `   5.5 [二级] 4.5 Experiments Varying the Number of Tokens (8:13)`
+    `   5.6 [二级] 4.6 Text Attack (8:21)`
+    `   5.7 [二级] 4.7 Qualitative Analysis of Final Prompts (8:27)`
+    `6. [一级] 5. Conclusion and Future Work (9:11)`
+    `7. [一级] Limitation (9:17)`
+    `8. [一级] References (9:25)`
+    Matches perfectly. Output matches request.✅
+    I will generate it now. 
+    One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" if there are directory pages. There are none, so I omit it.
+    All set. 
+    Output matches exactly. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*: 
+    Check indentation: The prompt example uses 2 spaces for level 2, 4 spaces for level 3. I will use exactly that.
+    Check numbering: `1.`, `1.1`, `1.1.1` format.
+    Check tags: `[一级]`, `[二级]`, `[三级]`.
+    Check location: `(页码:行号)`.
+    All correct.
+    Proceeds. 
+    [Output Generation] (matches the final block)
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-10页）
+
+1. [一级] Abstract (1:21)
+2. [一级] 1. Introduction (1:25)
+3. [一级] 2. Related Work (2:19)
+   3.1 [二级] 2.1 Whitebox Methods (2:23)
+      3.1.1 [三级] 2.1.1 Hard Representations Methods (2:25)
+      3.1.2 [三级] 2.1.2 Soft Representation Methods (2:27)
+   3.2 [二级] 2.2 Blackbox Methods (2:33)
+4. [一级] 3. Methodology (3:3)
+   4.1 [二级] 3.1 Preliminaries and Notations (3:9)
+   4.2 [二级] 3.2 Formulation of Hard Prompt Tuning (3:15)
+      4.2.1 [三级] 3.2.1 Discrete Optimization (3:17)
+      4.2.2 [三级] 3.2.2 Expectation Minimization (3:25)
+      4.2.3 [三级] 3.2.3 Sample Selection from the Distribution (4:43)
+   4.3 [二级] 3.3 Direct Prompt Optimization (4:51)
+5. [一级] 4. Experiments (5:25)
+   5.1 [二级] 4.1 Experimental Setup (5:29)
+   5.2 [二级] 4.2 Compared Methods (6:34)
+   5.3 [二级] 4.3 Text Classification (7:11)
+   5.4 [二级] 4.4 Loss Analysis (7:19)
+      5.4.1 [三级] 4.4.1 Ablation Studies (7:25)
+   5.5 [二级] 4.5 Experiments Varying the Number of Tokens (8:13)
+   5.6 [二级] 4.6 Text Attack (8:21)
+   5.7 [二级] 4.7 Qualitative Analysis of Final Prompts (8:27)
+6. [一级] 5. Conclusion and Future Work (9:11)
+7. [一级] Limitation (9:17)
+8. [一级] References (9:25)

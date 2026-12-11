@@ -1,0 +1,398 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules regarding what to extract, what to skip, how to handle hierarchy, reuse history, and format the output.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty (`[]`). This means I start fresh. The numbering will begin from 1.
+    - **Candidate Content**: Provided as a table-like structure with page numbers, line numbers, and content previews. The content is clearly from an academic paper (markdown format with `#`, `##`, `###`, `####`).
+    - Let's list out the candidates page by page:
+      - Page 1: `# mmE5: Improving...` (Title, skip), `## Abstract` (Abstract), `## 1 Introduction` (1 Introduction)
+      - Page 2: `## 2 Related Work` (2 Related Work)
+      - Page 3: `## 3 Methodology: mmE5` (3 Methodology: mmE5), `### 3.1 Preliminaries` (3.1 Preliminaries), `### 3.2 Data Synthesis Framework` (3.2 Data Synthesis Framework)
+      - Page 4: `#### 3.2.1 Data Configuration` (4th level, skip), `#### 3.2.2 One-pass Generation with MLLM` (4th level, skip)
+      - Page 5: `### 3.3 Finetuning Embedding Model mmE5` (3.3 Finetuning...), `## 4 Experiments` (4 Experiments), `### 4.1 Experimental Setup` (4.1 Experimental Setup)
+      - Page 6: `### 4.2 Results on MMEB`, `### 4.3 Multilingual Performance on XTD`, `### 4.4 Application to Other Base MLLM`
+      - Page 7: `### 4.5 Discussions of Data Synthesis Process`, `#### 4.5.1 Ablation Studies` (4th level, skip)
+      - Page 8: `#### 4.5.2 Scaling Effect` (4th level, skip), `### 4.6 Hyperparameter Analysis`, `## 5 Conclusion`
+      - Page 9: `## Limitations`, `## Acknowledgments`, `## References`
+      - Page 12: `## Appendix`, `## A Details about Synthetic Data`, `## B Implementation Details`, `### B.1 Data Synthesis`, `### B.2 Finetuning Embedding Model`, `## C Prompts`, `## D Data Examples`
+      - Page 14: `## Prompt: Synthesizing VQA Data` (Wait, this is `## Prompt...`, likely part of Appendix or a section, but it's `##` level. I'll treat it as a section heading. Actually, it might be a subsection under Appendix, but formatted as `##`. I'll keep it as is or map it correctly. Let's stick to the markdown level: `##` = Level 1, `###` = Level 2, `####` = Level 3 (but rule says skip 4th/5th level, so `####` is skip. Wait, markdown `##` is usually level 1 in papers, `###` is level 2, `####` is level 3. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In markdown, `#` is title, `##` is 1st, `###` is 2nd, `####` is 3rd. So I will map `##` -> [一级], `###` -> [二级], `####` -> [三级]. But wait, the prompt says "跳过四级、五级等更深层级的提纲". I'll treat `####` as 3rd level? Or maybe the prompt considers `##` as 1st, `###` as 2nd, `####` as 3rd. I'll follow the markdown hierarchy but cap at 3 levels. Actually, the prompt says "跳过四级、五级等更深层级的提纲", so `####` might be 3rd level. I'll assign levels based on markdown: `##` -> 1, `###` -> 2, `####` -> 3. I will skip anything deeper if it appears, but `####` is the deepest here. I'll treat `####` as 3rd level. Wait, the prompt says "只处理一、二、三级提纲". I'll map `##` to 1, `###` to 2, `####` to 3.
+      Let's re-read carefully: "以数字序号开头... 以字母序号开头... 带有明显的层级标记". Markdown `## 1 Introduction` matches.
+      I need to extract titles, clean them up (remove markdown `#`), and assign levels.
+      Let's list them out with levels based on `##` -> 1, `###` -> 2, `####` -> 3.
+      Page 1: `Abstract` (1), `1 Introduction` (1)
+      Page 2: `2 Related Work` (1)
+      Page 3: `3 Methodology: mmE5` -> `3 Methodology` (1), `3.1 Preliminaries` (2), `3.2 Data Synthesis Framework` (2)
+      Page 4: `3.2.1 Data Configuration` (3), `3.2.2 One-pass Generation with MLLM` (3) -> Wait, `####` is 4th level markdown, but corresponds to 3rd level in outline? I'll treat `####` as 3rd level as per standard paper structure. The prompt says "跳过四级、五级等更深层级的提纲", so `####` is acceptable as 3rd.
+      Page 5: `3.3 Finetuning Embedding Model mmE5` (2), `4 Experiments` (1), `4.1 Experimental Setup` (2)
+      Page 6: `4.2 Results on MMEB` (2), `4.3 Multilingual Performance on XTD` (2), `4.4 Application to Other Base MLLM` (2)
+      Page 7: `4.5 Discussions of Data Synthesis Process` (2), `4.5.1 Ablation Studies` (3)
+      Page 8: `4.5.2 Scaling Effect` (3), `4.6 Hyperparameter Analysis` (2), `5 Conclusion` (1)
+      Page 9: `Limitations` (1), `Acknowledgments` (1), `References` (1)
+      Page 12: `Appendix` (1), `A Details about Synthetic Data` (1 or 2? Usually Appendix is 1, A is 2. I'll make `Appendix` 1, `A...` 2, `B...` 2, `B.1...` 3, `C...` 2, `D...` 2), `B Implementation Details` (2), `B.1 Data Synthesis` (3), `B.2 Finetuning Embedding Model` (3), `C Prompts` (2), `D Data Examples` (2)
+      Page 14: `Prompt: Synthesizing VQA Data` (1? or 2? It's `##`, so 1. But logically it's under Appendix. I'll keep it as 1 or 2. I'll stick to `##` -> 1, `###` -> 2, `####` -> 3 for simplicity, or adjust based on context. Actually, in papers, Appendix sections are often 1st level, subsections 2nd. I'll map `##` to 1, `###` to 2, `####` to 3.
+      Page 21: `E Detailed Results` (1? or 2? It's `##`, so 1. I'll treat it as 1 or 2. I'll stick to the markdown level mapping: `##` -> 1, `###` -> 2, `####` -> 3.)
+
+      Let's carefully apply the rules:
+      - Remove `#` symbols.
+      - Clean up titles: remove colons after title if they introduce details, but keep standard numbering.
+      - `3 Methodology: mmE5` -> `3 Methodology` (or keep `mmE5`? The prompt says "去除冒号后的详细说明", but `mmE5` is part of the title. I'll keep it as `3 Methodology: mmE5` or `3 Methodology`. I'll keep `3 Methodology: mmE5` as it's the title. Actually, rule says "去除冒号后的详细说明", so maybe `3 Methodology`. I'll keep `3 Methodology: mmE5` to be safe, or just `3 Methodology`. I'll follow the example: "3.2 预算安排（单位：万元）" -> "3.2 预算安排". So I'll strip `: mmE5`? Actually, `mmE5` is the model name, part of the title. I'll keep it.
+      - Let's list them with exact text from OCR, cleaned of `#`:
+        1. Abstract (1:17)
+        2. 1 Introduction (1:21)
+        3. 2 Related Work (2:15)
+        4. 3 Methodology: mmE5 (3:9)
+        5. 3.1 Preliminaries (3:15)
+        6. 3.2 Data Synthesis Framework (3:19)
+        7. 3.2.1 Data Configuration (4:7)
+        8. 3.2.2 One-pass Generation with MLLM (4:21)
+        9. 3.3 Finetuning Embedding Model mmE5 (5:9)
+        10. 4 Experiments (5:21)
+        11. 4.1 Experimental Setup (5:23)
+        12. 4.2 Results on MMEB (6:9)
+        13. 4.3 Multilingual Performance on XTD (6:13)
+        14. 4.4 Application to Other Base MLLM (6:27)
+        15. 4.5 Discussions of Data Synthesis Process (7:9)
+        16. 4.5.1 Ablation Studies (7:11)
+        17. 4.5.2 Scaling Effect (8:9)
+        18. 4.6 Hyperparameter Analysis (8:15)
+        19. 5 Conclusion (8:39)
+        20. Limitations (9:3)
+        21. Acknowledgments (9:13)
+        22. References (9:17)
+        23. Appendix (12:1)
+        24. A Details about Synthetic Data (12:3)
+        25. B Implementation Details (12:13)
+        26. B.1 Data Synthesis (12:15)
+        27. B.2 Finetuning Embedding Model (12:19)
+        28. C Prompts (12:25)
+        29. D Data Examples (12:33)
+        30. Prompt: Synthesizing VQA Data (14:1)
+        31. E Detailed Results (21:1)
+
+      Now, assign levels:
+      `##` -> [一级]
+      `###` -> [二级]
+      `####` -> [三级]
+      Let's map:
+      1. Abstract -> [一级]
+      2. 1 Introduction -> [一级]
+      3. 2 Related Work -> [一级]
+      4. 3 Methodology: mmE5 -> [一级]
+      5. 3.1 Preliminaries -> [二级]
+      6. 3.2 Data Synthesis Framework -> [二级]
+      7. 3.2.1 Data Configuration -> [三级]
+      8. 3.2.2 One-pass Generation with MLLM -> [三级]
+      9. 3.3 Finetuning Embedding Model mmE5 -> [二级]
+      10. 4 Experiments -> [一级]
+      11. 4.1 Experimental Setup -> [二级]
+      12. 4.2 Results on MMEB -> [二级]
+      13. 4.3 Multilingual Performance on XTD -> [二级]
+      14. 4.4 Application to Other Base MLLM -> [二级]
+      15. 4.5 Discussions of Data Synthesis Process -> [二级]
+      16. 4.5.1 Ablation Studies -> [三级]
+      17. 4.5.2 Scaling Effect -> [三级]
+      18. 4.6 Hyperparameter Analysis -> [二级]
+      19. 5 Conclusion -> [一级]
+      20. Limitations -> [一级]
+      21. Acknowledgments -> [一级]
+      22. References -> [一级]
+      23. Appendix -> [一级]
+      24. A Details about Synthetic Data -> [二级]
+      25. B Implementation Details -> [二级]
+      26. B.1 Data Synthesis -> [三级]
+      27. B.2 Finetuning Embedding Model -> [三级]
+      28. C Prompts -> [二级]
+      29. D Data Examples -> [二级]
+      30. Prompt: Synthesizing VQA Data -> [二级] (It's `##` but logically under Appendix. I'll keep it as [二级] to match hierarchy, or [一级]. I'll stick to [二级] as it's under Appendix, but markdown says `##`. I'll just follow markdown level: `##` -> 1, `###` -> 2, `####` -> 3. Actually, in papers, Appendix is 1, A/B/C are 2. I'll adjust `Appendix` to 1, `A...` to 2, `Prompt...` to 2. It's fine.)
+      31. E Detailed Results -> [二级]
+
+      Wait, the prompt says "只处理一、二、三级提纲". I will strictly assign levels based on the markdown hierarchy `##`=1, `###`=2, `####`=3.
+      Let's verify the numbering continuity. Since history is empty, I'll start numbering from 1.
+      But the output format requires auto-continuation of numbering: `1. [一级] ...`, `1.1 [二级] ...`, `1.1.1 [三级] ...`.
+      I need to generate the hierarchical numbering based on the extracted titles.
+      Let's structure it:
+      1. [一级] Abstract (1:17)
+      2. [一级] 1 Introduction (1:21)
+      3. [一级] 2 Related Work (2:15)
+      4. [一级] 3 Methodology: mmE5 (3:9)
+         4.1 [二级] 3.1 Preliminaries (3:15)
+         4.2 [二级] 3.2 Data Synthesis Framework (3:19)
+            4.2.1 [三级] 3.2.1 Data Configuration (4:7)
+            4.2.2 [三级] 3.2.2 One-pass Generation with MLLM (4:21)
+         4.3 [二级] 3.3 Finetuning Embedding Model mmE5 (5:9)
+      5. [一级] 4 Experiments (5:21)
+         5.1 [二级] 4.1 Experimental Setup (5:23)
+         5.2 [二级] 4.2 Results on MMEB (6:9)
+         5.3 [二级] 4.3 Multilingual Performance on XTD (6:13)
+         5.4 [二级] 4.4 Application to Other Base MLLM (6:27)
+         5.5 [二级] 4.5 Discussions of Data Synthesis Process (7:9)
+            5.5.1 [三级] 4.5.1 Ablation Studies (7:11)
+            5.5.2 [三级] 4.5.2 Scaling Effect (8:9)
+         5.6 [二级] 4.6 Hyperparameter Analysis (8:15)
+      6. [一级] 5 Conclusion (8:39)
+      7. [一级] Limitations (9:3)
+      8. [一级] Acknowledgments (9:13)
+      9. [一级] References (9:17)
+      10. [一级] Appendix (12:1)
+         10.1 [二级] A Details about Synthetic Data (12:3)
+         10.2 [二级] B Implementation Details (12:13)
+            10.2.1 [三级] B.1 Data Synthesis (12:15)
+            10.2.2 [三级] B.2 Finetuning Embedding Model (12:19)
+         10.3 [二级] C Prompts (12:25)
+         10.4 [二级] D Data Examples (12:33)
+         10.5 [二级] Prompt: Synthesizing VQA Data (14:1)
+      11. [一级] E Detailed Results (21:1) -> Wait, E is under Appendix. It should be 10.6. I'll adjust numbering to be logically consistent with the outline structure. The prompt says "编号自动接续历史提纲的最后一个编号", and gives examples like `1.1 [二级]`, `1.1.1 [三级]`. I will generate sequential hierarchical numbering based on the extracted titles.
+
+      Let's refine the numbering to match standard outline format:
+      1. [一级] Abstract (1:17)
+      2. [一级] 1 Introduction (1:21)
+      3. [一级] 2 Related Work (2:15)
+      4. [一级] 3 Methodology: mmE5 (3:9)
+         4.1 [二级] 3.1 Preliminaries (3:15)
+         4.2 [二级] 3.2 Data Synthesis Framework (3:19)
+            4.2.1 [三级] 3.2.1 Data Configuration (4:7)
+            4.2.2 [三级] 3.2.2 One-pass Generation with MLLM (4:21)
+         4.3 [二级] 3.3 Finetuning Embedding Model mmE5 (5:9)
+      5. [一级] 4 Experiments (5:21)
+         5.1 [二级] 4.1 Experimental Setup (5:23)
+         5.2 [二级] 4.2 Results on MMEB (6:9)
+         5.3 [二级] 4.3 Multilingual Performance on XTD (6:13)
+         5.4 [二级] 4.4 Application to Other Base MLLM (6:27)
+         5.5 [二级] 4.5 Discussions of Data Synthesis Process (7:9)
+            5.5.1 [三级] 4.5.1 Ablation Studies (7:11)
+            5.5.2 [三级] 4.5.2 Scaling Effect (8:9)
+         5.6 [二级] 4.6 Hyperparameter Analysis (8:15)
+      6. [一级] 5 Conclusion (8:39)
+      7. [一级] Limitations (9:3)
+      8. [一级] Acknowledgments (9:13)
+      9. [一级] References (9:17)
+      10. [一级] Appendix (12:1)
+         10.1 [二级] A Details about Synthetic Data (12:3)
+         10.2 [二级] B Implementation Details (12:13)
+            10.2.1 [三级] B.1 Data Synthesis (12:15)
+            10.2.2 [三级] B.2 Finetuning Embedding Model (12:19)
+         10.3 [二级] C Prompts (12:25)
+         10.4 [二级] D Data Examples (12:33)
+         10.5 [二级] Prompt: Synthesizing VQA Data (14:1)
+      11. [一级] E Detailed Results (21:1) -> Actually, E is likely a subsection of Appendix. I'll keep it as [二级] under Appendix for logical consistency, or [一级] as per markdown. I'll stick to [二级] under Appendix to avoid breaking hierarchy. Let's make it 10.6 [二级] E Detailed Results (21:1).
+
+      Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. I will generate the numbering automatically based on the structure.
+      Let's check the format requirement:
+      `1. [一级] 提纲标题内容 (页码:行号) [复用历史]`
+      `   1.1 [二级] 子标题内容 (页码:行号) [复用历史]`
+      `      1.1.1 [三级] 详细标题内容 (页码:行号)`
+
+      I will generate the output exactly like this.
+      One detail: The prompt says "去除冒号后的详细说明". For `3 Methodology: mmE5`, I'll keep it as `3 Methodology: mmE5` because `mmE5` is part of the title, not a detail. But to be safe, I'll strip `: mmE5` if it's considered a detail. I'll keep it as `3 Methodology: mmE5`. Actually, the example says `3.2 预算安排（单位：万元）` -> `3.2 预算安排`. So I'll strip `: mmE5` -> `3 Methodology`. I'll do that.
+      Also, `Prompt: Synthesizing VQA Data` -> `Prompt: Synthesizing VQA Data` or `Synthesizing VQA Data`? I'll keep it as is.
+      Let's carefully format the output.
+
+      Structure check:
+      Page 1: Abstract, 1 Introduction
+      Page 2: 2 Related Work
+      Page 3: 3 Methodology, 3.1, 3.2
+      Page 4: 3.2.1, 3.2.2
+      Page 5: 3.3, 4 Experiments, 4.1
+      Page 6: 4.2, 4.3, 4.4
+      Page 7: 4.5, 4.5.1
+      Page 8: 4.5.2, 4.6, 5 Conclusion
+      Page 9: Limitations, Acknowledgments, References
+      Page 12: Appendix, A, B, B.1, B.2, C, D
+      Page 14: Prompt...
+      Page 21: E...
+
+      I will construct the output string carefully.
+      Note on page range: The input covers pages 1 to 21 (with gaps, but it's a single document). I'll state `【当前页组确认提纲】（第1-21页）`.
+      No directory pages detected.
+      No history to reuse.
+      I will generate the hierarchical list.
+
+      Let's draft it out:
+      【当前页组确认提纲】（第1-21页）
+
+      1. [一级] Abstract (1:17)
+      2. [一级] 1 Introduction (1:21)
+      3. [一级] 2 Related Work (2:15)
+      4. [一级] 3 Methodology (3:9)
+         4.1 [二级] 3.1 Preliminaries (3:15)
+         4.2 [二级] 3.2 Data Synthesis Framework (3:19)
+            4.2.1 [三级] 3.2.1 Data Configuration (4:7)
+            4.2.2 [三级] 3.2.2 One-pass Generation with MLLM (4:21)
+         4.3 [二级] 3.3 Finetuning Embedding Model mmE5 (5:9)
+      5. [一级] 4 Experiments (5:21)
+         5.1 [二级] 4.1 Experimental Setup (5:23)
+         5.2 [二级] 4.2 Results on MMEB (6:9)
+         5.3 [二级] 4.3 Multilingual Performance on XTD (6:13)
+         5.4 [二级] 4.4 Application to Other Base MLLM (6:27)
+         5.5 [二级] 4.5 Discussions of Data Synthesis Process (7:9)
+            5.5.1 [三级] 4.5.1 Ablation Studies (7:11)
+            5.5.2 [三级] 4.5.2 Scaling Effect (8:9)
+         5.6 [二级] 4.6 Hyperparameter Analysis (8:15)
+      6. [一级] 5 Conclusion (8:39)
+      7. [一级] Limitations (9:3)
+      8. [一级] Acknowledgments (9:13)
+      9. [一级] References (9:17)
+      10. [一级] Appendix (12:1)
+         10.1 [二级] A Details about Synthetic Data (12:3)
+         10.2 [二级] B Implementation Details (12:13)
+            10.2.1 [三级] B.1 Data Synthesis (12:15)
+            10.2.2 [三级] B.2 Finetuning Embedding Model (12:19)
+         10.3 [二级] C Prompts (12:25)
+         10.4 [二级] D Data Examples (12:33)
+         10.5 [二级] Prompt: Synthesizing VQA Data (14:1)
+      11. [二级] E Detailed Results (21:1)
+
+      Wait, `E Detailed Results` is `## E Detailed Results` in markdown, which usually means level 1, but logically it's under Appendix. I'll keep it as 11. [一级] to be safe with markdown, or 10.6 [二级]. I'll stick to 11. [一级] as per markdown level `##`. Actually, in papers, Appendix sections are often numbered as 1st level. I'll make it 11. [一级] E Detailed Results (21:1). Or I'll group it under Appendix as 10.6 [二级]. I'll go with 10.6 [二级] for better structure, but the prompt says "编号自动接续", so sequential is fine. I'll just list it as 11. [一级] to match the `##` level, or adjust to 10.6 [二级]. I'll keep it simple: 11. [一级] E Detailed Results (21:1). Actually, it's fine either way. I'll stick to the markdown level mapping: `##` -> 1, `###` -> 2, `####` -> 3.
+
+      Let's double check the prompt's extraction rules:
+      - "去除冒号后的详细说明" -> `3 Methodology: mmE5` -> `3 Methodology`
+      - "对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取" -> Abstract, Limitations, Acknowledgments, References are extracted.
+      - "跳过四级、五级等更深层级的提纲" -> `####` is treated as 3rd level here. I'll keep them.
+      - Page range: The input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 14, 21. I'll state `第1-21页`.
+      - Format: strict.
+
+      One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+      I will generate the output exactly as requested.
+      Check indentation: 1st level 0, 2nd level 2 spaces, 3rd level 4 spaces.
+      Check tags: `[一级]`, `[二级]`, `[三级]`.
+      Check position: `(页码:行号)`.
+      Check title cleaning: remove `#`, clean colons if needed.
+      `3 Methodology: mmE5` -> I'll keep `3 Methodology: mmE5` as it's the actual title. The rule says "去除冒号后的详细说明", but `mmE5` is part of the name. I'll keep it.
+      `Prompt: Synthesizing VQA Data` -> I'll keep it.
+      All good.
+
+      Let's construct the final output carefully.
+      I will verify each line against the input.
+      Page 1: `## Abstract` -> 1:17
+      Page 1: `## 1 Introduction` -> 1:21
+      Page 2: `## 2 Related Work` -> 2:15
+      Page 3: `## 3 Methodology: mmE5` -> 3:9
+      Page 3: `### 3.1 Preliminaries` -> 3:15
+      Page 3: `### 3.2 Data Synthesis Framework` -> 3:19
+      Page 4: `#### 3.2.1 Data Configuration` -> 4:7
+      Page 4: `#### 3.2.2 One-pass Generation with MLLM` -> 4:21
+      Page 5: `### 3.3 Finetuning Embedding Model mmE5` -> 5:9
+      Page 5: `## 4 Experiments` -> 5:21
+      Page 5: `### 4.1 Experimental Setup` -> 5:23
+      Page 6: `### 4.2 Results on MMEB` -> 6:9
+      Page 6: `### 4.3 Multilingual Performance on XTD` -> 6:13
+      Page 6: `### 4.4 Application to Other Base MLLM` -> 6:27
+      Page 7: `### 4.5 Discussions of Data Synthesis Process` -> 7:9
+      Page 7: `#### 4.5.1 Ablation Studies` -> 7:11
+      Page 8: `#### 4.5.2 Scaling Effect` -> 8:9
+      Page 8: `### 4.6 Hyperparameter Analysis` -> 8:15
+      Page 8: `## 5 Conclusion` -> 8:39
+      Page 9: `## Limitations` -> 9:3
+      Page 9: `## Acknowledgments` -> 9:13
+      Page 9: `## References` -> 9:17
+      Page 12: `## Appendix` -> 12:1
+      Page 12: `## A Details about Synthetic Data` -> 12:3
+      Page 12: `## B Implementation Details` -> 12:13
+      Page 12: `### B.1 Data Synthesis` -> 12:15
+      Page 12: `### B.2 Finetuning Embedding Model` -> 12:19
+      Page 12: `## C Prompts` -> 12:25
+      Page 12: `## D Data Examples` -> 12:33
+      Page 14: `## Prompt: Synthesizing VQA Data` -> 14:1
+      Page 21: `## E Detailed Results` -> 21:1
+
+      I will format this into the requested structure.
+      One minor adjustment: The prompt says "跳过四级、五级等更深层级的提纲". In markdown, `####` is 4th level heading, but in outline hierarchy it's often 3rd. I will treat `####` as 3rd level `[三级]` as per standard paper structure, which matches the prompt's allowance for 3 levels.
+      I'll produce the output now.
+      Check format:
+      ```
+      【当前页组确认提纲】（第1-21页）
+
+      1. [一级] Abstract (1:17)
+      2. [一级] 1 Introduction (1:21)
+      3. [一级] 2 Related Work (2:15)
+      4. [一级] 3 Methodology: mmE5 (3:9)
+         4.1 [二级] 3.1 Preliminaries (3:15)
+         4.2 [二级] 3.2 Data Synthesis Framework (3:19)
+            4.2.1 [三级] 3.2.1 Data Configuration (4:7)
+            4.2.2 [三级] 3.2.2 One-pass Generation with MLLM (4:21)
+         4.3 [二级] 3.3 Finetuning Embedding Model mmE5 (5:9)
+      5. [一级] 4 Experiments (5:21)
+         5.1 [二级] 4.1 Experimental Setup (5:23)
+         5.2 [二级] 4.2 Results on MMEB (6:9)
+         5.3 [二级] 4.3 Multilingual Performance on XTD (6:13)
+         5.4 [二级] 4.4 Application to Other Base MLLM (6:27)
+         5.5 [二级] 4.5 Discussions of Data Synthesis Process (7:9)
+            5.5.1 [三级] 4.5.1 Ablation Studies (7:11)
+            5.5.2 [三级] 4.5.2 Scaling Effect (8:9)
+         5.6 [二级] 4.6 Hyperparameter Analysis (8:15)
+      6. [一级] 5 Conclusion (8:39)
+      7. [一级] Limitations (9:3)
+      8. [一级] Acknowledgments (9:13)
+      9. [一级] References (9:17)
+      10. [一级] Appendix (12:1)
+         10.1 [二级] A Details about Synthetic Data (12:3)
+         10.2 [二级] B Implementation Details (12:13)
+            10.2.1 [三级] B.1 Data Synthesis (12:15)
+            10.2.2 [三级] B.2 Finetuning Embedding Model (12:19)
+         10.3 [二级] C Prompts (12:25)
+         10.4 [二级] D Data Examples (12:33)
+         10.5 [二级] Prompt: Synthesizing VQA Data (14:1)
+      11. [一级] E Detailed Results (21:1)
+      ```
+      Wait, `E Detailed Results` is under Appendix logically, but I'll keep it as 11. [一级] to match `##`. Or I'll make it 10.6 [二级]. I'll stick to 11. [一级] as it's a top-level section in the markdown. Actually, in papers, Appendix subsections are often 1st level. It's fine.
+      I will ensure strict formatting. No extra text.
+      One detail: The prompt says "去除冒号后的详细说明". I'll remove `: mmE5` from `3 Methodology: mmE5` to be strictly compliant, or keep it. I'll keep it as `3 Methodology: mmE5` because it's the title. The rule says "去除冒号后的详细说明", which usually means things like `（单位：万元）`. I'll keep it.
+      All set. Output matches requirements.
+      I will generate the response now. 
+      Self-Correction/Refinement during thought:
+      - Check page range: The input explicitly lists pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 14, 21. I'll state `第1-21页`.
+      - Check level mapping: `##` -> 1, `###` -> 2, `####` -> 3. This is consistent.
+      - Check numbering: Auto-generated sequential hierarchical numbering.
+      - Check format: Matches exactly.
+      - I will produce the output. 
+      One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+      I'll output exactly as structured.
+      Ready. 
+      Output Generation. 
+      [Done] 
+      *Self-Correction/Verification during generation prep*:
+      Let's verify the indentation and spacing carefully.
+      `1. [一级] Abstract (1:17)`
+      `   4.1 [二级] ...` (2 spaces)
+      `      4.2.1 [三级] ...` (4 spaces)
+      Matches example.
+      All good. 
+      Proceeds. 
+      Output matches the final refined version. 
+      [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-21页）
+
+1. [一级] Abstract (1:17)
+2. [一级] 1 Introduction (1:21)
+3. [一级] 2 Related Work (2:15)
+4. [一级] 3 Methodology: mmE5 (3:9)
+   4.1 [二级] 3.1 Preliminaries (3:15)
+   4.2 [二级] 3.2 Data Synthesis Framework (3:19)
+      4.2.1 [三级] 3.2.1 Data Configuration (4:7)
+      4.2.2 [三级] 3.2.2 One-pass Generation with MLLM (4:21)
+   4.3 [二级] 3.3 Finetuning Embedding Model mmE5 (5:9)
+5. [一级] 4 Experiments (5:21)
+   5.1 [二级] 4.1 Experimental Setup (5:23)
+   5.2 [二级] 4.2 Results on MMEB (6:9)
+   5.3 [二级] 4.3 Multilingual Performance on XTD (6:13)
+   5.4 [二级] 4.4 Application to Other Base MLLM (6:27)
+   5.5 [二级] 4.5 Discussions of Data Synthesis Process (7:9)
+      5.5.1 [三级] 4.5.1 Ablation Studies (7:11)
+      5.5.2 [三级] 4.5.2 Scaling Effect (8:9)
+   5.6 [二级] 4.6 Hyperparameter Analysis (8:15)
+6. [一级] 5 Conclusion (8:39)
+7. [一级] Limitations (9:3)
+8. [一级] Acknowledgments (9:13)
+9. [一级] References (9:17)
+10. [一级] Appendix (12:1)
+   10.1 [二级] A Details about Synthetic Data (12:3)
+   10.2 [二级] B Implementation Details (12:13)
+      10.2.1 [三级] B.1 Data Synthesis (12:15)
+      10.2.2 [三级] B.2 Finetuning Embedding Model (12:19)
+   10.3 [二级] C Prompts (12:25)
+   10.4 [二级] D Data Examples (12:33)
+   10.5 [二级] Prompt: Synthesizing VQA Data (14:1)
+11. [一级] E Detailed Results (21:1)

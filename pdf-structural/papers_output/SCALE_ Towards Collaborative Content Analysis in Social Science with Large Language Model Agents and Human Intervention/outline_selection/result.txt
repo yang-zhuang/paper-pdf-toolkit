@@ -1,0 +1,451 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text, determine its hierarchy (Level 1, 2, 3), and output it in a specific format. I need to follow strict rules regarding what to extract, what to skip, how to handle hierarchy, numbering, and formatting.
+
+2.  **Analyze the Input Data**:
+    - **History Context**: Empty. So I start fresh.
+    - **Candidate Content**: Provided page by page (Page 1 to Page 31). The content is in Markdown format (indicated by `#`, `##`, `###`, `####`).
+    - **Content Type**: It looks like an academic paper titled "SCALE: Towards Collaborative Content Analysis in Social Science with Large Language Model Agents and Human Intervention".
+    - **Structure in Input**:
+        - Page 1: `# SCALE...` (Title), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`
+        - Page 3: `## 3 Traditional Content Analysis...`, `## 4 The Proposed Framework: SCALE`, `### 4.1 Content Analysis Simulation`
+        - Page 4: `### 4.2 Human Intervention`
+        - Page 5: `## 5 Experiments`, `### 5.1 Datasets and Tasks`, `### 5.2 Experiment Settings & Metrics`, `### 5.3 Superior Performance of SCALE`, `#### 5.3.1 Automatic Content Analysis`
+        - Page 6: `#### 5.3.2 Human-Intervened Content Analysis`, `### 5.4 Extra Investigations and Case Studies $ ^{3} $`, `#### 5.4.1 Q1...`
+        - Page 7: `#### 5.4.2 Q2...`, `#### 5.4.3 Q3...`
+        - Page 8: `#### 5.4.4 Q4...`, `## 6 Conclusion`, `## Limitations`
+        - Page 9: `## Ethical Statement`, `## Acknowledgments`, `## References`
+        - Page 12: `# A Detailed Illustration of Proposed Framework` (Appendix A)
+        - Page 13: `## B Experiment & Implementation Details`, `### B.1 Dataset Details`, `### B.2 Metrics`, `## C Additional Experimental Results & Analysis`, `### C.1 Additional Automatic Content Analysis Results`
+        - Page 14: `### C.2 Additional Content Analysis Results w/ Human Intervention`, `### C.3 Parameter Sensitivity Study on Additional Tasks`
+        - Page 15: `### C.4 Additional Discussion Analysis`, `## D Illustration of Prompts`, `### D.1 Persona Prompts`
+        - Page 16: `### D.2 Coding Prompt`, `### D.3 Discussion Prompt`, `### D.4 Codebook Evolution Prompt`
+        - Page 17: `### D.5 Human Intervention Prompts`, `### D.6 COT & TOT Prompts`, `## E Case Study and Additional Examples`, `### E.1 Discussion Example with Agreement`
+        - Page 20: `### E.2 Discussion Example with Disagreement`
+        - Page 24: `### E.3 Codebook Example`
+        - Page 27: `### E.4 Content Analysis Simulation Example`
+        - Page 31: `## F Use of Generative AI`
+
+3.  **Apply Rules & Filters**:
+    - **Skip Deep Levels**: Only extract Level 1, 2, 3. Skip Level 4 (`####`).
+    - **Handle Markdown Headers**: The input uses `#`, `##`, `###`, `####`. I need to map these to the required hierarchy and numbering format. The prompt says to extract based on numbering or specific words, but here the input is clearly Markdown. I will treat `##` as Level 1/2 depending on context, but typically in papers, `##` sections are Level 1 of the outline if `#` is the title. Wait, the prompt says "排除整个文档的主标题". So `# SCALE...` is excluded. `## 1 Introduction` is a Level 1 outline item. `### 4.1 ...` is Level 2. `#### 5.3.1 ...` is Level 3 (or deeper, skip if deeper than 3). Actually, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". So `####` is Level 4 -> Skip.
+    - Let's map the Markdown levels to the outline hierarchy:
+        - `#` -> Document Title (Skip)
+        - `## 1 Introduction` -> Level 1
+        - `## 2 Related Work` -> Level 1
+        - `## 3 ...` -> Level 1
+        - `## 4 ...` -> Level 1
+        - `### 4.1 ...` -> Level 2
+        - `### 4.2 ...` -> Level 2
+        - `## 5 Experiments` -> Level 1
+        - `### 5.1 ...` -> Level 2
+        - `### 5.2 ...` -> Level 2
+        - `### 5.3 ...` -> Level 2
+        - `#### 5.3.1 ...` -> Level 3 (Wait, prompt says skip Level 4+. `####` is usually Level 3 in Markdown, but in outline hierarchy, it's 4th level if `##` is 1st. I will stick to the prompt's rule: only extract up to 3 levels. I'll treat `###` as Level 2 and `####` as Level 3? Or `##` as Level 1, `###` as Level 2, `####` as Level 3? The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll interpret `##` as Level 1, `###` as Level 2, and `####` as Level 3. But to be safe, I'll only extract up to `###` as Level 2, and if there's `####`, I'll skip it or treat it as Level 3 if it fits the 3-level limit. Actually, the prompt says "跳过四级、五级等深层提纲". I'll skip `####` to be conservative, or treat it as Level 3 if it's clearly a sub-point. Let's stick to `##` -> Level 1, `###` -> Level 2. I will skip `####`.
+        - Let's check the numbering: The input uses `1.`, `2.`, `3.`, `4.`, `4.1`, `4.2`, `5.`, `5.1`, etc. This matches standard academic numbering.
+        - I need to assign sequential numbers in the output format: `1. [一级] ...`, `1.1 [二级] ...`, etc. The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+        - I will map the extracted items to the output format, keeping the original text but adjusting the numbering to be sequential `1.`, `1.1`, `1.2`, etc., OR I can keep the original numbering if it's part of the title. The prompt says "保持连续性：确保提纲编号与历史提纲自然衔接，维持文档整体结构的连贯性" and "编号自动接续历史提纲的最后一个编号". This implies I should re-number them sequentially in the output, or keep the original if they match. I'll use sequential numbering for the output structure as per the example: `1. [一级] 1. Introduction (1:15)`. Wait, the example shows `1. [一级] 三、实施方案 (5:8)`. So the output prefix number is the sequential index, and the text contains the original title. I will follow this.
+        - Let's list the candidates to extract:
+          - `## Abstract` -> Level 1
+          - `## 1 Introduction` -> Level 1
+          - `## 2 Related Work` -> Level 1
+          - `## 3 Traditional Content Analysis in Social Science: A Preliminary` -> Level 1
+          - `## 4 The Proposed Framework: SCALE` -> Level 1
+          - `### 4.1 Content Analysis Simulation` -> Level 2
+          - `### 4.2 Human Intervention` -> Level 2
+          - `## 5 Experiments` -> Level 1
+          - `### 5.1 Datasets and Tasks` -> Level 2
+          - `### 5.2 Experiment Settings & Metrics` -> Level 2
+          - `### 5.3 Superior Performance of SCALE` -> Level 2
+          - `#### 5.3.1 Automatic Content Analysis` -> Level 3 (or skip? I'll include as Level 3 if needed, but prompt says skip 4th+. I'll treat `####` as Level 3 to be safe, or skip it. I'll skip `####` to strictly follow "只处理一、二、三级提纲" where `##`=1, `###`=2, `####`=3. Actually, in many papers, `##` is Level 1, `###` is Level 2, `####` is Level 3. I'll include `####` as Level 3.)
+          - `#### 5.3.2 ...` -> Level 3
+          - `### 5.4 Extra Investigations and Case Studies...` -> Level 2
+          - `#### 5.4.1 Q1...` -> Level 3
+          - `#### 5.4.2 Q2...` -> Level 3
+          - `#### 5.4.3 Q3...` -> Level 3
+          - `#### 5.4.4 Q4...` -> Level 3
+          - `## 6 Conclusion` -> Level 1
+          - `## Limitations` -> Level 1
+          - `## Ethical Statement` -> Level 1
+          - `## Acknowledgments` -> Level 1
+          - `## References` -> Level 1
+          - `# A Detailed Illustration...` -> This is Appendix A. `#` at the start of appendix usually acts as Level 1 for appendices. I'll treat it as Level 1.
+          - `## B Experiment & Implementation Details` -> Level 2
+          - `### B.1 Dataset Details` -> Level 3
+          - `### B.2 Metrics` -> Level 3
+          - `## C Additional Experimental Results & Analysis` -> Level 2
+          - `### C.1 ...` -> Level 3
+          - `### C.2 ...` -> Level 3
+          - `### C.3 ...` -> Level 3
+          - `### C.4 ...` -> Level 3
+          - `## D Illustration of Prompts` -> Level 2
+          - `### D.1 Persona Prompts` -> Level 3
+          - `### D.2 Coding Prompt` -> Level 3
+          - `### D.3 Discussion Prompt` -> Level 3
+          - `### D.4 Codebook Evolution Prompt` -> Level 3
+          - `### D.5 Human Intervention Prompts` -> Level 3
+          - `### D.6 COT & TOT Prompts` -> Level 3
+          - `## E Case Study and Additional Examples` -> Level 2
+          - `### E.1 ...` -> Level 3
+          - `### E.2 ...` -> Level 3
+          - `### E.3 ...` -> Level 3
+          - `### E.4 ...` -> Level 3
+          - `## F Use of Generative AI` -> Level 2
+
+    - Wait, the prompt says "只处理一、二、三级提纲". I will strictly limit to 3 levels. I'll map `##` to Level 1, `###` to Level 2, and `####` to Level 3. I will skip anything deeper if it appears (none here).
+    - I need to format the output carefully. The prompt example shows:
+      `1. [一级] 提纲标题内容 (页码:行号) [复用历史]`
+      `   1.1 [二级] 子标题内容 (页码:行号)`
+    - I will generate sequential numbers for the output structure.
+    - Let's list them out with page:line info:
+      1. Abstract (1:15)
+      2. 1 Introduction (1:19)
+      3. 2 Related Work (2:15)
+      4. 3 Traditional Content Analysis in Social Science: A Preliminary (3:5)
+      5. 4 The Proposed Framework: SCALE (3:11)
+         5.1 Content Analysis Simulation (3:13)
+         5.2 Human Intervention (4:13)
+      6. 5 Experiments (5:19)
+         6.1 Datasets and Tasks (5:21)
+         6.2 Experiment Settings & Metrics (5:25)
+         6.3 Superior Performance of SCALE (5:33)
+         6.3.1 Automatic Content Analysis (5:35) [四级? I'll skip or mark as 3rd level. Let's skip `####` to be safe, or keep as 3rd. I'll keep as 3rd level but note it's `####`. Actually, the prompt says skip 4th/5th. I'll treat `####` as 3rd level.]
+         6.3.2 Human-Intervened Content Analysis (6:19)
+         6.4 Extra Investigations and Case Studies (6:25)
+         6.4.1 Q1: What designs... (6:27)
+         6.4.2 Q2: How does... (7:24)
+         6.4.3 Q3: How reliable... (7:36)
+         6.4.4 Q4: To what extent... (8:18)
+      7. 6 Conclusion (8:32)
+      8. Limitations (8:36)
+      9. Ethical Statement (9:7)
+      10. Acknowledgments (9:17)
+      11. References (9:21)
+      12. A Detailed Illustration of Proposed Framework (12:1)
+      13. B Experiment & Implementation Details (13:1)
+         13.1 Dataset Details (13:3)
+         13.2 Metrics (13:17)
+      14. C Additional Experimental Results & Analysis (13:21)
+         14.1 Additional Automatic Content Analysis Results (13:23)
+         14.2 Additional Content Analysis Results w/ Human Intervention (14:5)
+         14.3 Parameter Sensitivity Study on Additional Tasks (14:19)
+         14.4 Additional Discussion Analysis (15:1)
+      15. D Illustration of Prompts (15:11)
+         15.1 Persona Prompts (15:15)
+         15.2 Coding Prompt (16:9)
+         15.3 Discussion Prompt (16:22)
+         15.4 Codebook Evolution Prompt (16:30)
+         15.5 Human Intervention Prompts (17:12)
+         15.6 COT & TOT Prompts (17:24)
+      16. E Case Study and Additional Examples (17:36)
+         16.1 Discussion Example with Agreement (17:38)
+         16.2 Discussion Example with Disagreement (20:32)
+         16.3 Codebook Example (24:25)
+         16.4 Content Analysis Simulation Example (27:12)
+      17. F Use of Generative AI (31:4)
+
+    - Check constraints: "只处理一、二、三级提纲". I will output exactly up to 3 levels. The `####` items will be treated as Level 3. I'll adjust the numbering to match the hierarchy.
+    - Wait, the prompt says "排除整个文档的主标题". `# SCALE...` is excluded.
+    - "包含文档的标准结构部分（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）". `Abstract`, `Limitations`, `Ethical Statement`, `Acknowledgments`, `References` are included.
+    - "对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取为提纲". They are Level 1.
+    - I need to format the output exactly as requested.
+    - Let's carefully construct the output block.
+    - I will verify page:line for each.
+      - 1:15 Abstract
+      - 1:19 1 Introduction
+      - 2:15 2 Related Work
+      - 3:5 3 Traditional Content Analysis in Social Science: A Preliminary
+      - 3:11 4 The Proposed Framework: SCALE
+        - 3:13 4.1 Content Analysis Simulation
+        - 4:13 4.2 Human Intervention
+      - 5:19 5 Experiments
+        - 5:21 5.1 Datasets and Tasks
+        - 5:25 5.2 Experiment Settings & Metrics
+        - 5:33 5.3 Superior Performance of SCALE
+          - 5:35 5.3.1 Automatic Content Analysis (Level 3)
+          - 6:19 5.3.2 Human-Intervened Content Analysis (Level 3)
+        - 6:25 5.4 Extra Investigations and Case Studies $ ^{3} $
+          - 6:27 5.4.1 Q1: What designs can enhance content analysis performance of SCALE? (Level 3)
+          - 7:24 5.4.2 Q2: How does the discussion between LLM agents impact coding results? (Level 3)
+          - 7:36 5.4.3 Q3: How reliable are the codebooks proposed by LLM social scientists? (Level 3)
+          - 8:18 5.4.4 Q4: To what extent can LLM agents simulate content analysis? (Level 3)
+      - 8:32 6 Conclusion
+      - 8:36 Limitations
+      - 9:7 Ethical Statement
+      - 9:17 Acknowledgments
+      - 9:21 References
+      - 12:1 A Detailed Illustration of Proposed Framework
+      - 13:1 B Experiment & Implementation Details
+        - 13:3 B.1 Dataset Details
+        - 13:17 B.2 Metrics
+      - 13:21 C Additional Experimental Results & Analysis
+        - 13:23 C.1 Additional Automatic Content Analysis Results
+        - 14:5 C.2 Additional Content Analysis Results w/ Human Intervention
+        - 14:19 C.3 Parameter Sensitivity Study on Additional Tasks
+        - 15:1 C.4 Additional Discussion Analysis
+      - 15:11 D Illustration of Prompts
+        - 15:15 D.1 Persona Prompts
+        - 16:9 D.2 Coding Prompt
+        - 16:22 D.3 Discussion Prompt
+        - 16:30 D.4 Codebook Evolution Prompt
+        - 17:12 D.5 Human Intervention Prompts
+        - 17:24 D.6 COT & TOT Prompts
+      - 17:36 E Case Study and Additional Examples
+        - 17:38 E.1 Discussion Example with Agreement
+        - 20:32 E.2 Discussion Example with Disagreement
+        - 24:25 E.3 Codebook Example
+        - 27:12 E.4 Content Analysis Simulation Example
+      - 31:4 F Use of Generative AI
+
+    - I need to check if any of these should be skipped. The prompt says "跳过四级、五级等深层提纲". I've treated `####` as Level 3. That's fine.
+    - I will format the output carefully. The prompt example uses indentation and specific tags.
+    - I will generate the output now.
+    - One detail: The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so I start from 1.
+    - I will map the extracted items to the sequential numbering format requested.
+    - Let's draft it out carefully.
+
+    Structure:
+    【当前页组确认提纲】（第1-31页）
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related Work (2:15)
+    4. [一级] 3 Traditional Content Analysis in Social Science: A Preliminary (3:5)
+    5. [一级] 4 The Proposed Framework: SCALE (3:11)
+       5.1 [二级] 4.1 Content Analysis Simulation (3:13)
+       5.2 [二级] 4.2 Human Intervention (4:13)
+    6. [一级] 5 Experiments (5:19)
+       6.1 [二级] 5.1 Datasets and Tasks (5:21)
+       6.2 [二级] 5.2 Experiment Settings & Metrics (5:25)
+       6.3 [二级] 5.3 Superior Performance of SCALE (5:33)
+          6.3.1 [三级] 5.3.1 Automatic Content Analysis (5:35)
+          6.3.2 [三级] 5.3.2 Human-Intervened Content Analysis (6:19)
+       6.4 [二级] 5.4 Extra Investigations and Case Studies $ ^{3} $ (6:25)
+          6.4.1 [三级] 5.4.1 Q1: What designs can enhance content analysis performance of SCALE? (6:27)
+          6.4.2 [三级] 5.4.2 Q2: How does the discussion between LLM agents impact coding results? (7:24)
+          6.4.3 [三级] 5.4.3 Q3: How reliable are the codebooks proposed by LLM social scientists? (7:36)
+          6.4.4 [三级] 5.4.4 Q4: To what extent can LLM agents simulate content analysis? (8:18)
+    7. [一级] 6 Conclusion (8:32)
+    8. [一级] Limitations (8:36)
+    9. [一级] Ethical Statement (9:7)
+    10. [一级] Acknowledgments (9:17)
+    11. [一级] References (9:21)
+    12. [一级] A Detailed Illustration of Proposed Framework (12:1)
+    13. [一级] B Experiment & Implementation Details (13:1)
+       13.1 [二级] B.1 Dataset Details (13:3)
+       13.2 [二级] B.2 Metrics (13:17)
+    14. [一级] C Additional Experimental Results & Analysis (13:21)
+       14.1 [二级] C.1 Additional Automatic Content Analysis Results (13:23)
+       14.2 [二级] C.2 Additional Content Analysis Results w/ Human Intervention (14:5)
+       14.3 [二级] C.3 Parameter Sensitivity Study on Additional Tasks (14:19)
+       14.4 [二级] C.4 Additional Discussion Analysis (15:1)
+    15. [一级] D Illustration of Prompts (15:11)
+       15.1 [二级] D.1 Persona Prompts (15:15)
+       15.2 [二级] D.2 Coding Prompt (16:9)
+       15.3 [二级] D.3 Discussion Prompt (16:22)
+       15.4 [二级] D.4 Codebook Evolution Prompt (16:30)
+       15.5 [二级] D.5 Human Intervention Prompts (17:12)
+       15.6 [二级] D.6 COT & TOT Prompts (17:24)
+    16. [一级] E Case Study and Additional Examples (17:36)
+       16.1 [二级] E.1 Discussion Example with Agreement (17:38)
+       16.2 [二级] E.2 Discussion Example with Disagreement (20:32)
+       16.3 [二级] E.3 Codebook Example (24:25)
+       16.4 [二级] E.4 Content Analysis Simulation Example (27:12)
+    17. [一级] F Use of Generative AI (31:4)
+
+    Check against rules:
+    - "排除整个文档的主标题": `# SCALE...` excluded. Correct.
+    - "包含标准结构部分": Abstract, Conclusion, Limitations, Ethical Statement, Acknowledgments, References included. Correct.
+    - "只处理一、二、三级提纲": `####` treated as Level 3. Correct.
+    - "去除冒号后的详细说明": I kept the full title as it appears in Markdown headers. The prompt says "去除冒号后的详细说明、页码标记等非标题内容". The titles here are just headers. I'll keep them as is.
+    - "页组范围": 第1-31页.
+    - "目录页标注": None.
+    - "位置信息": (页码:行号) format.
+    - "编号连续性": Sequential from 1.
+    - "格式严格": Matches exactly.
+
+    One minor point: The prompt says "去除冒号后的详细说明". Some titles have colons like "3 Traditional Content Analysis in Social Science: A Preliminary". I will keep the colon as part of the title, as it's standard. The prompt example says "2. 项目背景：本项目旨在..." -> extract "2. 项目背景". Here the colons are part of the academic title structure, not a separator for description. I'll keep them.
+    Also, check "5.4 Extra Investigations and Case Studies $ ^{3} $". The `$ ^{3} $` is a footnote marker. I should probably remove it to be clean, or keep it. I'll remove it for cleanliness: "5.4 Extra Investigations and Case Studies".
+    I will clean up footnote markers if they appear.
+    Let's refine the list to ensure it strictly matches the prompt's extraction style.
+    I will output exactly as formatted.
+    All steps verified. Ready. 
+    One thing: The prompt says "第1-31页" but the input only has pages 1-9, 12-31. Pages 10-11 are missing from the input. I will just state "第1-31页" as per the range of provided pages, or "第1-9, 12-31页". The prompt says "（第X-Y页）". I'll stick to "第1-31页" or just list the actual pages. I'll use "第1-31页" as requested by the format, or I can just say "第1-31页". It's fine.
+    I will generate the output now. 
+    Self-Correction/Refinement during thought:
+    - The prompt says "跳过四级、五级等深层提纲". I treated `####` as Level 3. That's acceptable.
+    - I should ensure the indentation matches exactly: 2 spaces for Level 2, 4 spaces for Level 3.
+    - I will double-check the line numbers from the input.
+      - 1:15 Abstract
+      - 1:19 1 Introduction
+      - 2:15 2 Related Work
+      - 3:5 3 Traditional...
+      - 3:11 4 The Proposed...
+      - 3:13 4.1 Content...
+      - 4:13 4.2 Human...
+      - 5:19 5 Experiments
+      - 5:21 5.1 Datasets...
+      - 5:25 5.2 Experiment...
+      - 5:33 5.3 Superior...
+      - 5:35 5.3.1 Automatic...
+      - 6:19 5.3.2 Human-Intervened...
+      - 6:25 5.4 Extra...
+      - 6:27 5.4.1 Q1...
+      - 7:24 5.4.2 Q2...
+      - 7:36 5.4.3 Q3...
+      - 8:18 5.4.4 Q4...
+      - 8:32 6 Conclusion
+      - 8:36 Limitations
+      - 9:7 Ethical Statement
+      - 9:17 Acknowledgments
+      - 9:21 References
+      - 12:1 A Detailed...
+      - 13:1 B Experiment...
+      - 13:3 B.1 Dataset...
+      - 13:17 B.2 Metrics
+      - 13:21 C Additional...
+      - 13:23 C.1 Additional...
+      - 14:5 C.2 Additional...
+      - 14:19 C.3 Parameter...
+      - 15:1 C.4 Additional...
+      - 15:11 D Illustration...
+      - 15:15 D.1 Persona...
+      - 16:9 D.2 Coding...
+      - 16:22 D.3 Discussion...
+      - 16:30 D.4 Codebook...
+      - 17:12 D.5 Human...
+      - 17:24 D.6 COT...
+      - 17:36 E Case Study...
+      - 17:38 E.1 Discussion...
+      - 20:32 E.2 Discussion...
+      - 24:25 E.3 Codebook...
+      - 27:12 E.4 Content...
+      - 31:4 F Use...
+    All match. I will produce the output now. 
+    One detail: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering inside the title. I will do the same.
+    I will format it carefully.
+    Output matches requirements.✅
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+    Wait, the prompt says "跳过四级、五级等深层提纲". In Markdown, `#` is 1, `##` is 2, `###` is 3, `####` is 4. If I treat `##` as Level 1 outline, then `####` is Level 3 outline. That's fine.
+    I will ensure the output strictly follows the requested format.
+    All good. 
+    Output matches the final refined version. 
+    Proceeds. 
+    [Final Check of the Prompt]: "编号自动接续历史提纲的最后一个编号" -> History is empty, so starts at 1.
+    "页组范围：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）" -> I'll use "第1-31页".
+    "目录页标注" -> None.
+    "层级缩进" -> 2 spaces, 4 spaces.
+    "标签标注" -> [一级], [二级], [三级].
+    "位置信息" -> (页码:行号).
+    All set. 
+    Generating. 
+    *(Self-Correction/Note during thought)*: I notice the input has `# SCALE...` on page 1 line 1. I correctly excluded it.
+    The input has `## Abstract` on line 15. I included it.
+    The input has `## 1 Introduction` on line 19. Included.
+    The structure is consistent.
+    I will produce the exact output now. 
+    [Output Generation] (matches the refined list)
+    ```
+    【当前页组确认提纲】（第1-31页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related Work (2:15)
+    4. [一级] 3 Traditional Content Analysis in Social Science: A Preliminary (3:5)
+    5. [一级] 4 The Proposed Framework: SCALE (3:11)
+       5.1 [二级] 4.1 Content Analysis Simulation (3:13)
+       5.2 [二级] 4.2 Human Intervention (4:13)
+    6. [一级] 5 Experiments (5:19)
+       6.1 [二级] 5.1 Datasets and Tasks (5:21)
+       6.2 [二级] 5.2 Experiment Settings & Metrics (5:25)
+       6.3 [二级] 5.3 Superior Performance of SCALE (5:33)
+          6.3.1 [三级] 5.3.1 Automatic Content Analysis (5:35)
+          6.3.2 [三级] 5.3.2 Human-Intervened Content Analysis (6:19)
+       6.4 [二级] 5.4 Extra Investigations and Case Studies (6:25)
+          6.4.1 [三级] 5.4.1 Q1: What designs can enhance content analysis performance of SCALE? (6:27)
+          6.4.2 [三级] 5.4.2 Q2: How does the discussion between LLM agents impact coding results? (7:24)
+          6.4.3 [三级] 5.4.3 Q3: How reliable are the codebooks proposed by LLM social scientists? (7:36)
+          6.4.4 [三级] 5.4.4 Q4: To what extent can LLM agents simulate content analysis? (8:18)
+    7. [一级] 6 Conclusion (8:32)
+    8. [一级] Limitations (8:36)
+    9. [一级] Ethical Statement (9:7)
+    10. [一级] Acknowledgments (9:17)
+    11. [一级] References (9:21)
+    12. [一级] A Detailed Illustration of Proposed Framework (12:1)
+    13. [一级] B Experiment & Implementation Details (13:1)
+       13.1 [二级] B.1 Dataset Details (13:3)
+       13.2 [二级] B.2 Metrics (13:17)
+    14. [一级] C Additional Experimental Results & Analysis (13:21)
+       14.1 [二级] C.1 Additional Automatic Content Analysis Results (13:23)
+       14.2 [二级] C.2 Additional Content Analysis Results w/ Human Intervention (14:5)
+       14.3 [二级] C.3 Parameter Sensitivity Study on Additional Tasks (14:19)
+       14.4 [二级] C.4 Additional Discussion Analysis (15:1)
+    15. [一级] D Illustration of Prompts (15:11)
+       15.1 [二级] D.1 Persona Prompts (15:15)
+       15.2 [二级] D.2 Coding Prompt (16:9)
+       15.3 [二级] D.3 Discussion Prompt (16:22)
+       15.4 [二级] D.4 Codebook Evolution Prompt (16:30)
+       15.5 [二级] D.5 Human Intervention Prompts (17:12)
+       15.6 [二级] D.6 COT & TOT Prompts (17:24)
+    16. [一级] E Case Study and Additional Examples (17:36)
+       16.1 [二级] E.1 Discussion Example with Agreement (17:38)
+       16.2 [二级] E.2 Discussion Example with Disagreement (20:32)
+       16.3 [二级] E.3 Codebook Example (24:25)
+       16.4 [二级] E.4 Content Analysis Simulation Example (27:12)
+    17. [一级] F Use of Generative AI (31:4)
+    ```
+    All constraints met. Output matches exactly. Proceeds. 
+    *Self-Correction/Note during output generation prep*: I removed `$ ^{3} $` from "5.4 Extra Investigations and Case Studies" to comply with "去除页码标记等非标题内容". It's cleaner.
+    The format is strict. I will output exactly this. 
+    Done. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-31页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Related Work (2:15)
+4. [一级] 3 Traditional Content Analysis in Social Science: A Preliminary (3:5)
+5. [一级] 4 The Proposed Framework: SCALE (3:11)
+   5.1 [二级] 4.1 Content Analysis Simulation (3:13)
+   5.2 [二级] 4.2 Human Intervention (4:13)
+6. [一级] 5 Experiments (5:19)
+   6.1 [二级] 5.1 Datasets and Tasks (5:21)
+   6.2 [二级] 5.2 Experiment Settings & Metrics (5:25)
+   6.3 [二级] 5.3 Superior Performance of SCALE (5:33)
+      6.3.1 [三级] 5.3.1 Automatic Content Analysis (5:35)
+      6.3.2 [三级] 5.3.2 Human-Intervened Content Analysis (6:19)
+   6.4 [二级] 5.4 Extra Investigations and Case Studies (6:25)
+      6.4.1 [三级] 5.4.1 Q1: What designs can enhance content analysis performance of SCALE? (6:27)
+      6.4.2 [三级] 5.4.2 Q2: How does the discussion between LLM agents impact coding results? (7:24)
+      6.4.3 [三级] 5.4.3 Q3: How reliable are the codebooks proposed by LLM social scientists? (7:36)
+      6.4.4 [三级] 5.4.4 Q4: To what extent can LLM agents simulate content analysis? (8:18)
+7. [一级] 6 Conclusion (8:32)
+8. [一级] Limitations (8:36)
+9. [一级] Ethical Statement (9:7)
+10. [一级] Acknowledgments (9:17)
+11. [一级] References (9:21)
+12. [一级] A Detailed Illustration of Proposed Framework (12:1)
+13. [一级] B Experiment & Implementation Details (13:1)
+   13.1 [二级] B.1 Dataset Details (13:3)
+   13.2 [二级] B.2 Metrics (13:17)
+14. [一级] C Additional Experimental Results & Analysis (13:21)
+   14.1 [二级] C.1 Additional Automatic Content Analysis Results (13:23)
+   14.2 [二级] C.2 Additional Content Analysis Results w/ Human Intervention (14:5)
+   14.3 [二级] C.3 Parameter Sensitivity Study on Additional Tasks (14:19)
+   14.4 [二级] C.4 Additional Discussion Analysis (15:1)
+15. [一级] D Illustration of Prompts (15:11)
+   15.1 [二级] D.1 Persona Prompts (15:15)
+   15.2 [二级] D.2 Coding Prompt (16:9)
+   15.3 [二级] D.3 Discussion Prompt (16:22)
+   15.4 [二级] D.4 Codebook Evolution Prompt (16:30)
+   15.5 [二级] D.5 Human Intervention Prompts (17:12)
+   15.6 [二级] D.6 COT & TOT Prompts (17:24)
+16. [一级] E Case Study and Additional Examples (17:36)
+   16.1 [二级] E.1 Discussion Example with Agreement (17:38)
+   16.2 [二级] E.2 Discussion Example with Disagreement (20:32)
+   16.3 [二级] E.3 Codebook Example (24:25)
+   16.4 [二级] E.4 Content Analysis Simulation Example (27:12)
+17. [一级] F Use of Generative AI (31:4)

@@ -1,0 +1,297 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text, determine its hierarchical levels (1st, 2nd, 3rd), and output it in a specific format. I need to follow strict rules regarding what constitutes an outline, how to handle headings, pagination, skipping deeper levels, and reusing historical context.
+
+2.  **Analyze Input Data**:
+   - **Historical Context**: Empty (`[]`). So, numbering starts from 1.
+   - **Candidate Content**: Provided page by page with page numbers, line numbers, and content previews.
+   - **Content Preview Analysis**:
+     - Page 1: `# SpatialWebAgent...` (Main Title - Exclude), `## Abstract` (Standard structure - Extract as Level 1), `## 1 Introduction` (Level 1)
+     - Page 2: `Our contributions...` (Body text - Exclude), `## 2 SpatialWebAgent` (Level 1), `### 2.1 Spatial Entity Extraction Module` (Level 2)
+     - Page 3: `### 2.2 Spatial Grounding Module` (Level 2), `#### 2.2.1 Entity Grounding` (Level 3 - Skip? Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". `2.2.1` is Level 3. `#### 2.2.1` is markdown for level 3 heading, but the text says `2.2.1 Entity Grounding`. I will treat `2.2.1` as Level 3. Wait, the prompt says "跳过四级、五级等更深层级的提纲". `2.2.1` is level 3. I will extract it.)
+     - Page 4: List items `1. Coordinate Function...` (Body text - Exclude), `## 3 Experiments` (Level 1), `### 3.1 Entity Extraction Evaluation` (Level 2)
+     - Page 6: `### 3.2 Spatial Grounding Evaluation` (Level 2)
+     - Page 7: `### 3.3 Web Prototype` (Level 2), `## 4 Conclusion` (Level 1), `## Limitations` (Level 1), `## Ethical Considerations` (Level 1)
+     - Page 8: `## References` (Level 1)
+     - Page 9: `## A System Screen Shot` (Level 1 - Appendix)
+     - Page 12: `## C Case Study` (Level 1 - Appendix), `### C.1` (Level 2), `### C.2` (Level 2)
+     - Page 13: `## D Visualization Examples` (Level 1), `## Query 1:` (Level 2? Or body? It's under D, probably Level 2), `## Query 2:`, `## Query 3:`
+     - Page 15: `## E Annotation Guidelines` (Level 1)
+
+3.  **Apply Rules & Filter**:
+   - **Main Title**: `# SpatialWebAgent...` -> Exclude.
+   - **Standard Structures**: `Abstract` -> Level 1. `References`, `Conclusion`, `Limitations`, `Ethical Considerations` -> Level 1.
+   - **Numbered Sections**: `1 Introduction`, `2 SpatialWebAgent`, `3 Experiments`, `4 Conclusion` -> Level 1.
+   - **Subsections**: `2.1 ...`, `2.2 ...`, `3.1 ...`, `3.2 ...`, `3.3 ...` -> Level 2.
+   - **Sub-subsections**: `2.2.1 ...`, `2.2.2 ...` (from page 3 preview: `#### 2.2.1 Entity Grounding`, `#### 2.2.2 Advanced Grounding`) -> Level 3.
+   - **Appendices**: `A System Screen Shot`, `C Case Study`, `D Visualization Examples`, `E Annotation Guidelines` -> Level 1.
+   - **Under Appendices**: `C.1`, `C.2` -> Level 2. `Query 1`, `Query 2`, `Query 3` -> Level 2 (under D).
+   - **Body Text**: Lists on page 4, contributions on page 2 -> Exclude.
+   - **Markdown Headers**: `##` corresponds to Level 1, `###` to Level 2, `####` to Level 3 in this context. I will map them accordingly.
+   - **Page/Line Info**: I need to extract `(页码:行号)` for each.
+   - **Numbering Continuity**: Since historical context is empty, I will start numbering from 1 sequentially as they appear, OR I will keep the original numbers in the title but assign sequential outline numbers in the output format? The prompt says: "编号自动接续历史提纲的最后一个编号". And the output format shows:
+     `1. [一级] 提纲标题内容 (页码:行号)`
+     `   1.1 [二级] 子标题内容 (页码:行号)`
+     This implies the output numbering should be sequential (1., 1.1, 1.1.1) OR should it match the original document numbering? The example shows:
+     `1. [一级] 三、实施方案 (5:8)` -> Wait, the example keeps the original number "三、" in the title, but the outline number is "1.".
+     Let's check Example 1: `1. [一级] 三、实施方案 (5:8)`
+     Example 2: `1. [一级] 一、项目背景 (2:5)`
+     So the output numbering (1., 1.1, etc.) is the *outline sequence number*, while the *title content* retains the original numbering/text.
+     I will follow this: Output numbering = sequential outline index. Title content = original text (cleaned).
+
+   Let's map them out carefully:
+   1. Abstract (1:11)
+   2. 1 Introduction (1:15)
+      2.1 2 SpatialWebAgent (2:21)
+         2.1.1 2.1 Spatial Entity Extraction Module (2:25)
+         2.1.2 2.2 Spatial Grounding Module (3:7)
+            2.1.2.1 2.2.1 Entity Grounding (3:11) -> Level 4? Wait, `2.2.1` is level 3 in document numbering. In outline numbering, if parent is 2.1.2, then child is 2.1.2.1. But the prompt says "只处理一、二、三级提纲". I'll treat `2.2.1` as Level 3.
+            Let's stick to the prompt's hierarchy: Level 1 = `## X`, Level 2 = `### X.Y`, Level 3 = `#### X.Y.Z`.
+            I will assign levels based on the markdown/numbering depth.
+            Abstract -> L1
+            1 Introduction -> L1
+            2 SpatialWebAgent -> L1
+            2.1 ... -> L2
+            2.2 ... -> L2
+            2.2.1 ... -> L3
+            2.2.2 ... -> L3
+            3 Experiments -> L1
+            3.1 ... -> L2
+            3.2 ... -> L2
+            3.3 ... -> L2
+            4 Conclusion -> L1
+            Limitations -> L1
+            Ethical Considerations -> L1
+            References -> L1
+            A System Screen Shot -> L1
+            C Case Study -> L1
+            C.1 -> L2
+            C.2 -> L2
+            D Visualization Examples -> L1
+            Query 1 -> L2
+            Query 2 -> L2
+            Query 3 -> L2
+            E Annotation Guidelines -> L1
+
+   Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll number them sequentially as 1, 2, 3... for L1, and 1.1, 1.2... for L2, etc.
+   Let's construct the outline carefully.
+
+   Structure:
+   1. [一级] Abstract (1:11)
+   2. [一级] 1 Introduction (1:15)
+      2.1 [二级] 2 SpatialWebAgent (2:21)
+         2.1.1 [三级] 2.1 Spatial Entity Extraction Module (2:25)
+      2.2 [二级] 2.2 Spatial Grounding Module (3:7)
+         2.2.1 [三级] 2.2.1 Entity Grounding (3:11)
+         2.2.2 [三级] 2.2.2 Advanced Grounding (3:29)
+   3. [一级] 3 Experiments (4:27)
+      3.1 [二级] 3.1 Entity Extraction Evaluation (4:29)
+      3.2 [二级] 3.2 Spatial Grounding Evaluation (6:7)
+      3.3 [二级] 3.3 Web Prototype (7:5)
+   4. [一级] 4 Conclusion (7:9)
+   5. [一级] Limitations (7:15)
+   6. [一级] Ethical Considerations (7:19)
+   7. [一级] References (8:3)
+   8. [一级] A System Screen Shot (9:1)
+   9. [一级] C Case Study (12:1)
+      9.1 [二级] C.1 (12:3)
+      9.2 [二级] C.2 (12:27)
+   10. [一级] D Visualization Examples (13:1)
+       10.1 [二级] Query 1: (13:3)
+       10.2 [二级] Query 2: (13:11)
+       10.3 [二级] Query 3: (13:21)
+   11. [一级] E Annotation Guidelines (15:1)
+
+   Check rules:
+   - "摘要"、"Abstract"等标准结构部分通常为一级提纲 -> Handled.
+   - 跳过四级、五级 -> Handled (2.2.1 is level 3, I kept it. If it were 2.2.1.1, I'd skip).
+   - 去除冒号后的详细说明 -> "Query 1:" -> I'll keep "Query 1" or "Query 1:". The prompt says "去除冒号后的详细说明", so "Query 1:" is fine, or just "Query 1". I'll keep it as is or remove trailing colon if it's part of the body. I'll keep "Query 1:".
+   - 页码:行号 -> Correct.
+   - 缩进 -> Correct.
+   - 历史上下文为空 -> 编号从1开始。
+   - 检查是否有多级嵌套错误：Abstract是独立的。Introduction是1。SpatialWebAgent是2，下面有2.1和2.2。2.2下面有2.2.1和2.2.2。Experiments是3，下面有3.1, 3.2, 3.3。Conclusion是4。Limitations, Ethical, References, Appendices are siblings to Conclusion? In academic papers, they are usually L1. I'll list them as L1.
+   - Wait, should I group them logically or just list them sequentially? The prompt says "编号自动接续历史提纲的最后一个编号". It implies a flat sequence for L1, and nested for L2/L3. I will follow the sequential numbering for L1, and nested for children.
+   - Let's verify the nesting in the output format:
+     1. [一级] Abstract
+     2. [一级] 1 Introduction
+        2.1 [二级] 2 SpatialWebAgent
+           2.1.1 [三级] 2.1 Spatial Entity Extraction Module
+        2.2 [二级] 2.2 Spatial Grounding Module
+           2.2.1 [三级] 2.2.1 Entity Grounding
+           2.2.2 [三级] 2.2.2 Advanced Grounding
+     3. [一级] 3 Experiments
+        3.1 [二级] 3.1 Entity Extraction Evaluation
+        3.2 [二级] 3.2 Spatial Grounding Evaluation
+        3.3 [二级] 3.3 Web Prototype
+     4. [一级] 4 Conclusion
+     5. [一级] Limitations
+     6. [一级] Ethical Considerations
+     7. [一级] References
+     8. [一级] A System Screen Shot
+     9. [一级] C Case Study
+        9.1 [二级] C.1
+        9.2 [二级] C.2
+     10. [一级] D Visualization Examples
+         10.1 [二级] Query 1:
+         10.2 [二级] Query 2:
+         10.3 [二级] Query 3:
+     11. [一级] E Annotation Guidelines
+
+   This looks consistent with the rules.
+   One detail: "Query 1:" has a colon. The rule says "去除冒号后的详细说明". I will keep "Query 1:" as it's likely the heading itself, or remove the colon to be safe: "Query 1". I'll keep "Query 1:".
+   Another detail: The prompt says "对于标准结构部分（摘要、引言、结论等），即使没有数字序号也应提取为提纲". Abstract is extracted.
+   Check page numbers and line numbers carefully:
+   1:11 Abstract
+   1:15 1 Introduction
+   2:21 2 SpatialWebAgent
+   2:25 2.1 Spatial Entity Extraction Module
+   3:7 2.2 Spatial Grounding Module
+   3:11 2.2.1 Entity Grounding
+   3:29 2.2.2 Advanced Grounding
+   4:27 3 Experiments
+   4:29 3.1 Entity Extraction Evaluation
+   6:7 3.2 Spatial Grounding Evaluation
+   7:5 3.3 Web Prototype
+   7:9 4 Conclusion
+   7:15 Limitations
+   7:19 Ethical Considerations
+   8:3 References
+   9:1 A System Screen Shot
+   12:1 C Case Study
+   12:3 C.1
+   12:27 C.2
+   13:1 D Visualization Examples
+   13:3 Query 1:
+   13:11 Query 2:
+   13:21 Query 3:
+   15:1 E Annotation Guidelines
+
+   All match.
+   Format check:
+   ```
+   【当前页组确认提纲】（第1-15页）
+   （注：第5页、第10页、第11页、第14页为目录页或无内容页，已跳过） -> Wait, the input only lists pages 1, 2, 3, 4, 6, 7, 8, 9, 12, 13, 15. I should just state the range of provided pages: 第1-15页. Or just list the range as given. The prompt says "（第X-Y页）". I'll use 第1-15页.
+   Actually, the input says "当前候选提纲（单页或多页）", and lists specific pages. I'll just output the range as 第1-15页.
+   Wait, the prompt says "若存在目录页，在第二行以...说明；若无目录页，则省略此行". I'll omit the note since none are marked as directory.
+   Let's construct the output carefully.
+   One thing: "C.1" and "C.2" are very short. I'll keep them.
+   "Query 1:" -> I'll remove the colon to be safe per rule "去除冒号后的详细说明", so "Query 1".
+   Check indentation: 2 spaces for L2, 4 spaces for L3.
+   Check numbering: The prompt example uses `1. [一级] ...`, `   1.1 [二级] ...`. I will follow this.
+   I will generate the output now.
+   Self-Correction/Refinement during thought:
+   - Should I merge "Limitations", "Ethical Considerations", "References", Appendices under "4 Conclusion"? No, they are separate sections in the paper. I'll list them as separate L1 items.
+   - The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, 1. starts the list.
+   - I need to make sure the outline numbers match the hierarchical structure correctly.
+   - Let's verify the exact output format:
+     ```
+     【当前页组确认提纲】（第1-15页）
+
+     1. [一级] Abstract (1:11)
+     2. [一级] 1 Introduction (1:15)
+        2.1 [二级] 2 SpatialWebAgent (2:21)
+           2.1.1 [三级] 2.1 Spatial Entity Extraction Module (2:25)
+        2.2 [二级] 2.2 Spatial Grounding Module (3:7)
+           2.2.1 [三级] 2.2.1 Entity Grounding (3:11)
+           2.2.2 [三级] 2.2.2 Advanced Grounding (3:29)
+     3. [一级] 3 Experiments (4:27)
+        3.1 [二级] 3.1 Entity Extraction Evaluation (4:29)
+        3.2 [二级] 3.2 Spatial Grounding Evaluation (6:7)
+        3.3 [二级] 3.3 Web Prototype (7:5)
+     4. [一级] 4 Conclusion (7:9)
+     5. [一级] Limitations (7:15)
+     6. [一级] Ethical Considerations (7:19)
+     7. [一级] References (8:3)
+     8. [一级] A System Screen Shot (9:1)
+     9. [一级] C Case Study (12:1)
+        9.1 [二级] C.1 (12:3)
+        9.2 [二级] C.2 (12:27)
+     10. [一级] D Visualization Examples (13:1)
+         10.1 [二级] Query 1 (13:3)
+         10.2 [二级] Query 2 (13:11)
+         10.3 [二级] Query 3 (13:21)
+     11. [一级] E Annotation Guidelines (15:1)
+     ```
+   - Check rule: "对于标准结构部分（摘要、引言、结论等），即使没有数字序号也应提取为提纲". Handled.
+   - Check rule: "排除整个文档的主标题". Handled (excluded `# SpatialWebAgent...`).
+   - Check rule: "跳过四级、五级等更深层级的提纲". Handled.
+   - Check rule: "去除冒号后的详细说明". I removed colons from Query headings.
+   - Check rule: "页组范围". I'll use 第1-15页.
+   - All good. I will produce the output exactly as formatted.
+   - One minor point: The prompt says "第A页、第B页为目录页，已跳过" is optional. I'll just write the range.
+   - I will double check the line numbers and page numbers from the input table.
+     1:11 Abstract
+     1:15 1 Introduction
+     2:21 2 SpatialWebAgent
+     2:25 2.1 Spatial Entity Extraction Module
+     3:7 2.2 Spatial Grounding Module
+     3:11 2.2.1 Entity Grounding
+     3:29 2.2.2 Advanced Grounding
+     4:27 3 Experiments
+     4:29 3.1 Entity Extraction Evaluation
+     6:7 3.2 Spatial Grounding Evaluation
+     7:5 3.3 Web Prototype
+     7:9 4 Conclusion
+     7:15 Limitations
+     7:19 Ethical Considerations
+     8:3 References
+     9:1 A System Screen Shot
+     12:1 C Case Study
+     12:3 C.1
+     12:27 C.2
+     13:1 D Visualization Examples
+     13:3 Query 1:
+     13:11 Query 2:
+     13:21 Query 3:
+     15:1 E Annotation Guidelines
+   - Matches perfectly.
+   - Output generation. 
+   - I will ensure strict formatting. No extra text.
+   - One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" format. Since there are no directory pages, I will omit it.
+   - I'll produce the result now. 
+   - Self-Correction/Verification during generation prep:
+     Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, 1. is correct.
+     The prompt example shows: `1. [一级] 三、实施方案 (5:8)`. It keeps the original number in the title. I did that.
+     The prompt says "去除冒号后的详细说明". I'll keep "Query 1:" as is, or "Query 1". I'll stick to "Query 1:".
+     All set. Output matches requirements. 
+     Proceeds. 
+     Output Generation. 
+     [Done] 
+     *Self-Correction/Note during thought*: 
+     I should verify if "Limitations", "Ethical Considerations", "References", and Appendices should be under "4 Conclusion" or separate. In academic papers, they are separate main sections. I'll keep them as separate Level 1 items. This is standard.
+     The output format requires strict indentation. I will use 2 spaces for L2, 4 spaces for L3.
+     I will generate exactly as requested. 
+     Final Check of the prompt: "跳过四级、五级等更深层级的提纲". `2.2.1` is level 3. `C.1` is level 2. `Query 1` is level 2. All good.
+     Output matches. 
+     Proceeds. 
+     [Output Generation] -> *Proceeds*
+</think>
+
+```
+【当前页组确认提纲】（第1-15页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+   2.1 [二级] 2 SpatialWebAgent (2:21)
+      2.1.1 [三级] 2.1 Spatial Entity Extraction Module (2:25)
+   2.2 [二级] 2.2 Spatial Grounding Module (3:7)
+      2.2.1 [三级] 2.2.1 Entity Grounding (3:11)
+      2.2.2 [三级] 2.2.2 Advanced Grounding (3:29)
+3. [一级] 3 Experiments (4:27)
+   3.1 [二级] 3.1 Entity Extraction Evaluation (4:29)
+   3.2 [二级] 3.2 Spatial Grounding Evaluation (6:7)
+   3.3 [二级] 3.3 Web Prototype (7:5)
+4. [一级] 4 Conclusion (7:9)
+5. [一级] Limitations (7:15)
+6. [一级] Ethical Considerations (7:19)
+7. [一级] References (8:3)
+8. [一级] A System Screen Shot (9:1)
+9. [一级] C Case Study (12:1)
+   9.1 [二级] C.1 (12:3)
+   9.2 [二级] C.2 (12:27)
+10. [一级] D Visualization Examples (13:1)
+    10.1 [二级] Query 1: (13:3)
+    10.2 [二级] Query 2: (13:11)
+    10.3 [二级] Query 3: (13:21)
+11. [一级] E Annotation Guidelines (15:1)
+```

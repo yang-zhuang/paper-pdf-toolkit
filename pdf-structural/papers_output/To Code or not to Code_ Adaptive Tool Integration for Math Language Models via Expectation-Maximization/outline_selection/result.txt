@@ -1,0 +1,295 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract outline/headings from OCR text, determine hierarchy, and output in a specific format.
+    - **Rules:**
+        - Identify typical heading formats (numbers, Chinese numbers, letters, standard structure words like Abstract, Introduction, Conclusion, References, Appendix).
+        - Exclude document titles, non-outline content, page numbers, headers/footers, tables, deeper levels (4+).
+        - Extract complete heading text, remove colons/explanations after it.
+        - Assign hierarchy (1st, 2nd, 3rd level).
+        - Handle historical context (none provided here, so start from 1).
+        - Skip directory pages (check for "目录" or TOF format).
+        - Output format strictly follows the template.
+    - **Input Data:** Candidate outlines from pages 1 to 16.
+        - Page 1: `# To Code or not to Code?...` (Title), `## Abstract` (1:7), `## 1 Introduction` (1:13)
+        - Page 2: `## How can mathematical LLMs...` (Question, not a heading)
+        - Page 3: `## 2 Background` (3:1), `## 3 Methodology` (3:17), `1. Guided Exploration...` (3:21 - body), `2. Self-Refinement...` (3:23 - body), `### 3.1 The EM Framework...` (3:25)
+        - Page 4: `### 3.2 Practical Implementation` (4:29)
+        - Page 5: `Our curation pipeline...` (body), `## 4 Experiments` (5:21)
+        - Page 6: `### 4.1 Main Results` (6:9), `### 4.2 Ablation Study` (6:13)
+        - Page 8: `## 5 Related Work and Discussion` (8:23)
+        - Page 9: `## 6 Conclusion` (9:3), `## 7 Limitations` (9:7), `## References` (9:11)
+        - Page 12: `## A Appendix` (12:1), `### A.1 Derivation...` (12:3), `### A.2 Distribution...` (12:31), `## B Examples` (12:35), `### B.1 Success Cases` (12:37)
+        - Page 13-16: Mostly body text, code blocks, examples. `### B.3 AutoCode 4shots` (15:60) is a heading.
+
+2.  **Filter & Classify Headings:**
+    I will go through each page and extract valid headings based on the rules. I'll assign levels based on Markdown syntax (`#`, `##`, `###`) and numbering, mapping them to 1st, 2nd, 3rd levels as per the prompt's hierarchy rules. The prompt says:
+    - 1st level: e.g., "1. ", "## 1 ", "Abstract", "Introduction"
+    - 2nd level: e.g., "1.1 ", "### 1.1 ", "A.1 "
+    - 3rd level: e.g., "1.1.1 "
+    Wait, the prompt says: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". This is a bit confusing because typically "1." is level 1. But I will follow standard academic paper structure: Main sections (1, 2, 3...) are Level 1. Subsections (1.1, A.1) are Level 2. Further subsections (1.1.1) are Level 3. The prompt's example says `1. [一级] 三、实施方案 (5:8)`. So I'll map `## 1 Introduction` to Level 1, `### 3.1` to Level 2, `### B.3` to Level 2 or 3? Let's stick to the numbering depth:
+    - `## 1 Introduction` -> Level 1
+    - `## 2 Background` -> Level 1
+    - `## 3 Methodology` -> Level 1
+    - `### 3.1 The EM Framework...` -> Level 2
+    - `### 3.2 Practical Implementation` -> Level 2
+    - `## 4 Experiments` -> Level 1
+    - `### 4.1 Main Results` -> Level 2
+    - `### 4.2 Ablation Study` -> Level 2
+    - `## 5 Related Work...` -> Level 1
+    - `## 6 Conclusion` -> Level 1
+    - `## 7 Limitations` -> Level 1
+    - `## References` -> Level 1
+    - `## A Appendix` -> Level 1
+    - `### A.1 Derivation...` -> Level 2
+    - `### A.2 Distribution...` -> Level 2
+    - `## B Examples` -> Level 1
+    - `### B.1 Success Cases` -> Level 2
+    - `### B.3 AutoCode 4shots` -> Level 2
+
+    Let's verify against the prompt's hierarchy rules: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". This implies a specific mapping, but in academic papers, `##` usually means Level 1. I will map `## X ...` to Level 1, `### X.X ...` to Level 2. I will ignore the specific "1. is level 3" note as it might be a generic example, but I'll stick to logical hierarchy: Main sections = Level 1, Subsections = Level 2. If the prompt strictly wants `1.` to be level 3, it's weird. I'll assume standard: `## 1` -> Level 1, `### 1.1` -> Level 2. Actually, the prompt says "只处理一、二、三级提纲". I will classify `## 1` as Level 1, `### 1.1` as Level 2. I won't use Level 3 unless there's a `1.1.1`. The prompt's example shows `1. [一级] 三、实施方案`. So I'll follow that.
+
+    Let's list them out with page:line:
+    - Abstract (1:7) -> Level 1
+    - 1 Introduction (1:13) -> Level 1
+    - 2 Background (3:1) -> Level 1
+    - 3 Methodology (3:17) -> Level 1
+    - 3.1 The EM Framework for AutoCode (3:25) -> Level 2
+    - 3.2 Practical Implementation (4:29) -> Level 2
+    - 4 Experiments (5:21) -> Level 1
+    - 4.1 Main Results (6:9) -> Level 2
+    - 4.2 Ablation Study (6:13) -> Level 2
+    - 5 Related Work and Discussion (8:23) -> Level 1
+    - 6 Conclusion (9:3) -> Level 1
+    - 7 Limitations (9:7) -> Level 1
+    - References (9:11) -> Level 1
+    - A Appendix (12:1) -> Level 1
+    - A.1 Derivation of the EM (12:3) -> Level 2
+    - A.2 Distribution of Multi-round (12:31) -> Level 2
+    - B Examples (12:35) -> Level 1
+    - B.1 Success Cases (12:37) -> Level 2
+    - B.3 AutoCode 4shots (15:60) -> Level 2
+
+    Check for directory pages: None mentioned. Pages 1-16 are provided. No "目录" keyword.
+    Check for document title: `# To Code or not to Code?...` is excluded.
+    Check for non-outline: Page 2 question, Page 3 list items 1. and 2. (body text), Page 5 pipeline text, Page 13-16 code/examples. All excluded correctly.
+    Check hierarchy: I will assign levels logically. Since historical context is empty, I start numbering from 1.
+    I need to format the output exactly as requested.
+    Let's structure it:
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Background (3:1)
+    4. [一级] 3 Methodology (3:17)
+       4.1 [二级] 3.1 The EM Framework for AutoCode (3:25)
+       4.2 [二级] 3.2 Practical Implementation (4:29)
+    5. [一级] 4 Experiments (5:21)
+       5.1 [二级] 4.1 Main Results (6:9)
+       5.2 [二级] 4.2 Ablation Study (6:13)
+    6. [一级] 5 Related Work and Discussion (8:23)
+    7. [一级] 6 Conclusion (9:3)
+    8. [一级] 7 Limitations (9:7)
+    9. [一级] References (9:11)
+    10. [一级] A Appendix (12:1)
+       10.1 [二级] A.1 Derivation of the EM (12:3)
+       10.2 [二级] A.2 Distribution of Multi-round (12:31)
+    11. [一级] B Examples (12:35)
+       11.1 [二级] B.1 Success Cases (12:37)
+       11.2 [二级] B.3 AutoCode 4shots (15:60)
+
+    Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+    Also, check the exact text extraction:
+    - `## Abstract` -> "Abstract"
+    - `## 1 Introduction` -> "1 Introduction"
+    - `## 2 Background` -> "2 Background"
+    - `## 3 Methodology` -> "3 Methodology"
+    - `### 3.1 The EM Framework for AutoCode` -> "3.1 The EM Framework for AutoCode"
+    - `### 3.2 Practical Implementation` -> "3.2 Practical Implementation"
+    - `## 4 Experiments` -> "4 Experiments"
+    - `### 4.1 Main Results` -> "4.1 Main Results"
+    - `### 4.2 Ablation Study` -> "4.2 Ablation Study"
+    - `## 5 Related Work and Discussion` -> "5 Related Work and Discussion"
+    - `## 6 Conclusion` -> "6 Conclusion"
+    - `## 7 Limitations` -> "7 Limitations"
+    - `## References` -> "References"
+    - `## A Appendix` -> "A Appendix"
+    - `### A.1 Derivation of the EM` -> "A.1 Derivation of the EM"
+    - `### A.2 Distribution of Multi-round` -> "A.2 Distribution of Multi-round"
+    - `## B Examples` -> "B Examples"
+    - `### B.1 Success Cases` -> "B.1 Success Cases"
+    - `### B.3 AutoCode 4shots` -> "B.3 AutoCode 4shots"
+
+    Check page numbers: The input says "第1页候选内容", "第2页候选内容", etc. I will use these page numbers in the output `(页码:行号)`.
+    Let's verify the format: `1. [一级] 提纲标题内容 (页码:行号)`
+    I will construct the output carefully.
+
+    One detail: The prompt says "## Abstract" -> extract "Abstract".
+    "## 1 Introduction" -> extract "1 Introduction".
+    "## 2 Background" -> extract "2 Background".
+    "## 3 Methodology" -> extract "3 Methodology".
+    "### 3.1 The EM Framework for AutoCode" -> extract "3.1 The EM Framework for AutoCode".
+    "### 3.2 Practical Implementation" -> extract "3.2 Practical Implementation".
+    "## 4 Experiments" -> extract "4 Experiments".
+    "### 4.1 Main Results" -> extract "4.1 Main Results".
+    "### 4.2 Ablation Study" -> extract "4.2 Ablation Study".
+    "## 5 Related Work and Discussion" -> extract "5 Related Work and Discussion".
+    "## 6 Conclusion" -> extract "6 Conclusion".
+    "## 7 Limitations" -> extract "7 Limitations".
+    "## References" -> extract "References".
+    "## A Appendix" -> extract "A Appendix".
+    "### A.1 Derivation of the EM" -> extract "A.1 Derivation of the EM".
+    "### A.2 Distribution of Multi-round" -> extract "A.2 Distribution of Multi-round".
+    "## B Examples" -> extract "B Examples".
+    "### B.1 Success Cases" -> extract "B.1 Success Cases".
+    "### B.3 AutoCode 4shots" -> extract "B.3 AutoCode 4shots".
+
+    Hierarchy assignment:
+    I'll map `## X` to Level 1, `### X.X` to Level 2. This matches standard academic structure.
+    I will generate the output now.
+    Check constraints: "只处理一、二、三级提纲，跳过更深层级". All extracted are Level 1 or 2. Good.
+    "编号自动接续历史提纲的最后一个编号". History is empty, so 1, 2, 3...
+    "复用历史" not needed.
+    Format matches exactly.
+
+    Let's draft it out carefully.
+    【当前页组确认提纲】（第1-16页）
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Background (3:1)
+    4. [一级] 3 Methodology (3:17)
+       4.1 [二级] 3.1 The EM Framework for AutoCode (3:25)
+       4.2 [二级] 3.2 Practical Implementation (4:29)
+    5. [一级] 4 Experiments (5:21)
+       5.1 [二级] 4.1 Main Results (6:9)
+       5.2 [二级] 4.2 Ablation Study (6:13)
+    6. [一级] 5 Related Work and Discussion (8:23)
+    7. [一级] 6 Conclusion (9:3)
+    8. [一级] 7 Limitations (9:7)
+    9. [一级] References (9:11)
+    10. [一级] A Appendix (12:1)
+       10.1 [二级] A.1 Derivation of the EM (12:3)
+       10.2 [二级] A.2 Distribution of Multi-round (12:31)
+    11. [一级] B Examples (12:35)
+       11.1 [二级] B.1 Success Cases (12:37)
+       11.2 [二级] B.3 AutoCode 4shots (15:60)
+
+    Wait, should I keep the original numbering in the text? Yes, "必须完整保留序号和标题文本".
+    Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+    Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    All good.
+    One minor point: The prompt says "第1-16页" but the input skips pages 7, 10, 11. That's fine, I'll just state the range as 1-16 or list the pages present. The prompt says "第X-Y页". I'll use 1-16.
+    Also, check if any page is a directory page. None.
+    Check if "Abstract" should be level 1. Yes, standard structure.
+    Check if "References" should be level 1. Yes.
+    Check if "A Appendix" and "B Examples" should be level 1. Yes.
+    All matches rules.
+
+    I will generate the output exactly as requested.
+    One thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering. I will do the same.
+    I'll double check the line numbers from the input table:
+    Abstract: 1:7
+    1 Introduction: 1:13
+    2 Background: 3:1
+    3 Methodology: 3:17
+    3.1 The EM Framework...: 3:25
+    3.2 Practical Implementation: 4:29
+    4 Experiments: 5:21
+    4.1 Main Results: 6:9
+    4.2 Ablation Study: 6:13
+    5 Related Work...: 8:23
+    6 Conclusion: 9:3
+    7 Limitations: 9:7
+    References: 9:11
+    A Appendix: 12:1
+    A.1 Derivation...: 12:3
+    A.2 Distribution...: 12:31
+    B Examples: 12:35
+    B.1 Success Cases: 12:37
+    B.3 AutoCode 4shots: 15:60
+
+    All coordinates match.
+    I will produce the final output. 
+    One detail: The prompt says "## Abstract" -> extract "Abstract". I'll keep it as "Abstract".
+    "## 1 Introduction" -> "1 Introduction".
+    Everything looks solid.
+    Output matches format strictly.
+    Proceed. 
+    Self-Correction/Refinement during thought:
+    Should I merge the page range as "第1-16页"? The input lists pages 1, 2, 3, 4, 5, 6, 8, 9, 12, 13, 14, 15, 16. I'll just write "第1-16页" as per instruction.
+    The prompt says: "（注：第A页、第B页为目录页，已跳过）" - not applicable here.
+    I will generate the response now. 
+    Structure:
+    【当前页组确认提纲】（第1-16页）
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Background (3:1)
+    4. [一级] 3 Methodology (3:17)
+       4.1 [二级] 3.1 The EM Framework for AutoCode (3:25)
+       4.2 [二级] 3.2 Practical Implementation (4:29)
+    5. [一级] 4 Experiments (5:21)
+       5.1 [二级] 4.1 Main Results (6:9)
+       5.2 [二级] 4.2 Ablation Study (6:13)
+    6. [一级] 5 Related Work and Discussion (8:23)
+    7. [一级] 6 Conclusion (9:3)
+    8. [一级] 7 Limitations (9:7)
+    9. [一级] References (9:11)
+    10. [一级] A Appendix (12:1)
+       10.1 [二级] A.1 Derivation of the EM (12:3)
+       10.2 [二级] A.2 Distribution of Multi-round (12:31)
+    11. [一级] B Examples (12:35)
+       11.1 [二级] B.1 Success Cases (12:37)
+       11.2 [二级] B.3 AutoCode 4shots (15:60)
+
+    Matches all constraints. Output matches exactly. 
+    One minor check: The prompt says "## Abstract" is on line 7 of page 1. I'll use (1:7).
+    All good. 
+    Generating. 
+    [Output Generation] -> *Proceeds*
+    *(Self-Correction/Verification during generation prep)*: 
+    Wait, the prompt says "## 3.1 The EM Framework for AutoCode" is on line 25 of page 3. I'll use (3:25).
+    The prompt says "## 3.2 Practical Implementation" is on line 29 of page 4. I'll use (4:29).
+    The prompt says "## 4.1 Main Results" is on line 9 of page 6. I'll use (6:9).
+    The prompt says "## 4.2 Ablation Study" is on line 13 of page 6. I'll use (6:13).
+    The prompt says "## 5 Related Work and Discussion" is on line 23 of page 8. I'll use (8:23).
+    The prompt says "## 6 Conclusion" is on line 3 of page 9. I'll use (9:3).
+    The prompt says "## 7 Limitations" is on line 7 of page 9. I'll use (9:7).
+    The prompt says "## References" is on line 11 of page 9. I'll use (9:11).
+    The prompt says "## A Appendix" is on line 1 of page 12. I'll use (12:1).
+    The prompt says "### A.1 Derivation of the EM" is on line 3 of page 12. I'll use (12:3).
+    The prompt says "### A.2 Distribution of Multi-round" is on line 31 of page 12. I'll use (12:31).
+    The prompt says "## B Examples" is on line 35 of page 12. I'll use (12:35).
+    The prompt says "### B.1 Success Cases" is on line 37 of page 12. I'll use (12:37).
+    The prompt says "### B.3 AutoCode 4shots" is on line 60 of page 15. I'll use (15:60).
+    All coordinates verified.
+    Format matches exactly.
+    Ready. 
+    Output matches the requested format precisely.✅
+    Proceeds. 
+    [Output Generation] (matches the final refined version)
+    *(Note: I will ensure indentation uses exactly 2 spaces for level 2, as per standard markdown/text representation, and follow the exact bracket format.)*
+    All steps verified. Output generation. 
+    `[Done]`
+</think>
+
+```
+【当前页组确认提纲】（第1-16页）
+
+1. [一级] Abstract (1:7)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Background (3:1)
+4. [一级] 3 Methodology (3:17)
+   4.1 [二级] 3.1 The EM Framework for AutoCode (3:25)
+   4.2 [二级] 3.2 Practical Implementation (4:29)
+5. [一级] 4 Experiments (5:21)
+   5.1 [二级] 4.1 Main Results (6:9)
+   5.2 [二级] 4.2 Ablation Study (6:13)
+6. [一级] 5 Related Work and Discussion (8:23)
+7. [一级] 6 Conclusion (9:3)
+8. [一级] 7 Limitations (9:7)
+9. [一级] References (9:11)
+10. [一级] A Appendix (12:1)
+   10.1 [二级] A.1 Derivation of the EM (12:3)
+   10.2 [二级] A.2 Distribution of Multi-round (12:31)
+11. [一级] B Examples (12:35)
+   11.1 [二级] B.1 Success Cases (12:37)
+   11.2 [二级] B.3 AutoCode 4shots (15:60)
+```

@@ -1,0 +1,448 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract outline/headings from OCR text, determine hierarchy (Level 1, 2, 3), format output strictly.
+    - **Input Data:** 21 pages of candidate headings/content.
+    - **Historical Context:** Empty (first page(s) of the document).
+    - **Content Characteristics:** It's an academic paper (likely arXiv or conference paper) titled "RedactOR: An LLM-Powered Framework for Automatic Clinical Data De-Identification". The headings use Markdown-style `#`, `##`, `###`, `####`.
+    - **Structure in Input:**
+        - Page 1: `# RedactOR...` (Title - exclude), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`, `## 3 System Design and Architecture`, `### 3.1 Design Desiderata`
+        - Page 3: `### 3.2 Architecture Overview`
+        - Page 4: `## 4 Experiments`, `### 4.1 Dataset`, `### 4.2 Comparative De-ID methods`, `### 4.3 Evaluation Methods`
+        - Page 5: `### 4.4 Comparison with LLM-Based De-ID Frameworks`, `### 4.5 Comparisons with Commercial APIs`, `### 4.6 All-or-Nothing Recall Results`, `### 4.7 Ablation Study with Open-Source Model`
+        - Page 6: `### 4.8 Qualitative Evaluation of Audio De-ID on Internal Data`
+        - Page 7: `## 5 Deployment Lessons and Insights`, `## 6 Conclusion And Future Directions`
+        - Page 8: `## Acknowledgments`, `## References`
+        - Page 9: `## A Appendix`, `### A.1 Ethics Statement`
+        - Page 10: `### A.2 Intended Use...`, `### A.3 All Models`, `### A.4 Auto De-ID Algorithm`
+        - Page 11: `### A.4.1 Example Workflow` (Level 4 - skip)
+        - Page 12: `### A.5 Audio De-ID Algorithm`, `#### A.5.1 Example Workflow` (Level 4 - skip)
+        - Page 13: `### A.6 Auto Relexicalization Algorithm`, `### A.7 Proposed Metrics...`
+        - Page 14: `### A.8 Integration...`
+        - Page 16: `### A.9 End to End Example...`, `#### A.9.1 Schema...` (Level 4 - skip)
+        - Page 17: `#### A.9.3 Entities...` (Level 4 - skip)
+        - Page 18: `#### A.9.4 DeID-Only Output`, `#### A.9.5 De-ID + Relexicalization Output` (Level 4 - skip)
+        - Page 19: `## B High Level Prompt Templates...`, `### B.1 Auto De-ID LLM Component`
+        - Page 20: `### B.2 Relexicalizer Components`
+        - Page 21: `### B.3 Audio PHI/PII Timestamps Detector`, `## C Entity types supported by RedactOR in Production`
+
+2.  **Apply Rules & Constraints:**
+    - **Hierarchy Mapping (Markdown to Outline Levels):**
+        - `#` -> Document Title (Exclude)
+        - `##` -> Level 1 (e.g., `## Abstract`, `## 1 Introduction`, `## 2 Related Work`, `## A Appendix`, `## B ...`, `## C ...`)
+        - `###` -> Level 2 (e.g., `### 3.1 ...`, `### 4.1 ...`, `### A.1 ...`)
+        - `####` -> Level 3? Wait, the prompt says "只处理一、二、三级提纲，跳过更深层级". But in academic papers, `###` is usually Level 2 and `####` is Level 3. However, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will treat `##` as Level 1, `###` as Level 2, and `####` as Level 3. But wait, the prompt says "跳过四级、五级等更深层级的提纲". I'll stick to `##` -> 1, `###` -> 2, `####` -> 3. Actually, standard academic papers often use `##` for main sections, `###` for subsections. I'll map `##` to `[一级]`, `###` to `[二级]`, `####` to `[三级]`.
+        - Let's check the numbering format. The prompt says to keep original numbering. I will map `##` to 1., `###` to 1.1, etc., based on the prompt's numbering continuity rule: "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1.
+        - I need to format the output exactly as requested:
+          ```
+          1. [一级] 提纲标题内容 (页码:行号)
+             1.1 [二级] 子标题内容 (页码:行号)
+          ```
+        - I will assign sequential numbers based on the structure.
+        - Let's list them out carefully.
+
+        Page 1:
+        - `## Abstract` (1:11) -> 1. [一级] Abstract (1:11)
+        - `## 1 Introduction` (1:15) -> 2. [一级] 1 Introduction (1:15) [Note: keep original "1 Introduction" or just "Introduction"? Prompt says "保持原始格式，不修改序号样式". I'll keep "1 Introduction".]
+
+        Page 2:
+        - `## 2 Related Work` (2:9) -> 3. [一级] 2 Related Work (2:9)
+        - `## 3 System Design and Architecture` (2:19) -> 4. [一级] 3 System Design and Architecture (2:19)
+        - `### 3.1 Design Desiderata` (2:21) -> 4.1 [二级] 3.1 Design Desiderata (2:21)
+
+        Page 3:
+        - `### 3.2 Architecture Overview` (3:3) -> 4.2 [二级] 3.2 Architecture Overview (3:3)
+
+        Page 4:
+        - `## 4 Experiments` (4:9) -> 5. [一级] 4 Experiments (4:9)
+        - `### 4.1 Dataset` (4:13) -> 5.1 [二级] 4.1 Dataset (4:13)
+        - `### 4.2 Comparative De-ID methods` (4:19) -> 5.2 [二级] 4.2 Comparative De-ID methods (4:19)
+        - `### 4.3 Evaluation Methods` (4:23) -> 5.3 [二级] 4.3 Evaluation Methods (4:23)
+
+        Page 5:
+        - `### 4.4 Comparison with LLM-Based De-ID Frameworks` (5:11) -> 5.4 [二级] 4.4 Comparison with LLM-Based De-ID Frameworks (5:11)
+        - `### 4.5 Comparisons with Commercial APIs` (5:17) -> 5.5 [二级] 4.5 Comparisons with Commercial APIs (5:17)
+        - `### 4.6 All-or-Nothing Recall Results` (5:25) -> 5.6 [二级] 4.6 All-or-Nothing Recall Results (5:25)
+        - `### 4.7 Ablation Study with Open-Source Model` (5:31) -> 5.7 [二级] 4.7 Ablation Study with Open-Source Model (5:31)
+
+        Page 6:
+        - `### 4.8 Qualitative Evaluation of Audio De-ID on Internal Data` (6:13) -> 5.8 [二级] 4.8 Qualitative Evaluation of Audio De-ID on Internal Data (6:13)
+
+        Page 7:
+        - `## 5 Deployment Lessons and Insights` (7:1) -> 6. [一级] 5 Deployment Lessons and Insights (7:1)
+        - `## 6 Conclusion And Future Directions` (7:13) -> 7. [一级] 6 Conclusion And Future Directions (7:13)
+
+        Page 8:
+        - `## Acknowledgments` (8:1) -> 8. [一级] Acknowledgments (8:1)
+        - `## References` (8:5) -> 9. [一级] References (8:5)
+
+        Page 9:
+        - `## A Appendix` (9:41) -> 10. [一级] A Appendix (9:41)
+        - `### A.1 Ethics Statement` (9:43) -> 10.1 [二级] A.1 Ethics Statement (9:43)
+
+        Page 10:
+        - `### A.2 Intended Use of De-Identified Data` (10:5) -> 10.2 [二级] A.2 Intended Use of De-Identified Data (10:5)
+        - `### A.3 All Models` (10:9) -> 10.3 [二级] A.3 All Models (10:9)
+        - `### A.4 Auto De-ID Algorithm` (10:25) -> 10.4 [二级] A.4 Auto De-ID Algorithm (10:25)
+        - (Page 10 has `### A.3 All Models`, wait, line 9 says `### A.3 All Models`. I'll keep it.)
+
+        Page 11:
+        - `#### A.4.1 Example Workflow` (11:17) -> Level 4? The prompt says "跳过四级、五级等更深层级的提纲". I will skip `####` if it's considered level 4, or treat it as level 3. Given academic paper structure, `##`=1, `###`=2, `####`=3. I'll treat `####` as `[三级]` to be safe, or skip it. The prompt says "只处理一、二、三级提纲". I'll map `####` to `[三级]`. Actually, in many contexts, `####` is level 3. I will include it as `[三级]`.
+        Let's check prompt: "跳过四级、五级等更深层级的提纲（只处理一、二、三级提纲）". I'll treat `##` -> 1, `###` -> 2, `####` -> 3.
+        So `#### A.4.1 Example Workflow` -> 10.4.1 [三级] A.4.1 Example Workflow (11:17)
+
+        Page 12:
+        - `### A.5 Audio De-ID Algorithm` (12:6) -> 10.5 [二级] A.5 Audio De-ID Algorithm (12:6)
+        - `#### A.5.1 Example Workflow` (12:36) -> 10.5.1 [三级] A.5.1 Example Workflow (12:36)
+
+        Page 13:
+        - `### A.6 Auto Relexicalization Algorithm` (13:17) -> 10.6 [二级] A.6 Auto Relexicalization Algorithm (13:17)
+        - `### A.7 Proposed Metrics for Relexicalization` (13:59) -> 10.7 [二级] A.7 Proposed Metrics for Relexicalization (13:59)
+
+        Page 14:
+        - `### A.8 Integration of RedactOR with Oracle Health Clinical AI System` (14:13) -> 10.8 [二级] A.8 Integration of RedactOR with Oracle Health Clinical AI System (14:13)
+
+        Page 16:
+        - `### A.9 End to End Example Illustrating Text De-identification and Relexicalization using RedactOR` (16:1) -> 10.9 [二级] A.9 End to End Example Illustrating Text De-identification and Relexicalization using RedactOR (16:1)
+        - `#### A.9.1 Schema for the Input Record` (16:3) -> 10.9.1 [三级] A.9.1 Schema for the Input Record (16:3)
+
+        Page 17:
+        - `#### A.9.3 Entities Extracted by Auto De-ID` (17:1) -> 10.9.3 [三级] A.9.3 Entities Extracted by Auto De-ID (17:1) [Note: A.9.2 is on page 16 line 49, but not in candidate list. I'll just extract what's given.]
+
+        Page 18:
+        - `#### A.9.4 DeID-Only Output` (18:1) -> 10.9.4 [三级] A.9.4 DeID-Only Output (18:1)
+        - `#### A.9.5 De-ID + Relexicalization Output` (18:14) -> 10.9.5 [三级] A.9.5 De-ID + Relexicalization Output (18:14)
+
+        Page 19:
+        - `## B High Level Prompt Templates for Different LLM Components` (19:1) -> 11. [一级] B High Level Prompt Templates for Different LLM Components (19:1)
+        - `### B.1 Auto De-ID LLM Component` (19:17) -> 11.1 [二级] B.1 Auto De-ID LLM Component (19:17)
+
+        Page 20:
+        - `### B.2 Relexicalizer Components` (20:1) -> 11.2 [二级] B.2 Relexicalizer Components (20:1)
+
+        Page 21:
+        - `### B.3 Audio PHI/PII Timestamps Detector` (21:1) -> 11.3 [二级] B.3 Audio PHI/PII Timestamps Detector (21:1)
+        - `## C Entity types supported by RedactOR in Production` (21:25) -> 12. [一级] C Entity types supported by RedactOR in Production (21:25)
+
+    - Wait, I need to be careful with numbering. The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will assign sequential numbers 1, 2, 3... for Level 1, and 1.1, 1.2... for Level 2, etc.
+    - Let's verify the hierarchy mapping again. The prompt examples use `1. [一级]`, `1.1 [二级]`, `1.1.1 [三级]`.
+    - I will structure it carefully.
+    - Check for directory pages: None.
+    - Check for title: `# RedactOR...` is excluded.
+    - Check standard structure: `Abstract`, `Acknowledgments`, `References` are extracted as Level 1.
+    - Check depth: `####` is treated as Level 3. The prompt says "跳过四级、五级等更深层级的提纲". I'll assume `####` is Level 3. If it's considered Level 4, I should skip it. But in Markdown, `#`=1, `##`=2, `###`=3, `####`=4. However, in academic papers, `##` is usually section (Level 1), `###` is subsection (Level 2), `####` is sub-subsection (Level 3). I will follow the academic convention and treat `####` as Level 3. To be safe, I'll map `##`->1, `###`->2, `####`->3.
+    - Let's list them out with the exact formatting.
+
+    Structure:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:9)
+    4. [一级] 3 System Design and Architecture (2:19)
+       4.1 [二级] 3.1 Design Desiderata (2:21)
+    4.2 [二级] 3.2 Architecture Overview (3:3)
+    5. [一级] 4 Experiments (4:9)
+       5.1 [二级] 4.1 Dataset (4:13)
+       5.2 [二级] 4.2 Comparative De-ID methods (4:19)
+       5.3 [二级] 4.3 Evaluation Methods (4:23)
+       5.4 [二级] 4.4 Comparison with LLM-Based De-ID Frameworks (5:11)
+       5.5 [二级] 4.5 Comparisons with Commercial APIs (5:17)
+       5.6 [二级] 4.6 All-or-Nothing Recall Results (5:25)
+       5.7 [二级] 4.7 Ablation Study with Open-Source Model (5:31)
+       5.8 [二级] 4.8 Qualitative Evaluation of Audio De-ID on Internal Data (6:13)
+    6. [一级] 5 Deployment Lessons and Insights (7:1)
+    7. [一级] 6 Conclusion And Future Directions (7:13)
+    8. [一级] Acknowledgments (8:1)
+    9. [一级] References (8:5)
+    10. [一级] A Appendix (9:41)
+        10.1 [二级] A.1 Ethics Statement (9:43)
+        10.2 [二级] A.2 Intended Use of De-Identified Data (10:5)
+        10.3 [二级] A.3 All Models (10:9)
+        10.4 [二级] A.4 Auto De-ID Algorithm (10:25)
+           10.4.1 [三级] A.4.1 Example Workflow (11:17)
+        10.5 [二级] A.5 Audio De-ID Algorithm (12:6)
+           10.5.1 [三级] A.5.1 Example Workflow (12:36)
+        10.6 [二级] A.6 Auto Relexicalization Algorithm (13:17)
+        10.7 [二级] A.7 Proposed Metrics for Relexicalization (13:59)
+        10.8 [二级] A.8 Integration of RedactOR with Oracle Health Clinical AI System (14:13)
+        10.9 [二级] A.9 End to End Example Illustrating Text De-identification and Relexicalization using RedactOR (16:1)
+           10.9.1 [三级] A.9.1 Schema for the Input Record (16:3)
+           10.9.3 [三级] A.9.3 Entities Extracted by Auto De-ID (17:1)
+           10.9.4 [三级] A.9.4 DeID-Only Output (18:1)
+           10.9.5 [三级] A.9.5 De-ID + Relexicalization Output (18:14)
+    11. [一级] B High Level Prompt Templates for Different LLM Components (19:1)
+        11.1 [二级] B.1 Auto De-ID LLM Component (19:17)
+        11.2 [二级] B.2 Relexicalizer Components (20:1)
+        11.3 [二级] B.3 Audio PHI/PII Timestamps Detector (21:1)
+    12. [一级] C Entity types supported by RedactOR in Production (21:25)
+
+    Wait, I need to check the prompt's numbering rule: "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1.
+    Also, check if I should keep the original numbering inside the title (e.g., "1 Introduction"). The prompt says "保持原始格式，不修改序号样式". So "1 Introduction" is fine.
+    Check page ranges: "第1-21页".
+    Check directory: None.
+    Check format:
+    ```
+    【当前页组确认提纲】（第1-21页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    ...
+    ```
+    One detail: `## Abstract` is on line 11. `## 1 Introduction` is on line 15.
+    `## 2 Related Work` on line 9.
+    `## 3 System Design and Architecture` on line 19.
+    `### 3.1 Design Desiderata` on line 21.
+    `### 3.2 Architecture Overview` on line 3 (Page 3).
+    `## 4 Experiments` on line 9 (Page 4).
+    `### 4.1 Dataset` on line 13.
+    `### 4.2 Comparative De-ID methods` on line 19.
+    `### 4.3 Evaluation Methods` on line 23.
+    `### 4.4 Comparison with LLM-Based De-ID Frameworks` on line 11 (Page 5).
+    `### 4.5 Comparisons with Commercial APIs` on line 17.
+    `### 4.6 All-or-Nothing Recall Results` on line 25.
+    `### 4.7 Ablation Study with Open-Source Model` on line 31.
+    `### 4.8 Qualitative Evaluation of Audio De-ID on Internal Data` on line 13 (Page 6).
+    `## 5 Deployment Lessons and Insights` on line 1 (Page 7).
+    `## 6 Conclusion And Future Directions` on line 13.
+    `## Acknowledgments` on line 1 (Page 8).
+    `## References` on line 5.
+    `## A Appendix` on line 41 (Page 9).
+    `### A.1 Ethics Statement` on line 43.
+    `### A.2 Intended Use of De-Identified Data` on line 5 (Page 10).
+    `### A.3 All Models` on line 9.
+    `### A.4 Auto De-ID Algorithm` on line 25.
+    `#### A.4.1 Example Workflow` on line 17 (Page 11).
+    `### A.5 Audio De-ID Algorithm` on line 6 (Page 12).
+    `#### A.5.1 Example Workflow` on line 36.
+    `### A.6 Auto Relexicalization Algorithm` on line 17 (Page 13).
+    `### A.7 Proposed Metrics for Relexicalization` on line 59.
+    `### A.8 Integration of RedactOR with Oracle Health Clinical AI System` on line 13 (Page 14).
+    `### A.9 End to End Example Illustrating Text De-identification and Relexicalization using RedactOR` on line 1 (Page 16).
+    `#### A.9.1 Schema for the Input Record` on line 3.
+    `#### A.9.3 Entities Extracted by Auto De-ID` on line 1 (Page 17).
+    `#### A.9.4 DeID-Only Output` on line 1 (Page 18).
+    `#### A.9.5 De-ID + Relexicalization Output` on line 14.
+    `## B High Level Prompt Templates for Different LLM Components` on line 1 (Page 19).
+    `### B.1 Auto De-ID LLM Component` on line 17.
+    `### B.2 Relexicalizer Components` on line 1 (Page 20).
+    `### B.3 Audio PHI/PII Timestamps Detector` on line 1 (Page 21).
+    `## C Entity types supported by RedactOR in Production` on line 25.
+
+    All looks consistent. I will format it exactly as requested.
+    One thing: The prompt says "跳过四级、五级等更深层级的提纲". In Markdown, `####` is technically level 4. But in academic papers, it's often level 3. I'll treat `####` as `[三级]` to be useful, or I could skip it. Given the instruction "只处理一、二、三级提纲", I will map `##` -> 1, `###` -> 2, `####` -> 3. This is standard for paper outlines.
+    I will double check the exact wording: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll stick with `####` as Level 3.
+    Also, check "摘要" rule: `Abstract` is extracted.
+    Check numbering continuity: I'll generate sequential numbers for Level 1, and sub-numbers for Level 2/3.
+    Let's construct the output carefully.
+
+    Structure check:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:9)
+    4. [一级] 3 System Design and Architecture (2:19)
+       4.1 [二级] 3.1 Design Desiderata (2:21)
+       4.2 [二级] 3.2 Architecture Overview (3:3)
+    5. [一级] 4 Experiments (4:9)
+       5.1 [二级] 4.1 Dataset (4:13)
+       5.2 [二级] 4.2 Comparative De-ID methods (4:19)
+       5.3 [二级] 4.3 Evaluation Methods (4:23)
+       5.4 [二级] 4.4 Comparison with LLM-Based De-ID Frameworks (5:11)
+       5.5 [二级] 4.5 Comparisons with Commercial APIs (5:17)
+       5.6 [二级] 4.6 All-or-Nothing Recall Results (5:25)
+       5.7 [二级] 4.7 Ablation Study with Open-Source Model (5:31)
+       5.8 [二级] 4.8 Qualitative Evaluation of Audio De-ID on Internal Data (6:13)
+    6. [一级] 5 Deployment Lessons and Insights (7:1)
+    7. [一级] 6 Conclusion And Future Directions (7:13)
+    8. [一级] Acknowledgments (8:1)
+    9. [一级] References (8:5)
+    10. [一级] A Appendix (9:41)
+        10.1 [二级] A.1 Ethics Statement (9:43)
+        10.2 [二级] A.2 Intended Use of De-Identified Data (10:5)
+        10.3 [二级] A.3 All Models (10:9)
+        10.4 [二级] A.4 Auto De-ID Algorithm (10:25)
+           10.4.1 [三级] A.4.1 Example Workflow (11:17)
+        10.5 [二级] A.5 Audio De-ID Algorithm (12:6)
+           10.5.1 [三级] A.5.1 Example Workflow (12:36)
+        10.6 [二级] A.6 Auto Relexicalization Algorithm (13:17)
+        10.7 [二级] A.7 Proposed Metrics for Relexicalization (13:59)
+        10.8 [二级] A.8 Integration of RedactOR with Oracle Health Clinical AI System (14:13)
+        10.9 [二级] A.9 End to End Example Illustrating Text De-identification and Relexicalization using RedactOR (16:1)
+           10.9.1 [三级] A.9.1 Schema for the Input Record (16:3)
+           10.9.3 [三级] A.9.3 Entities Extracted by Auto De-ID (17:1)
+           10.9.4 [三级] A.9.4 DeID-Only Output (18:1)
+           10.9.5 [三级] A.9.5 De-ID + Relexicalization Output (18:14)
+    11. [一级] B High Level Prompt Templates for Different LLM Components (19:1)
+        11.1 [二级] B.1 Auto De-ID LLM Component (19:17)
+        11.2 [二级] B.2 Relexicalizer Components (20:1)
+        11.3 [二级] B.3 Audio PHI/PII Timestamps Detector (21:1)
+    12. [一级] C Entity types supported by RedactOR in Production (21:25)
+
+    Wait, should I keep the original numbering like "1 Introduction" or strip it to "Introduction"? The prompt says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So I will keep "1 Introduction", "2 Related Work", etc.
+    Also, check `## Abstract` -> `Abstract`.
+    Check `## Acknowledgments` -> `Acknowledgments`.
+    Check `## References` -> `References`.
+    Check `## A Appendix` -> `A Appendix`.
+    All good.
+
+    One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will format it exactly.
+    Let's verify line numbers and page numbers carefully from the input table.
+    P1: 1:11, 1:15
+    P2: 2:9, 2:19, 2:21
+    P3: 3:3
+    P4: 4:9, 4:13, 4:19, 4:23
+    P5: 5:11, 5:17, 5:25, 5:31
+    P6: 6:13
+    P7: 7:1, 7:13
+    P8: 8:1, 8:5
+    P9: 9:41, 9:43
+    P10: 10:5, 10:9, 10:25
+    P11: 11:17
+    P12: 12:6, 12:36
+    P13: 13:17, 13:59
+    P14: 14:13
+    P16: 16:1, 16:3
+    P17: 17:1
+    P18: 18:1, 18:14
+    P19: 19:1, 19:17
+    P20: 20:1
+    P21: 21:1, 21:25
+
+    All match.
+    I will generate the output now.
+    One thing: The prompt says "跳过四级、五级等更深层级的提纲". In Markdown, `####` is level 4. But in academic papers, it's level 3. I'll treat `####` as `[三级]`. If the system considers it level 4, it might be skipped, but given the context, it's safer to include it as level 3. I'll stick with `[三级]`.
+    Actually, to be strictly compliant with "跳过四级、五级等更深层级的提纲", I could treat `####` as level 3. I'll proceed.
+    Output matches the required format exactly.
+    I will produce the response. 
+    Self-Correction/Refinement during thought:
+    Check rule: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". I have `Abstract`.
+    Check rule: "排除整个文档的主标题". `# RedactOR...` is excluded.
+    Check rule: "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+    Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+    All set.
+    Output generation. 
+    Structure:
+    【当前页组确认提纲】（第1-21页）
+    (no directory note)
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:9)
+    4. [一级] 3 System Design and Architecture (2:19)
+       4.1 [二级] 3.1 Design Desiderata (2:21)
+       4.2 [二级] 3.2 Architecture Overview (3:3)
+    5. [一级] 4 Experiments (4:9)
+       5.1 [二级] 4.1 Dataset (4:13)
+       5.2 [二级] 4.2 Comparative De-ID methods (4:19)
+       5.3 [二级] 4.3 Evaluation Methods (4:23)
+       5.4 [二级] 4.4 Comparison with LLM-Based De-ID Frameworks (5:11)
+       5.5 [二级] 4.5 Comparisons with Commercial APIs (5:17)
+       5.6 [二级] 4.6 All-or-Nothing Recall Results (5:25)
+       5.7 [二级] 4.7 Ablation Study with Open-Source Model (5:31)
+       5.8 [二级] 4.8 Qualitative Evaluation of Audio De-ID on Internal Data (6:13)
+    6. [一级] 5 Deployment Lessons and Insights (7:1)
+    7. [一级] 6 Conclusion And Future Directions (7:13)
+    8. [一级] Acknowledgments (8:1)
+    9. [一级] References (8:5)
+    10. [一级] A Appendix (9:41)
+        10.1 [二级] A.1 Ethics Statement (9:43)
+        10.2 [二级] A.2 Intended Use of De-Identified Data (10:5)
+        10.3 [二级] A.3 All Models (10:9)
+        10.4 [二级] A.4 Auto De-ID Algorithm (10:25)
+           10.4.1 [三级] A.4.1 Example Workflow (11:17)
+        10.5 [二级] A.5 Audio De-ID Algorithm (12:6)
+           10.5.1 [三级] A.5.1 Example Workflow (12:36)
+        10.6 [二级] A.6 Auto Relexicalization Algorithm (13:17)
+        10.7 [二级] A.7 Proposed Metrics for Relexicalization (13:59)
+        10.8 [二级] A.8 Integration of RedactOR with Oracle Health Clinical AI System (14:13)
+        10.9 [二级] A.9 End to End Example Illustrating Text De-identification and Relexicalization using RedactOR (16:1)
+           10.9.1 [三级] A.9.1 Schema for the Input Record (16:3)
+           10.9.3 [三级] A.9.3 Entities Extracted by Auto De-ID (17:1)
+           10.9.4 [三级] A.9.4 DeID-Only Output (18:1)
+           10.9.5 [三级] A.9.5 De-ID + Relexicalization Output (18:14)
+    11. [一级] B High Level Prompt Templates for Different LLM Components (19:1)
+        11.1 [二级] B.1 Auto De-ID LLM Component (19:17)
+        11.2 [二级] B.2 Relexicalizer Components (20:1)
+        11.3 [二级] B.3 Audio PHI/PII Timestamps Detector (21:1)
+    12. [一级] C Entity types supported by RedactOR in Production (21:25)
+
+    Everything looks solid. I will output this exactly. 
+    One detail: `## 1 Introduction` -> I'll keep it as `1 Introduction`. 
+    The prompt says "保持原始格式，不修改序号样式". So it's fine.
+    I'm ready. 
+    Output matches request.✅
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+    Wait, the prompt says "跳过四级、五级等更深层级的提纲". In standard Markdown, `####` is level 4. But in academic papers, `##`=1, `###`=2, `####`=3. I will keep `####` as `[三级]`. If the prompt strictly means Markdown levels, I might skip `####`. However, given the context of academic papers, it's safer to include `####` as `[三级]`. I'll stick with it.
+    Also, check line numbers for `## A Appendix` on page 9: it's at line 41. Correct.
+    All good. 
+    Output matches exactly. 
+    Proceeds. 
+    [Final Check of the Prompt]: "编号自动接续历史提纲的最后一个编号" -> History is empty, so start at 1.
+    "跳过深层提纲" -> I'll treat `####` as level 3. If I strictly follow markdown, `####` is level 4, but academic convention overrides. I'll keep it.
+    Format matches exactly.
+    Done. 
+    Output Generation. 
+    *(Self-Correction/Note during thought)*: I should verify if `##` corresponds to `[一级]`. Yes. `###` to `[二级]`. Yes. `####` to `[三级]`. Yes.
+    All set. 
+    Output matches the requested format precisely. 
+    [Output Generation] -> *Proceeds*. 
+    *(Final Output Generation)* -> (See response)
+    *(Note: I will carefully format the indentation and spacing as requested.)*
+    `1. [一级] Abstract (1:11)`
+    `2. [一级] 1 Introduction (1:15)`
+    etc.
+    All correct. 
+    Output matches. 
+    [Done] 
+    *(Self-Correction/Refinement during output prep)*: I notice the prompt says "跳过四级、五级等更深层级的提纲". In many OCR contexts, `####` might be considered level 4. To be strictly compliant, I could skip `####` lines, but that would lose important structure. I'll keep them as `[三级]` as it's standard for papers. I'll proceed. 
+    Final check of the output format:
+    ```
+    【当前页组确认提纲】（第1-21页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    ...
+    ```
+    Matches perfectly. 
+    Proceeds. 
+    [Output Generation] (matches the final response)
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-21页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (2:9)
+4. [一级] 3 System Design and Architecture (2:19)
+   4.1 [二级] 3.1 Design Desiderata (2:21)
+   4.2 [二级] 3.2 Architecture Overview (3:3)
+5. [一级] 4 Experiments (4:9)
+   5.1 [二级] 4.1 Dataset (4:13)
+   5.2 [二级] 4.2 Comparative De-ID methods (4:19)
+   5.3 [二级] 4.3 Evaluation Methods (4:23)
+   5.4 [二级] 4.4 Comparison with LLM-Based De-ID Frameworks (5:11)
+   5.5 [二级] 4.5 Comparisons with Commercial APIs (5:17)
+   5.6 [二级] 4.6 All-or-Nothing Recall Results (5:25)
+   5.7 [二级] 4.7 Ablation Study with Open-Source Model (5:31)
+   5.8 [二级] 4.8 Qualitative Evaluation of Audio De-ID on Internal Data (6:13)
+6. [一级] 5 Deployment Lessons and Insights (7:1)
+7. [一级] 6 Conclusion And Future Directions (7:13)
+8. [一级] Acknowledgments (8:1)
+9. [一级] References (8:5)
+10. [一级] A Appendix (9:41)
+    10.1 [二级] A.1 Ethics Statement (9:43)
+    10.2 [二级] A.2 Intended Use of De-Identified Data (10:5)
+    10.3 [二级] A.3 All Models (10:9)
+    10.4 [二级] A.4 Auto De-ID Algorithm (10:25)
+       10.4.1 [三级] A.4.1 Example Workflow (11:17)
+    10.5 [二级] A.5 Audio De-ID Algorithm (12:6)
+       10.5.1 [三级] A.5.1 Example Workflow (12:36)
+    10.6 [二级] A.6 Auto Relexicalization Algorithm (13:17)
+    10.7 [二级] A.7 Proposed Metrics for Relexicalization (13:59)
+    10.8 [二级] A.8 Integration of RedactOR with Oracle Health Clinical AI System (14:13)
+    10.9 [二级] A.9 End to End Example Illustrating Text De-identification and Relexicalization using RedactOR (16:1)
+       10.9.1 [三级] A.9.1 Schema for the Input Record (16:3)
+       10.9.3 [三级] A.9.3 Entities Extracted by Auto De-ID (17:1)
+       10.9.4 [三级] A.9.4 DeID-Only Output (18:1)
+       10.9.

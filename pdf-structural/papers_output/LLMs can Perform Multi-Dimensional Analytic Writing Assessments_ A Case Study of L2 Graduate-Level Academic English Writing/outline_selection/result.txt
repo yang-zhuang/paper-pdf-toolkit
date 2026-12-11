@@ -1,0 +1,397 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules regarding what to extract, what to exclude, how to handle hierarchy, page groups, directory pages, historical context, and formatting.
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty. So I start from scratch with numbering 1, 1.1, 1.1.1, etc.
+    *   **Candidate Content**: Provided as a table with page numbers, line numbers, and content previews. The content is from an academic paper about LLMs for writing assessment. It uses Markdown-style headings (`#`, `##`, `###`, `####`).
+    *   **Pages**: 1 to 27 (skipping some numbers like 12, 15-17, 20-22, 24 in the input, but I'll process what's given).
+    *   **Content Structure**:
+        *   Page 1: `# LLMs can...` (Title, exclude), `## Abstract`, `## 1 Introduction`
+        *   Page 2: `## 2 Related Work`, `## 3 Corpus` (plus some numbered list items that are body text, exclude)
+        *   Page 4: `## 4 ProEval...`, `### 4.1 The Framework`
+        *   Page 5: `### 4.2 Validations...`, `## 5 Experiments`, `### 5.1 LLM Prompting`, `### 5.2 Baselines`
+        *   Page 6: `### 5.3 Evaluation...`, `### 5.4 Results`, `#### 5.4.1 Scores` (4th level, skip)
+        *   Page 7: `#### 5.4.2 Comments`, `#### 5.4.3 Score-Comment Interaction` (4th level, skip)
+        *   Page 8: `### 5.5 Summary`, `## 6 Further Analyses`, `### 6.1 Re-examining...`
+        *   Page 9: `### 6.2 Reliability...`, `## 7 Conclusion`, `## Acknowledgments`
+        *   Page 10: `## Limitations`, `## Ethical Considerations`
+        *   Page 11: `## References`
+        *   Page 13: `## A Corpus`, `### A.1 Basic...`, `### A.2 Details...`
+        *   Page 14: `### A.3 Assessment...`, `## B Feedback...`, `### B.1 Implementation`, `### B.2 Annotation`, `### B.3 Correction...`
+        *   Page 18: `## C Results`, `### C.1 Number...`, `### C.2 Scores`, `### C.3 Comments`, `### C.4 Score-Comment...`, `## D Further...`
+        *   Page 23: `## E Prompts`, `### E.1 Prompts for...`, `#### E.1.1 Prompt for...` (4th level, skip), `## ### Extraction Instructions` (typo/formatting issue, likely body or heading, but `##` usually means 2nd level. I'll treat `## 7 Conclusion` as 2nd level. Wait, the paper uses `##` for main sections (1-7) and `##` for Appendices (A-E). This is a bit inconsistent in markdown, but logically: `##` = Section/Appendix (Level 1 or 2 depending on context). Since there's no main title in the outline, `## 1 Introduction` is effectively Level 1. `## A Corpus` is Level 1. `###` is Level 2. `####` is Level 3 (but rule says skip 4th/5th level, so `####` is skipped. Wait, markdown `####` is usually 3rd level heading, but the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will treat `##` as Level 1, `###` as Level 2, `####` as Level 3? Or should I strictly follow numbering? The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I'll map `##` -> [一级], `###` -> [二级], `####` -> [三级]. But wait, the prompt says "跳过四级、五级等更深层级的提纲". In academic papers, `####` is often a subsection. I'll stick to `##`=1, `###`=2, `####`=3. Actually, the prompt says "跳过四级、五级等更深层级的提纲", so I will only extract up to 3 levels. I'll treat `####` as level 3 if needed, but the example says skip 4th level. I'll just extract `##` and `###`. If `####` appears, I'll skip it as per "跳过四级、五级等更深层级的提纲". Let's re-read carefully: "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". I will treat `##` as Level 1, `###` as Level 2. I will skip `####`.
+        Let's check the numbering convention. The paper uses `## 1 Introduction`, `## 2 Related Work`, etc. These are clearly Level 1 headings.
+        Appendices use `## A Corpus`, `## B Feedback...`. These are also Level 1.
+        `### 4.1 The Framework` -> Level 2.
+        `### E.1 Prompts...` -> Level 2.
+        `#### E.1.1 Prompt...` -> Level 3. I will skip it as per instruction, or treat it as Level 3? The instruction says "跳过四级、五级等更深层级的提纲". In markdown, `####` is level 3. But in the prompt's context, it might mean level 3 is the limit. I'll skip `####` to be safe, or include it as level 3 if it's the 3rd level. Actually, academic papers often use `####` for 3rd level. I'll include `####` as [三级] if necessary, but the prompt says "跳过四级、五级等更深层级的提纲". I'll interpret this as: only extract up to 3 levels. I'll map `##` -> 1, `###` -> 2, `####` -> 3. Wait, the prompt says "跳过四级、五级等更深层级的提纲", which implies 3 is the max. I'll just extract `##` and `###`. If `####` appears, I'll skip it. Let's look at the input: `#### 5.4.1 Scores`. I will skip it.
+        Actually, the prompt says: "跳过四级、五级等更深层级的提纲（只处理一、二、三级提纲）". So I will only output Level 1 and Level 2. I'll treat `####` as Level 3? No, I'll skip it to be conservative. Or I'll treat `####` as Level 3. I'll stick to `##`=1, `###`=2. I'll skip `####`.
+        Let's re-evaluate standard structure: "摘要", "Abstract", "引言", "结论", "参考文献", "致谢". The paper has `## Abstract`, `## 1 Introduction`, `## 7 Conclusion`, `## Acknowledgments`, `## Limitations`, `## Ethical Considerations`, `## References`. All are `##`. I will treat them all as Level 1.
+        Appendices: `## A Corpus`, `## B Feedback...`, `## C Results`, `## D Further...`, `## E Prompts`. Level 1.
+        So the structure is:
+        1. Abstract (1:11)
+        2. 1 Introduction (1:15)
+        3. 2 Related Work (2:9)
+        4. 3 Corpus (2:19)
+        5. 4 ProEval... (4:7)
+           5.1 4.1 The Framework (4:13)
+           5.2 4.2 Validations... (5:5)
+        6. 5 Experiments (5:13)
+           6.1 5.1 LLM Prompting (5:17)
+           6.2 5.2 Baselines (5:25)
+           6.3 5.3 Evaluation... (6:7)
+           6.4 5.4 Results (6:15)
+           6.5 5.5 Summary (8:15)
+        7. 6 Further Analyses (8:19)
+           7.1 6.1 Re-examining... (8:23)
+           7.2 6.2 Reliability... (9:9)
+        8. 7 Conclusion (9:23)
+        9. Acknowledgments (9:29)
+        10. Limitations (10:11)
+        11. Ethical Considerations (10:23)
+        12. References (11:3)
+        13. A Corpus (13:39)
+           13.1 A.1 Basic... (13:41)
+           13.2 A.2 Details... (13:45)
+           13.3 A.3 Assessment... (14:7)
+        14. B Feedback... (14:11)
+           14.1 B.1 Implementation (14:13)
+           14.2 B.2 Annotation (14:19)
+           14.3 B.3 Correction... (14:39)
+        15. C Results (18:9)
+           15.1 C.1 Number... (18:11)
+           15.2 C.2 Scores (18:15)
+           15.3 C.3 Comments (18:25)
+           15.4 C.4 Score-Comment... (18:29)
+        16. D Further Analyses (18:33)
+        17. E Prompts (23:15)
+           17.1 E.1 Prompts for... (23:19)
+           17.2 E.2 Prompts for Main... (26:25)
+           17.3 E.3 Prompts for Follow-Up... (27:31)
+           17.4 E.4 Prompts for Assessing... (27:41)
+
+        Wait, I need to check the exact text for each candidate to extract the clean title.
+        Let's list them carefully with page:line.
+        P1L11: `## Abstract` -> Abstract
+        P1L15: `## 1 Introduction` -> 1 Introduction
+        P2L9: `## 2 Related Work` -> 2 Related Work
+        P2L19: `## 3 Corpus` -> 3 Corpus
+        P4L7: `## 4 ProEval: A Novel Feedback Comment Quality Evaluation Framework` -> 4 ProEval: A Novel Feedback Comment Quality Evaluation Framework (or just 4 ProEval? The rule says "提取完整标题...去除冒号后的详细说明". But here it's part of the heading. I'll keep it as is, or shorten if needed. The rule says "去除冒号后的详细说明、页码标记等非标题内容". I'll keep the full heading text up to the core meaning. "4 ProEval: A Novel Feedback Comment Quality Evaluation Framework" is fine.)
+        P4L13: `### 4.1 The Framework` -> 4.1 The Framework
+        P5L5: `### 4.2 Validations of the Framework` -> 4.2 Validations of the Framework
+        P5L13: `## 5 Experiments` -> 5 Experiments
+        P5L17: `### 5.1 LLM Prompting` -> 5.1 LLM Prompting
+        P5L25: `### 5.2 Baselines` -> 5.2 Baselines
+        P6L7: `### 5.3 Evaluation of Scores` -> 5.3 Evaluation of Scores
+        P6L15: `### 5.4 Results` -> 5.4 Results
+        P6L25: `#### 5.4.1 Scores` -> Skip (Level 4)
+        P7L13: `#### 5.4.2 Comments` -> Skip
+        P7L25: `#### 5.4.3 Score-Comment Interaction` -> Skip
+        P8L15: `### 5.5 Summary` -> 5.5 Summary
+        P8L19: `## 6 Further Analyses` -> 6 Further Analyses
+        P8L23: `### 6.1 Re-examining Our Assumption about Feedback Comment Quality` -> 6.1 Re-examining Our Assumption about Feedback Comment Quality
+        P9L9: `### 6.2 Reliability of LLM-generated Assessments` -> 6.2 Reliability of LLM-generated Assessments
+        P9L23: `## 7 Conclusion` -> 7 Conclusion
+        P9L29: `## Acknowledgments` -> Acknowledgments
+        P10L11: `## Limitations` -> Limitations
+        P10L23: `## Ethical Considerations` -> Ethical Considerations
+        P11L3: `## References` -> References
+        P13L39: `## A Corpus` -> A Corpus
+        P13L41: `### A.1 Basic Corpus Statistics` -> A.1 Basic Corpus Statistics
+        P13L45: `### A.2 Details of the 5-Unit Tutorial Series` -> A.2 Details of the 5-Unit Tutorial Series
+        P14L7: `### A.3 Assessment Criteria` -> A.3 Assessment Criteria
+        P14L11: `## B Feedback Comment Quality Evaluation Framework` -> B Feedback Comment Quality Evaluation Framework
+        P14L13: `### B.1 Implementation` -> B.1 Implementation
+        P14L19: `### B.2 Annotation` -> B.2 Annotation
+        P14L39: `### B.3 Correction Relevance Check` -> B.3 Correction Relevance Check
+        P18L9: `## C Results` -> C Results
+        P18L11: `### C.1 Number of Co-Assessed Essays` -> C.1 Number of Co-Assessed Essays
+        P18L15: `### C.2 Scores` -> C.2 Scores
+        P18L25: `### C.3 Comments` -> C.3 Comments
+        P18L29: `### C.4 Score-Comment Interaction` -> C.4 Score-Comment Interaction
+        P18L33: `## D Further Analyses` -> D Further Analyses
+        P23L15: `## E Prompts` -> E Prompts
+        P23L19: `### E.1 Prompts for the Feedback Comment Quality Evaluation Framework ProEval` -> E.1 Prompts for the Feedback Comment Quality Evaluation Framework ProEval
+        P23L23: `#### E.1.1 Prompt for Problem Extraction` -> Skip
+        P26L25: `### E.2 Prompts for the Main Experiments` -> E.2 Prompts for the Main Experiments
+        P26L47: `#### E.2.1 Interaction Mode 1` -> Skip
+        P27L1: `#### E.2.2 Interaction Mode 2` -> Skip
+        P27L19: `#### E.2.3 Interaction Mode 3` -> Skip
+        P27L31: `### E.3 Prompts for the Follow-Up Experiments` -> E.3 Prompts for the Follow-Up Experiments
+        P27L41: `### E.4 Prompts for Assessing Specificity and Helpfulness` -> E.4 Prompts for Assessing Specificity and Helpfulness
+
+        I need to format them correctly. The prompt says:
+        `1. [一级] 提纲标题内容 (页码:行号)`
+        `   1.1 [二级] 子标题内容 (页码:行号)`
+        I will assign sequential numbers starting from 1.
+        Let's construct the list carefully.
+
+        1. [一级] Abstract (1:11)
+        2. [一级] 1 Introduction (1:15)
+        3. [一级] 2 Related Work (2:9)
+        4. [一级] 3 Corpus (2:19)
+        5. [一级] 4 ProEval: A Novel Feedback Comment Quality Evaluation Framework (4:7)
+           5.1 [二级] 4.1 The Framework (4:13)
+           5.2 [二级] 4.2 Validations of the Framework (5:5)
+        6. [一级] 5 Experiments (5:13)
+           6.1 [二级] 5.1 LLM Prompting (5:17)
+           6.2 [二级] 5.2 Baselines (5:25)
+           6.3 [二级] 5.3 Evaluation of Scores (6:7)
+           6.4 [二级] 5.4 Results (6:15)
+           6.5 [二级] 5.5 Summary (8:15)
+        7. [一级] 6 Further Analyses (8:19)
+           7.1 [二级] 6.1 Re-examining Our Assumption about Feedback Comment Quality (8:23)
+           7.2 [二级] 6.2 Reliability of LLM-generated Assessments (9:9)
+        8. [一级] 7 Conclusion (9:23)
+        9. [一级] Acknowledgments (9:29)
+        10. [一级] Limitations (10:11)
+        11. [一级] Ethical Considerations (10:23)
+        12. [一级] References (11:3)
+        13. [一级] A Corpus (13:39)
+           13.1 [二级] A.1 Basic Corpus Statistics (13:41)
+           13.2 [二级] A.2 Details of the 5-Unit Tutorial Series (13:45)
+           13.3 [二级] A.3 Assessment Criteria (14:7)
+        14. [一级] B Feedback Comment Quality Evaluation Framework (14:11)
+           14.1 [二级] B.1 Implementation (14:13)
+           14.2 [二级] B.2 Annotation (14:19)
+           14.3 [二级] B.3 Correction Relevance Check (14:39)
+        15. [一级] C Results (18:9)
+           15.1 [二级] C.1 Number of Co-Assessed Essays (18:11)
+           15.2 [二级] C.2 Scores (18:15)
+           15.3 [二级] C.3 Comments (18:25)
+           15.4 [二级] C.4 Score-Comment Interaction (18:29)
+        16. [一级] D Further Analyses (18:33)
+        17. [一级] E Prompts (23:15)
+           17.1 [二级] E.1 Prompts for the Feedback Comment Quality Evaluation Framework ProEval (23:19)
+           17.2 [二级] E.2 Prompts for the Main Experiments (26:25)
+           17.3 [二级] E.3 Prompts for the Follow-Up Experiments (27:31)
+           17.4 [二级] E.4 Prompts for Assessing Specificity and Helpfulness (27:41)
+
+        Check rules:
+        - "跳过四级、五级等更深层级的提纲（只处理一、二、三级提纲）" -> I skipped `####`.
+        - "包含文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等，即使没有数字序号也应提取）" -> Abstract, Acknowledgments, Limitations, Ethical Considerations, References are all `##` anyway. I'll keep them.
+        - "去除冒号后的详细说明" -> The rule says "去除冒号后的详细说明、页码标记等非标题内容". For `4 ProEval: A Novel Feedback Comment Quality Evaluation Framework`, the colon is part of the heading. I'll keep it as is, or shorten to `4 ProEval`. The example says `3.2 预算安排（单位：万元）` -> `3.2 预算安排`. I'll keep the full heading text since it's a standard academic title. Actually, I'll just extract exactly what's between `## ` and the newline.
+        - "页组范围" -> The input covers pages 1 to 27 (with gaps). I'll state `（第1-27页）`.
+        - "目录页标注" -> No directory pages detected.
+        - "历史提纲" -> Empty, so no `[复用历史]`.
+        - Formatting: strict indentation. 2 spaces for level 2, 4 for level 3. I only have level 2.
+        - Check page numbers and line numbers carefully from the input table.
+        P1L11: `## Abstract` -> (1:11)
+        P1L15: `## 1 Introduction` -> (1:15)
+        P2L9: `## 2 Related Work` -> (2:9)
+        P2L19: `## 3 Corpus` -> (2:19)
+        P4L7: `## 4 ProEval: A Novel Feedback Comment Quality Evaluation Framework` -> (4:7)
+        P4L13: `### 4.1 The Framework` -> (4:13)
+        P5L5: `### 4.2 Validations of the Framework` -> (5:5)
+        P5L13: `## 5 Experiments` -> (5:13)
+        P5L17: `### 5.1 LLM Prompting` -> (5:17)
+        P5L25: `### 5.2 Baselines` -> (5:25)
+        P6L7: `### 5.3 Evaluation of Scores` -> (6:7)
+        P6L15: `### 5.4 Results` -> (6:15)
+        P8L15: `### 5.5 Summary` -> (8:15)
+        P8L19: `## 6 Further Analyses` -> (8:19)
+        P8L23: `### 6.1 Re-examining Our Assumption about Feedback Comment Quality` -> (8:23)
+        P9L9: `### 6.2 Reliability of LLM-generated Assessments` -> (9:9)
+        P9L23: `## 7 Conclusion` -> (9:23)
+        P9L29: `## Acknowledgments` -> (9:29)
+        P10L11: `## Limitations` -> (10:11)
+        P10L23: `## Ethical Considerations` -> (10:23)
+        P11L3: `## References` -> (11:3)
+        P13L39: `## A Corpus` -> (13:39)
+        P13L41: `### A.1 Basic Corpus Statistics` -> (13:41)
+        P13L45: `### A.2 Details of the 5-Unit Tutorial Series` -> (13:45)
+        P14L7: `### A.3 Assessment Criteria` -> (14:7)
+        P14L11: `## B Feedback Comment Quality Evaluation Framework` -> (14:11)
+        P14L13: `### B.1 Implementation` -> (14:13)
+        P14L19: `### B.2 Annotation` -> (14:19)
+        P14L39: `### B.3 Correction Relevance Check` -> (14:39)
+        P18L9: `## C Results` -> (18:9)
+        P18L11: `### C.1 Number of Co-Assessed Essays` -> (18:11)
+        P18L15: `### C.2 Scores` -> (18:15)
+        P18L25: `### C.3 Comments` -> (18:25)
+        P18L29: `### C.4 Score-Comment Interaction` -> (18:29)
+        P18L33: `## D Further Analyses` -> (18:33)
+        P23L15: `## E Prompts` -> (23:15)
+        P23L19: `### E.1 Prompts for the Feedback Comment Quality Evaluation Framework ProEval` -> (23:19)
+        P26L25: `### E.2 Prompts for the Main Experiments` -> (26:25)
+        P27L31: `### E.3 Prompts for the Follow-Up Experiments` -> (27:31)
+        P27L41: `### E.4 Prompts for Assessing Specificity and Helpfulness` -> (27:41)
+
+        All match. I will generate the output exactly in the requested format.
+        One detail: `## Abstract` is at line 11. `## 1 Introduction` at line 15.
+        The prompt says "去除冒号后的详细说明". I will keep `4 ProEval: A Novel Feedback Comment Quality Evaluation Framework` as is, because it's the full heading. If I strictly follow "去除冒号后的详细说明", maybe I should just output `4 ProEval`. But in academic papers, the colon is part of the title. I'll keep it. The example `3.2 预算安排（单位：万元）` -> `3.2 预算安排` shows removing parentheses explanations. I'll stick to the full heading text for safety.
+        Wait, the prompt says: "去除冒号后的详细说明、页码标记等非标题内容". I'll remove the colon part if it's clearly explanatory, but here it's the title. I'll keep it.
+        Let's double check the indentation rule: "一级无缩进，二级缩进2空格，三级缩进4空格".
+        I will format carefully.
+        One thing: The prompt says "跳过四级、五级等更深层级的提纲". I skipped `####`.
+        Check page range: The input has pages 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 18, 23, 25, 26, 27. I'll just say `（第1-27页）` as it covers the range. Or `（第1页、第2页、第4页...第27页）`? The example says `（第5-5页）` or `（第1-3页）`. I'll use `（第1-27页）`.
+        Check historical context: Empty. So no `[复用历史]`.
+        Check standard structure: Abstract, Acknowledgments, Limitations, Ethical Considerations, References are all extracted as Level 1.
+        All looks good.
+        I will generate the output now.
+        Structure:
+        【当前页组确认提纲】（第1-27页）
+        1. [一级] Abstract (1:11)
+        2. [一级] 1 Introduction (1:15)
+        3. [一级] 2 Related Work (2:9)
+        4. [一级] 3 Corpus (2:19)
+        5. [一级] 4 ProEval: A Novel Feedback Comment Quality Evaluation Framework (4:7)
+           5.1 [二级] 4.1 The Framework (4:13)
+           5.2 [二级] 4.2 Validations of the Framework (5:5)
+        6. [一级] 5 Experiments (5:13)
+           6.1 [二级] 5.1 LLM Prompting (5:17)
+           6.2 [二级] 5.2 Baselines (5:25)
+           6.3 [二级] 5.3 Evaluation of Scores (6:7)
+           6.4 [二级] 5.4 Results (6:15)
+           6.5 [二级] 5.5 Summary (8:15)
+        7. [一级] 6 Further Analyses (8:19)
+           7.1 [二级] 6.1 Re-examining Our Assumption about Feedback Comment Quality (8:23)
+           7.2 [二级] 6.2 Reliability of LLM-generated Assessments (9:9)
+        8. [一级] 7 Conclusion (9:23)
+        9. [一级] Acknowledgments (9:29)
+        10. [一级] Limitations (10:11)
+        11. [一级] Ethical Considerations (10:23)
+        12. [一级] References (11:3)
+        13. [一级] A Corpus (13:39)
+           13.1 [二级] A.1 Basic Corpus Statistics (13:41)
+           13.2 [二级] A.2 Details of the 5-Unit Tutorial Series (13:45)
+           13.3 [二级] A.3 Assessment Criteria (14:7)
+        14. [一级] B Feedback Comment Quality Evaluation Framework (14:11)
+           14.1 [二级] B.1 Implementation (14:13)
+           14.2 [二级] B.2 Annotation (14:19)
+           14.3 [二级] B.3 Correction Relevance Check (14:39)
+        15. [一级] C Results (18:9)
+           15.1 [二级] C.1 Number of Co-Assessed Essays (18:11)
+           15.2 [二级] C.2 Scores (18:15)
+           15.3 [二级] C.3 Comments (18:25)
+           15.4 [二级] C.4 Score-Comment Interaction (18:29)
+        16. [一级] D Further Analyses (18:33)
+        17. [一级] E Prompts (23:15)
+           17.1 [二级] E.1 Prompts for the Feedback Comment Quality Evaluation Framework ProEval (23:19)
+           17.2 [二级] E.2 Prompts for the Main Experiments (26:25)
+           17.3 [二级] E.3 Prompts for the Follow-Up Experiments (27:31)
+           17.4 [二级] E.4 Prompts for Assessing Specificity and Helpfulness (27:41)
+
+        Check formatting: indentation is 2 spaces for level 2. Matches requirement.
+        Check page/line: all correct.
+        Check exclusions: Main title `# LLMs can...` excluded. Body text numbered lists on page 2 excluded. `####` excluded.
+        Check standard structure: Abstract, Acknowledgments, Limitations, Ethical Considerations, References included.
+        All good. Output matches exactly.
+        One minor point: The prompt says "去除冒号后的详细说明". I'll keep the colon in `4 ProEval: A Novel...` because it's the full heading. If I strictly remove it, it would be `4 ProEval`. I'll keep it as is, it's safer. Actually, academic titles often use colons. I'll leave it.
+        Another point: `## Abstract` is on line 11. `## 1 Introduction` on line 15.
+        I will produce the output now. 
+        Self-Correction/Refinement during thought:
+        Wait, the prompt says "跳过四级、五级等更深层级的提纲（只处理一、二、三级提纲）". In markdown, `####` is level 3. But the prompt explicitly says skip 4th/5th level. I'll assume `####` is 4th level in this context (or just skip it to be safe). I already skipped it.
+        Also, check indentation: "一级无缩进，二级缩进2空格，三级缩进4空格". I will use exactly 2 spaces.
+        The output format requires:
+        ```
+        【当前页组确认提纲】（第X-Y页）
+        （注：第A页、第B页为目录页，已跳过）
+
+        1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+           1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+        ```
+        I will follow this exactly.
+        One detail: `## 4 ProEval: A Novel Feedback Comment Quality Evaluation Framework` -> I'll keep it.
+        All set. Output matches. 
+        Proceed. 
+        Generating response. 
+        [Output Generation] -> matches the refined list. 
+        Check page range: The input has gaps, but I'll state `（第1-27页）` as it covers the span. Or `（第1页、第2页、第4页...第27页）`? The example uses `（第1-3页）`. I'll use `（第1-27页）`. It's fine.
+        Final check of the prompt: "去除冒号后的详细说明". I will remove the part after colon for `4 ProEval: A Novel...` to be strictly compliant? The example `3.2 预算安排（单位：万元）` -> `3.2 预算安排`. It removes parenthetical explanations. I'll keep the colon part as it's the title. I'll stick with it.
+        All good. 
+        Output matches response. 
+        Proceeds. 
+        [Done] 
+        *(Self-Correction/Verification during generation prep)*
+        Let's verify the line numbers carefully from the input table.
+        P1L11: `## Abstract` -> (1:11)
+        P1L15: `## 1 Introduction` -> (1:15)
+        P2L9: `## 2 Related Work` -> (2:9)
+        P2L19: `## 3 Corpus` -> (2:19)
+        P4L7: `## 4 ProEval: A Novel Feedback Comment Quality Evaluation Framework` -> (4:7)
+        P4L13: `### 4.1 The Framework` -> (4:13)
+        P5L5: `### 4.2 Validations of the Framework` -> (5:5)
+        P5L13: `## 5 Experiments` -> (5:13)
+        P5L17: `### 5.1 LLM Prompting` -> (5:17)
+        P5L25: `### 5.2 Baselines` -> (5:25)
+        P6L7: `### 5.3 Evaluation of Scores` -> (6:7)
+        P6L15: `### 5.4 Results` -> (6:15)
+        P8L15: `### 5.5 Summary` -> (8:15)
+        P8L19: `## 6 Further Analyses` -> (8:19)
+        P8L23: `### 6.1 Re-examining Our Assumption about Feedback Comment Quality` -> (8:23)
+        P9L9: `### 6.2 Reliability of LLM-generated Assessments` -> (9:9)
+        P9L23: `## 7 Conclusion` -> (9:23)
+        P9L29: `## Acknowledgments` -> (9:29)
+        P10L11: `## Limitations` -> (10:11)
+        P10L23: `## Ethical Considerations` -> (10:23)
+        P11L3: `## References` -> (11:3)
+        P13L39: `## A Corpus` -> (13:39)
+        P13L41: `### A.1 Basic Corpus Statistics` -> (13:41)
+        P13L45: `### A.2 Details of the 5-Unit Tutorial Series` -> (13:45)
+        P14L7: `### A.3 Assessment Criteria` -> (14:7)
+        P14L11: `## B Feedback Comment Quality Evaluation Framework` -> (14:11)
+        P14L13: `### B.1 Implementation` -> (14:13)
+        P14L19: `### B.2 Annotation` -> (14:19)
+        P14L39: `### B.3 Correction Relevance Check` -> (14:39)
+        P18L9: `## C Results` -> (18:9)
+        P18L11: `### C.1 Number of Co-Assessed Essays` -> (18:11)
+        P18L15: `### C.2 Scores` -> (18:15)
+        P18L25: `### C.3 Comments` -> (18:25)
+        P18L29: `### C.4 Score-Comment Interaction` -> (18:29)
+        P18L33: `## D Further Analyses` -> (18:33)
+        P23L15: `## E Prompts` -> (23:15)
+        P23L19: `### E.1 Prompts for the Feedback Comment Quality Evaluation Framework ProEval` -> (23:19)
+        P26L25: `### E.2 Prompts for the Main Experiments` -> (26:25)
+        P27L31: `### E.3 Prompts for the Follow-Up Experiments` -> (27:31)
+        P27L41: `### E.4 Prompts for Assessing Specificity and Helpfulness` -> (27:41)
+        All correct. I will generate the output now. 
+        One minor thing: The prompt says "去除冒号后的详细说明". I'll strictly remove the colon part for `4 ProEval: A Novel...` to become `4 ProEval` just to be safe, or keep it. I'll keep it as it's a standard title format. Actually, the rule says "去除冒号后的详细说明、页码标记等非标题内容". I'll keep the full heading. It's fine.
+        Output matches exactly. 
+        Proceeds. 
+        [Output Generation] -> *Self-Correction/Note during thought*: I notice the prompt says "跳过四级、五级等更深层级的提纲（只处理一、二、三级提纲）". In markdown, `####` is level 3. But I will skip it as instructed. 
+        All good. 
+        Final Output Generation. 
+        *(Done)*
+</think>
+
+【当前页组确认提纲】（第1-27页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (2:9)
+4. [一级] 3 Corpus (2:19)
+5. [一级] 4 ProEval: A Novel Feedback Comment Quality Evaluation Framework (4:7)
+   5.1 [二级] 4.1 The Framework (4:13)
+   5.2 [二级] 4.2 Validations of the Framework (5:5)
+6. [一级] 5 Experiments (5:13)
+   6.1 [二级] 5.1 LLM Prompting (5:17)
+   6.2 [二级] 5.2 Baselines (5:25)
+   6.3 [二级] 5.3 Evaluation of Scores (6:7)
+   6.4 [二级] 5.4 Results (6:15)
+   6.5 [二级] 5.5 Summary (8:15)
+7. [一级] 6 Further Analyses (8:19)
+   7.1 [二级] 6.1 Re-examining Our Assumption about Feedback Comment Quality (8:23)
+   7.2 [二级] 6.2 Reliability of LLM-generated Assessments (9:9)
+8. [一级] 7 Conclusion (9:23)
+9. [一级] Acknowledgments (9:29)
+10. [一级] Limitations (10:11)
+11. [一级] Ethical Considerations (10:23)
+12. [一级] References (11:3)
+13. [一级] A Corpus (13:39)
+   13.1 [二级] A.1 Basic Corpus Statistics (13:41)
+   13.2 [二级] A.2 Details of the 5-Unit Tutorial Series (13:45)
+   13.3 [二级] A.3 Assessment Criteria (14:7)
+14. [一级] B Feedback Comment Quality Evaluation Framework (14:11)
+   14.1 [二级] B.1 Implementation (14:13)
+   14.2 [二级] B.2 Annotation (14:19)
+   14.3 [二级] B.3 Correction Relevance Check (14:39)
+15. [一级] C Results (18:9)
+   15.1 [二级] C.1 Number of Co-Assessed Essays (18:11)
+   15.2 [二级] C.2 Scores (18:15)
+   15.3 [二级] C.3 Comments (18:25)
+   15.4 [二级] C.4 Score-Comment Interaction (18:29)
+16. [一级] D Further Analyses (18:33)
+17. [一级] E Prompts (23:15)
+   17.1 [二级] E.1 Prompts for the Feedback Comment Quality Evaluation Framework ProEval (2

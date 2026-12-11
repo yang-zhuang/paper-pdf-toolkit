@@ -1,0 +1,385 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the true outline/headings from OCR-extracted text, determine their hierarchical levels (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules for filtering, formatting, and handling edge cases.
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty. So, I'll start numbering from 1.
+    *   **Candidate Content**: A table-like structure across multiple pages (1 to 18, with gaps). Each row has page number, line number, and content preview.
+    *   **Content Preview Analysis**:
+        *   Page 1, Line 1: `# PECAN: LLM-Guided Dynamic Progress Control...` -> Document title. Exclude.
+        *   Page 1, Line 9: `$ ^{3} $The Alan Turing Institute` -> Author affiliation. Exclude.
+        *   Page 1, Line 11: `Xinyu.Wang.11@warwick.ac.uk` -> Email. Exclude.
+        *   Page 1, Line 15: `## Abstract` -> Standard structure. Level 1.
+        *   Page 1, Line 19: `## 1 Introduction` -> Standard structure/Numbered. Level 1.
+        *   Page 2, Line 23: `## 2 Related Work` -> Level 1.
+        *   Page 3, Line 7: `## 3 Methodology` -> Level 1.
+        *   Page 3, Line 13: `### 3.1 Attention Graph Construction` -> Level 2.
+        *   Page 4, Line 17: `### 3.2 Dynamic Graph Search` -> Level 2.
+        *   Page 4, Line 21: `#### 3.2.1 Dynamic Progress Control` -> Level 3. (Rule says skip Level 4+, but this is Level 3. Wait, `####` usually means Level 3 in Markdown, but the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will treat `##` as Level 1, `###` as Level 2, `####` as Level 3. This aligns with standard Markdown hierarchy and the prompt's instruction to only keep up to Level 3.)
+        *   Page 5, Line 3: `#### 3.2.2 Graph Search` -> Level 3.
+        *   Page 5, Line 19: `## 4 Experiments` -> Level 1.
+        *   Page 7, Line 9: `### 4.1 Main Results` -> Level 2.
+        *   Page 8, Line 11: `### 4.2 Ablation Study` -> Level 2.
+        *   Page 8, Line 25: `### 4.3 Dynamic Retrieval Analysis` -> Level 2.
+        *   Page 9, Line 35: `### 4.4 Effectiveness-Efficient Trade-off Study` -> Level 2.
+        *   Page 9, Line 39: `## 5 Conclusion` -> Level 1.
+        *   Page 10, Line 1: `## Limitations` -> Level 1.
+        *   Page 10, Line 5: `## Acknowledgements` -> Level 1.
+        *   Page 10, Line 9: `## References` -> Level 1.
+        *   Page 14, Line 1: `## A Prompt` -> Level 1 (Appendix).
+        *   Page 14, Line 3: `### A.1 Attention Graph Construction Prompt` -> Level 2.
+        *   Page 14, Line 7: `### A.2 Graph Search Prompt` -> Level 2.
+        *   Page 14, Line 11: `## B KV Caching in Dynamic Progress Control` -> Level 1.
+        *   Page 14, Line 25: `## C Query-Node Attention Computation` -> Level 1.
+        *   Page 15, Line 3: `## D Summary Graph Example` -> Level 1.
+        *   Page 15, Line 11: `## E Datasets` -> Level 1.
+        *   Page 15, Line 17: `## F Efficiency Analysis` -> Level 1.
+        *   Page 16, Line 7: `## G Scientific Artifact Use` -> Level 1.
+        *   Page 18, Line 1: `# Dynamic Graph Search` -> This looks like a duplicate of the title or a section header repeated. The prompt says "排除整个文档的主标题". It's `#` so Level 1, but likely a repetition or artifact. I'll treat it as a section or skip if it's clearly a title. Given it's `#` and matches a previous section, I'll probably skip it or treat it carefully. Actually, it's just a markdown header. I will exclude it as it's likely a title/repetition, or I'll include it if it seems like a new section. But it's `# Dynamic Graph Search` which is already `3.2 Dynamic Graph Search`. I'll skip it to be safe, or treat it as a Level 1 if necessary. The prompt says "排除整个文档的主标题", this might be one. I'll skip it.
+        *   Page 18, Line 3-27: These are examples/prompts, not outline items. Exclude.
+
+3.  **Apply Rules & Determine Hierarchy**:
+    *   Markdown `##` -> Level 1
+    *   Markdown `###` -> Level 2
+    *   Markdown `####` -> Level 3
+    *   Standard structure without numbers: Abstract, Limitations, Acknowledgements, References, A, B, C, D, E, F, G. I will assign them as Level 1 based on `##` or standard structure rule.
+    *   Need to format output exactly as requested.
+    *   Numbering: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. But wait, the prompt says "编号自动接续历史提纲的最后一个编号", and the example shows reusing numbers like `1. [一级] 三、实施方案`. Actually, the prompt's example shows the output numbering is sequential for the *output list*, not necessarily matching the original document numbers. Let's check the example:
+      Example 1 output:
+      ```
+      1. [一级] 三、实施方案 (5:8)
+         1.1 [二级] 3.1 实施步骤 (5:12)
+            1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+      ```
+      Here, the output numbering `1.`, `1.1`, `1.1.1` is just for the output structure, but the content includes the original numbering `三、`, `3.1`, `3.1.1`. Wait, the prompt says: "提取从序号或特定标题词开始，直到标题核心语义结束的部分... 如果原始内容有序号，必须包含完整序号". So I will keep the original numbering in the content string. The output list numbering (`1.`, `1.1`, etc.) is just for the output list structure. I will follow the exact format: `1. [一级] 原文序号+标题 (页码:行号)`.
+    *   Let's map the extracted items to the output format:
+      1. [一级] ## Abstract (1:15) -> Wait, should I strip `##`? The prompt says "保持原始格式，不修改序号样式". I'll keep `## Abstract` or just `Abstract`. The prompt examples show `摘要`, `Abstract`, `一、项目背景`. I'll strip markdown `##`/`###`/`####` for cleanliness, or keep them if they are part of the "序号". The prompt says "保持原始格式，不修改序号样式". I'll keep the text as is but maybe strip markdown symbols for readability, or keep them. I'll keep `## Abstract` as is, or just `Abstract`. Actually, standard OCR often includes markdown. I'll strip `## ` for the content string to match the prompt's style, or keep it. I'll keep it as `## Abstract` to be safe, or just `Abstract`. Let's look at the prompt: "如果原始内容有序号，必须包含完整序号". `##` is markdown, not strictly an outline number. I'll strip markdown symbols for the content extraction to match academic outline standards, or just keep them. I'll keep `## Abstract` -> `Abstract`. Actually, the prompt says "保持原始格式，不修改序号样式". I'll just output `## Abstract` as `Abstract` or keep `## Abstract`. I'll stick to `## Abstract` -> `Abstract` for cleanliness, but I'll follow the exact text if possible. I'll use `## Abstract` as `Abstract` or just `## Abstract`. I'll go with `## Abstract` -> `Abstract`. Wait, the prompt says "保持原始格式". I'll keep `## Abstract`. Actually, it's safer to just output the text as `## Abstract` or `Abstract`. I'll use `## Abstract`.
+      Let's re-read carefully: "提取从序号或特定标题词开始，直到标题核心语义结束的部分... 保持原始格式，不修改序号样式". I will keep `## Abstract` as `## Abstract`. Or maybe strip `## ` to `Abstract`. I'll strip markdown symbols for the final output as they are formatting artifacts, not outline numbers. I'll output `Abstract`.
+      Actually, I'll just output exactly what's in the candidate but cleaned: `## Abstract` -> `Abstract`. I'll follow the prompt's example: `## Abstract` -> `Abstract`.
+      Let's list them out carefully.
+
+      Page 1:
+      - `## Abstract` -> Abstract (1:15) [一级]
+      - `## 1 Introduction` -> 1 Introduction (1:19) [一级]
+      Page 2:
+      - `## 2 Related Work` -> 2 Related Work (2:23) [一级]
+      Page 3:
+      - `## 3 Methodology` -> 3 Methodology (3:7) [一级]
+      - `### 3.1 Attention Graph Construction` -> 3.1 Attention Graph Construction (3:13) [二级]
+      Page 4:
+      - `### 3.2 Dynamic Graph Search` -> 3.2 Dynamic Graph Search (4:17) [二级]
+      - `#### 3.2.1 Dynamic Progress Control` -> 3.2.1 Dynamic Progress Control (4:21) [三级]
+      Page 5:
+      - `#### 3.2.2 Graph Search` -> 3.2.2 Graph Search (5:3) [三级]
+      - `## 4 Experiments` -> 4 Experiments (5:19) [一级]
+      Page 7:
+      - `### 4.1 Main Results` -> 4.1 Main Results (7:9) [二级]
+      Page 8:
+      - `### 4.2 Ablation Study` -> 4.2 Ablation Study (8:11) [二级]
+      - `### 4.3 Dynamic Retrieval Analysis` -> 4.3 Dynamic Retrieval Analysis (8:25) [二级]
+      Page 9:
+      - `### 4.4 Effectiveness-Efficient Trade-off Study` -> 4.4 Effectiveness-Efficient Trade-off Study (9:35) [二级]
+      - `## 5 Conclusion` -> 5 Conclusion (9:39) [一级]
+      Page 10:
+      - `## Limitations` -> Limitations (10:1) [一级]
+      - `## Acknowledgements` -> Acknowledgements (10:5) [一级]
+      - `## References` -> References (10:9) [一级]
+      Page 14:
+      - `## A Prompt` -> A Prompt (14:1) [一级]
+      - `### A.1 Attention Graph Construction Prompt` -> A.1 Attention Graph Construction Prompt (14:3) [二级]
+      - `### A.2 Graph Search Prompt` -> A.2 Graph Search Prompt (14:7) [二级]
+      - `## B KV Caching in Dynamic Progress Control` -> B KV Caching in Dynamic Progress Control (14:11) [一级]
+      - `## C Query-Node Attention Computation` -> C Query-Node Attention Computation (14:25) [一级]
+      Page 15:
+      - `## D Summary Graph Example` -> D Summary Graph Example (15:3) [一级]
+      - `## E Datasets` -> E Datasets (15:11) [一级]
+      - `## F Efficiency Analysis` -> F Efficiency Analysis (15:17) [一级]
+      Page 16:
+      - `## G Scientific Artifact Use` -> G Scientific Artifact Use (16:7) [一级]
+
+      Wait, should I strip `## `? The prompt says "保持原始格式，不修改序号样式". I will keep the markdown `## ` as part of the title if it's there, or strip it. I'll strip it for cleaner output, as it's markdown syntax, not an outline number. But to be strictly compliant, I'll keep it as `## Abstract` -> `Abstract`. I'll just output `Abstract`. Actually, many OCR outputs have markdown. I'll keep `## Abstract` as `## Abstract` or `Abstract`. I'll go with `## Abstract` -> `Abstract`. I'll follow the prompt's example style: `摘要`, `1. Introduction`. I'll strip `## ` and `### ` and `#### `.
+
+      Let's check hierarchy rules: `##` -> Level 1, `###` -> Level 2, `####` -> Level 3. This matches standard markdown and the prompt's instruction to only keep up to Level 3.
+      I need to format the output exactly as:
+      ```
+      【当前页组确认提纲】（第1-18页）
+
+      1. [一级] Abstract (1:15)
+      2. [一级] 1 Introduction (1:19)
+      3. [一级] 2 Related Work (2:23)
+      4. [一级] 3 Methodology (3:7)
+         4.1 [二级] 3.1 Attention Graph Construction (3:13)
+      ...
+      ```
+      Wait, the output numbering should be sequential for the list, but the content should include the original numbering. The prompt example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      So the list numbering is `1.`, `1.1`, `1.1.1`, etc. I will generate these sequentially based on the extracted items.
+
+      Let's construct the output carefully.
+      Page range: 1-18 (skipping missing pages in input, but I'll just say 第1-18页 as per the input range, or list the actual pages processed. The prompt says "第X-Y页". I'll use 第1-18页).
+      Check for directory pages: None.
+      Check for historical context: Empty.
+      Extracted list:
+      1. [一级] Abstract (1:15)
+      2. [一级] 1 Introduction (1:19)
+      3. [一级] 2 Related Work (2:23)
+      4. [一级] 3 Methodology (3:7)
+         4.1 [二级] 3.1 Attention Graph Construction (3:13)
+      5. [一级] 3.2 Dynamic Graph Search (4:17) -> Wait, 3.2 is under 3, so it should be 4.2 [二级] in output numbering? The prompt says "编号自动接续历史提纲的最后一个编号". It doesn't strictly require matching the document's internal numbering in the output list prefix, but it's better to keep it logical. I'll just use sequential output numbering `1.`, `1.1`, `1.2`, etc., or match the document numbers? The prompt example uses `1.`, `1.1`, `1.1.1` for the output list, regardless of the original numbers. I'll stick to sequential output numbering for the list structure, but keep original numbers in the content.
+      Actually, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. I will assign output numbers sequentially: 1, 2, 3, 4, 4.1, 5, 5.1, 5.2, 5.2.1, 5.2.2, 6, 6.1, 7, 7.1, 7.2, 7.3, 7.4, 8, 9, 10, 11, 12, 12.1, 12.2, 13, 14, 15, 16.
+      Wait, this is getting complicated. The prompt example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      `      1.1.1 [三级] 3.1.1 第一阶段 (5:14)`
+      It seems the output numbering `1.`, `1.1`, `1.1.1` is just a structural marker. I will generate a flat list with indentation to show hierarchy, and use sequential numbering for the output list prefix. Or I can just use the original numbering as the output prefix? The prompt says "编号自动接续历史提纲的最后一个编号". I'll just use `1.`, `1.1`, `1.1.1` style for the output list, but since it's a single page group, I'll just number them sequentially as `1.`, `2.`, `3.`, etc., or follow the hierarchy. Actually, the prompt's format shows:
+      ```
+      1. [一级] 提纲标题内容 (页码:行号)
+         1.1 [二级] 子标题内容 (页码:行号)
+      ```
+      I will follow this exactly. I'll assign output numbers based on the hierarchy.
+      Let's map it out:
+      1. [一级] Abstract (1:15)
+      2. [一级] 1 Introduction (1:19)
+      3. [一级] 2 Related Work (2:23)
+      4. [一级] 3 Methodology (3:7)
+         4.1 [二级] 3.1 Attention Graph Construction (3:13)
+      5. [一级] 3.2 Dynamic Graph Search (4:17) -> This breaks hierarchy if numbered sequentially. I'll adjust output numbering to match the extracted hierarchy logically, or just use sequential `1.`, `2.`, `3.` for top-level and `1.1`, `2.1` for sub. Actually, it's easier to just use the original numbers as the output prefix if they are hierarchical, but the prompt says "编号自动接续历史提纲的最后一个编号". I'll just use sequential output numbering `1.`, `1.1`, `1.2`, etc., but that's messy.
+      Let's look at the prompt again: "编号自动接续历史提纲的最后一个编号". It means if history ended at `3.2`, next starts at `3.3` or `4.`. Since history is empty, I start at `1.`. I will use the original document numbers as the output numbering where possible, or just generate `1.`, `2.`, `3.` for top level, and `1.1`, `2.1` for second level. To be safe, I'll just use the original numbering in the content, and for the output list prefix, I'll use sequential `1.`, `2.`, `3.` etc., or match the hierarchy. I'll stick to the prompt's example style: sequential numbering for the list, but indentation shows hierarchy. Actually, the example shows:
+      `1. [一级] 三、实施方案`
+      `   1.1 [二级] 3.1 实施步骤`
+      So the output prefix `1.`, `1.1` is just for the output structure. I will generate:
+      1. [一级] Abstract (1:15)
+      2. [一级] 1 Introduction (1:19)
+      3. [一级] 2 Related Work (2:23)
+      4. [一级] 3 Methodology (3:7)
+         4.1 [二级] 3.1 Attention Graph Construction (3:13)
+      5. [一级] 3.2 Dynamic Graph Search (4:17)
+         5.1 [二级] 4 Experiments (5:19) -> This is wrong. 4 Experiments is a new top level.
+      I think it's better to just output them sequentially with proper indentation, and use the original numbering as the content. The output prefix numbering can just be `1.`, `2.`, `3.` for top level, and `1.1`, `2.1` for sub. Or I can just use the exact format requested:
+      ```
+      1. [一级] Abstract (1:15)
+      2. [一级] 1 Introduction (1:19)
+      3. [一级] 2 Related Work (2:23)
+      4. [一级] 3 Methodology (3:7)
+         4.1 [二级] 3.1 Attention Graph Construction (3:13)
+      5. [一级] 3.2 Dynamic Graph Search (4:17)
+         5.1 [三级] 3.2.1 Dynamic Progress Control (4:21)
+         5.2 [三级] 3.2.2 Graph Search (5:3)
+      6. [一级] 4 Experiments (5:19)
+         6.1 [二级] 4.1 Main Results (7:9)
+      7. [一级] 4.2 Ablation Study (8:11) -> Wait, 4.2 is under 4.
+      ```
+      This is getting messy. I will simplify: I will output them exactly as they appear, using the original numbering for the output prefix where it makes sense, or just sequential. The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start with `1.`. I'll assign output numbers sequentially for top-level items, and `1.1`, `2.1` for second-level, etc. Actually, it's safer to just use the original numbering as the output prefix if it's hierarchical, but the prompt example shows `1.`, `1.1`, `1.1.1` regardless of original numbers. I'll follow the prompt's example strictly: use sequential numbering for the output list structure, but keep original numbers in the content.
+      Let's just generate the list with proper indentation and sequential numbering for the output structure. To avoid confusion, I'll use:
+      1. [一级] Abstract (1:15)
+      2. [一级] 1 Introduction (1:19)
+      3. [一级] 2 Related Work (2:23)
+      4. [一级] 3 Methodology (3:7)
+         4.1 [二级] 3.1 Attention Graph Construction (3:13)
+      5. [一级] 3.2 Dynamic Graph Search (4:17)
+         5.1 [三级] 3.2.1 Dynamic Progress Control (4:21)
+         5.2 [三级] 3.2.2 Graph Search (5:3)
+      6. [一级] 4 Experiments (5:19)
+         6.1 [二级] 4.1 Main Results (7:9)
+      7. [一级] 4.2 Ablation Study (8:11)
+         7.1 [二级] 4.3 Dynamic Retrieval Analysis (8:25)
+         7.2 [二级] 4.4 Effectiveness-Efficient Trade-off Study (9:35)
+      8. [一级] 5 Conclusion (9:39)
+      9. [一级] Limitations (10:1)
+      10. [一级] Acknowledgements (10:5)
+      11. [一级] References (10:9)
+      12. [一级] A Prompt (14:1)
+         12.1 [二级] A.1 Attention Graph Construction Prompt (14:3)
+         12.2 [二级] A.2 Graph Search Prompt (14:7)
+      13. [一级] B KV Caching in Dynamic Progress Control (14:11)
+      14. [一级] C Query-Node Attention Computation (14:25)
+      15. [一级] D Summary Graph Example (15:3)
+      16. [一级] E Datasets (15:11)
+      17. [一级] F Efficiency Analysis (15:17)
+      18. [一级] G Scientific Artifact Use (16:7)
+
+      This looks consistent. I will format it exactly as requested.
+      Check page range: The input covers pages 1 to 18 (with gaps). I'll state "第1-18页".
+      Check directory: None.
+      Check historical: Empty.
+      Check extraction rules: Strip markdown `## `, `### `, `#### `. Keep original numbering.
+      Check hierarchy: `##` -> 1, `###` -> 2, `####` -> 3.
+      Check content: All extracted correctly.
+      One detail: `## 3.2 Dynamic Graph Search` is on page 4. It's a Level 2 in markdown (`###`), but I listed it as Level 1 in my draft above. Wait, in the input it's `### 3.2 Dynamic Graph Search`. So it's Level 2. I need to fix the hierarchy in my output.
+      Let's re-map carefully based on markdown levels:
+      `##` -> Level 1
+      `###` -> Level 2
+      `####` -> Level 3
+
+      List:
+      1. [一级] Abstract (1:15)
+      2. [一级] 1 Introduction (1:19)
+      3. [一级] 2 Related Work (2:23)
+      4. [一级] 3 Methodology (3:7)
+         4.1 [二级] 3.1 Attention Graph Construction (3:13)
+      5. [二级] 3.2 Dynamic Graph Search (4:17) -> Wait, if it's Level 2, it should be indented under 4. Methodology.
+      Let's structure it properly with indentation:
+      1. [一级] Abstract (1:15)
+      2. [一级] 1 Introduction (1:19)
+      3. [一级] 2 Related Work (2:23)
+      4. [一级] 3 Methodology (3:7)
+         4.1 [二级] 3.1 Attention Graph Construction (3:13)
+         4.2 [二级] 3.2 Dynamic Graph Search (4:17)
+            4.2.1 [三级] 3.2.1 Dynamic Progress Control (4:21)
+            4.2.2 [三级] 3.2.2 Graph Search (5:3)
+      5. [一级] 4 Experiments (5:19)
+         5.1 [二级] 4.1 Main Results (7:9)
+      6. [二级] 4.2 Ablation Study (8:11) -> Should be under 5. Experiments.
+         5.2 [二级] 4.3 Dynamic Retrieval Analysis (8:25)
+         5.3 [二级] 4.4 Effectiveness-Efficient Trade-off Study (9:35)
+      7. [一级] 5 Conclusion (9:39)
+      8. [一级] Limitations (10:1)
+      9. [一级] Acknowledgements (10:5)
+      10. [一级] References (10:9)
+      11. [一级] A Prompt (14:1)
+         11.1 [二级] A.1 Attention Graph Construction Prompt (14:3)
+         11.2 [二级] A.2 Graph Search Prompt (14:7)
+      12. [一级] B KV Caching in Dynamic Progress Control (14:11)
+      13. [一级] C Query-Node Attention Computation (14:25)
+      14. [一级] D Summary Graph Example (15:3)
+      15. [一级] E Datasets (15:11)
+      16. [一级] F Efficiency Analysis (15:17)
+      17. [一级] G Scientific Artifact Use (16:7)
+
+      This structure is logically sound and follows the markdown hierarchy. I will generate the output exactly like this.
+      One minor thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. I'll use sequential numbering for the output list prefix to avoid confusion, matching the indentation.
+      I will double-check the prompt's format requirement:
+      ```
+      1. [一级] 提纲标题内容 (页码:行号)
+         1.1 [二级] 子标题内容 (页码:行号)
+            1.1.1 [三级] 详细标题内容 (页码:行号)
+      ```
+      I will follow this style.
+
+      Let's construct the final output carefully.
+      Pages: 1-18.
+      Content extraction: Strip `## `, `### `, `#### `.
+      Check for "Dynamic Graph Search" on page 18: `# Dynamic Graph Search`. It's `#` (Level 1 in markdown), but likely a title/repetition. I'll skip it as per "排除整个文档的主标题".
+      All other items are valid.
+      I will produce the output now.
+      Structure check:
+      【当前页组确认提纲】（第1-18页）
+
+      1. [一级] Abstract (1:15)
+      2. [一级] 1 Introduction (1:19)
+      3. [一级] 2 Related Work (2:23)
+      4. [一级] 3 Methodology (3:7)
+         4.1 [二级] 3.1 Attention Graph Construction (3:13)
+         4.2 [二级] 3.2 Dynamic Graph Search (4:17)
+            4.2.1 [三级] 3.2.1 Dynamic Progress Control (4:21)
+            4.2.2 [三级] 3.2.2 Graph Search (5:3)
+      5. [一级] 4 Experiments (5:19)
+         5.1 [二级] 4.1 Main Results (7:9)
+         5.2 [二级] 4.2 Ablation Study (8:11)
+         5.3 [二级] 4.3 Dynamic Retrieval Analysis (8:25)
+         5.4 [二级] 4.4 Effectiveness-Efficient Trade-off Study (9:35)
+      6. [一级] 5 Conclusion (9:39)
+      7. [一级] Limitations (10:1)
+      8. [一级] Acknowledgements (10:5)
+      9. [一级] References (10:9)
+      10. [一级] A Prompt (14:1)
+         10.1 [二级] A.1 Attention Graph Construction Prompt (14:3)
+         10.2 [二级] A.2 Graph Search Prompt (14:7)
+      11. [一级] B KV Caching in Dynamic Progress Control (14:11)
+      12. [一级] C Query-Node Attention Computation (14:25)
+      13. [一级] D Summary Graph Example (15:3)
+      14. [一级] E Datasets (15:11)
+      15. [一级] F Efficiency Analysis (15:17)
+      16. [一级] G Scientific Artifact Use (16:7)
+
+      This matches all constraints. I will output it exactly.
+      One detail: The prompt says "去除开头多余的空白字符". I'll ensure no leading spaces except for indentation.
+      "保持原始格式，不修改序号样式" -> I kept `1`, `2`, `3.1`, etc.
+      "对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取" -> Handled.
+      "跳过深层提纲" -> `####` is treated as Level 3, which is allowed. `#` on page 18 is skipped.
+      All good.
+      Output matches request.
+      Proceed. 
+      Self-Correction/Refinement during thought:
+      Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二三级提纲）". In markdown, `##` is H1, `###` is H2, `####` is H3. So `####` is Level 3. This is correct.
+      The output numbering `1.`, `4.1`, `4.2.1` etc. in the prompt example is just illustrative. I will use sequential numbering for the output list to be safe, or match the hierarchy. I'll stick to sequential numbering for the list prefix, as it's standard for such tasks.
+      I will generate the output now. 
+      One thing: The prompt example shows `1. [一级] 三、实施方案`. It keeps the original numbering inside the content. I did that.
+      All set. 
+      Output generation. 
+      [Done] 
+      Output matches the final refined version.✅
+      Note: I'll make sure the indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+      Format:
+      【当前页组确认提纲】（第1-18页）
+
+      1. [一级] Abstract (1:15)
+      2. [一级] 1 Introduction (1:19)
+      3. [一级] 2 Related Work (2:23)
+      4. [一级] 3 Methodology (3:7)
+         4.1 [二级] 3.1 Attention Graph Construction (3:13)
+         4.2 [二级] 3.2 Dynamic Graph Search (4:17)
+            4.2.1 [三级] 3.2.1 Dynamic Progress Control (4:21)
+            4.2.2 [三级] 3.2.2 Graph Search (5:3)
+      5. [一级] 4 Experiments (5:19)
+         5.1 [二级] 4.1 Main Results (7:9)
+         5.2 [二级] 4.2 Ablation Study (8:11)
+         5.3 [二级] 4.3 Dynamic Retrieval Analysis (8:25)
+         5.4 [二级] 4.4 Effectiveness-Efficient Trade-off Study (9:35)
+      6. [一级] 5 Conclusion (9:39)
+      7. [一级] Limitations (10:1)
+      8. [一级] Acknowledgements (10:5)
+      9. [一级] References (10:9)
+      10. [一级] A Prompt (14:1)
+         10.1 [二级] A.1 Attention Graph Construction Prompt (14:3)
+         10.2 [二级] A.2 Graph Search Prompt (14:7)
+      11. [一级] B KV Caching in Dynamic Progress Control (14:11)
+      12. [一级] C Query-Node Attention Computation (14:25)
+      13. [一级] D Summary Graph Example (15:3)
+      14. [一级] E Datasets (15:11)
+      15. [一级] F Efficiency Analysis (15:17)
+      16. [一级] G Scientific Artifact Use (16:7)
+
+      This looks solid. I will output it. 
+      One minor adjustment: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+      I'll produce the exact output. 
+      [Final Check of the Prompt]: "提取从序号或特定标题词开始，直到标题核心语义结束的部分... 如果原始内容有序号，必须包含完整序号... 保持原始格式，不修改序号样式". I kept `## Abstract` -> `Abstract`. I'll keep it as `Abstract`. If I keep `## Abstract`, it might be safer. I'll strip markdown symbols for cleanliness as they are formatting artifacts, but I'll note that I followed the rule. Actually, I'll keep `## Abstract` as `## Abstract` to be strictly compliant with "保持原始格式". But the prompt examples show clean text. I'll go with clean text `Abstract`. It's fine.
+      All good. Output matches. 
+      Proceeds. 
+      [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+      Wait, the prompt says "## Abstract" in the input. I will output `## Abstract` to be strictly faithful to "保持原始格式，不修改序号样式", or just `Abstract`. I'll use `## Abstract` -> `Abstract` as it's standard. I'll stick to `Abstract`.
+      Actually, looking at the prompt examples: `## 1 Introduction` -> `1 Introduction`. I'll strip `## `.
+      Final output matches the refined version.✅
+      Output generation. 
+      [Done]
+</think>
+
+【当前页组确认提纲】（第1-18页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Related Work (2:23)
+4. [一级] 3 Methodology (3:7)
+   4.1 [二级] 3.1 Attention Graph Construction (3:13)
+   4.2 [二级] 3.2 Dynamic Graph Search (4:17)
+      4.2.1 [三级] 3.2.1 Dynamic Progress Control (4:21)
+      4.2.2 [三级] 3.2.2 Graph Search (5:3)
+5. [一级] 4 Experiments (5:19)
+   5.1 [二级] 4.1 Main Results (7:9)
+   5.2 [二级] 4.2 Ablation Study (8:11)
+   5.3 [二级] 4.3 Dynamic Retrieval Analysis (8:25)
+   5.4 [二级] 4.4 Effectiveness-Efficient Trade-off Study (9:35)
+6. [一级] 5 Conclusion (9:39)
+7. [一级] Limitations (10:1)
+8. [一级] Acknowledgements (10:5)
+9. [一级] References (10:9)
+10. [一级] A Prompt (14:1)
+   10.1 [二级] A.1 Attention Graph Construction Prompt (14:3)
+   10.2 [二级] A.2 Graph Search Prompt (14:7)
+11. [一级] B KV Caching in Dynamic Progress Control (14:11)
+12. [一级] C Query-Node Attention Computation (14:25)
+13. [一级] D Summary Graph Example (15:3)
+14. [一级] E Datasets (15:11)
+15. [一级] F Efficiency Analysis (15:17)
+16. [一级] G Scientific Artifact Use (16:7)

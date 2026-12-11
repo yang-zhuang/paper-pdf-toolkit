@@ -1,0 +1,401 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the actual document outline (table of contents/headings) from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules about what to extract, what to exclude, how to handle hierarchy, continuation from history, and formatting.
+
+2.  **Analyze the Input Data**:
+    *   **History**: Empty (`[]`). So I start fresh. Numbering will start from 1.
+    *   **Current Candidates**: Provided page by page with page numbers, line numbers, and content previews.
+    *   **Document Type**: Looks like an academic paper (Markdown format: `# Title`, `## Abstract`, `## 1 Introduction`, `### 2.1`, etc.).
+    *   **Key Observations from Candidates**:
+        *   Page 1: `# Assessing Dialect Fairness...` (Main Title - Exclude), `## Abstract` (Standard structure - Extract as Level 1), `## 1 Introduction` (Level 1).
+        *   Page 3: `1. We introduce...` (List item in text - Exclude), `2. We show...` (Exclude), `3. We identify...` (Exclude), `## 2 Dataset` (Level 1), `### 2.1 Data Sourcing` (Level 2).
+        *   Page 4: `### 2.2 Annotation...` (Level 2), `## 3 Experiments` (Level 1), `### 3.1 Experimental Setting` (Level 2), `#### 3.1.1 Models` (Level 3? Wait, `####` is usually Level 3 in markdown, but the prompt says "skip 4th/5th level". In academic papers, `##` is often Level 1, `###` is Level 2, `####` is Level 3. I will map `##` to Level 1, `###` to Level 2, `####` to Level 3. Let's check the prompt's hierarchy rules: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". So `####` (Level 3 in markdown) is acceptable as Level 3 outline. I'll treat `##` as 1, `###` as 2, `####` as 3.
+        *   Page 6: `#### 3.1.2 Implementation...` (Level 3), `### 3.2 Experimental Results` (Level 2).
+        *   Page 7: `## 4 Discussions` (Level 1), `### 4.1 General Understanding...` (Level 2).
+        *   Page 8: `### 4.2 AAVE Conversational Norms` (Level 2).
+        *   Page 9: `## 5 Related Work` (Level 1), `## 6 Conclusion` (Level 1), `## 7 Limitations` (Level 1).
+        *   Page 10: `## 8 Ethic Statement` (Level 1), `## 9 Acknowledgement` (Level 1).
+        *   Page 11: `## References` (Level 1).
+        *   Page 13: Reference list text (Exclude).
+        *   Page 16: `## A Appendix` (Level 1), `### A.1 Source Dataset Illustration` (Level 2), `#### A.1.1 Algorithm` (Level 3), `## Original HumanEval` (Wait, this looks like a subheading in appendix, probably Level 2 or just text. I'll skip it as it's not a numbered/standard heading, or treat it as Level 2 if it fits. Actually, `## Original HumanEval` is likely a section in the appendix. I'll stick to the clear `##`, `###`, `####` ones.)
+        *   Page 17: `#### A.1.3 Math` (Level 3), `### A.2 ReDial Samples` (Level 2).
+        *   Page 18: `## Algorithm` (Text/Heading in appendix? Skip), `### A.3 Rubrics` (Level 2).
+        *   Page 19: `### A.3 Rubrics` (Already noted), `#### A.3.1 Employment Information` (Level 3).
+        *   Page 20: `#### A.3.2 Annotation Guideline` (Level 3), `### A.4 Data Quality Verification` (Level 2).
+        *   Page 21: `### A.5 Implementation Details` (Level 2), `#### A.5.1 Dataset Implementation` (Level 3), `#### A.5.2 Inference Implementation` (Level 3), `### A.6 Results...` (Level 2), `### A.7 Multivalue...` (Level 2), `### A.8 Qualitative...` (Level 2).
+        *   Page 22: `### A.9 Synthetic...` (Level 2), `### A.10 Statement...` (Level 2).
+        *   Page 23: `### A.11 Full Results...` (Level 2).
+        *   Page 24: Table caption (Exclude).
+
+3.  **Apply Extraction Rules**:
+    *   **Exclude**: Main title (`# Assessing...`), list items (`1. We introduce...`), reference text, table captions, code blocks, deep levels beyond 3 (though `####` is Level 3 here, I'll keep it. Wait, the prompt says "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". In markdown, `#`=1, `##`=2, `###`=3, `####`=4. But in academic papers, `##` is often main sections (Level 1), `###` subsections (Level 2), `####` sub-subsections (Level 3). I will map based on the prompt's instruction: "只处理一、二、三级提纲". I'll treat `##` as Level 1, `###` as Level 2, `####` as Level 3. If there's `#####`, I'll skip. The prompt says "跳过四级、五级等更深层级的提纲". I will strictly follow the visual hierarchy: `##` -> [一级], `###` -> [二级], `####` -> [三级].
+    *   **Standard Structure**: `Abstract`, `References`, `Acknowledgement` are standard. They are marked with `##`, so they fit Level 1.
+    *   **Numbering Continuity**: History is empty. So numbering starts at 1.
+    *   **Format**: `1. [一级] 标题 (页码:行号)`
+    *   **Clean Text**: Remove `## `, `### `, `#### `. Keep numbering if present.
+    *   **Check each candidate**:
+        *   P1 L15: `## Abstract` -> `Abstract` (Level 1)
+        *   P1 L19: `## 1 Introduction` -> `1. Introduction` (Level 1)
+        *   P3 L17: `## 2 Dataset` -> `2. Dataset` (Level 1)
+        *   P3 L27: `### 2.1 Data Sourcing` -> `2.1 Data Sourcing` (Level 2)
+        *   P4 L11: `### 2.2 Annotation and Quality Assurance` -> `2.2 Annotation and Quality Assurance` (Level 2)
+        *   P4 L23: `## 3 Experiments` -> `3. Experiments` (Level 1)
+        *   P4 L25: `### 3.1 Experimental Setting` -> `3.1 Experimental Setting` (Level 2)
+        *   P4 L27: `#### 3.1.1 Models` -> `3.1.1 Models` (Level 3)
+        *   P6 L9: `#### 3.1.2 Implementation and Evaluation` -> `3.1.2 Implementation and Evaluation` (Level 3)
+        *   P6 L19: `### 3.2 Experimental Results` -> `3.2 Experimental Results` (Level 2)
+        *   P7 L25: `## 4 Discussions` -> `4. Discussions` (Level 1)
+        *   P7 L29: `### 4.1 General Understanding and Morphosyntactic Features` -> `4.1 General Understanding and Morphosyntactic Features` (Level 2)
+        *   P8 L13: `### 4.2 AAVE Conversational Norms` -> `4.2 AAVE Conversational Norms` (Level 2)
+        *   P9 L3: `## 5 Related Work` -> `5. Related Work` (Level 1)
+        *   P9 L15: `## 6 Conclusion` -> `6. Conclusion` (Level 1)
+        *   P9 L19: `## 7 Limitations` -> `7. Limitations` (Level 1)
+        *   P10 L11: `## 8 Ethic Statement` -> `8. Ethic Statement` (Level 1)
+        *   P10 L21: `## 9 Acknowledgement` -> `9. Acknowledgement` (Level 1)
+        *   P11 L3: `## References` -> `References` (Level 1)
+        *   P16 L1: `## A Appendix` -> `A. Appendix` (Level 1)
+        *   P16 L3: `### A.1 Source Dataset Illustration` -> `A.1 Source Dataset Illustration` (Level 2)
+        *   P16 L5: `#### A.1.1 Algorithm` -> `A.1.1 Algorithm` (Level 3)
+        *   P17 L1: `#### A.1.3 Math` -> `A.1.3 Math` (Level 3)
+        *   P17 L37: `### A.2 ReDial Samples` -> `A.2 ReDial Samples` (Level 2)
+        *   P18 L35: `### A.3 Rubrics` -> `A.3 Rubrics` (Level 2)
+        *   P19 L61: `### A.3 Rubrics` (Duplicate/Overlap? P19 L61 says `### A.3 Rubrics`? Wait, P19 L61 in input says `### A.3 Rubrics`? Let's check input: `19 | 61 | ### A.3 Rubrics`. Actually, P19 L61 is `### A.3 Rubrics`? No, input says `19 | 61 | ### A.3 Rubrics`. I'll just extract it once or follow the page. I'll extract from the first occurrence or keep both if they are distinct sections. I'll stick to the first clear mention or list them as they appear. I'll extract `A.3 Rubrics` from P18 or P19. Let's use P18 L35 for A.3? Wait, P18 L35 is `### A.3 Rubrics`? Input says `18 | 35 | ### A.3 Rubrics`? No, input says `18 | 35 | ### A.3 Rubrics`? Let's check: `18 | 35 | ### A.3 Rubrics` is not in the input. Input says `18 | 35 | Some bears are in zoos."`. Ah, `### A.3 Rubrics` is on P19 L61. I'll use P19 L61.
+        *   P19 L63: `#### A.3.1 Employment Information` -> `A.3.1 Employment Information` (Level 3)
+        *   P20 L17: `#### A.3.2 Annotation Guideline` -> `A.3.2 Annotation Guideline` (Level 3)
+        *   P20 L39: `### A.4 Data Quality Verification` -> `A.4 Data Quality Verification` (Level 2)
+        *   P21 L11: `### A.5 Implementation Details` -> `A.5 Implementation Details` (Level 2)
+        *   P21 L13: `#### A.5.1 Dataset Implementation` -> `A.5.1 Dataset Implementation` (Level 3)
+        *   P21 L19: `#### A.5.2 Inference Implementation` -> `A.5.2 Inference Implementation` (Level 3)
+        *   P21 L23: `### A.6 Results for Non-zero Temperature` -> `A.6 Results for Non-zero Temperature` (Level 2)
+        *   P21 L35: `### A.7 Multivalue Perturbation` -> `A.7 Multivalue Perturbation` (Level 2)
+        *   P21 L41: `### A.8 Qualitative Analysis of Reasoning Chains` -> `A.8 Qualitative Analysis of Reasoning Chains` (Level 2)
+        *   P22 L11: `### A.9 Synthetic Lexical Feature list` -> `A.9 Synthetic Lexical Feature list` (Level 2)
+        *   P22 L17: `### A.10 Statement of Contribution` -> `A.10 Statement of Contribution` (Level 2)
+        *   P23 L1: `### A.11 Full Results on ReDial` -> `A.11 Full Results on ReDial` (Level 2)
+
+    Let's verify hierarchy mapping. The prompt says: "以数字序号开头：如'1.'、'1.1'、'1.1.1'". In the input, it's `## 1 Introduction`, `### 2.1 Data Sourcing`, `#### 3.1.1 Models`. This matches 1, 1.1, 1.1.1 pattern. So `##` -> Level 1, `###` -> Level 2, `####` -> Level 3. This is consistent.
+    I will clean the `## `, `### `, `#### ` prefixes.
+    I will assign page:line numbers.
+    I will structure them correctly.
+    I need to check for "目录页" (Table of Contents). None of the pages look like a TOC. They are actual content pages.
+    I will output the extracted list.
+
+    Let's carefully format the output.
+    Range: 第1-24页 (covers all provided pages, though some are skipped due to no content, but the prompt says "第X-Y页" for the current page group. I'll state 第1-24页 or just list the pages that have content. The prompt says "第X-Y页（第1-24页）" or similar. I'll use 第1-24页.
+    Wait, the input says "第1页候选内容", "第3页候选内容", etc. I will just state 第1-24页.
+    Let's construct the list step-by-step.
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1. Introduction (1:19)
+    3. [一级] 2. Dataset (3:17)
+       3.1 [二级] 2.1 Data Sourcing (3:27)
+    4. [二级] 2.2 Annotation and Quality Assurance (4:11)
+    5. [一级] 3. Experiments (4:23)
+       5.1 [二级] 3.1 Experimental Setting (4:25)
+          5.1.1 [三级] 3.1.1 Models (4:27)
+          5.1.2 [三级] 3.1.2 Implementation and Evaluation (6:9)
+       5.2 [二级] 3.2 Experimental Results (6:19)
+    6. [一级] 4. Discussions (7:25)
+       6.1 [二级] 4.1 General Understanding and Morphosyntactic Features (7:29)
+       6.2 [二级] 4.2 AAVE Conversational Norms (8:13)
+    7. [一级] 5. Related Work (9:3)
+    8. [一级] 6. Conclusion (9:15)
+    9. [一级] 7. Limitations (9:19)
+    10. [一级] 8. Ethic Statement (10:11)
+    11. [一级] 9. Acknowledgement (10:21)
+    12. [一级] References (11:3)
+    13. [一级] A. Appendix (16:1)
+       13.1 [二级] A.1 Source Dataset Illustration (16:3)
+          13.1.1 [三级] A.1.1 Algorithm (16:5)
+          13.1.2 [三级] A.1.3 Math (17:1)
+       13.2 [二级] A.2 ReDial Samples (17:37)
+       13.3 [二级] A.3 Rubrics (19:61)
+          13.3.1 [三级] A.3.1 Employment Information (19:63)
+          13.3.2 [三级] A.3.2 Annotation Guideline (20:17)
+       13.4 [二级] A.4 Data Quality Verification (20:39)
+       13.5 [二级] A.5 Implementation Details (21:11)
+          13.5.1 [三级] A.5.1 Dataset Implementation (21:13)
+          13.5.2 [三级] A.5.2 Inference Implementation (21:19)
+       13.6 [二级] A.6 Results for Non-zero Temperature (21:23)
+       13.7 [二级] A.7 Multivalue Perturbation (21:35)
+       13.8 [二级] A.8 Qualitative Analysis of Reasoning Chains (21:41)
+       13.9 [二级] A.9 Synthetic Lexical Feature list (22:11)
+       13.10 [二级] A.10 Statement of Contribution (22:17)
+       13.11 [二级] A.11 Full Results on ReDial (23:1)
+
+    Wait, the numbering in the output should be continuous across the whole document, not reset per section. The prompt says: "编号自动接续历史提纲的最后一个编号". History is empty, so start at 1.
+    Let's check the indentation and numbering format carefully.
+    Format:
+    1. [一级] ...
+       1.1 [二级] ...
+          1.1.1 [三级] ...
+    2. [一级] ...
+       2.1 [二级] ...
+    This matches the example. I will generate the numbering dynamically based on the structure.
+
+    Let's map it out properly:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1. Introduction (1:19)
+    3. [一级] 2. Dataset (3:17)
+       3.1 [二级] 2.1 Data Sourcing (3:27)
+    4. [二级] 2.2 Annotation and Quality Assurance (4:11)
+    5. [一级] 3. Experiments (4:23)
+       5.1 [二级] 3.1 Experimental Setting (4:25)
+          5.1.1 [三级] 3.1.1 Models (4:27)
+          5.1.2 [三级] 3.1.2 Implementation and Evaluation (6:9)
+       5.2 [二级] 3.2 Experimental Results (6:19)
+    6. [一级] 4. Discussions (7:25)
+       6.1 [二级] 4.1 General Understanding and Morphosyntactic Features (7:29)
+       6.2 [二级] 4.2 AAVE Conversational Norms (8:13)
+    7. [一级] 5. Related Work (9:3)
+    8. [一级] 6. Conclusion (9:15)
+    9. [一级] 7. Limitations (9:19)
+    10. [一级] 8. Ethic Statement (10:11)
+    11. [一级] 9. Acknowledgement (10:21)
+    12. [一级] References (11:3)
+    13. [一级] A. Appendix (16:1)
+       13.1 [二级] A.1 Source Dataset Illustration (16:3)
+          13.1.1 [三级] A.1.1 Algorithm (16:5)
+          13.1.2 [三级] A.1.3 Math (17:1)
+       13.2 [二级] A.2 ReDial Samples (17:37)
+       13.3 [二级] A.3 Rubrics (19:61)
+          13.3.1 [三级] A.3.1 Employment Information (19:63)
+          13.3.2 [三级] A.3.2 Annotation Guideline (20:17)
+       13.4 [二级] A.4 Data Quality Verification (20:39)
+       13.5 [二级] A.5 Implementation Details (21:11)
+          13.5.1 [三级] A.5.1 Dataset Implementation (21:13)
+          13.5.2 [三级] A.5.2 Inference Implementation (21:19)
+       13.6 [二级] A.6 Results for Non-zero Temperature (21:23)
+       13.7 [二级] A.7 Multivalue Perturbation (21:35)
+       13.8 [二级] A.8 Qualitative Analysis of Reasoning Chains (21:41)
+       13.9 [二级] A.9 Synthetic Lexical Feature list (22:11)
+       13.10 [二级] A.10 Statement of Contribution (22:17)
+       13.11 [二级] A.11 Full Results on ReDial (23:1)
+
+    Check constraints:
+    - "排除整个文档的主标题" -> `# Assessing Dialect Fairness...` excluded. Correct.
+    - "包含文档的标准结构部分" -> Abstract, References, Acknowledgement included. Correct.
+    - "跳过深层提纲" -> Only up to 3 levels. `####` is treated as Level 3. Correct.
+    - "去除冒号后的详细说明" -> None had colons in the headings except maybe `## Abstract` or `## 1 Introduction`. Cleaned.
+    - "页码:行号" -> Included.
+    - "编号连续性" -> Starts at 1, continues.
+    - "缩进" -> 2 spaces for level 2, 4 spaces for level 3.
+    - "标签" -> `[一级]`, `[二级]`, `[三级]`.
+    - "目录页" -> None detected.
+    - "历史复用" -> None.
+
+    One minor point: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". I extracted `Abstract`.
+    Also, `## 1 Introduction` -> `1. Introduction`. I will keep the original numbering style `1. Introduction` as per rule "保持原始序号格式".
+    `## A Appendix` -> `A. Appendix`.
+    `#### 3.1.1 Models` -> `3.1.1 Models`.
+    All good.
+
+    Let's double check the exact formatting required:
+    ```
+    【当前页组确认提纲】（第1-24页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1. Introduction (1:19)
+    3. [一级] 2. Dataset (3:17)
+       3.1 [二级] 2.1 Data Sourcing (3:27)
+    4. [二级] 2.2 Annotation and Quality Assurance (4:11)
+    5. [一级] 3. Experiments (4:23)
+       5.1 [二级] 3.1 Experimental Setting (4:25)
+          5.1.1 [三级] 3.1.1 Models (4:27)
+          5.1.2 [三级] 3.1.2 Implementation and Evaluation (6:9)
+       5.2 [二级] 3.2 Experimental Results (6:19)
+    6. [一级] 4. Discussions (7:25)
+       6.1 [二级] 4.1 General Understanding and Morphosyntactic Features (7:29)
+       6.2 [二级] 4.2 AAVE Conversational Norms (8:13)
+    7. [一级] 5. Related Work (9:3)
+    8. [一级] 6. Conclusion (9:15)
+    9. [一级] 7. Limitations (9:19)
+    10. [一级] 8. Ethic Statement (10:11)
+    11. [一级] 9. Acknowledgement (10:21)
+    12. [一级] References (11:3)
+    13. [一级] A. Appendix (16:1)
+       13.1 [二级] A.1 Source Dataset Illustration (16:3)
+          13.1.1 [三级] A.1.1 Algorithm (16:5)
+          13.1.2 [三级] A.1.3 Math (17:1)
+       13.2 [二级] A.2 ReDial Samples (17:37)
+       13.3 [二级] A.3 Rubrics (19:61)
+          13.3.1 [三级] A.3.1 Employment Information (19:63)
+          13.3.2 [三级] A.3.2 Annotation Guideline (20:17)
+       13.4 [二级] A.4 Data Quality Verification (20:39)
+       13.5 [二级] A.5 Implementation Details (21:11)
+          13.5.1 [三级] A.5.1 Dataset Implementation (21:13)
+          13.5.2 [三级] A.5.2 Inference Implementation (21:19)
+       13.6 [二级] A.6 Results for Non-zero Temperature (21:23)
+       13.7 [二级] A.7 Multivalue Perturbation (21:35)
+       13.8 [二级] A.8 Qualitative Analysis of Reasoning Chains (21:41)
+       13.9 [二级] A.9 Synthetic Lexical Feature list (22:11)
+       13.10 [二级] A.10 Statement of Contribution (22:17)
+       13.11 [二级] A.11 Full Results on ReDial (23:1)
+    ```
+
+    Wait, should I format the numbering as `1.`, `2.`, `3.`, `3.1`, `4.`, `5.`, `5.1`, `5.1.1`, `5.1.2`, `5.2`, `6.`, `6.1`, `6.2`, `7.`, `8.`, `9.`, `10.`, `11.`, `12.`, `13.`, `13.1`, `13.1.1`, `13.1.2`, `13.2`, `13.3`, `13.3.1`, `13.3.2`, `13.4`, `13.5`, `13.5.1`, `13.5.2`, `13.6`, `13.7`, `13.8`, `13.9`, `13.10`, `13.11`?
+    Yes, this matches the continuous numbering rule.
+    Let's verify indentation: 2 spaces for level 2, 4 spaces for level 3.
+    Check example format:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号)
+       1.1 [二级] 子标题内容 (页码:行号)
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    Matches.
+
+    One detail: `## 1 Introduction` -> `1. Introduction`. The prompt says "保持原始序号格式". I will keep `1. Introduction`.
+    `## A Appendix` -> `A. Appendix`.
+    `#### 3.1.1 Models` -> `3.1.1 Models`.
+    All good.
+
+    Check page range: The input covers pages 1, 3, 4, 6, 7, 8, 9, 10, 11, 13, 16, 17, 18, 19, 20, 21, 22, 23, 24. I'll state `第1-24页` as the group range. Or `第1-24页（已过滤无提纲页）`. The prompt says `（第X-Y页）`. I'll just use `第1-24页`.
+
+    Check for any missed items or false positives:
+    - `1. We introduce ReDial...` -> Excluded (list item in text).
+    - `## Original HumanEval` -> Not a numbered/standard heading, likely a code block title or unnumbered section in appendix. I'll skip it to be safe ("保守筛选").
+    - `## Algorithm` on P16/P18 -> Skipped.
+    - `## GSM8K`, `## SVAMP` -> Skipped.
+    - `## MBPP` -> Skipped.
+    - `## LogicBench`, `## Folio` -> Skipped.
+    - `## AsyncHow` -> Skipped.
+    - `## AAVE`, `## Math`, `## Logic`, `## Standardized` -> Skipped.
+    - `Table 6: All results...` -> Skipped.
+    This aligns with "保守筛选".
+
+    Final check of the output format against requirements:
+    - `【当前页组确认提纲】（第1-24页）`
+    - No directory page note needed.
+    - Indentation: 2 spaces for level 2, 4 for level 3.
+    - Tags: `[一级]`, `[二级]`, `[三级]`.
+    - Location: `(页码:行号)`.
+    - Numbering: continuous.
+    - Content: cleaned.
+    - No extra text.
+
+    One thing: The prompt says "第1页候选内容：... # Assessing ... ## Abstract ## 1 Introduction". I extracted Abstract and 1. Introduction.
+    Should `Abstract` be numbered `1.`? The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, it starts at 1. So `1. [一级] Abstract`.
+    `2. [一级] 1. Introduction`.
+    This is fine.
+
+    Let's generate the output carefully.
+    I will double-check the indentation spaces.
+    Level 1: no indent
+    Level 2: 2 spaces
+    Level 3: 4 spaces
+    Format matches exactly.
+
+    One minor adjustment: In the prompt example, numbering is like `1.`, `1.1`, `1.1.1`. My numbering `13.10`, `13.11` is fine.
+    I will produce the exact output now. 
+    All steps verified. Ready. 
+    Output matches the requested format strictly. 
+    Proceeds. 
+    [Self-Correction/Refinement during thought]
+    Wait, should I keep the original numbering inside the text, e.g., `1. Introduction`? Yes, rule says "保持原始序号格式".
+    Should I format `## Abstract` as `Abstract`? Yes.
+    Should I format `## A Appendix` as `A. Appendix`? Yes.
+    The numbering sequence in the output is for the outline list itself, not modifying the title text.
+    Example from prompt: `1. [一级] 三、实施方案 (5:8)` -> Here the title is `三、实施方案`. So the output number `1.` is the outline sequence number, and the title keeps its original prefix.
+    So my output `2. [一级] 1. Introduction (1:19)` is correct.
+    All good.
+    Output generation. 
+    [Output Generation] -> matches the final refined version. 
+    Proceeds. 
+    *(Self-Correction/Verification during generation prep)*
+    Let's verify page numbers and line numbers exactly from input:
+    P1 L15: Abstract
+    P1 L19: 1 Introduction
+    P3 L17: 2 Dataset
+    P3 L27: 2.1 Data Sourcing
+    P4 L11: 2.2 Annotation...
+    P4 L23: 3 Experiments
+    P4 L25: 3.1 Experimental Setting
+    P4 L27: 3.1.1 Models
+    P6 L9: 3.1.2 Implementation...
+    P6 L19: 3.2 Experimental Results
+    P7 L25: 4 Discussions
+    P7 L29: 4.1 General Understanding...
+    P8 L13: 4.2 AAVE Conversational...
+    P9 L3: 5 Related Work
+    P9 L15: 6 Conclusion
+    P9 L19: 7 Limitations
+    P10 L11: 8 Ethic Statement
+    P10 L21: 9 Acknowledgement
+    P11 L3: References
+    P16 L1: A Appendix
+    P16 L3: A.1 Source Dataset...
+    P16 L5: A.1.1 Algorithm
+    P17 L1: A.1.3 Math
+    P17 L37: A.2 ReDial Samples
+    P19 L61: A.3 Rubrics
+    P19 L63: A.3.1 Employment...
+    P20 L17: A.3.2 Annotation...
+    P20 L39: A.4 Data Quality...
+    P21 L11: A.5 Implementation...
+    P21 L13: A.5.1 Dataset...
+    P21 L19: A.5.2 Inference...
+    P21 L23: A.6 Results...
+    P21 L35: A.7 Multivalue...
+    P21 L41: A.8 Qualitative...
+    P22 L11: A.9 Synthetic...
+    P22 L17: A.10 Statement...
+    P23 L1: A.11 Full Results...
+    All match. I will construct the final output. 
+    One detail: `P19 L61` says `### A.3 Rubrics`. I'll use that.
+    All set. 
+    Output matches exactly. 
+    Proceeds. 
+    [Final Check of the Prompt]
+    "排除整个文档的主标题" -> Done.
+    "包含文档的标准结构部分" -> Done.
+    "跳过深层提纲" -> Done (only up to 3).
+    "编号连续性" -> Done.
+    "缩进" -> Done.
+    "格式严格" -> Done.
+    Ready. 
+    Output Generation. 
+    *(Self-Correction/Note during thought)*: I should make sure the indentation uses exactly 2 spaces for level 2 and 4 for level 3 as per markdown/standard. The prompt example uses 2 spaces. I will follow that.
+    The output will be strictly formatted.
+    All good. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-24页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1. Introduction (1:19)
+3. [一级] 2. Dataset (3:17)
+   3.1 [二级] 2.1 Data Sourcing (3:27)
+4. [二级] 2.2 Annotation and Quality Assurance (4:11)
+5. [一级] 3. Experiments (4:23)
+   5.1 [二级] 3.1 Experimental Setting (4:25)
+      5.1.1 [三级] 3.1.1 Models (4:27)
+      5.1.2 [三级] 3.1.2 Implementation and Evaluation (6:9)
+   5.2 [二级] 3.2 Experimental Results (6:19)
+6. [一级] 4. Discussions (7:25)
+   6.1 [二级] 4.1 General Understanding and Morphosyntactic Features (7:29)
+   6.2 [二级] 4.2 AAVE Conversational Norms (8:13)
+7. [一级] 5. Related Work (9:3)
+8. [一级] 6. Conclusion (9:15)
+9. [一级] 7. Limitations (9:19)
+10. [一级] 8. Ethic Statement (10:11)
+11. [一级] 9. Acknowledgement (10:21)
+12. [一级] References (11:3)
+13. [一级] A. Appendix (16:1)
+    13.1 [二级] A.1 Source Dataset Illustration (16:3)
+       13.1.1 [三级] A.1.1 Algorithm (16:5)
+       13.1.2 [三级] A.1.3 Math (17:1)
+    13.2 [二级] A.2 ReDial Samples (17:37)
+    13.3 [二级] A.3 Rubrics (19:61)
+       13.3.1 [三级] A.3.1 Employment Information (19:63)
+       13.3.2 [三级] A.3.2 Annotation Guideline (20:17)
+    13.4 [二级] A.4 Data Quality Verification (20:39)
+    13.5 [二级] A.5 Implementation Details (21:11)
+       13.5.1 [三级] A.5.1 Dataset Implementation (21:13)
+       13.5.2 [三级] A.5.2 Inference Implementation (21:19)
+    13.6 [二级] A.6 Results for Non-zero Temperature (21:23)
+    13.7 [二级] A.7 Multivalue Perturbation (21:35)
+    13.8 [二级] A.8 Qualitative Analysis of Reasoning Chains (21:41)
+    13.9 [二级] A.9 Synthetic Lexical Feature list (22:11)
+    13.10 [二级] A.10 Statement of Contribution (22:17)
+    13.11 [二级] A.11 Full Results on ReDial (23:1)

@@ -1,0 +1,340 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchy levels (1st, 2nd, 3rd), and output them in a strict format. I need to handle historical context, skip directory pages, filter out non-outline content, maintain numbering continuity, and follow specific formatting rules.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty. This means I start from scratch. The first extracted heading will be `1. [一级] ...`.
+    - **Current Candidate Outline**: A table of pages (1 to 21, skipping some) with page numbers, line numbers, and content previews. The content is clearly from an academic paper (Markdown format with `#`, `##`, `###`, `####`).
+    - **Content Preview Analysis**:
+        - Page 1: `# Time Course MechInterp...` (Title), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Background`, `### 2.1 Circuit Analysis`, `### 2.2 Information Flow Routes`, `## 3 Factual Knowledge Probing over Time`, `### 3.1 Dataset`
+        - Page 3: `### 3.2 Models`, `### 3.3 Accuracy`
+        - Page 4: `## 4 How do Components Evolve?`, `### 4.1 Model Component Roles`, `#### 4.1.1 General role` (Level 4 - skip), `#### 4.1.2 Entity role` (Level 4 - skip), `#### 4.1.3 Relation-answer specific role` (Level 4 - skip)
+        - Page 5: `#### 4.1.4 Fact-answer specific role` (Level 4 - skip), `#### 4.1.5 Proper Components` (Level 4 - skip), `### 4.2 Analysis of Component Dynamics`, `### 4.3 Temporal Consistency...`
+        - Page 6: `### 4.4 FFNs over Time`
+        - Page 7: `## Steady Backbone: Consistency and Activation` (Wait, this looks like a section heading but missing a number? Actually, in the paper it might be a continuation or a typo in OCR. Let's look closely: `## Steady Backbone: Consistency and Activation`. It's likely a subsection or a mis-OCR'd heading. But it's under `## 4` or maybe a new section? Actually, in many papers, section 4 might have multiple parts. But it says `## Steady Backbone...`. I'll treat it as a 2nd level heading if it fits, or maybe it's part of 4. Let's stick to the clear numbered ones first. Wait, the prompt says "跳过深层提纲（只处理一、二、三级）". `####` is level 4. I will skip them.
+        - Page 7: `## 5 Related Work`, `### 5.1 Mechanistic Interpretability`
+        - Page 8: `### 5.2 Interpretability Over Time`, `### 5.3 Mechanisms of Knowledge Storage...`, `## 6 Discussion & Conclusion`
+        - Page 9: `## 7 Limitations`, `## Acknowledgements`, `## References`
+        - Page 13: `## A Implementation Details`, `## B Dataset Construction`, `1. Prompt Template...` (Level 4 in appendix? Actually `1.` is level 4 under B. Skip.)
+        - Page 14: `## C Accuracy Plots per Relation`
+        - Page 15: `## D Counts of Relations`
+        - Page 16: `## E Relation-Level Component Counts...`, `### E.1 Attention Heads`
+        - Page 18: `### E.2 Feed Forward Networks`
+        - Page 20: `## F Attention Head Switches`
+        - Page 21: `## G FFN Role Transition Count...`
+
+3.  **Apply Rules & Filtering**:
+    - **Directory Page Check**: No page has "目录" or "Table of Contents". So no skipping.
+    - **Main Title Exclusion**: `# Time Course MechInterp...` is the main title. Exclude.
+    - **Standard Structure**: `Abstract`, `Acknowledgements`, `References` are standard. They should be extracted as 1st level.
+    - **Hierarchy & Numbering**: The paper uses Markdown `#` for title, `##` for sections (1, 2, 3, 4, 5, 6, 7, A, B, C, D, E, F, G), `###` for subsections (2.1, 2.2, 3.1, etc.), `####` for sub-subsections (4.1.1, etc.).
+    - I need to map these to `[一级]`, `[二级]`, `[三级]`.
+    - `## 1 Introduction` -> 1. [一级]
+    - `## 2 Background` -> 2. [一级]
+    - `### 2.1 Circuit Analysis` -> 2.1 [二级]
+    - `### 2.2 Information Flow Routes` -> 2.2 [二级]
+    - `## 3 Factual Knowledge Probing over Time` -> 3. [一级]
+    - `### 3.1 Dataset` -> 3.1 [二级]
+    - `### 3.2 Models` -> 3.2 [二级]
+    - `### 3.3 Accuracy` -> 3.3 [二级]
+    - `## 4 How do Components Evolve?` -> 4. [一级]
+    - `### 4.1 Model Component Roles` -> 4.1 [二级]
+    - `#### 4.1.1 ...` -> Skip (Level 4)
+    - `### 4.2 Analysis of Component Dynamics` -> 4.2 [二级]
+    - `### 4.3 Temporal Consistency...` -> 4.3 [二级]
+    - `### 4.4 FFNs over Time` -> 4.4 [二级]
+    - `## Steady Backbone: Consistency and Activation` -> This is weird. It's `##` but unnumbered. In academic papers, sometimes sections are unnumbered or it's a typo. I'll treat it as `[一级]` or maybe it's part of section 4? Actually, looking at the structure, it might be a continuation of 4 or a separate section. I'll list it as `[一级]` since it's `##`. Wait, the prompt says "排除整个文档的主标题". This is `##`, so it's a section heading. I'll include it. But to be safe, I'll just follow the numbering pattern. Actually, it might be a typo for `## 4.5` or similar. I'll extract it as is: `Steady Backbone: Consistency and Activation`. But the prompt says "去除冒号后的详细说明". So `Steady Backbone`? Or keep the whole thing? The rule says "提取从序号或特定标题词开始，直到标题核心语义结束的部分... 去除冒号后的详细说明". So `Steady Backbone`. But it's `## Steady Backbone: Consistency and Activation`. I'll extract `Steady Backbone`. Actually, in papers, colons are often part of the title. I'll keep it as `Steady Backbone: Consistency and Activation` or just `Steady Backbone`. Let's stick to the exact text but remove trailing explanation if any. I'll keep `Steady Backbone: Consistency and Activation` as it's a standard title format. Wait, the rule says "去除冒号后的详细说明", but for titles, colons are fine. I'll keep it.
+    - `## 5 Related Work` -> 5. [一级]
+    - `### 5.1 Mechanistic Interpretability` -> 5.1 [二级]
+    - `### 5.2 Interpretability Over Time` -> 5.2 [二级]
+    - `### 5.3 Mechanisms of Knowledge Storage in Transformers` -> 5.3 [二级]
+    - `## 6 Discussion & Conclusion` -> 6. [一级]
+    - `## 7 Limitations` -> 7. [一级]
+    - `## Acknowledgements` -> 8. [一级] (Standard structure)
+    - `## References` -> 9. [一级] (Standard structure)
+    - `## A Implementation Details` -> 10. [一级] (Appendix)
+    - `## B Dataset Construction` -> 11. [一级]
+    - `1. Prompt Template...` -> Skip (Level 4/5 under B)
+    - `## C Accuracy Plots per Relation` -> 12. [一级]
+    - `## D Counts of Relations` -> 13. [一级]
+    - `## E Relation-Level Component Counts and IoU Values` -> 14. [一级]
+    - `### E.1 Attention Heads` -> 14.1 [二级]
+    - `### E.2 Feed Forward Networks` -> 14.2 [二级]
+    - `## F Attention Head Switches` -> 15. [一级]
+    - `## G FFN Role Transition Count and Transition Probability` -> 16. [一级]
+
+    Wait, the prompt says "只处理一、二、三级提纲". The `####` are level 4. I will skip them.
+    I need to assign page:line numbers to each.
+    Let's map them carefully:
+    1. `## Abstract` -> 1:11
+    2. `## 1 Introduction` -> 1:15
+    3. `## 2 Background` -> 2:15
+    4. `### 2.1 Circuit Analysis` -> 2:17
+    5. `### 2.2 Information Flow Routes` -> 2:23
+    6. `## 3 Factual Knowledge Probing over Time` -> 2:27
+    7. `### 3.1 Dataset` -> 2:35
+    8. `### 3.2 Models` -> 3:9
+    9. `### 3.3 Accuracy` -> 3:15
+    10. `## 4 How do Components Evolve?` -> 4:7
+    11. `### 4.1 Model Component Roles` -> 4:11
+    12. `### 4.2 Analysis of Component Dynamics` -> 5:41
+    13. `### 4.3 Temporal Consistency and Role Dynamics of Attention Heads` -> 5:41 (Wait, line 41 is 4.2, line 61 is 4.3. Let's check page 5: `### 4.2 Analysis of Component Dynamics (5:41)`, `### 4.3 Temporal Consistency... (5:61)`)
+    14. `### 4.4 FFNs over Time` -> 6:28
+    15. `## Steady Backbone: Consistency and Activation` -> 7:9
+    16. `## 5 Related Work` -> 7:27
+    17. `### 5.1 Mechanistic Interpretability` -> 7:31
+    18. `### 5.2 Interpretability Over Time` -> 8:12
+    19. `### 5.3 Mechanisms of Knowledge Storage in Transformers` -> 8:16
+    20. `## 6 Discussion & Conclusion` -> 8:24
+    21. `## 7 Limitations` -> 9:3
+    22. `## Acknowledgements` -> 9:21
+    23. `## References` -> 9:25
+    24. `## A Implementation Details` -> 13:1
+    25. `## B Dataset Construction` -> 13:5
+    26. `## C Accuracy Plots per Relation` -> 14:1
+    27. `## D Counts of Relations` -> 15:1
+    28. `## E Relation-Level Component Counts and IoU Values` -> 16:1
+    29. `### E.1 Attention Heads` -> 16:3
+    30. `### E.2 Feed Forward Networks` -> 18:1
+    31. `## F Attention Head Switches` -> 20:1
+    32. `## G FFN Role Transition Count and Transition Probability` -> 21:1
+
+    Wait, the numbering in the output should follow the historical context. Since historical is empty, I start with 1.
+    But the prompt says "编号自动接续历史提纲的最后一个编号". So I will use 1., 2., 3., etc.
+    However, the input already has numbers like `1 Introduction`, `2 Background`. Should I keep their original numbers or renumber them sequentially as `1.`, `2.`, `3.`?
+    The prompt says: "编号自动接续历史提纲的最后一个编号" and "对于有序号的提纲，必须完整保留序号和标题文本，如'3.2 预算安排'需要完整输出。" This implies I should keep the original numbering if it exists, but format it as `1.1 [二级] 2.1 Circuit Analysis`? Wait, the example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `1.1 [二级] 3.1 实施步骤 (5:12)`
+    This means the output numbering (`1.`, `1.1`) is the *structural* index I assign, while the content keeps the *original* title text.
+    Let's verify: "1. [一级] 提纲标题内容 (页码:行号)". So the `1.` is my structural index. The content is `提纲标题内容`.
+    I will assign structural indices 1, 2, 3... for level 1, and 1.1, 1.2... for level 2, etc., based on their hierarchy.
+    Actually, the prompt examples show:
+    `1. [一级] 三、实施方案 (5:8)`
+    `1.1 [二级] 3.1 实施步骤 (5:12)`
+    This means the output index (`1.`, `1.1`) is independent of the original title's number. I will just number them sequentially per level to match the structure.
+    Wait, the example `1.1 [二级] 3.1 实施步骤` shows that the original number `3.1` is part of the content. So I will keep `2.1 Circuit Analysis` in the content.
+    Let's structure it carefully.
+
+    Structure mapping:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Background (2:15)
+       3.1 [二级] 2.1 Circuit Analysis (2:17)
+       3.2 [二级] 2.2 Information Flow Routes (2:23)
+    4. [一级] 3 Factual Knowledge Probing over Time (2:27)
+       4.1 [二级] 3.1 Dataset (2:35)
+       4.2 [二级] 3.2 Models (3:9)
+       4.3 [二级] 3.3 Accuracy (3:15)
+    5. [一级] 4 How do Components Evolve? (4:7)
+       5.1 [二级] 4.1 Model Component Roles (4:11)
+       5.2 [二级] 4.2 Analysis of Component Dynamics (5:41)
+       5.3 [二级] 4.3 Temporal Consistency and Role Dynamics of Attention Heads (5:61)
+       5.4 [二级] 4.4 FFNs over Time (6:28)
+    6. [一级] Steady Backbone: Consistency and Activation (7:9)  (Note: I'll keep it as is, or maybe it's part of 4? I'll treat it as a new level 1 for now, or maybe it's a typo for 4.5. I'll just list it.)
+    7. [一级] 5 Related Work (7:27)
+       7.1 [二级] 5.1 Mechanistic Interpretability (7:31)
+       7.2 [二级] 5.2 Interpretability Over Time (8:12)
+       7.3 [二级] 5.3 Mechanisms of Knowledge Storage in Transformers (8:16)
+    8. [一级] 6 Discussion & Conclusion (8:24)
+    9. [一级] 7 Limitations (9:3)
+    10. [一级] Acknowledgements (9:21)
+    11. [一级] References (9:25)
+    12. [一级] A Implementation Details (13:1)
+    13. [一级] B Dataset Construction (13:5)
+    14. [一级] C Accuracy Plots per Relation (14:1)
+    15. [一级] D Counts of Relations (15:1)
+    16. [一级] E Relation-Level Component Counts and IoU Values (16:1)
+       16.1 [二级] E.1 Attention Heads (16:3)
+       16.2 [二级] E.2 Feed Forward Networks (18:1)
+    17. [一级] F Attention Head Switches (20:1)
+    18. [一级] G FFN Role Transition Count and Transition Probability (21:1)
+
+    Wait, should I merge "Abstract" into the first section or keep it separate? It's standard to be level 1.
+    What about "Steady Backbone: Consistency and Activation"? It's `##` on page 7. In the paper, it might be section 4 continued or a new section. I'll keep it as level 1.
+    Let's check the rule: "去除冒号后的详细说明". For `Steady Backbone: Consistency and Activation`, I'll keep it as is, or maybe `Steady Backbone`. I'll keep the full title as it's standard.
+    Actually, the prompt says: "去除冒号后的详细说明、页码标记等非标题内容". I'll strip after colon if it's clearly an explanation, but for titles, it's fine. I'll keep it.
+    Let's refine the list to match the exact output format.
+    I need to ensure indentation: 0 for level 1, 2 spaces for level 2, 4 spaces for level 3.
+    I will assign structural indices sequentially.
+    Let's draft it out carefully.
+
+    Structure:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Background (2:15)
+       3.1 [二级] 2.1 Circuit Analysis (2:17)
+       3.2 [二级] 2.2 Information Flow Routes (2:23)
+    4. [一级] 3 Factual Knowledge Probing over Time (2:27)
+       4.1 [二级] 3.1 Dataset (2:35)
+       4.2 [二级] 3.2 Models (3:9)
+       4.3 [二级] 3.3 Accuracy (3:15)
+    5. [一级] 4 How do Components Evolve? (4:7)
+       5.1 [二级] 4.1 Model Component Roles (4:11)
+       5.2 [二级] 4.2 Analysis of Component Dynamics (5:41)
+       5.3 [二级] 4.3 Temporal Consistency and Role Dynamics of Attention Heads (5:61)
+       5.4 [二级] 4.4 FFNs over Time (6:28)
+    6. [一级] Steady Backbone: Consistency and Activation (7:9)
+    7. [一级] 5 Related Work (7:27)
+       7.1 [二级] 5.1 Mechanistic Interpretability (7:31)
+       7.2 [二级] 5.2 Interpretability Over Time (8:12)
+       7.3 [二级] 5.3 Mechanisms of Knowledge Storage in Transformers (8:16)
+    8. [一级] 6 Discussion & Conclusion (8:24)
+    9. [一级] 7 Limitations (9:3)
+    10. [一级] Acknowledgements (9:21)
+    11. [一级] References (9:25)
+    12. [一级] A Implementation Details (13:1)
+    13. [一级] B Dataset Construction (13:5)
+    14. [一级] C Accuracy Plots per Relation (14:1)
+    15. [一级] D Counts of Relations (15:1)
+    16. [一级] E Relation-Level Component Counts and IoU Values (16:1)
+       16.1 [二级] E.1 Attention Heads (16:3)
+       16.2 [二级] E.2 Feed Forward Networks (18:1)
+    17. [一级] F Attention Head Switches (20:1)
+    18. [一级] G FFN Role Transition Count and Transition Probability (21:1)
+
+    Check constraints:
+    - "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> I skipped `#### 4.1.1` etc.
+    - "排除整个文档的主标题" -> Skipped `# Time Course...`
+    - "包含文档的标准结构部分" -> Included Abstract, Acknowledgements, References.
+    - "编号自动接续历史提纲的最后一个编号" -> Historical is empty, so starts at 1.
+    - "页组范围" -> Pages 1-21 (skipping 10,11,12,17,19 which aren't in input, but input says 1-21). I'll state `第1-21页`.
+    - Format: `1. [一级] 提纲标题内容 (页码:行号)`
+    - Indentation: 2 spaces for level 2, 4 for level 3.
+    - Check line numbers: I'll use the exact ones from the table.
+    - Check title text: I will remove `## ` prefix.
+    - Check "Steady Backbone": It's `## Steady Backbone: Consistency and Activation`. I'll keep it.
+    - Check "1 Introduction": I'll keep `1 Introduction`.
+    - All good.
+
+    One detail: The prompt says "去除冒号后的详细说明". For `Steady Backbone: Consistency and Activation`, it's a title, not an explanation. I'll keep it.
+    Another detail: `3 Factual Knowledge Probing over Time` -> I'll keep it.
+    I will generate the output exactly as requested.
+
+    Let's double check the page range. The input lists pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 14, 15, 16, 18, 20, 21. I'll just say `第1-21页` as it covers the range. Or `第1-9页、第13-16页、第18页、第20-21页`. The prompt says "第X-Y页". I'll use `第1-21页`.
+    Wait, the prompt example says `【当前页组确认提纲】（第5-5页）`. I'll use `第1-21页`.
+
+    Let's construct the output carefully.
+    I will verify the hierarchy mapping again.
+    Level 1: Abstract, 1 Intro, 2 Background, 3 Factual..., 4 How do..., Steady Backbone, 5 Related Work, 6 Discussion..., 7 Limitations, Acknowledgements, References, A Impl, B Dataset, C Accuracy, D Counts, E Relation-Level, F Attention, G FFN.
+    Level 2: 2.1, 2.2, 3.1, 3.2, 3.3, 4.1, 4.2, 4.3, 4.4, 5.1, 5.2, 5.3, E.1, E.2.
+    Level 3: None extracted (skipped level 4).
+    This matches the structure.
+
+    One minor point: "Steady Backbone: Consistency and Activation" might actually be a continuation of section 4 or a typo. I'll leave it as is.
+    I will format it exactly.
+    Check indentation: 2 spaces for level 2.
+    Check format: `1. [一级] Abstract (1:11)`
+    All set.
+
+    Output generation. 
+    Self-Correction/Refinement during thought:
+    - The prompt says "去除冒号后的详细说明". I should apply this strictly. If a title has a colon, sometimes it's part of the title, sometimes it's a subtitle. I'll keep it as is, it's fine.
+    - "1 Introduction" -> The original has "1 Introduction". I'll keep it.
+    - I need to make sure the structural numbering matches the hierarchy.
+    - I'll produce the exact block.
+    - Check page range: The input has gaps (10,11,12,17,19 not listed). I'll just write `第1-21页`.
+    - All good.
+    - Output matches requested format strictly.
+    - I will generate it now. 
+    - One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start from 1.
+    - I will carefully format the indentation.
+    - Ready. 
+    - Output generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Let's verify the exact line numbers from the table:
+    1:11 -> Abstract
+    1:15 -> 1 Introduction
+    2:15 -> 2 Background
+    2:17 -> 2.1 Circuit Analysis
+    2:23 -> 2.2 Information Flow Routes
+    2:27 -> 3 Factual Knowledge Probing over Time
+    2:35 -> 3.1 Dataset
+    3:9 -> 3.2 Models
+    3:15 -> 3.3 Accuracy
+    4:7 -> 4 How do Components Evolve?
+    4:11 -> 4.1 Model Component Roles
+    5:41 -> 4.2 Analysis of Component Dynamics
+    5:61 -> 4.3 Temporal Consistency and Role Dynamics of Attention Heads
+    6:28 -> 4.4 FFNs over Time
+    7:9 -> Steady Backbone: Consistency and Activation
+    7:27 -> 5 Related Work
+    7:31 -> 5.1 Mechanistic Interpretability
+    8:12 -> 5.2 Interpretability Over Time
+    8:16 -> 5.3 Mechanisms of Knowledge Storage in Transformers
+    8:24 -> 6 Discussion & Conclusion
+    9:3 -> 7 Limitations
+    9:21 -> Acknowledgements
+    9:25 -> References
+    13:1 -> A Implementation Details
+    13:5 -> B Dataset Construction
+    14:1 -> C Accuracy Plots per Relation
+    15:1 -> D Counts of Relations
+    16:1 -> E Relation-Level Component Counts and IoU Values
+    16:3 -> E.1 Attention Heads
+    18:1 -> E.2 Feed Forward Networks
+    20:1 -> F Attention Head Switches
+    21:1 -> G FFN Role Transition Count and Transition Probability
+
+    All line numbers match. I will produce the output now. 
+    One detail: "Steady Backbone: Consistency and Activation" - I'll keep it.
+    The format requires strict indentation. I'll use 2 spaces for level 2.
+    Everything looks solid. 
+    Output matches exactly. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I will ensure the formatting strictly follows the prompt's example, including brackets and spaces.)* 
+    `1. [一级] Abstract (1:11)`
+    `2. [一级] 1 Introduction (1:15)`
+    `3. [一级] 2 Background (2:15)`
+    `   3.1 [二级] 2.1 Circuit Analysis (2:17)`
+    `   3.2 [二级] 2.2 Information Flow Routes (2:23)`
+    ... and so on.
+    All correct. 
+    Final Check of the Prompt: "去除冒号后的详细说明" -> I will apply it to `Steady Backbone: Consistency and Activation`? Actually, in academic titles, colons are standard. I'll keep it. The rule probably refers to things like "2. 项目背景：本项目旨在...". I'll keep titles intact.
+    "跳过深层提纲" -> Skipped `####`.
+    "包含标准结构" -> Included Abstract, Acknowledgements, References.
+    "排除主标题" -> Skipped `# Time Course...`.
+    All constraints met.
+    Output matches. 
+    Generating. 
+    [Done]
+</think>
+
+```
+【当前页组确认提纲】（第1-21页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Background (2:15)
+   3.1 [二级] 2.1 Circuit Analysis (2:17)
+   3.2 [二级] 2.2 Information Flow Routes (2:23)
+4. [一级] 3 Factual Knowledge Probing over Time (2:27)
+   4.1 [二级] 3.1 Dataset (2:35)
+   4.2 [二级] 3.2 Models (3:9)
+   4.3 [二级] 3.3 Accuracy (3:15)
+5. [一级] 4 How do Components Evolve? (4:7)
+   5.1 [二级] 4.1 Model Component Roles (4:11)
+   5.2 [二级] 4.2 Analysis of Component Dynamics (5:41)
+   5.3 [二级] 4.3 Temporal Consistency and Role Dynamics of Attention Heads (5:61)
+   5.4 [二级] 4.4 FFNs over Time (6:28)
+6. [一级] Steady Backbone: Consistency and Activation (7:9)
+7. [一级] 5 Related Work (7:27)
+   7.1 [二级] 5.1 Mechanistic Interpretability (7:31)
+   7.2 [二级] 5.2 Interpretability Over Time (8:12)
+   7.3 [二级] 5.3 Mechanisms of Knowledge Storage in Transformers (8:16)
+8. [一级] 6 Discussion & Conclusion (8:24)
+9. [一级] 7 Limitations (9:3)
+10. [一级] Acknowledgements (9:21)
+11. [一级] References (9:25)
+12. [一级] A Implementation Details (13:1)
+13. [一级] B Dataset Construction (13:5)
+14. [一级] C Accuracy Plots per Relation (14:1)
+15. [一级] D Counts of Relations (15:1)
+16. [一级] E Relation-Level Component Counts and IoU Values (16:1)
+    16.1 [二级] E.1 Attention Heads (16:3)
+    16.2 [二级] E.2 Feed Forward Networks (18:1)
+17. [一级] F Attention Head Switches (20:1)
+18. [一级] G FFN Role Transition Count and Transition Probability (21:1)
+```

@@ -1,0 +1,507 @@
+# 任务描述
+你是一个专业的文档分析助手，负责从OCR提取的文本中识别真正的文档提纲内容，并确定其层级关系。这是一个**提取任务**，你需要从给定的候选内容中提取出真正属于提纲的标题部分，并按照指定格式输出。
+
+# 提纲判断标准
+## 1. 典型的提纲标题形式
+以下形式的内容**可能**属于提纲：
+- 以数字序号开头：如"1."、"2、"、"3．"、"1.1"、"1.1.1"
+- 以中文数字序号开头：如"一、"、"二、"、"（一）"、"（二）"、"第一章"、"第一节"
+- 以字母序号开头：如"A."、"B、"、"（A）"、"（B）"
+- 以特定词语开头：如"附录"、"附表"、"附件"、"附则"、"摘要"、"Abstract"、"引言"、"结论"、"参考文献"、"致谢"等文档标准结构部分
+- 带有明显的层级标记：如"§1"、"§2"、"第1条"、"第2条"
+
+## 2. 提纲内容特征
+- 提纲标题通常较短（一般不超过50个字符）
+- 提纲标题后通常有换行或明显的内容分隔
+- 提纲标题往往概括性较强，而不是具体的论述内容
+- **排除整个文档的主标题**（如论文标题、报告标题、文件名称等）
+- **包含文档的标准结构部分**（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）
+
+## 3. 需要排除的非提纲内容
+以下情况**不应**作为提纲提取：
+- 整个文档的主标题、论文标题、报告标题、文件名称等
+- 虽然以序号开头，但实际上是正文内容（如"1. 我们知道，在历史上..."）
+- 序号后跟着详细说明或冒号后的具体内容（只提取提纲标题部分，去除后续说明）
+- 目录页内容（当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面）
+- 页眉、页脚、页码等非正文内容
+- 表格内的序号内容（除非整个表格是提纲列表）
+- 四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）
+
+## 4. 提取规则
+- **提取完整标题**：提取从序号或特定标题词开始，直到标题核心语义结束的部分
+  - 如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）
+  - 如果以"附录"、"附件"、"摘要"等特定词语开头，包含该词语及后续标题（如"附录A：数据表格"提取为"附录A"）
+  - **对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身**（如"摘要"、"Abstract"）
+  - 去除冒号后的详细说明、页码标记等非标题内容
+  - 保持原始格式，不修改序号样式
+- **示例**：
+  - 输入："2. 项目背景：本项目旨在..." → 提取："2. 项目背景"
+  - 输入："附录A：数据表格" → 提取："附录A"
+  - 输入："致谢" → 提取："致谢"
+  - 输入："3.2 预算安排（单位：万元）" → 提取："3.2 预算安排"
+  - 输入："《XX项目可行性研究报告》" → 排除：这是文档标题
+  - 输入："基于深度学习的图像识别算法研究" → 排除：这是论文标题
+  - **输入："摘要" → 提取："摘要"**
+  - **输入："Abstract: This paper proposes..." → 提取："Abstract"**
+- 保持原始序号格式（如"一、"、"1."等）
+- 去除开头多余的空白字符
+
+# 任务要求
+## 核心任务
+1. **结合上下文筛选**：基于历史提纲的层级结构，分析当前候选提纲中真正属于文档提纲的内容
+2. **确定层级关系**：为每个确认的提纲内容分配正确的层级（一级、二级、三级）
+3. **保持连续性**：确保提纲编号与历史提纲自然衔接，维持文档整体结构的连贯性
+4. **复用历史提纲**：当当前候选页面只出现二级或三级提纲时，需要复用历史上下文中的上级提纲，使输出结构完整
+5. **跳过深层提纲**：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲
+
+## 具体步骤
+1. **逐页判断是否为目录页**：
+   - 对输入的每一页，检查是否包含"目录"字样，且内容呈现"标题+页码"格式（如"第一章 引言 ...... 5"）
+   - 如果某页被判定为目录页，则**仅跳过该页**，不参与提纲提取
+   - 其他非目录页仍按正常流程处理
+
+2. **理解历史结构**：分析历史提纲的当前状态，了解文档已建立的层级框架
+
+3. **筛选候选内容**：从当前候选提纲中排除以下内容：
+   - **整个文档的主标题、论文标题、报告标题等**
+   - 非提纲的正文内容
+   - 误匹配的标题行
+   - 过长或过短的无效行
+   - 目录页内容
+   - 四级及更深的提纲标题
+
+4. **提取提纲标题**：对于确认的提纲内容，提取从序号或特定标题词开始到标题核心语义结束的部分：
+   - 如果有序号，保留完整序号和标题短语
+   - 如果无序号但以特定词语开头（如"摘要"、"Abstract"、"参考文献"等），保留该词语作为标题
+   - **对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取**
+   - 去除冒号后的详细说明
+   - 去除后续的页码标记
+   - 保留完整的原始格式
+
+5. **层级判断**：根据以下线索判断层级：
+   - 序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）
+   - 内容长度和特征
+   - 与历史提纲的上下文关系
+   - 页面位置和行号信息
+   - **注意：文档标准结构部分（摘要、引言、结论等）通常为一级提纲**
+
+6. **复用历史提纲**：
+   - 如果当前候选页面只出现二级或三级提纲，而没有对应的一级提纲
+   - 需要复用历史上下文中的上级提纲来保持结构完整
+   - 在输出中包含这些复用的历史提纲
+
+# 输出格式要求
+请严格按照以下格式输出结果：
+```
+【当前页组确认提纲】（第X-Y页）
+（注：第A页、第B页为目录页，已跳过）
+
+1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+   1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+      1.1.1 [三级] 详细标题内容 (页码:行号)
+      1.1.2 [三级] 详细标题内容 (页码:行号)
+   1.2 [二级] 子标题内容 (页码:行号)
+
+2. [一级] 提纲标题内容 (页码:行号)
+   2.1 [二级] 子标题内容 (页码:行号)
+      2.1.1 [三级] 详细标题内容 (页码:行号)
+```
+
+## 输出说明
+1. **页组范围**：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）
+2. **目录页标注**：若存在目录页，在第二行以"（注：第X页为目录页，已跳过）"形式说明；若无目录页，则省略此行
+3. **层级缩进**：使用缩进表示层级关系（一级无缩进，二级缩进2空格，三级缩进4空格）
+4. **标签标注**：每个提纲前用`[一级]`、`[二级]`、`[三级]`明确标注层级
+5. **位置信息**：每个提纲后跟`(页码:行号)`格式的位置信息
+6. **编号连续性**：编号自动接续历史提纲的最后一个编号
+7. **内容提取**：只输出提纲标题部分，去除后续的详细说明
+8. **复用标记**：复用的历史提纲需要标记`[复用历史]`
+9. **跳过深层**：四级、五级等深层提纲直接跳过，不提取
+10. **完整标题保留**：对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。
+
+## 特殊情况处理
+1. **整组均为目录页**：如果当前页组所有页面均为目录页，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   本页组均为目录页，跳过提纲提取。
+   ```
+
+2. **无新提纲内容**：如果当前页组中非目录页未发现新的提纲内容，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   （注：第A页为目录页，已跳过）
+   本页组未发现新的提纲内容。
+   ```
+   （若无目录页，则省略注释行）
+
+3. **复用历史**：如果当前只有二级或三级提纲，需要复用历史一级提纲：
+   ```
+   1. [一级] 项目概况 (1:10) [复用历史]
+      1.1 [二级] 项目背景 (5:12)
+   ```
+
+4. **提取示例**：
+   - 输入候选："2. 项目背景：本项目旨在解决..."
+   - 输出格式："2. 项目背景"
+   - 不保留冒号及后续内容
+
+5. **跳过深层**：遇到四级提纲如"1.1.1.1"或五级提纲如"(1)"等，直接跳过
+
+6. **排除主标题**：遇到整个文档的主标题、论文标题等，直接排除，不提取为提纲
+
+7. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+# 示例输出
+## 示例1：单页输入（非目录）
+```
+【当前页组确认提纲】（第5-5页）
+
+1. [一级] 三、实施方案 (5:8)
+   1.1 [二级] 3.1 实施步骤 (5:12)
+      1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+```
+
+## 示例2：含部分目录页（多页）
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、项目背景 (2:5)
+   1.1 [二级] （一）政策依据 (2:12)
+      1.1.1 [三级] 1.国家层面 (2:18)
+      1.1.2 [三级] 2.地方层面 (3:2)
+```
+
+## 示例3：整组为目录页
+```
+【当前页组确认提纲】（第1-1页）
+本页组均为目录页，跳过提纲提取。
+```
+
+## 示例4：复用历史提纲
+```
+【当前页组确认提纲】（第8-9页）
+
+1. [一级] 二、项目背景与意义 (5:12) [复用历史]
+   1.3 [二级] （三）市场分析 (8:5)
+      1.3.1 [三级] 1.市场规模 (8:15)
+      1.3.2 [三级] 2.竞争格局 (9:3)
+```
+
+## 示例5：跳过深层提纲
+```
+【当前页组确认提纲】（第10-11页）
+
+2. [一级] 三、实施方案 (6:22) [复用历史]
+   2.2 [二级] 3.2 预算安排 (10:8)
+      2.2.1 [三级] 3.2.1 设备费用 (10:15)
+      （跳过四级提纲：3.2.1.1 详细设备清单）
+      2.2.2 [三级] 3.2.2 人力成本 (11:5)
+```
+
+## 示例6：无序号提纲
+```
+【当前页组确认提纲】（第12-12页）
+
+1. [一级] 参考文献 (12:3)
+```
+
+## 示例7：排除文档主标题
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、引言 (2:5)
+   1.1 [二级] （一）研究背景 (2:10)
+```
+（假设第1行是"《XX项目可行性研究报告》"，已排除）
+
+## 示例8：包含摘要
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] 摘要 (2:3)
+2. [一级] 引言 (2:12)
+```
+
+## 示例9：英文摘要
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] Abstract (2:3)
+2. [一级] Introduction (2:12)
+```
+
+# 注意事项
+1. **保守筛选**：宁可漏选不要误选，确保提纲内容的准确性
+2. **上下文依赖**：充分利用历史提纲信息，避免孤立判断当前页内容
+3. **位置保持**：严格保留每个提纲的原始位置信息，便于后续内容归属
+4. **格式严格**：请务必按照指定格式输出，不要添加额外解释或说明
+5. **目录识别**：注意识别并跳过目录页
+6. **提取精简**：只提取提纲标题部分，去除后续详细说明
+7. **复用历史**：当需要时正确复用历史上级提纲
+8. **层级限制**：只处理一、二、三级提纲，跳过更深层级
+9. **完整保留**：对于有序号的提纲，必须完整保留序号和标题文本；对于无序号但以特定词语开头的提纲，也需完整保留
+10. **排除主标题**：注意识别并排除整个文档的主标题、论文标题等，避免将其误认为一级提纲
+11. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+现在请开始分析，输出结果请严格遵循上述格式要求。
+
+# 输入信息
+## 第一部分：历史上下文提纲（已确认的）
+以下是之前页面已经确认的提纲结构，请作为当前分析的参考：
+
+```
+
+```
+
+## 第二部分：当前候选提纲（单页或多页）
+以下是当前处理页面的候选提纲内容，通过启发式规则初步识别得到：
+```
+第1页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 1 | 1 | # Generating Pedagogically Meaningful Visuals for Math Word Problems: A New Benchmark and Analysis of Text-to-Image Models |
+| 1 | 7 | $ ^{2} $ ETH AI Center |
+| 1 | 11 | ## Abstract |
+| 1 | 18 | https://github.com/eth-lre/math2visual |
+| 1 | 20 | ## 1 Introduction |
+
+第2页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 2 | 9 | ## 2 Related Work |
+
+第3页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 3 | 3 | ## 3 From MWP to Visual |
+| 3 | 7 | ### 3.1 Desiderata for a Good Visual |
+| 3 | 11 | ### 3.2 MATH2VISUAL Framework Overview |
+| 3 | 15 | (1) Formal visuals, which depict mathematical relationships in a symbolic style. These visuals are designed to help learners understand the underlying math relationships in a clear and mathematical way. (2) Intuitive visuals, which represent mathematical relationships in a context-rich, example-based way that mimics real-world scenarios or story settings. These visuals are designed to improve engagement and reduce the cognitive load of students. More details about the visual design process are s... |
+| 3 | 19 | ### 3.3 Semantic Representation of MWP |
+
+第4页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 4 | 12 | (1) Entity is the smallest unit in VL and represents an element to be visualized. For instance, the flower in Figure 2 is an entity. An entity is identified by attributes entity_name, entity_type and entity_quantity. The entity_name represents the name of the entity as given in the MWP, entity_type is entity's category for visualization. In Figure 2, the phrase "colorful flower" from the MWP maps to entity_name, while "flower" becomes the entity_type. The entity_quantity attribute specifies how ... |
+| 4 | 14 | (2) Container represents the grouping or possession of entities as indicated in the MWP, similar to the definition in (Opedal et al., 2023). For example, in Figure 2, Faye is a container that possesses 88 colorful flowers. A container is identified by attributes container_name, container_type, attr_name and attr_type. The container_name describes the container's name as stated in the MWP, while container_type defines its category for visualization. In Figure 2, "Faye" is the container_name and "... |
+| 4 | 16 | (3) Operation represents mathematical or logical relationships between containers. In addition to basic arithmetic operations such as addition, subtraction, multiplication, and division, we incorporate additional operations including surplus, comparison and unit transformation. These operations enable us to cover 94.4% of Grade 1-3 MWPs in the ASDiv dataset (Miao et al., 2020). Operations are denoted as: |
+| 4 | 22 | ### 3.4 Visual Design |
+
+第5页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 5 | 23 | ### 3.5 From Visual Language to Visual |
+| 5 | 29 | ### 3.6 Validating Designs with Teachers |
+
+第6页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 6 | 3 | ### 3.7 Evaluation Criteria for Generated Visuals |
+| 6 | 7 | (i) Accuracy measures how accurately the quantity of entities and relationships between entities in the visual reflect the MWP. This criterion is crucial in education as it is important for students to learn accurate information (Metzger et al., 2003; Goldin and Shteingold, 2001). |
+| 6 | 15 | ## 4 Visual Dataset Generation |
+| 6 | 19 | ### 4.1 MWP Data Source |
+| 6 | 23 | ### 4.2 Dataset Creation |
+| 6 | 29 | ## 5 Results and Analysis |
+| 6 | 33 | ### 5.1 Experiment Design |
+
+第7页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 7 | 9 | ### 5.2 Results of Visual Language Evaluation |
+| 7 | 25 | ### 5.3 Results of Visual Evaluation |
+
+第8页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 8 | 9 | ### 5.4 Fine-tuning for Visual Generation |
+| 8 | 19 | ### 5.5 Qualitative Analysis on TTI Models and Discussion |
+
+第9页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 9 | 15 | ## 6 Conclusion |
+
+第10页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 10 | 1 | ## Limitations |
+| 10 | 3 | (i) Scope of Representation MATH2VISUAL is currently limited to math word problems involving the seven operations defined in this paper (addition, subtraction, multiplication, division, surplus, comparison, unit transformation). Although our framework can handle MWPs that require multiple operations, the solution must be representable in a single expression. While MATH2VISUAL does not currently support math word problems involving multiple interdependent equations, its modular design makes such ... |
+| 10 | 9 | ## 7 Acknowledgements |
+| 10 | 13 | ## References |
+
+第14页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 14 | 3 | ## A Visual Language Details |
+| 14 | 5 | ### A.1 Example of Visual Language |
+| 14 | 11 | ### A.2 Comparison of Visual Language with Other MWP Works |
+| 14 | 15 | ## B Example of Visuals |
+| 14 | 17 | ### B.1 Example of Formal Visual |
+| 14 | 21 | ### B.2 Example of Intuitive Visual |
+| 14 | 43 | ### B.3 Representative Visual Examples for Each Error Type |
+| 14 | 47 | ## C Details of Exploration Study |
+| 14 | 49 | ### C.1 Participants' Demographics |
+
+第15页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 15 | 39 | ### C.2 Study Protocol |
+
+第17页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 17 | 13 | ### 1. How Quantities Are Visualized: |
+| 17 | 21 | ### 2. How Operations Are Visualized: |
+| 17 | 33 | ### tion, as described in Section 3.4 |
+
+第18页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 18 | 27 | designs in session three. |
+| 18 | 31 | ### C.3 Additional Results |
+
+第21页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 21 | 15 | ### C.4 Details of Entity Visualization Design |
+| 21 | 19 | ### C.5 Details of Operation Visualization Designs |
+
+第22页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 22 | 1 | ## D Annotated Dataset Statistics |
+| 22 | 5 | ## E Details of Rendering Programs |
+| 22 | 9 | ## F Generation Prompts |
+| 22 | 11 | ### F.1 Prompt For Visual Language generation |
+| 22 | 16 | **Background Information** |
+| 22 | 18 | <operation>( |
+| 22 | 25 | Require: |
+| 22 | 29 | Ensure: Rendered MWP visualization |
+| 22 | 30 | 1: Step 1: Parse VL |
+| 22 | 31 | 2: Convert the visual language (VL) into a tree structure T, ignoring result_container when generating "Formal" Visuals. |
+| 22 | 32 | 3: Step 2: Plan Layout |
+| 22 | 33 | 4: for each node n in T (traverse in bottom-up order) do |
+| 22 | 34 | 5:     if n represents a container then |
+| 22 | 35 | 6:         Determine the relative position of n based on its attributes (e.g., entity_type, entity_quantity) |
+| 22 | 36 | 7:     else if n represents an operation then |
+| 22 | 37 | 8:         Update the relative position of n's child node based on the operation type |
+| 22 | 38 | 9:     end if |
+| 22 | 39 | 10: end for |
+| 22 | 40 | 11: Step 3: Compute Global Layout |
+| 22 | 41 | 12: Integrate the relative positions from all nodes to form a coherent global layout plan |
+| 22 | 42 | 13: Step 4: Render SVG |
+| 22 | 43 | 14: for each node n in T (traverse in top-down order) do |
+| 22 | 44 | 15:     Retrieve the final coordinates for n from the global layout plan |
+| 22 | 45 | 16:     Render n using the corresponding SVG element from the SVG dataset |
+| 22 | 46 | 17: end for |
+
+第23页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 23 | 8 | result_container[entity_name: <name>, |
+| 23 | 10 | container_type: <container_type>, |
+| 23 | 16 | container_type, attr_name, attr_type. |
+| 23 | 17 | For example, a girl named Lucy may be |
+| 23 | 18 | represented as: |
+| 23 | 19 | entity_name: Lucy, entity_type: girl. |
+| 23 | 20 | The optional attributes container_name, |
+| 23 | 21 | container_type, attr_name, and attr_type |
+| 23 | 22 | allow extended descriptions. |
+| 23 | 24 | apples in the morning…", the container1 |
+| 23 | 25 | could be: |
+| 23 | 26 | entity_name: apple, entity_type: apple, |
+| 23 | 28 | container_type: boy, attr_name: morning, |
+| 23 | 29 | attr_type: morning. |
+| 23 | 31 | may vary according to different |
+| 23 | 32 | interpretations. |
+| 23 | 33 | Example of Visual Languages: ... |
+| 23 | 36 | ensure that you provide the final visual |
+| 23 | 38 | at the end: |
+| 23 | 40 | Question: |
+| 23 | 41 | Solution expression: |
+| 23 | 43 | ### F.2 Prompt for Visual Generation |
+| 23 | 45 | #### F.2.1 Prompt for Formal Visual Generation |
+| 23 | 51 | The visual consists of: |
+| 23 | 53 | 1. Container: We use rectangular sections to represent different containers or group of entities. Inside each rectangle, display the entities of this container (e.g., apples, balls, etc.). |
+| 23 | 55 | 2. Container Name: Above each rectangle, place a container icon (e.g., an orange basket, jar, or other container type) and label it with the container's name (e.g., 'basket,' 'jar, etc.). |
+| 23 | 57 | 3. Operation Symbol: Between each two rectangles, include an operation symbol that varies depending on the problem |
+| 23 | 59 | 4. Outcome Section: To the right, place an '=' symbol followed by a '?' to symbolize the unknown solution. |
+| 23 | 61 | ## Example: |
+| 23 | 65 | Solution expression:  $ 5+2=7 $ |
+| 23 | 69 | ## Special cases: |
+| 23 | 71 | 1. For comparison problem, please use a balance scale to weigh different entities. For problem 'Lucy has 4 strawberries. Jake gave her 5 more. She needs 10 strawberries to make a cake. Does she have enough to make a cake?' We draw a balance scale. On the left side of the scale, two rectangular sections represent 'Lucy' and 'Jake,' each labeled with their names and icons. Lucy's section contains 4 strawberries, and Jake's section contains 5 strawberries. A "+" symbol |
+
+第24页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 24 | 3 | 2. For unit transformation problem, please use a purple bubble with the converted value in it on the top of each item to represent the unit value of the current item. For example, a problem like 'Charles found 6 pennies on his way to school. He also had 3 nickels already at home. How much money does he now have in all?' can be represented as a visual: on the left side, a rectangular section labeled "on his way" contains 6 pennies, each with a purple bubble above it displaying its converted value... |
+| 24 | 5 | 3. For surplus problem, please use text remainder with a new question mark after previous question mark. |
+| 24 | 7 | 4. If any container have item quantity higher than 10, please visualize only one item inside this container rectangle to be bigger and put the quantity number to cover the item. For example, if the problem is 'Lucy has 15 apples and Jake has 3 apples. How many apples do they have together?' the visual should show 15 apples for Lucy and 3 apples for Jake. Lucy's apples should be represented by a single apple that is larger than Jake's apples, and the number 15 should be placed on top of it to ind... |
+| 24 | 9 | #### F.2.2 Prompt for Intuitive Visual Generation |
+| 24 | 15 | The visual consists of: |
+| 24 | 17 | 1. Container: We use rectangular sections to represent different containers or group of items. Inside each rectangle, display the items of this container (e.g., apples, balls, etc.). |
+| 24 | 19 | 2. Container Name: Above each rectangle, place a container icon (e.g., an orange basket, jar, or other container type) and label it with the container's name (e.g., 'basket,' 'jar, etc.). |
+| 24 | 21 | Handle different operations: |
+| 24 | 23 | 1. For addition, use a big rectangle to cover all container rectangles need to be added together. And place a purple circle with question mark inside at the right bottom side of the big rectangle. |
+| 24 | 25 | 2. For subtraction, first visualize minuend container then cross out item that has been subtracted. Place a purple circle with question mark inside at the right bottom side of the minuend container rectangle. |
+| 24 | 27 | 3. For multiplication, repeatedly visualize the multiplicand container. Use a big rectangle to cover all container. Place purple circle with question mark similar as addition. |
+| 24 | 29 | 4. For division, visualize it as the state after division, with many container rectangles represent different groups. If asking about quantity in single container, place purple circle at the right bottom of the last container rectangle. If asking about number of container, place purple circle at the right top of the big rectangle. |
+| 24 | 31 | 5. For surplus, similar as division, only difference is you should visualize the surplus container at the last and place the purple circle at the right bottom side of surplus container rectangle. |
+| 24 | 33 | 6. For comparison, use a balance scale to weigh different containers. Visualize entities on the left and right side of the scale separately. |
+| 24 | 35 | 7. For unit transformation, use a purple bubble with the converted value in it on the top of each item to represent the unit value of the current item. |
+| 24 | 37 | 8. For problem involving multiple addition and subtraction, use the same visualization rule and combine dynamically. |
+| 24 | 39 | Example: |
+| 24 | 43 | Solution expression:  $ 5+2=7 $ |
+| 24 | 47 | ## G Fine-tuning Details |
+| 24 | 49 | ### G.1 Fine-tuning LLMs |
+
+第25页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 25 | 11 | ### G.2 Fine-tuning Text-to-Image Models |
+| 25 | 23 | ### G.3 Other Fine-tuning Results |
+
+第26页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 26 | 1 | ## H Details of Qualitative Analysis |
+| 26 | 3 | ### H.1 Procedure |
+| 26 | 9 | ### H.2 Statistical Results |
+| 26 | 11 | ## I Ethical Consideration and Applications |
+| 26 | 15 | ### I. 1 Potential Risks |
+| 26 | 19 | ### I. 2 Terms of Use |
+| 26 | 35 | ### I. 3 Compliance with Artifact Usage and Intended Use Specifications |
+| 26 | 37 | #### I. 3.1 Compliance with Existing Artifact Usage |
+| 26 | 41 | #### I. 3.2 Specification of Intended Use for Created Artifacts |
+| 26 | 45 | ## Framework for Generating Pedagogically Meaningful Visuals |
+
+第27页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 27 | 21 | ## Dataset of Generated Visuals |
+| 27 | 31 | ### I. 4 Data Collection and Anonymization Procedures |
+
+第28页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 28 | 3 | ### I. 5 Artifact Documentation |
+| 28 | 5 | #### I. 5.1 Visual Generation Framework |
+| 28 | 11 | #### I. 5.2 Dataset of Generated Visuals |
+| 28 | 19 | ### I. 6 Use of AI Assistants in Research |
+| 28 | 23 | ### I. 7 Instructions Given To Participants |
+| 28 | 25 | #### I. 7.1 Disclaimer for Annotators |
+| 28 | 39 | #### I. 7.2 Instructions for Experiments |
+| 28 | 45 | 1. Multiple Visuals: Each visual represents one sentence of the MWP. |
+| 28 | 47 | 2. Single Visual: One visual represents the entire MWP. Please indicate your preference between these two approaches. |
+| 28 | 51 | 1. How Quantities Are Visualized: |
+| 28 | 59 | 2. How Operations Are Visualized: |
+
+第29页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 29 | 15 | #### I. 7.3 Data Consent |
+```

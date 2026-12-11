@@ -1,0 +1,316 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/heading content from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to handle pagination, skip directory pages, exclude main titles, extract standard structure parts (like Abstract, Introduction, References, etc.), handle hierarchy based on numbering/format, and continue numbering from historical context (which is empty here).
+
+2.  **Analyze Input Data**:
+    *   **Historical Context**: Empty `[]`. So, numbering starts from 1.
+    *   **Candidate Content**: 12 pages provided. Let's go through each page and identify valid outline items based on the rules.
+    *   **Rules Recap**:
+        *   Extract hierarchical headings (1, 2, 3 levels). Skip 4+.
+        *   Format: Markdown headings (`#`, `##`, `###`, `####`) or numbered lists.
+        *   Standard structure parts (Abstract, Introduction, Conclusion, References, etc.) are 1st level even without numbers.
+        *   Exclude main title/document title.
+        *   Format output carefully: `1. [一级] 标题 (页码:行号)`
+        *   Handle hierarchy indentation.
+        *   Page range: 1-12.
+        *   Check for directory pages: None seem to be directories.
+        *   Clean up text: Remove `## `, `### `, `#### `, remove colons/extra details if any, keep original numbering if present.
+
+3.  **Process Each Page (Mental Walkthrough)**:
+    *   *Page 1*:
+        *   Line 1: `# Detecting Sockpuppetry on Wikipedia Using Meta-Learning` -> Document Title. Exclude.
+        *   Line 3-13: Author/Email info. Exclude.
+        *   Line 17: `## Abstract` -> Standard structure. Level 1. Extract: `Abstract`. Pos: 1:17.
+        *   Line 21: `## 1 Introduction` -> Standard structure + Number. Level 1. Extract: `1 Introduction`. Pos: 1:21.
+    *   *Page 2*:
+        *   Line 5: `## 2 Related Work` -> Level 1. Extract: `2 Related Work`. Pos: 2:5.
+        *   Line 7: `### 2.1 Sockpuppetry` -> Level 2. Extract: `2.1 Sockpuppetry`. Pos: 2:7.
+        *   Line 13: `#### 2.1.1 Motivation` -> Level 3? Wait, `####` is usually 4th level in Markdown, but the prompt says "跳过四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". However, in academic papers, `##` is often Level 1, `###` is Level 2, `####` is Level 3. The prompt says "只处理一、二、三级提纲". I will treat `####` as Level 3 for this context, or strictly follow Markdown hierarchy where `##`=1, `###`=2, `####`=3. Let's assume `##` -> 1, `###` -> 2, `####` -> 3. The prompt says "跳过四级、五级等更深层级的提纲标题". I'll treat `####` as Level 3. Actually, academic papers often use `##` for main sections, `###` for subsections, `####` for sub-subsections. I will map `##` to [一级], `###` to [二级], `####` to [三级].
+        *   Line 19: `#### 2.1.2 Detection` -> Level 3. Extract: `2.1.2 Detection`. Pos: 2:19.
+    *   *Page 3*:
+        *   Line 1: `### 2.2 Meta-learning` -> Level 2. Extract: `2.2 Meta-learning`. Pos: 3:1.
+        *   Line 17: `## 3 Dataset` -> Level 1. Extract: `3 Dataset`. Pos: 3:17.
+        *   Line 25: `### 3.1 Data collection` -> Level 2. Extract: `3.1 Data collection`. Pos: 3:25.
+    *   *Page 4*:
+        *   Line 9: `## 4 Method` -> Level 1. Extract: `4 Method`. Pos: 4:9.
+        *   Line 15: `### 4.1 Base-learning` -> Level 2. Extract: `4.1 Base-learning`. Pos: 4:15.
+        *   Line 25: `### 4.2 Meta-learning` -> Level 2. Extract: `4.2 Meta-learning`. Pos: 4:25.
+    *   *Page 5*:
+        *   Line 17: `### 4.3 Meta-learning Strategy` -> Level 2. Extract: `4.3 Meta-learning Strategy`. Pos: 5:17.
+        *   Line 23: `Algorithm 1 ...` -> Not a heading. Exclude.
+        *   Line 32: `## 5 Model Architecture` -> Level 1. Extract: `5 Model Architecture`. Pos: 5:32.
+    *   *Page 6*:
+        *   Line 9: `### 5.1 Loss Functions` -> Level 2. Extract: `5.1 Loss Functions`. Pos: 6:9.
+        *   Line 15: `### 5.2 Training Parameters` -> Level 2. Extract: `5.2 Training Parameters`. Pos: 6:15.
+        *   Line 21: `### 5.3 Hyper-parameters` -> Level 2. Extract: `5.3 Hyper-parameters`. Pos: 6:21.
+        *   Line 25: `## 6 Metrics` -> Level 1. Extract: `6 Metrics`. Pos: 6:25.
+    *   *Page 7*:
+        *   Line 5: `### 6.1 Baselines` -> Level 2. Extract: `6.1 Baselines`. Pos: 7:5.
+        *   Line 19: `## 7 Results` -> Level 1. Extract: `7 Results`. Pos: 7:19.
+    *   *Page 8*:
+        *   Line 29: `### 7.1 Error Analysis` -> Level 2. Extract: `7.1 Error Analysis`. Pos: 8:29.
+    *   *Page 9*:
+        *   Line 15: `### 7.2 Small tasks` -> Level 2. Extract: `7.2 Small tasks`. Pos: 9:15.
+        *   Line 19: `## 8 Conclusion` -> Level 1. Extract: `8 Conclusion`. Pos: 9:19.
+        *   Line 23: `## Limitations` -> Standard structure/Heading. Level 1. Extract: `Limitations`. Pos: 9:23.
+    *   *Page 10*:
+        *   Line 9: `## Ethical Considerations` -> Level 1. Extract: `Ethical Considerations`. Pos: 10:9.
+        *   Line 17: `## References` -> Standard structure. Level 1. Extract: `References`. Pos: 10:17.
+    *   *Page 12*:
+        *   Line 35: `## A Appendix` -> Standard structure/Heading. Level 1. Extract: `A Appendix`. Pos: 12:35.
+
+    Wait, let's re-evaluate the hierarchy mapping. In academic papers:
+    `#` = Title (Exclude)
+    `##` = Section (Level 1)
+    `###` = Subsection (Level 2)
+    `####` = Sub-subsection (Level 3)
+    This matches the prompt's instruction to only extract up to Level 3. I will map them accordingly.
+    Let's check the numbering continuity. Since historical context is empty, I'll start numbering from 1 for the first extracted item, but I must preserve the *original* numbering in the text as per rules: "编号自动接续历史提纲的最后一个编号" -> This usually means the output list numbering (1., 1.1, etc.) should continue from history, but the prompt says "保持原始序号格式（如"一、"、"1."等）" and "编号连续性：编号自动接续历史提纲的最后一个编号". This is a bit contradictory. Looking at the examples:
+    Example 1 output:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    It seems the output list uses sequential numbering (1., 1.1, 1.1.1) for the *structure*, but the *text* retains the original heading text (e.g., "三、实施方案", "3.1 实施步骤").
+    Actually, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, the output list will start at 1, 1.1, 1.1.1, etc. I will follow the exact format:
+    `1. [一级] 摘要 (1:17)`
+    `2. [一级] 1 Introduction (1:21)`
+    `   2.1 [二级] 2 Related Work (2:5)`
+    `      2.1.1 [三级] 2.1 Sockpuppetry (2:7)`
+    `         2.1.1.1 [四级] ...` -> Wait, only up to 3 levels.
+    Let's stick to the example format carefully.
+    Example 1:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    `      1.1.1 [三级] 3.1.1 第一阶段 (5:14)`
+    This implies the output numbering (1., 1.1, 1.1.1) is structural, and the text inside keeps the original heading.
+    I will generate the list sequentially based on hierarchy.
+
+    Let's list them out with hierarchy:
+    1. Abstract (1:17) [一级]
+    2. 1 Introduction (1:21) [一级]
+    3. 2 Related Work (2:5) [一级]
+       3.1 2.1 Sockpuppetry (2:7) [二级]
+          3.1.1 2.1.1 Motivation (2:13) [三级]
+          3.1.2 2.1.2 Detection (2:19) [三级]
+       3.2 2.2 Meta-learning (3:1) [二级]
+    4. 3 Dataset (3:17) [一级]
+       4.1 3.1 Data collection (3:25) [二级]
+    5. 4 Method (4:9) [一级]
+       5.1 4.1 Base-learning (4:15) [二级]
+       5.2 4.2 Meta-learning (4:25) [二级]
+       5.3 4.3 Meta-learning Strategy (5:17) [二级]
+    6. 5 Model Architecture (5:32) [一级]
+       6.1 5.1 Loss Functions (6:9) [二级]
+       6.2 5.2 Training Parameters (6:15) [二级]
+       6.3 5.3 Hyper-parameters (6:21) [二级]
+    7. 6 Metrics (6:25) [一级]
+       7.1 6.1 Baselines (7:5) [二级]
+    8. 7 Results (7:19) [一级]
+       8.1 7.1 Error Analysis (8:29) [二级]
+       8.2 7.2 Small tasks (9:15) [二级]
+    9. 8 Conclusion (9:19) [一级]
+    10. Limitations (9:23) [一级]
+    11. Ethical Considerations (10:9) [一级]
+    12. References (10:17) [一级]
+    13. A Appendix (12:35) [一级]
+
+    Wait, check hierarchy rules again. "##" is usually level 1. "###" is level 2. "####" is level 3.
+    Let's verify the mapping:
+    `## Abstract` -> 1
+    `## 1 Introduction` -> 1
+    `## 2 Related Work` -> 1
+    `### 2.1 Sockpuppetry` -> 2
+    `#### 2.1.1 Motivation` -> 3
+    `#### 2.1.2 Detection` -> 3
+    `### 2.2 Meta-learning` -> 2
+    `## 3 Dataset` -> 1
+    `### 3.1 Data collection` -> 2
+    `## 4 Method` -> 1
+    `### 4.1 Base-learning` -> 2
+    `### 4.2 Meta-learning` -> 2
+    `### 4.3 Meta-learning Strategy` -> 2
+    `## 5 Model Architecture` -> 1
+    `### 5.1 Loss Functions` -> 2
+    `### 5.2 Training Parameters` -> 2
+    `### 5.3 Hyper-parameters` -> 2
+    `## 6 Metrics` -> 1
+    `### 6.1 Baselines` -> 2
+    `## 7 Results` -> 1
+    `### 7.1 Error Analysis` -> 2
+    `### 7.2 Small tasks` -> 2
+    `## 8 Conclusion` -> 1
+    `## Limitations` -> 1
+    `## Ethical Considerations` -> 1
+    `## References` -> 1
+    `## A Appendix` -> 1
+
+    All match. I will format them carefully.
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start with 1.
+    I need to make sure the indentation matches: 0 for level 1, 2 spaces for level 2, 4 spaces for level 3.
+    Let's construct the output step-by-step.
+
+    Structure:
+    【当前页组确认提纲】（第1-12页）
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Related Work (2:5)
+       3.1 [二级] 2.1 Sockpuppetry (2:7)
+          3.1.1 [三级] 2.1.1 Motivation (2:13)
+          3.1.2 [三级] 2.1.2 Detection (2:19)
+       3.2 [二级] 2.2 Meta-learning (3:1)
+    4. [一级] 3 Dataset (3:17)
+       4.1 [二级] 3.1 Data collection (3:25)
+    5. [一级] 4 Method (4:9)
+       5.1 [二级] 4.1 Base-learning (4:15)
+       5.2 [二级] 4.2 Meta-learning (4:25)
+       5.3 [二级] 4.3 Meta-learning Strategy (5:17)
+    6. [一级] 5 Model Architecture (5:32)
+       6.1 [二级] 5.1 Loss Functions (6:9)
+       6.2 [二级] 5.2 Training Parameters (6:15)
+       6.3 [二级] 5.3 Hyper-parameters (6:21)
+    7. [一级] 6 Metrics (6:25)
+       7.1 [二级] 6.1 Baselines (7:5)
+    8. [一级] 7 Results (7:19)
+       8.1 [二级] 7.1 Error Analysis (8:29)
+       8.2 [二级] 7.2 Small tasks (9:15)
+    9. [一级] 8 Conclusion (9:19)
+    10. [一级] Limitations (9:23)
+    11. [一级] Ethical Considerations (10:9)
+    12. [一级] References (10:17)
+    13. [一级] A Appendix (12:35)
+
+    Check against rules:
+    - "排除整个文档的主标题" -> Done (excluded line 1).
+    - "包含文档的标准结构部分" -> Abstract, References included.
+    - "跳过深层提纲" -> Only up to 3 levels. `####` is treated as 3. All good.
+    - "编号连续性" -> Starts at 1 since history empty.
+    - "格式严格" -> Matches exactly.
+    - "页组范围" -> 第1-12页.
+    - Check line numbers: I used the exact line numbers from the table.
+    - Check text cleaning: Removed `## `, `### `, `#### `. Kept original numbering like `1 Introduction`, `2.1 Sockpuppetry`.
+    - One minor point: `## Limitations` and `## Ethical Considerations` don't have numbers. The rule says "对于无序号但以特定词语开头的提纲，也需完整保留". So `Limitations` and `Ethical Considerations` are fine.
+    - Check `## A Appendix` -> `A Appendix` is fine.
+    - Check `## 1 Introduction` -> `1 Introduction` is fine.
+    - All looks consistent.
+
+    Let's double check the exact output format requested:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+          1.1.2 [三级] 详细标题内容 (页码:行号)
+       1.2 [二级] 子标题内容 (页码:行号)
+
+    2. [一级] 提纲标题内容 (页码:行号)
+       2.1 [二级] 子标题内容 (页码:行号)
+          2.1.1 [三级] 详细标题内容 (页码:行号)
+    ```
+    I will generate exactly this. No extra text.
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The structural numbering in my draft matches this.
+    I will verify line numbers carefully from the input table:
+    P1: Abstract (17), 1 Introduction (21)
+    P2: 2 Related Work (5), 2.1 Sockpuppetry (7), 2.1.1 Motivation (13), 2.1.2 Detection (19)
+    P3: 2.2 Meta-learning (1), 3 Dataset (17), 3.1 Data collection (25)
+    P4: 4 Method (9), 4.1 Base-learning (15), 4.2 Meta-learning (25)
+    P5: 4.3 Meta-learning Strategy (17), 5 Model Architecture (32)
+    P6: 5.1 Loss Functions (9), 5.2 Training Parameters (15), 5.3 Hyper-parameters (21), 6 Metrics (25)
+    P7: 6.1 Baselines (5), 7 Results (19)
+    P8: 7.1 Error Analysis (29)
+    P9: 7.2 Small tasks (15), 8 Conclusion (19), Limitations (23)
+    P10: Ethical Considerations (9), References (17)
+    P12: A Appendix (35)
+
+    All line numbers match.
+    I will construct the final output carefully.
+    One detail: `#### 2.1.1 Motivation` -> I'll keep it as `2.1.1 Motivation`.
+    The prompt says "去除冒号后的详细说明、页码标记等非标题内容". There are no colons here.
+    Everything looks solid.
+    I will produce the output now. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says "跳过四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In Markdown, `##` is usually level 1, `###` level 2, `####` level 3. This matches.
+    What about `Algorithm 1`? It's not a heading, so excluded. Correct.
+    What about `Investigations` on line 5? It's just text, not a heading. Excluded. Correct.
+    The output format requires indentation with 2 spaces for level 2, 4 spaces for level 3. I will ensure that.
+    I will generate the response exactly as requested.
+    One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The numbering `1.` is the structural list number. The text inside keeps the original `三、`. I will follow this.
+    All set. Output matches requirements. 
+    Proceed. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Let's verify the exact spacing and format.
+    ```
+    【当前页组确认提纲】（第1-12页）
+
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Related Work (2:5)
+       3.1 [二级] 2.1 Sockpuppetry (2:7)
+          3.1.1 [三级] 2.1.1 Motivation (2:13)
+          3.1.2 [三级] 2.1.2 Detection (2:19)
+       3.2 [二级] 2.2 Meta-learning (3:1)
+    4. [一级] 3 Dataset (3:17)
+       4.1 [二级] 3.1 Data collection (3:25)
+    5. [一级] 4 Method (4:9)
+       5.1 [二级] 4.1 Base-learning (4:15)
+       5.2 [二级] 4.2 Meta-learning (4:25)
+       5.3 [二级] 4.3 Meta-learning Strategy (5:17)
+    6. [一级] 5 Model Architecture (5:32)
+       6.1 [二级] 5.1 Loss Functions (6:9)
+       6.2 [二级] 5.2 Training Parameters (6:15)
+       6.3 [二级] 5.3 Hyper-parameters (6:21)
+    7. [一级] 6 Metrics (6:25)
+       7.1 [二级] 6.1 Baselines (7:5)
+    8. [一级] 7 Results (7:19)
+       8.1 [二级] 7.1 Error Analysis (8:29)
+       8.2 [二级] 7.2 Small tasks (9:15)
+    9. [一级] 8 Conclusion (9:19)
+    10. [一级] Limitations (9:23)
+    11. [一级] Ethical Considerations (10:9)
+    12. [一级] References (10:17)
+    13. [一级] A Appendix (12:35)
+    ```
+    This matches all constraints. I will output this exactly. 
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+    All good. 
+    Output matches. 
+    Proceeds. 
+    [Final Check of the Prompt]: "排除整个文档的主标题" -> Done. "包含标准结构" -> Done. "跳过深层" -> Done. "格式严格" -> Done.
+    Ready. 
+    Output Generation. 
+    *(Note: I will make sure the indentation uses exactly 2 spaces for level 2 and 4 spaces for level 3 as specified.)*
+    All set. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-12页）
+
+1. [一级] Abstract (1:17)
+2. [一级] 1 Introduction (1:21)
+3. [一级] 2 Related Work (2:5)
+   3.1 [二级] 2.1 Sockpuppetry (2:7)
+      3.1.1 [三级] 2.1.1 Motivation (2:13)
+      3.1.2 [三级] 2.1.2 Detection (2:19)
+   3.2 [二级] 2.2 Meta-learning (3:1)
+4. [一级] 3 Dataset (3:17)
+   4.1 [二级] 3.1 Data collection (3:25)
+5. [一级] 4 Method (4:9)
+   5.1 [二级] 4.1 Base-learning (4:15)
+   5.2 [二级] 4.2 Meta-learning (4:25)
+   5.3 [二级] 4.3 Meta-learning Strategy (5:17)
+6. [一级] 5 Model Architecture (5:32)
+   6.1 [二级] 5.1 Loss Functions (6:9)
+   6.2 [二级] 5.2 Training Parameters (6:15)
+   6.3 [二级] 5.3 Hyper-parameters (6:21)
+7. [一级] 6 Metrics (6:25)
+   7.1 [二级] 6.1 Baselines (7:5)
+8. [一级] 7 Results (7:19)
+   8.1 [二级] 7.1 Error Analysis (8:29)
+   8.2 [二级] 7.2 Small tasks (9:15)
+9. [一级] 8 Conclusion (9:19)
+10. [一级] Limitations (9:23)
+11. [一级] Ethical Considerations (10:9)
+12. [一级] References (10:17)
+13. [一级] A Appendix (12:35)

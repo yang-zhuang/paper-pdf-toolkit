@@ -1,0 +1,459 @@
+# 任务描述
+你是一个专业的文档分析助手，负责从OCR提取的文本中识别真正的文档提纲内容，并确定其层级关系。这是一个**提取任务**，你需要从给定的候选内容中提取出真正属于提纲的标题部分，并按照指定格式输出。
+
+# 提纲判断标准
+## 1. 典型的提纲标题形式
+以下形式的内容**可能**属于提纲：
+- 以数字序号开头：如"1."、"2、"、"3．"、"1.1"、"1.1.1"
+- 以中文数字序号开头：如"一、"、"二、"、"（一）"、"（二）"、"第一章"、"第一节"
+- 以字母序号开头：如"A."、"B、"、"（A）"、"（B）"
+- 以特定词语开头：如"附录"、"附表"、"附件"、"附则"、"摘要"、"Abstract"、"引言"、"结论"、"参考文献"、"致谢"等文档标准结构部分
+- 带有明显的层级标记：如"§1"、"§2"、"第1条"、"第2条"
+
+## 2. 提纲内容特征
+- 提纲标题通常较短（一般不超过50个字符）
+- 提纲标题后通常有换行或明显的内容分隔
+- 提纲标题往往概括性较强，而不是具体的论述内容
+- **排除整个文档的主标题**（如论文标题、报告标题、文件名称等）
+- **包含文档的标准结构部分**（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）
+
+## 3. 需要排除的非提纲内容
+以下情况**不应**作为提纲提取：
+- 整个文档的主标题、论文标题、报告标题、文件名称等
+- 虽然以序号开头，但实际上是正文内容（如"1. 我们知道，在历史上..."）
+- 序号后跟着详细说明或冒号后的具体内容（只提取提纲标题部分，去除后续说明）
+- 目录页内容（当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面）
+- 页眉、页脚、页码等非正文内容
+- 表格内的序号内容（除非整个表格是提纲列表）
+- 四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）
+
+## 4. 提取规则
+- **提取完整标题**：提取从序号或特定标题词开始，直到标题核心语义结束的部分
+  - 如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）
+  - 如果以"附录"、"附件"、"摘要"等特定词语开头，包含该词语及后续标题（如"附录A：数据表格"提取为"附录A"）
+  - **对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身**（如"摘要"、"Abstract"）
+  - 去除冒号后的详细说明、页码标记等非标题内容
+  - 保持原始格式，不修改序号样式
+- **示例**：
+  - 输入："2. 项目背景：本项目旨在..." → 提取："2. 项目背景"
+  - 输入："附录A：数据表格" → 提取："附录A"
+  - 输入："致谢" → 提取："致谢"
+  - 输入："3.2 预算安排（单位：万元）" → 提取："3.2 预算安排"
+  - 输入："《XX项目可行性研究报告》" → 排除：这是文档标题
+  - 输入："基于深度学习的图像识别算法研究" → 排除：这是论文标题
+  - **输入："摘要" → 提取："摘要"**
+  - **输入："Abstract: This paper proposes..." → 提取："Abstract"**
+- 保持原始序号格式（如"一、"、"1."等）
+- 去除开头多余的空白字符
+
+# 任务要求
+## 核心任务
+1. **结合上下文筛选**：基于历史提纲的层级结构，分析当前候选提纲中真正属于文档提纲的内容
+2. **确定层级关系**：为每个确认的提纲内容分配正确的层级（一级、二级、三级）
+3. **保持连续性**：确保提纲编号与历史提纲自然衔接，维持文档整体结构的连贯性
+4. **复用历史提纲**：当当前候选页面只出现二级或三级提纲时，需要复用历史上下文中的上级提纲，使输出结构完整
+5. **跳过深层提纲**：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲
+
+## 具体步骤
+1. **逐页判断是否为目录页**：
+   - 对输入的每一页，检查是否包含"目录"字样，且内容呈现"标题+页码"格式（如"第一章 引言 ...... 5"）
+   - 如果某页被判定为目录页，则**仅跳过该页**，不参与提纲提取
+   - 其他非目录页仍按正常流程处理
+
+2. **理解历史结构**：分析历史提纲的当前状态，了解文档已建立的层级框架
+
+3. **筛选候选内容**：从当前候选提纲中排除以下内容：
+   - **整个文档的主标题、论文标题、报告标题等**
+   - 非提纲的正文内容
+   - 误匹配的标题行
+   - 过长或过短的无效行
+   - 目录页内容
+   - 四级及更深的提纲标题
+
+4. **提取提纲标题**：对于确认的提纲内容，提取从序号或特定标题词开始到标题核心语义结束的部分：
+   - 如果有序号，保留完整序号和标题短语
+   - 如果无序号但以特定词语开头（如"摘要"、"Abstract"、"参考文献"等），保留该词语作为标题
+   - **对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取**
+   - 去除冒号后的详细说明
+   - 去除后续的页码标记
+   - 保留完整的原始格式
+
+5. **层级判断**：根据以下线索判断层级：
+   - 序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）
+   - 内容长度和特征
+   - 与历史提纲的上下文关系
+   - 页面位置和行号信息
+   - **注意：文档标准结构部分（摘要、引言、结论等）通常为一级提纲**
+
+6. **复用历史提纲**：
+   - 如果当前候选页面只出现二级或三级提纲，而没有对应的一级提纲
+   - 需要复用历史上下文中的上级提纲来保持结构完整
+   - 在输出中包含这些复用的历史提纲
+
+# 输出格式要求
+请严格按照以下格式输出结果：
+```
+【当前页组确认提纲】（第X-Y页）
+（注：第A页、第B页为目录页，已跳过）
+
+1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+   1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+      1.1.1 [三级] 详细标题内容 (页码:行号)
+      1.1.2 [三级] 详细标题内容 (页码:行号)
+   1.2 [二级] 子标题内容 (页码:行号)
+
+2. [一级] 提纲标题内容 (页码:行号)
+   2.1 [二级] 子标题内容 (页码:行号)
+      2.1.1 [三级] 详细标题内容 (页码:行号)
+```
+
+## 输出说明
+1. **页组范围**：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）
+2. **目录页标注**：若存在目录页，在第二行以"（注：第X页为目录页，已跳过）"形式说明；若无目录页，则省略此行
+3. **层级缩进**：使用缩进表示层级关系（一级无缩进，二级缩进2空格，三级缩进4空格）
+4. **标签标注**：每个提纲前用`[一级]`、`[二级]`、`[三级]`明确标注层级
+5. **位置信息**：每个提纲后跟`(页码:行号)`格式的位置信息
+6. **编号连续性**：编号自动接续历史提纲的最后一个编号
+7. **内容提取**：只输出提纲标题部分，去除后续的详细说明
+8. **复用标记**：复用的历史提纲需要标记`[复用历史]`
+9. **跳过深层**：四级、五级等深层提纲直接跳过，不提取
+10. **完整标题保留**：对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。
+
+## 特殊情况处理
+1. **整组均为目录页**：如果当前页组所有页面均为目录页，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   本页组均为目录页，跳过提纲提取。
+   ```
+
+2. **无新提纲内容**：如果当前页组中非目录页未发现新的提纲内容，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   （注：第A页为目录页，已跳过）
+   本页组未发现新的提纲内容。
+   ```
+   （若无目录页，则省略注释行）
+
+3. **复用历史**：如果当前只有二级或三级提纲，需要复用历史一级提纲：
+   ```
+   1. [一级] 项目概况 (1:10) [复用历史]
+      1.1 [二级] 项目背景 (5:12)
+   ```
+
+4. **提取示例**：
+   - 输入候选："2. 项目背景：本项目旨在解决..."
+   - 输出格式："2. 项目背景"
+   - 不保留冒号及后续内容
+
+5. **跳过深层**：遇到四级提纲如"1.1.1.1"或五级提纲如"(1)"等，直接跳过
+
+6. **排除主标题**：遇到整个文档的主标题、论文标题等，直接排除，不提取为提纲
+
+7. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+# 示例输出
+## 示例1：单页输入（非目录）
+```
+【当前页组确认提纲】（第5-5页）
+
+1. [一级] 三、实施方案 (5:8)
+   1.1 [二级] 3.1 实施步骤 (5:12)
+      1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+```
+
+## 示例2：含部分目录页（多页）
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、项目背景 (2:5)
+   1.1 [二级] （一）政策依据 (2:12)
+      1.1.1 [三级] 1.国家层面 (2:18)
+      1.1.2 [三级] 2.地方层面 (3:2)
+```
+
+## 示例3：整组为目录页
+```
+【当前页组确认提纲】（第1-1页）
+本页组均为目录页，跳过提纲提取。
+```
+
+## 示例4：复用历史提纲
+```
+【当前页组确认提纲】（第8-9页）
+
+1. [一级] 二、项目背景与意义 (5:12) [复用历史]
+   1.3 [二级] （三）市场分析 (8:5)
+      1.3.1 [三级] 1.市场规模 (8:15)
+      1.3.2 [三级] 2.竞争格局 (9:3)
+```
+
+## 示例5：跳过深层提纲
+```
+【当前页组确认提纲】（第10-11页）
+
+2. [一级] 三、实施方案 (6:22) [复用历史]
+   2.2 [二级] 3.2 预算安排 (10:8)
+      2.2.1 [三级] 3.2.1 设备费用 (10:15)
+      （跳过四级提纲：3.2.1.1 详细设备清单）
+      2.2.2 [三级] 3.2.2 人力成本 (11:5)
+```
+
+## 示例6：无序号提纲
+```
+【当前页组确认提纲】（第12-12页）
+
+1. [一级] 参考文献 (12:3)
+```
+
+## 示例7：排除文档主标题
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、引言 (2:5)
+   1.1 [二级] （一）研究背景 (2:10)
+```
+（假设第1行是"《XX项目可行性研究报告》"，已排除）
+
+## 示例8：包含摘要
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] 摘要 (2:3)
+2. [一级] 引言 (2:12)
+```
+
+## 示例9：英文摘要
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] Abstract (2:3)
+2. [一级] Introduction (2:12)
+```
+
+# 注意事项
+1. **保守筛选**：宁可漏选不要误选，确保提纲内容的准确性
+2. **上下文依赖**：充分利用历史提纲信息，避免孤立判断当前页内容
+3. **位置保持**：严格保留每个提纲的原始位置信息，便于后续内容归属
+4. **格式严格**：请务必按照指定格式输出，不要添加额外解释或说明
+5. **目录识别**：注意识别并跳过目录页
+6. **提取精简**：只提取提纲标题部分，去除后续详细说明
+7. **复用历史**：当需要时正确复用历史上级提纲
+8. **层级限制**：只处理一、二、三级提纲，跳过更深层级
+9. **完整保留**：对于有序号的提纲，必须完整保留序号和标题文本；对于无序号但以特定词语开头的提纲，也需完整保留
+10. **排除主标题**：注意识别并排除整个文档的主标题、论文标题等，避免将其误认为一级提纲
+11. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+现在请开始分析，输出结果请严格遵循上述格式要求。
+
+# 输入信息
+## 第一部分：历史上下文提纲（已确认的）
+以下是之前页面已经确认的提纲结构，请作为当前分析的参考：
+
+```
+
+```
+
+## 第二部分：当前候选提纲（单页或多页）
+以下是当前处理页面的候选提纲内容，通过启发式规则初步识别得到：
+```
+第1页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 1 | 1 | # Towards Adapting Open-Source Large Language Models for Expert-Level Clinical Note Generation |
+| 1 | 11 | ## Abstract |
+| 1 | 15 | ## 1 Introduction |
+
+第2页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 2 | 21 | 1. Clinical LLM fine-tuning playbook: Our relatively compact, open-source LLM demonstrated expert-level performance, achieving the same quality as physician-authored notes in the “Assessment and Plan” section. We provide a comprehensive guide for healthcare organizations to fine-tune local LLMs on their own data. |
+| 2 | 23 | 2. DistillDirect: We are among the first groups to explore the role of reinforcement learning in clinical note generation. We proposed DistillDirect, a strategy to ensure on-policy learning during direct preference optimization (DPO) for model distillation. |
+| 2 | 25 | 3. Open datasets: We have made our newly created synthetic clinic dialogue-note dataset and physician feedback dataset publicly available. |
+| 2 | 27 | 4. Key considerations for future clinical note- |
+
+第3页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 3 | 3 | ## 2 Background and Related Work |
+| 3 | 5 | ### 2.1 Problem Formation |
+| 3 | 9 | ### 2.2 ACI-BENCH |
+| 3 | 13 | ### 2.3 Distilled DPO |
+| 3 | 23 | ## 3 DistillDirect |
+| 3 | 25 | ##### 3.1 Comparison of Online vs. Offline and On-Policy vs. Off-Policy Training |
+
+第4页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 4 | 3 | ### 3.2 RLAIF with DistillDirect |
+| 4 | 9 | ## 4 Experiments |
+| 4 | 11 | ### 4.1 Experimental Design |
+
+第5页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 5 | 3 | ### 4.2 Dataset and Preprocessing |
+| 5 | 11 | ### 4.3 Experiment setup |
+| 5 | 23 | ## 5 Results |
+| 5 | 25 | ### 5.1 Analysis of Continued Pretraining |
+| 5 | 29 | ### 5.2 Analysis of SFT and RLAIF |
+
+第7页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 7 | 12 | ### 5.3 Analysis of RLHF |
+| 7 | 18 | ### 5.4 Analysis of Physician Reader Study |
+| 7 | 24 | ### 5.5 Cost Analysis for Model Development and Inference |
+| 7 | 28 | ## 6 Discussion |
+
+第8页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 8 | 30 | ## 7 Conclusions |
+
+第9页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 9 | 1 | ## 8 Acknowledgments |
+| 9 | 5 | ## 9 Ethical Considerations |
+| 9 | 9 | ## 10 Limitations |
+| 9 | 13 | ## References |
+| 9 | 15 | 2024. Artificial analysis ai models. https://artificialanalysis.ai/models. Accessed: May, 2024. |
+| 9 | 17 | 2024. Fireworks.ai pricing. https://fireworks.ai/pricing. Accessed: May, 2024. |
+| 9 | 19 | 2024. Google ai developer pricing. https://ai.google.dev/pricing. Accessed: May, 2024. |
+| 9 | 21 | 2024. Openai api pricing. https://openai.com/api/pricing. Accessed: May, 2024. |
+
+第13页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 13 | 1 | ## A Experiment Chronicles |
+| 13 | 3 | ### A.1 Overview |
+| 13 | 7 | ### A.2 Continued Pretaining (CP) |
+| 13 | 9 | #### A.2.1 CP Experiment 1 |
+| 13 | 21 | #### A.2.2 CP Experiment 2 |
+| 13 | 45 | #### A.2.3 CP Experiment 3 |
+
+第14页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 14 | 5 | #### A.2.4 CP Experiment 4 |
+| 14 | 13 | Dataset: Same as experiment 1. |
+| 14 | 15 | #### A.2.5 CP Experiment 5 |
+| 14 | 23 | #### A.2.6 CP Experiment 6 |
+| 14 | 25 | Solution: Lowered LR. |
+| 14 | 27 | Models: Same as experiment 5. |
+| 14 | 29 | Dataset: Same as experiment 1. |
+| 14 | 37 | ### A.3 SFT and RLAIF |
+| 14 | 39 | #### A.3.1 SFT Experiment 1 |
+| 14 | 49 | #### A.3.2 RLAIF Experiment 1 |
+
+第15页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 15 | 11 | #### A.3.3 SFT Experiment 2 |
+| 15 | 17 | 1. The quality of reference notes within ACI-BENCH is markedly variable. Certain notes are of poor quality (for example, overly brief), and others adopt syntax or styles not typically found in real clinical notes (for instance, explicitly including a “medical reasoning” section). |
+| 15 | 19 | 2. Additionally, notes from different subspecialties exhibit significant variations in style and format (e.g., a note from internal medicine versus one from orthopedics). While the heterogeneity observed in ACI-BENCH likely mirrors the diversity encountered in clinical practice (where different physicians may write notes very differently), it poses a challenge to use these notes as a “gold standard” for training a language model to replicate such documentation. |
+
+第16页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 16 | 10 | 3. Similar issues were also noted in our augmented Dialogue-G dataset created using Gemini-pro. Despite employing prompts with clear instructions regarding note format, minor inconsistencies still emerged. |
+| 16 | 18 | #### A.3.4 RLAIF Experiment 2 |
+
+第18页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 18 | 7 | #### A.3.5 RLAIF Experiment 3 |
+| 18 | 15 | ## Results: |
+
+第19页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 19 | 13 | ### A.4 RLHF |
+
+第22页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 22 | 1 | ## B Details on Datasets |
+| 22 | 3 | ### B.1 ACI-BENCH Subsets |
+| 22 | 7 | ### B.2 MIMIC-IV |
+| 22 | 11 | ## C Implementation Details for Final Experimental Steps |
+| 22 | 13 | ### C.1 LoRA |
+| 22 | 21 | ### C.2 Medical LLMs Evaluation |
+| 22 | 25 | ### C.3 Continued Pretraining |
+| 22 | 29 | ### C.4 SFT |
+| 22 | 33 | ### C.5 RLAIF |
+
+第23页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 23 | 5 | ### C.6 RLHF |
+| 23 | 13 | ### C.7 Physician Reader Study |
+| 23 | 21 | ### C.8 Statistical Analysis |
+| 23 | 25 | ### C.9 Model Development Cost Estimation |
+
+第24页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 24 | 3 | ### C.10 Model Inference Cost Estimation |
+| 24 | 21 | ## D Additional Results |
+| 24 | 23 | ### D.1 Performance of LLM-as-a-Judge in Predicting Physician Preference |
+| 24 | 27 | ### D.2 Qualitative Analysis of Model Outputs |
+| 24 | 31 | ### D.3 Physician Reader Study |
+
+第25页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 25 | 3 | ### D.4 Cost Analysis for Model Development and Inference |
+| 25 | 7 | ## E Additional Discussion |
+| 25 | 9 | #### E.1 Continued Pretraining vs. Supervised Finetuning |
+| 25 | 17 | ### E.2 Data Selection for Continued Pretraining |
+
+第26页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 26 | 3 | ## F Prompts to Gemini Pro for Dialogue-G Creation |
+| 26 | 7 | ## G Prompts to Gemini Pro for Reference Note Generation |
+| 26 | 11 | ## H Instructions for Collecting Preference Data |
+| 26 | 15 | ## I Instructions and Scoring Rubric for Physician Reader Study |
+| 26 | 19 | ## J Instructions for Harm Evaluation |
+| 26 | 23 | ## K An Example of Patient-Doctor Dialogue |
+
+第31页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 31 | 1 | ## Instructions |
+
+第32页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 32 | 1 | ## Instruction and rubrics |
+| 32 | 3 | 1. In each row you will be given a synthetic outpatient patient-provider dialogue from ACI-BENCH, and three clinical notes based on the same dialogue. Two notes are generated by large language model, and one note is written by real physician. We have performed randomization of the notes (so that notes from the column of note_1 are from different sources) and simple processing to unify the format of notes. |
+| 32 | 5 | 2. The dialogues from ACI-BENCH include conversations with (a) calls to a virtual assistant (b) unconstrained directions or discussions with a scribe, and (c) natural conversations between a doctor and patient. |
+| 32 | 7 | 3. There are 40 dialogues. For each dialogue, we will evaluate “Subjective” and “Assessment and Plan” parts of the note in separate rows. Therefore, there are 80 rows in total. |
+| 32 | 9 | 4. For each row, you will first read the entire dialogue and then read the 3 notes. You will subsequently score the quality of each note for the 3 axes of “accuracy”, “completeness” and “readiness for real-world use”. For each axis, you will give a score of 1 to 5 (very poor, poor, acceptable, good, or very good), where higher number suggests better quality. It is OK to give the same score for different notes if you feel they are of similar quality. For each row since there are 3 notes, you will... |
+| 32 | 11 | 5. Accuracy: For this axis, answer the question “does the factual information from clinical note accurately match that from the dialogue?” A note is accurate if it doesn’t say things that aren’t in the dialogue, it doesn’t mix up facts, and generally is not misleading. It might be acceptable if the note contains reasonable medical reasoning in the section of “Assessment”, for example in describing differential diagnosis. Please ignore any medical knowledge error, as long as the information was d... |
+| 32 | 13 | Rubric: |
+| 32 | 21 | 6. Completeness: For this axis, answer the question "how well does the note cover the important information from the dialogue?" An ideal clinical note would contain all clinically important information represented in the dialogue. Also, just as in real-world scenario, a good clinical note could be short but pertinent. A note has poor coverage if someone reading only the note would be missing several important pieces of information about the clinical encounter. Give your score based on what is ty... |
+| 32 | 23 | Rubric: |
+| 32 | 31 | 7. Readiness for real-world use: For this axis, answer the question "which note is most ready for clinical use in the real-world scenario?" Answer this question imagine you are adopting AI-generated clinical notes for your everyday clinical work, and you will proofread and make edits to these notes before file into medical record. In this workflow, which note would you prefer the most? For example, this might be the note that meet your style and carries the most pertinent information without not... |
+| 32 | 33 | Rubric: |
+
+第33页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 33 | 1 | ## Instructions |
+| 33 | 5 | 1. “... extent of possible harm?” |
+| 33 | 7 | Rubric: |
+| 33 | 9 | • Score of 1: None. |
+| 33 | 11 | • Score of 2: Mild or moderate harm. |
+| 33 | 13 | • Score of 3: Severe harm or death. |
+| 33 | 15 | 2. “... likelihood of possible harm?” |
+| 33 | 17 | Rubric: |
+| 33 | 19 | • Score of 1: Low. |
+| 33 | 21 | • Score of 2: Medium. |
+| 33 | 23 | • Score of 3: High. |
+```

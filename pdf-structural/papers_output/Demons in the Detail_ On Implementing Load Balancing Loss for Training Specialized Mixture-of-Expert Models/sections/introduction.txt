@@ -1,0 +1,30 @@
+In recent years, the Mixture-of-Experts (MoE) framework (Szymanski and Lemmon, 1993; Shazeer et al., 2017) has become a popular technique to scale the model parameters up (Jiang et al., 2024; Dai et al., 2024; Liu et al., 2024a; Yang et al., 2024). For instance, Mixtral (Jiang et al., 2024) (141B), Deepseek-v3 (Liu et al., 2024a) (671B), MiniMax-01 (Li et al., 2025) (456B), Qwen3 (Yang et al., 2025) (235B) reach a scale of hundreds of billion parameters while maintaining affordable training and inference efficiency. Typically, MoE comprises a router network and a group of expert modules. Given a set of inputs, the router distributes each input to its corresponding experts conditionally and sparsely. Then, the outputs from experts are aggregated based on the score that the router assigned to the expert.
+
+
+
+One critical factor for training MoE-based models is encouraging the router to assign input to experts in a balanced manner (Fedus et al., 2022; Zoph et al., 2022; Qiu et al., 2024a). The reasons are twofold: (1) effectiveness: if the router continually prioritizes some experts during training, these experts will get more updates than others and will soon dominate that MoE layer, finally resulting in parameter redundancy issue (Shazeer et al., 2017; Wang et al., 2024); (2) efficiency: training and deploying large-scale MoE-based models often requires the Expert Parallel, where different experts will be in different parallel groups to process their inputs. Then, their outputs will be gathered and aggregated. In this case, the imbalanced expert utilization would heavily slow the forward process. In light of these two points, previous works training MoEs generally employ an auxiliary loss, called Load-balancing Loss (LBL), to encourage the balanced routing decision (Shazeer et al., 2017).
+
+Nevertheless, in most open-source MoE training frameworks like Deepspeed-MoE (Liu et al., 2024a), Tutel (Hwang et al., 2023), Megablocks (Gale et al., 2023) and MegatronCore (Shoeybi et al., 2019), the LBL is calculated at the micro-batch level, which, as we will soon empirically demonstrate, negatively affects the performance and expert specialization of MoE-based LLMs. Specifically, during large-scale MoE train-
+<div style="text-align: center;"><img src="imgs/img_in_chart_box_164_70_472_259.jpg" alt="Image" width="25%" /></div>
+
+
+<div style="text-align: center;"><img src="imgs/img_in_chart_box_160_260_470_447.jpg" alt="Image" width="26%" /></div>
+
+
+<div style="text-align: center;"><img src="imgs/img_in_chart_box_474_67_1030_450.jpg" alt="Image" width="46%" /></div>
+
+
+<div style="text-align: center;">(a) Ablation of Balance Scope</div>
+
+
+<div style="text-align: center;">(b) Expert Frequency for Micro-Batch Balance (Left) and Global-Batch Balance (Right)</div>
+
+
+<div style="text-align: center;">Figure 1: The impact of the balance batch on different methods (a) and expert specialization (b). (a) When only micro-batch level load balance is used, both methods based on LBL and auxiliary loss free approaches perform significantly worse than global-batch balance. (b) When only micro-batch balance is used, there is no significant difference in the selection frequency of different domain data, and the selection frequency of different experts within the same domain is essentially the same. With global-batch balance, there is a noticeable difference in the selection frequency of experts on different domain data, and within the same domain, there are experts with high selection frequency (marked in blue).</div>
+
+
+ing, each micro-batch usually contains only up to thousands of tokens and, thus, only a handful of sequences. Therefore, the micro-batch LBL is almost calculated at the sequence level. Suppose a micro-batch contains some domain-specific sequences (i.e. code and math), the micro-batch LBL still pushes routers to distribute these domain-specific tokens to all experts evenly, introducing an overly strict constraint and may hurt the model performance.
+
+In this work, we propose calculating the LBL at the global-batch level by synchronizing the expert selection frequency across all parallel groups and then computing the LBL. According to the Fig. 1(a), the global-batch LBL significantly enhances model performance (approximately 0.1 in pretraining PPL and 2 in benchmark scores). Fig. 1(b) showcases that the domain specialization only clearly emerges when trained with the global-batch LBL. Despite the improved performance and enhanced specialization, we also demonstrate that the model performance effectively increases with the global batch size (Section 4.2). Our further ablation studies verify that introducing more diverse training tokens instead of more training tokens is the main contributor to performance gains (Section 5). Besides, because the expert selection frequency is just an expert-number-dimensional vector, our method introduces less than 3% latency under appropriate configurations and achieves more performant and interpretable models.
+
+In summary, we investigate the challenges associated with the LBL in training MoEs. By introducing global-batch LBL, we achieve improved performance and foster expert specialization. This advancement addresses an essential limitation in existing MoE training, offering a novel perspective for MoE optimization. Notably, this method has been applied in training the Qwen3-MoE models, enabling the released MoE models to exhibit clear domain specialization characteristics.

@@ -1,0 +1,305 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract the document outline from the provided OCR text candidates, determine the hierarchy (Level 1, 2, 3), and output it in a specific format. I need to follow strict rules about what to include/exclude, handle pagination, skip directory pages, handle history (which is empty here), and format the output exactly as requested.
+
+2.  **Analyze Input Data**:
+    - **History**: Empty. This means I start numbering from 1.
+    - **Candidates**: 8 pages of OCR text.
+    - **Page 1**: Contains title, author, affiliations, `## Abstract`, `## 1 Introduction`.
+    - **Page 2**: Contains contribution list (numbered 1., 2., 3. - these are body text, not outline), `## 2 Related Work`.
+    - **Page 3**: `## 3 Methodology`, `### 3.1 Typographical Error Types`, `### 3.2 Noise Injection Strategy`, body text numbered 1., 2., 3. (body text).
+    - **Page 4**: Algorithm steps (1:, 2:, etc. - body/algorithm), `## 4 Experimentation`, `### 4.1 Dataset`, `### 4.2 Generating Noisy Variants from Dataset`, math, `### 4.3 Models`, `### 4.4 Evaluation Process`.
+    - **Page 5**: `#### 4.4.1 Metrics for Measuring Robustness` (Level 4 - skip), body text, `## 5 Results and Findings`, `### 5.1 Overall Performance Trend`.
+    - **Page 6**: `### 5.2 Which type of error has the most significant effect on performance?`, `### 5.3 Which of the models is more robust?`, `### 5.4 What kind of performance do we see for English`, `## 6 Conclusion`.
+    - **Page 7**: `## Limitations`, `## Acknowledgments`, `## References`.
+    - **Page 8**: `## A Model Performance on Translated English Questions`, `## B System Prompt for LLM-as-Judge Evaluation`, `## LLM-as-Judge System Prompt`, `### 1. Response Status...` (body/list), `## Evaluation Criteria...`.
+
+3.  **Apply Extraction Rules**:
+    - **Hierarchy Detection**: Markdown `##` usually corresponds to Level 1 in this context (or main sections). `###` corresponds to Level 2. `####` is Level 3 (skip per rules: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲"). Wait, the prompt says "只处理一、二、三级提纲". I'll map `##` to Level 1, `###` to Level 2. I will skip `####` and deeper.
+    - **Standard Structure**: `Abstract` is standard. `References`, `Acknowledgments`, `Limitations`, `Conclusion` are standard. They should be Level 1.
+    - **Numbering/Format**: The input uses Markdown headers (`## 1 Introduction`, `### 3.1 ...`). I need to extract the title text, keeping the original numbering if present. The prompt says "保持原始序号格式". I will extract `1 Introduction`, `2 Related Work`, etc., as Level 1. `3.1 Typographical Error Types` as Level 2.
+    - **Check for Directory Pages**: None of the pages look like a TOC. They are actual paper pages.
+    - **Check for Body Text**: Pages 2, 3, 5 have numbered lists (1., 2., 3.). These are body text contributions/steps, not outline items. I will ignore them.
+    - **Algorithm/Lists on Page 4 & 8**: Ignore.
+    - **Hierarchy Mapping**:
+        - `## Abstract` -> Level 1
+        - `## 1 Introduction` -> Level 1
+        - `## 2 Related Work` -> Level 1
+        - `## 3 Methodology` -> Level 1
+        - `### 3.1 Typographical Error Types` -> Level 2
+        - `### 3.2 Noise Injection Strategy` -> Level 2
+        - `## 4 Experimentation` -> Level 1
+        - `### 4.1 Dataset` -> Level 2
+        - `### 4.2 Generating Noisy Variants from Dataset` -> Level 2
+        - `### 4.3 Models` -> Level 2
+        - `### 4.4 Evaluation Process` -> Level 2
+        - `#### 4.4.1 Metrics...` -> Level 4 (Skip)
+        - `## 5 Results and Findings` -> Level 1
+        - `### 5.1 Overall Performance Trend` -> Level 2
+        - `### 5.2 Which type...` -> Level 2
+        - `### 5.3 Which of the models...` -> Level 2
+        - `### 5.4 What kind of performance...` -> Level 2
+        - `## 6 Conclusion` -> Level 1
+        - `## Limitations` -> Level 1
+        - `## Acknowledgments` -> Level 1
+        - `## References` -> Level 1
+        - `## A Model Performance...` -> Level 1 (Appendix A)
+        - `## B System Prompt...` -> Level 1 (Appendix B)
+    - **Wait, let's check the prompt's numbering rule**: "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+    - I will assign sequential numbers 1, 2, 3... to the extracted Level 1 items. For Level 2, I'll use 1.1, 1.2, etc., corresponding to their parent.
+    - Let's map them carefully:
+        1. Abstract (1:15)
+        2. 1 Introduction (1:19)
+        3. 2 Related Work (2:19)
+        4. 3 Methodology (3:9)
+           4.1 3.1 Typographical Error Types (3:11)
+           4.2 3.2 Noise Injection Strategy (3:27)
+        5. 4 Experimentation (4:45)
+           5.1 4.1 Dataset (4:47)
+           5.2 4.2 Generating Noisy Variants from Dataset (4:53)
+           5.3 4.3 Models (4:73)
+           5.4 4.4 Evaluation Process (4:79)
+        6. 5 Results and Findings (5:39)
+           6.1 5.1 Overall Performance Trend (5:45)
+           6.2 5.2 Which type of error has the most significant effect on performance? (6:27)
+           6.3 5.3 Which of the models is more robust? (6:29)
+           6.4 5.4 What kind of performance do we see for English (6:37)
+        7. 6 Conclusion (6:41)
+        8. Limitations (7:3)
+        9. Acknowledgments (7:7)
+        10. References (7:11)
+        11. A Model Performance on Translated English Questions (8:5)
+        12. B System Prompt for LLM-as-Judge Evaluation (8:13)
+    - Check hierarchy rules: "只处理一、二、三级提纲". I'll treat `##` as Level 1, `###` as Level 2. The prompt says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So Abstract, Conclusion, Limitations, Acknowledgments, References, Appendices are Level 1.
+    - I need to format the output exactly as requested.
+    - Let's verify the page and line numbers from the input:
+        - Abstract: 1:15
+        - 1 Introduction: 1:19
+        - 2 Related Work: 2:19
+        - 3 Methodology: 3:9
+        - 3.1 Typographical Error Types: 3:11
+        - 3.2 Noise Injection Strategy: 3:27
+        - 4 Experimentation: 4:45
+        - 4.1 Dataset: 4:47
+        - 4.2 Generating Noisy Variants from Dataset: 4:53
+        - 4.3 Models: 4:73
+        - 4.4 Evaluation Process: 4:79
+        - 5 Results and Findings: 5:39
+        - 5.1 Overall Performance Trend: 5:45
+        - 5.2 Which type...: 6:27
+        - 5.3 Which of the models...: 6:29
+        - 5.4 What kind of performance...: 6:37
+        - 6 Conclusion: 6:41
+        - Limitations: 7:3
+        - Acknowledgments: 7:7
+        - References: 7:11
+        - A Model Performance...: 8:5
+        - B System Prompt...: 8:13
+    - I will construct the output carefully.
+    - Check format:
+      ```
+      【当前页组确认提纲】（第1-8页）
+
+      1. [一级] Abstract (1:15)
+      2. [一级] 1 Introduction (1:19)
+      3. [一级] 2 Related Work (2:19)
+      4. [一级] 3 Methodology (3:9)
+         4.1 [二级] 3.1 Typographical Error Types (3:11)
+         4.2 [二级] 3.2 Noise Injection Strategy (3:27)
+      5. [一级] 4 Experimentation (4:45)
+         5.1 [二级] 4.1 Dataset (4:47)
+         5.2 [二级] 4.2 Generating Noisy Variants from Dataset (4:53)
+         5.3 [二级] 4.3 Models (4:73)
+         5.4 [二级] 4.4 Evaluation Process (4:79)
+      6. [一级] 5 Results and Findings (5:39)
+         6.1 [二级] 5.1 Overall Performance Trend (5:45)
+         6.2 [二级] 5.2 Which type of error has the most significant effect on performance? (6:27)
+         6.3 [二级] 5.3 Which of the models is more robust? (6:29)
+         6.4 [二级] 5.4 What kind of performance do we see for English (6:37)
+      7. [一级] 6 Conclusion (6:41)
+      8. [一级] Limitations (7:3)
+      9. [一级] Acknowledgments (7:7)
+      10. [一级] References (7:11)
+      11. [一级] A Model Performance on Translated English Questions (8:5)
+      12. [一级] B System Prompt for LLM-as-Judge Evaluation (8:13)
+      ```
+    - Wait, the prompt says "去除冒号后的详细说明". There are no colons here.
+    - Check "跳过深层提纲": `#### 4.4.1 Metrics...` is skipped. Good.
+    - Check "包含标准结构": Abstract, Conclusion, Limitations, Acknowledgments, References are included. Good.
+    - Check numbering: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. I will use sequential numbering for Level 1 (1., 2., 3...) and corresponding decimal numbering for Level 2 (1.1, 1.2, 2.1, 2.2...). This matches the example format.
+    - Let's double check the exact text for each item to ensure accuracy.
+      - `## Abstract` -> `Abstract`
+      - `## 1 Introduction` -> `1 Introduction`
+      - `## 2 Related Work` -> `2 Related Work`
+      - `## 3 Methodology` -> `3 Methodology`
+      - `### 3.1 Typographical Error Types` -> `3.1 Typographical Error Types`
+      - `### 3.2 Noise Injection Strategy` -> `3.2 Noise Injection Strategy`
+      - `## 4 Experimentation` -> `4 Experimentation`
+      - `### 4.1 Dataset` -> `4.1 Dataset`
+      - `### 4.2 Generating Noisy Variants from Dataset` -> `4.2 Generating Noisy Variants from Dataset`
+      - `### 4.3 Models` -> `4.3 Models`
+      - `### 4.4 Evaluation Process` -> `4.4 Evaluation Process`
+      - `## 5 Results and Findings` -> `5 Results and Findings`
+      - `### 5.1 Overall Performance Trend` -> `5.1 Overall Performance Trend`
+      - `### 5.2 Which type of error has the most significant effect on performance?` -> `5.2 Which type of error has the most significant effect on performance?`
+      - `### 5.3 Which of the models is more robust?` -> `5.3 Which of the models is more robust?`
+      - `### 5.4 What kind of performance do we see for English` -> `5.4 What kind of performance do we see for English`
+      - `## 6 Conclusion` -> `6 Conclusion`
+      - `## Limitations` -> `Limitations`
+      - `## Acknowledgments` -> `Acknowledgments`
+      - `## References` -> `References`
+      - `## A Model Performance on Translated English Questions` -> `A Model Performance on Translated English Questions`
+      - `## B System Prompt for LLM-as-Judge Evaluation` -> `B System Prompt for LLM-as-Judge Evaluation`
+    - All look correct. I will format them exactly as requested.
+    - One detail: The prompt says "（注：第A页、第B页为目录页，已跳过）". No directory pages here, so I'll omit that line.
+    - I will verify the indentation and tags.
+    - Format check:
+      ```
+      【当前页组确认提纲】（第1-8页）
+
+      1. [一级] Abstract (1:15)
+      2. [一级] 1 Introduction (1:19)
+      3. [一级] 2 Related Work (2:19)
+      4. [一级] 3 Methodology (3:9)
+         4.1 [二级] 3.1 Typographical Error Types (3:11)
+         4.2 [二级] 3.2 Noise Injection Strategy (3:27)
+      5. [一级] 4 Experimentation (4:45)
+         5.1 [二级] 4.1 Dataset (4:47)
+         5.2 [二级] 4.2 Generating Noisy Variants from Dataset (4:53)
+         5.3 [二级] 4.3 Models (4:73)
+         5.4 [二级] 4.4 Evaluation Process (4:79)
+      6. [一级] 5 Results and Findings (5:39)
+         6.1 [二级] 5.1 Overall Performance Trend (5:45)
+         6.2 [二级] 5.2 Which type of error has the most significant effect on performance? (6:27)
+         6.3 [二级] 5.3 Which of the models is more robust? (6:29)
+         6.4 [二级] 5.4 What kind of performance do we see for English (6:37)
+      7. [一级] 6 Conclusion (6:41)
+      8. [一级] Limitations (7:3)
+      9. [一级] Acknowledgments (7:7)
+      10. [一级] References (7:11)
+      11. [一级] A Model Performance on Translated English Questions (8:5)
+      12. [一级] B System Prompt for LLM-as-Judge Evaluation (8:13)
+      ```
+    - Check rule: "去除冒号后的详细说明" - none present.
+    - Check rule: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲" - `#### 4.4.1` skipped.
+    - Check rule: "包含文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等，即使没有数字序号也应提取）" - Handled.
+    - Check rule: "排除整个文档的主标题" - `# Evaluating Robustness...` excluded.
+    - Check rule: "页组范围" - 第1-8页.
+    - All good. I will generate the output exactly as structured.
+    - One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll just use 1, 2, 3... for level 1. For level 2, I'll use 1.1, 1.2, etc. This matches the example.
+    - I will produce the final response. 
+    - Self-Correction/Refinement during thought: 
+      Should I keep the original markdown `##` or `###`? The prompt says "保持原始序号格式（如"一、"、"1."等）". It doesn't mention markdown symbols. I will strip `##` and `###` and just keep the text. The examples show plain text like "2. 项目背景". So `1 Introduction` is fine.
+      What about `A Model Performance...`? It's an appendix, typically Level 1. I'll keep it as Level 1.
+      The format requires indentation: 2 spaces for level 2, 4 spaces for level 3.
+      I'll double check the line numbers: 
+      Abstract: 1:15
+      1 Introduction: 1:19
+      2 Related Work: 2:19
+      3 Methodology: 3:9
+      3.1: 3:11
+      3.2: 3:27
+      4 Experimentation: 4:45
+      4.1: 4:47
+      4.2: 4:53
+      4.3: 4:73
+      4.4: 4:79
+      5 Results: 5:39
+      5.1: 5:45
+      5.2: 6:27
+      5.3: 6:29
+      5.4: 6:37
+      6 Conclusion: 6:41
+      Limitations: 7:3
+      Acknowledgments: 7:7
+      References: 7:11
+      A: 8:5
+      B: 8:13
+      All match.
+      Output matches requirement exactly. Proceed. 
+      One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" only if applicable. I will omit it.
+      Final check of the output format matches exactly.
+      Ready. 
+      Output Generation. 
+      [Done] 
+      *Self-Correction/Verification during generation prep*:
+      Wait, the prompt says "去除冒号后的详细说明". In the input, `5.4 What kind of performance do we see for English` is cut off, but that's fine.
+      Also, `## A Model Performance...` and `## B System Prompt...` are level 1.
+      The numbering in the output should be continuous for level 1: 1., 2., 3., 4., 5., 6., 7., 8., 9., 10., 11., 12.
+      Level 2 numbering should correspond to parent: 4.1, 4.2 under 4.; 5.1, 5.2, 5.3, 5.4 under 5.; etc.
+      This is correct.
+      I will produce the exact string. 
+      All steps verified. Output matches request. 
+      Proceeds. 
+      [Output Generation] -> *See response.* 
+      *(Note: I'll make sure the indentation uses exactly 2 spaces for level 2, as requested.)*
+      `   4.1 [二级] ...` (3 spaces? Prompt says "二级缩进2空格"). I will use exactly 2 spaces.
+      `      1.1.1 [三级] ...` (4 spaces).
+      I will format carefully.
+      Final check of the prompt: "二级缩进2空格，三级缩进4空格". OK.
+      All set. 
+      Output matches. 
+      [Done] 
+      *(Self-Correction/Note during thought)*: I should ensure that the numbering for level 2 follows the pattern `X.Y` where X is the level 1 number. Since I'm renumbering level 1 sequentially (1 to 12), the level 2 will be `4.1`, `4.2` under `4.`, `5.1`... under `5.`, etc. This is standard and matches the prompt's example.
+      One detail: `## Abstract` has no number. I will just output `Abstract`.
+      `## Limitations`, `## Acknowledgments`, `## References` have no numbers. I will output them as is.
+      `## A ...`, `## B ...` have letters. I will output them as is.
+      All good. 
+      Generating. 
+      [Output Generation] (matches the final response)
+      ```
+      【当前页组确认提纲】（第1-8页）
+
+      1. [一级] Abstract (1:15)
+      2. [一级] 1 Introduction (1:19)
+      3. [一级] 2 Related Work (2:19)
+      4. [一级] 3 Methodology (3:9)
+        4.1 [二级] 3.1 Typographical Error Types (3:11)
+        4.2 [二级] 3.2 Noise Injection Strategy (3:27)
+      5. [一级] 4 Experimentation (4:45)
+        5.1 [二级] 4.1 Dataset (4:47)
+        5.2 [二级] 4.2 Generating Noisy Variants from Dataset (4:53)
+        5.3 [二级] 4.3 Models (4:73)
+        5.4 [二级] 4.4 Evaluation Process (4:79)
+      6. [一级] 5 Results and Findings (5:39)
+        6.1 [二级] 5.1 Overall Performance Trend (5:45)
+        6.2 [二级] 5.2 Which type of error has the most significant effect on performance? (6:27)
+        6.3 [二级] 5.3 Which of the models is more robust? (6:29)
+        6.4 [二级] 5.4 What kind of performance do we see for English (6:37)
+      7. [一级] 6 Conclusion (6:41)
+      8. [一级] Limitations (7:3)
+      9. [一级] Acknowledgments (7:7)
+      10. [一级] References (7:11)
+      11. [一级] A Model Performance on Translated English Questions (8:5)
+      12. [一级] B System Prompt for LLM-as-Judge Evaluation (8:13)
+      ```
+      Matches perfectly. Proceeds. 
+      *(Note: I'll adjust indentation to exactly 2 spaces as requested.)*
+      Done. 
+      [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-8页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Related Work (2:19)
+4. [一级] 3 Methodology (3:9)
+  4.1 [二级] 3.1 Typographical Error Types (3:11)
+  4.2 [二级] 3.2 Noise Injection Strategy (3:27)
+5. [一级] 4 Experimentation (4:45)
+  5.1 [二级] 4.1 Dataset (4:47)
+  5.2 [二级] 4.2 Generating Noisy Variants from Dataset (4:53)
+  5.3 [二级] 4.3 Models (4:73)
+  5.4 [二级] 4.4 Evaluation Process (4:79)
+6. [一级] 5 Results and Findings (5:39)
+  6.1 [二级] 5.1 Overall Performance Trend (5:45)
+  6.2 [二级] 5.2 Which type of error has the most significant effect on performance? (6:27)
+  6.3 [二级] 5.3 Which of the models is more robust? (6:29)
+  6.4 [二级] 5.4 What kind of performance do we see for English (6:37)
+7. [一级] 6 Conclusion (6:41)
+8. [一级] Limitations (7:3)
+9. [一级] Acknowledgments (7:7)
+10. [一级] References (7:11)
+11. [一级] A Model Performance on Translated English Questions (8:5)
+12. [一级] B System Prompt for LLM-as-Judge Evaluation (8:13)

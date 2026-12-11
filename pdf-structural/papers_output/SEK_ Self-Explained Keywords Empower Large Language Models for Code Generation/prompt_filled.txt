@@ -1,0 +1,633 @@
+# 任务描述
+你是一个专业的文档分析助手，负责从OCR提取的文本中识别真正的文档提纲内容，并确定其层级关系。这是一个**提取任务**，你需要从给定的候选内容中提取出真正属于提纲的标题部分，并按照指定格式输出。
+
+# 提纲判断标准
+## 1. 典型的提纲标题形式
+以下形式的内容**可能**属于提纲：
+- 以数字序号开头：如"1."、"2、"、"3．"、"1.1"、"1.1.1"
+- 以中文数字序号开头：如"一、"、"二、"、"（一）"、"（二）"、"第一章"、"第一节"
+- 以字母序号开头：如"A."、"B、"、"（A）"、"（B）"
+- 以特定词语开头：如"附录"、"附表"、"附件"、"附则"、"摘要"、"Abstract"、"引言"、"结论"、"参考文献"、"致谢"等文档标准结构部分
+- 带有明显的层级标记：如"§1"、"§2"、"第1条"、"第2条"
+
+## 2. 提纲内容特征
+- 提纲标题通常较短（一般不超过50个字符）
+- 提纲标题后通常有换行或明显的内容分隔
+- 提纲标题往往概括性较强，而不是具体的论述内容
+- **排除整个文档的主标题**（如论文标题、报告标题、文件名称等）
+- **包含文档的标准结构部分**（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）
+
+## 3. 需要排除的非提纲内容
+以下情况**不应**作为提纲提取：
+- 整个文档的主标题、论文标题、报告标题、文件名称等
+- 虽然以序号开头，但实际上是正文内容（如"1. 我们知道，在历史上..."）
+- 序号后跟着详细说明或冒号后的具体内容（只提取提纲标题部分，去除后续说明）
+- 目录页内容（当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面）
+- 页眉、页脚、页码等非正文内容
+- 表格内的序号内容（除非整个表格是提纲列表）
+- 四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）
+
+## 4. 提取规则
+- **提取完整标题**：提取从序号或特定标题词开始，直到标题核心语义结束的部分
+  - 如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）
+  - 如果以"附录"、"附件"、"摘要"等特定词语开头，包含该词语及后续标题（如"附录A：数据表格"提取为"附录A"）
+  - **对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身**（如"摘要"、"Abstract"）
+  - 去除冒号后的详细说明、页码标记等非标题内容
+  - 保持原始格式，不修改序号样式
+- **示例**：
+  - 输入："2. 项目背景：本项目旨在..." → 提取："2. 项目背景"
+  - 输入："附录A：数据表格" → 提取："附录A"
+  - 输入："致谢" → 提取："致谢"
+  - 输入："3.2 预算安排（单位：万元）" → 提取："3.2 预算安排"
+  - 输入："《XX项目可行性研究报告》" → 排除：这是文档标题
+  - 输入："基于深度学习的图像识别算法研究" → 排除：这是论文标题
+  - **输入："摘要" → 提取："摘要"**
+  - **输入："Abstract: This paper proposes..." → 提取："Abstract"**
+- 保持原始序号格式（如"一、"、"1."等）
+- 去除开头多余的空白字符
+
+# 任务要求
+## 核心任务
+1. **结合上下文筛选**：基于历史提纲的层级结构，分析当前候选提纲中真正属于文档提纲的内容
+2. **确定层级关系**：为每个确认的提纲内容分配正确的层级（一级、二级、三级）
+3. **保持连续性**：确保提纲编号与历史提纲自然衔接，维持文档整体结构的连贯性
+4. **复用历史提纲**：当当前候选页面只出现二级或三级提纲时，需要复用历史上下文中的上级提纲，使输出结构完整
+5. **跳过深层提纲**：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲
+
+## 具体步骤
+1. **逐页判断是否为目录页**：
+   - 对输入的每一页，检查是否包含"目录"字样，且内容呈现"标题+页码"格式（如"第一章 引言 ...... 5"）
+   - 如果某页被判定为目录页，则**仅跳过该页**，不参与提纲提取
+   - 其他非目录页仍按正常流程处理
+
+2. **理解历史结构**：分析历史提纲的当前状态，了解文档已建立的层级框架
+
+3. **筛选候选内容**：从当前候选提纲中排除以下内容：
+   - **整个文档的主标题、论文标题、报告标题等**
+   - 非提纲的正文内容
+   - 误匹配的标题行
+   - 过长或过短的无效行
+   - 目录页内容
+   - 四级及更深的提纲标题
+
+4. **提取提纲标题**：对于确认的提纲内容，提取从序号或特定标题词开始到标题核心语义结束的部分：
+   - 如果有序号，保留完整序号和标题短语
+   - 如果无序号但以特定词语开头（如"摘要"、"Abstract"、"参考文献"等），保留该词语作为标题
+   - **对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取**
+   - 去除冒号后的详细说明
+   - 去除后续的页码标记
+   - 保留完整的原始格式
+
+5. **层级判断**：根据以下线索判断层级：
+   - 序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）
+   - 内容长度和特征
+   - 与历史提纲的上下文关系
+   - 页面位置和行号信息
+   - **注意：文档标准结构部分（摘要、引言、结论等）通常为一级提纲**
+
+6. **复用历史提纲**：
+   - 如果当前候选页面只出现二级或三级提纲，而没有对应的一级提纲
+   - 需要复用历史上下文中的上级提纲来保持结构完整
+   - 在输出中包含这些复用的历史提纲
+
+# 输出格式要求
+请严格按照以下格式输出结果：
+```
+【当前页组确认提纲】（第X-Y页）
+（注：第A页、第B页为目录页，已跳过）
+
+1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+   1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+      1.1.1 [三级] 详细标题内容 (页码:行号)
+      1.1.2 [三级] 详细标题内容 (页码:行号)
+   1.2 [二级] 子标题内容 (页码:行号)
+
+2. [一级] 提纲标题内容 (页码:行号)
+   2.1 [二级] 子标题内容 (页码:行号)
+      2.1.1 [三级] 详细标题内容 (页码:行号)
+```
+
+## 输出说明
+1. **页组范围**：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）
+2. **目录页标注**：若存在目录页，在第二行以"（注：第X页为目录页，已跳过）"形式说明；若无目录页，则省略此行
+3. **层级缩进**：使用缩进表示层级关系（一级无缩进，二级缩进2空格，三级缩进4空格）
+4. **标签标注**：每个提纲前用`[一级]`、`[二级]`、`[三级]`明确标注层级
+5. **位置信息**：每个提纲后跟`(页码:行号)`格式的位置信息
+6. **编号连续性**：编号自动接续历史提纲的最后一个编号
+7. **内容提取**：只输出提纲标题部分，去除后续的详细说明
+8. **复用标记**：复用的历史提纲需要标记`[复用历史]`
+9. **跳过深层**：四级、五级等深层提纲直接跳过，不提取
+10. **完整标题保留**：对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。
+
+## 特殊情况处理
+1. **整组均为目录页**：如果当前页组所有页面均为目录页，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   本页组均为目录页，跳过提纲提取。
+   ```
+
+2. **无新提纲内容**：如果当前页组中非目录页未发现新的提纲内容，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   （注：第A页为目录页，已跳过）
+   本页组未发现新的提纲内容。
+   ```
+   （若无目录页，则省略注释行）
+
+3. **复用历史**：如果当前只有二级或三级提纲，需要复用历史一级提纲：
+   ```
+   1. [一级] 项目概况 (1:10) [复用历史]
+      1.1 [二级] 项目背景 (5:12)
+   ```
+
+4. **提取示例**：
+   - 输入候选："2. 项目背景：本项目旨在解决..."
+   - 输出格式："2. 项目背景"
+   - 不保留冒号及后续内容
+
+5. **跳过深层**：遇到四级提纲如"1.1.1.1"或五级提纲如"(1)"等，直接跳过
+
+6. **排除主标题**：遇到整个文档的主标题、论文标题等，直接排除，不提取为提纲
+
+7. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+# 示例输出
+## 示例1：单页输入（非目录）
+```
+【当前页组确认提纲】（第5-5页）
+
+1. [一级] 三、实施方案 (5:8)
+   1.1 [二级] 3.1 实施步骤 (5:12)
+      1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+```
+
+## 示例2：含部分目录页（多页）
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、项目背景 (2:5)
+   1.1 [二级] （一）政策依据 (2:12)
+      1.1.1 [三级] 1.国家层面 (2:18)
+      1.1.2 [三级] 2.地方层面 (3:2)
+```
+
+## 示例3：整组为目录页
+```
+【当前页组确认提纲】（第1-1页）
+本页组均为目录页，跳过提纲提取。
+```
+
+## 示例4：复用历史提纲
+```
+【当前页组确认提纲】（第8-9页）
+
+1. [一级] 二、项目背景与意义 (5:12) [复用历史]
+   1.3 [二级] （三）市场分析 (8:5)
+      1.3.1 [三级] 1.市场规模 (8:15)
+      1.3.2 [三级] 2.竞争格局 (9:3)
+```
+
+## 示例5：跳过深层提纲
+```
+【当前页组确认提纲】（第10-11页）
+
+2. [一级] 三、实施方案 (6:22) [复用历史]
+   2.2 [二级] 3.2 预算安排 (10:8)
+      2.2.1 [三级] 3.2.1 设备费用 (10:15)
+      （跳过四级提纲：3.2.1.1 详细设备清单）
+      2.2.2 [三级] 3.2.2 人力成本 (11:5)
+```
+
+## 示例6：无序号提纲
+```
+【当前页组确认提纲】（第12-12页）
+
+1. [一级] 参考文献 (12:3)
+```
+
+## 示例7：排除文档主标题
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、引言 (2:5)
+   1.1 [二级] （一）研究背景 (2:10)
+```
+（假设第1行是"《XX项目可行性研究报告》"，已排除）
+
+## 示例8：包含摘要
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] 摘要 (2:3)
+2. [一级] 引言 (2:12)
+```
+
+## 示例9：英文摘要
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] Abstract (2:3)
+2. [一级] Introduction (2:12)
+```
+
+# 注意事项
+1. **保守筛选**：宁可漏选不要误选，确保提纲内容的准确性
+2. **上下文依赖**：充分利用历史提纲信息，避免孤立判断当前页内容
+3. **位置保持**：严格保留每个提纲的原始位置信息，便于后续内容归属
+4. **格式严格**：请务必按照指定格式输出，不要添加额外解释或说明
+5. **目录识别**：注意识别并跳过目录页
+6. **提取精简**：只提取提纲标题部分，去除后续详细说明
+7. **复用历史**：当需要时正确复用历史上级提纲
+8. **层级限制**：只处理一、二、三级提纲，跳过更深层级
+9. **完整保留**：对于有序号的提纲，必须完整保留序号和标题文本；对于无序号但以特定词语开头的提纲，也需完整保留
+10. **排除主标题**：注意识别并排除整个文档的主标题、论文标题等，避免将其误认为一级提纲
+11. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+现在请开始分析，输出结果请严格遵循上述格式要求。
+
+# 输入信息
+## 第一部分：历史上下文提纲（已确认的）
+以下是之前页面已经确认的提纲结构，请作为当前分析的参考：
+
+```
+
+```
+
+## 第二部分：当前候选提纲（单页或多页）
+以下是当前处理页面的候选提纲内容，通过启发式规则初步识别得到：
+```
+第1页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 1 | 1 | # SEK: Self-Explained Keywords Empower Large Language Models for Code Generation |
+| 1 | 7 | Zhejiang University |
+| 1 | 9 | {flscode,chenmx,liu_zx}@zju.edu.cn |
+| 1 | 11 | ## Abstract |
+| 1 | 15 | ## 1 Introduction |
+
+第3页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 3 | 1 | ## 2 Methodology |
+| 3 | 13 | ### 2.1 KeyExtract & Explain |
+| 3 | 21 | ### 2.2 KeyRank |
+
+第4页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 4 | 21 | ### 2.3 PromptEnrich |
+
+第5页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 5 | 3 | ## 3 Experimental Setup |
+| 5 | 5 | ### 3.1 Studied LLMs, Benchmarks and Evaluation Metric |
+| 5 | 13 | ### 3.2 Baselines |
+| 5 | 17 | ### 3.3 Implementation Details |
+| 5 | 23 | ## 4 Experimental Results |
+| 5 | 25 | ### 4.1 Main Results |
+
+第6页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 6 | 13 | ### 4.2 Discussion |
+
+第8页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 8 | 24 | ## 5 Related Work |
+| 8 | 34 | ## 6 Conclusion |
+
+第9页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 9 | 3 | ## Limitations |
+| 9 | 7 | ## Ethics Statement |
+| 9 | 11 | ## Acknowledgments |
+| 9 | 15 | ## References |
+| 9 | 19 | AI@Meta. 2024. Llama 3 model card. |
+
+第11页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 11 | 35 | OpenAI. 2022. ChatGPT. |
+| 11 | 37 | OpenAI. 2024. GPT-4o-mini. |
+
+第14页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 14 | 1 | ## A Algorithm of KeyRank |
+| 14 | 3 | Algorithm 1 KeyRank Procedure |
+| 14 | 6 | Output: Ranked Keywords  $ K_y $ |
+| 14 | 7 | 1:  $ K_g \leftarrow \emptyset $,  $ K_a \leftarrow \emptyset $,  $ K_y \leftarrow \emptyset $ |
+| 14 | 8 | 2:  $ f \leftarrow EXTRACTFUNCTIONNAME(\mathbf{P}) $ |
+| 14 | 9 | 3: for each  $ k $ in  $ K_x $ do |
+| 14 | 10 | 4:     if  $ k = f $ then |
+| 14 | 11 | 5:          $ K_g \leftarrow K_g \cup \{(k, -1)\} $ |
+| 14 | 12 | 6:         else if  $ k \in \mathbf{P} $ then |
+| 14 | 13 | 7:              $ K_g \leftarrow K_g \cup \{(k, TF-IDF(k, \mathbf{P}, C))\} $ |
+| 14 | 14 | 8:             else |
+| 14 | 15 | 9:                  $ K_a \leftarrow K_a \cup \{k\} $ |
+| 14 | 16 | 10:    end if |
+| 14 | 17 | 11: end for |
+| 14 | 18 | 12:  $ K_g \leftarrow SORTDESCENDING(K_g) $ |
+| 14 | 19 | 13:  $ K_y \leftarrow K_a \cup K_g $ |
+| 14 | 20 | 14: return  $ K_y $ |
+| 14 | 24 | ## B Studied LLMs |
+| 14 | 38 | ## C Benchmark Details |
+| 14 | 42 | (2) MBPP (Austin et al., 2021) contains crowdsourced Python programming problems. Our study uses the versions proposed by (Liu et al., 2024), including MBPP and MBPP+. Each of them contains 399 tasks, and the latter adds  $ 35 \times $ test samples. |
+| 14 | 44 | (3) APPS (Hendrycks et al., 2021) includes 10,000 coding problems from open-access websites, split equally into training and test sets. It includes two problem formats: call-based format (input via function parameters) and standard input format (using stdin/stdout). Problems are categorized into introductory, interview, and competition levels. There are three different difficulty levels of problems in APPS, i.e., introductory, interview and competition. Each of them has 1000, 3000, and 1000 task... |
+
+第15页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 15 | 9 | (4) BigCodeBench (Zhuo et al., 2024) is a challenging benchmark for code generation, designed to assess LLMs' capabilities in tool utilization and the following of complex instructions. In the Completion configuration, LLMs are provided with a function signature and documentation to generate code, along with a unit test. It comprises 1,140 code-generation problems. Its subset, BigCodeBench-Hard, is a curated subset with 148 problems that are more user-centric and challenging. In this work, we em... |
+| 15 | 11 | ## D Baselines |
+| 15 | 27 | ## E Implementation Details |
+
+第16页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 16 | 5 | ## F Additional experiments |
+| 16 | 7 | ### F.1 Influence of Keyword Combination Orders |
+| 16 | 11 | ### F.2 Influence of Guidelines |
+| 16 | 17 | ### F.3 More Experiments on APPS |
+| 16 | 21 | ### F.4 Analysis of Performance and Computational costs of Beam Search and SEK |
+
+第17页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 17 | 15 | ### F.5 Characteristics of Extracted Keywords |
+| 17 | 17 | #### F.5.1 Semantic Importance of Extracted Keywords |
+| 17 | 23 | #### F.5.2 Frequency of Extracted Keywords |
+
+第18页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 18 | 17 | ### F.6 Importance of Generated Explanations |
+| 18 | 23 | ## G Selected APPS tasks |
+| 18 | 25 | ## H Attention Analysis |
+
+第19页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 19 | 23 | ## I Case Study |
+| 19 | 29 | ## J Prompt For Self-Evolve |
+
+第20页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 20 | 34 | {Problem description} |
+| 20 | 44 | ## K Case Study of the Difference between Beam Search and SEK |
+
+第21页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 21 | 60 | ## L Additional Results on Stronger LLM |
+| 21 | 73 | ## M More examples |
+
+第22页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 22 | 15 | ## N Details of demonstrations used in KeyExtract & Explain |
+
+第23页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 23 | 1 | def digits(n): |
+| 23 | 3 | Return 0 if all digits are even. |
+| 23 | 4 | For example: |
+| 23 | 5 | digits(1) == 1 |
+| 23 | 6 | digits(4) == 0 |
+| 23 | 7 | digits(235) == 15 |
+| 23 | 8 | """ |
+| 23 | 13 | def digits(n): |
+| 23 | 14 | *** |
+| 23 | 17 | Return 0 if all digits are even. |
+| 23 | 19 | Args: |
+| 23 | 20 | n (int): A positive integer. |
+| 23 | 22 | Returns: |
+| 23 | 25 | *** |
+| 23 | 26 | product = 1 |
+| 23 | 27 | for digit in str(n): |
+| 23 | 28 | digit = int(digit) |
+| 23 | 29 | if digit % 2 != 0: |
+| 23 | 30 | product *= digit |
+| 23 | 31 | return product if product != 1 else 0 |
+| 23 | 41 | Here is the completed function: |
+| 23 | 43 | ```python |
+| 23 | 44 | def diff_even_odd(1st): |
+| 23 | 45 | first_even = None |
+| 23 | 46 | first_odd = None |
+| 23 | 48 | for num in 1st: |
+| 23 | 49 | if num % 2 == 0 and first_even is None: |
+| 23 | 50 | first_even = num |
+| 23 | 51 | elif num % 2 != 0 and first_odd is None: |
+| 23 | 52 | first_odd = num |
+| 23 | 55 | break |
+| 23 | 58 | return None |
+| 23 | 60 | return abs(first_even - first_odd) |
+| 23 | 62 | # Test case |
+| 23 | 64 | ``` |
+
+第24页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 24 | 1 | def digits(n): |
+| 24 | 3 | Return 0 if all digits are even. |
+| 24 | 4 | For example: |
+| 24 | 5 | digits(1)  == 1 |
+| 24 | 6 | digits(4)  == 0 |
+| 24 | 7 | digits(235)  == 15 |
+| 24 | 8 | """ |
+| 24 | 9 | product = 1 |
+| 24 | 10 | for digit in str(n): |
+| 24 | 11 | if int(digit) % 2 != 0: |
+| 24 | 12 | product == int(digit) |
+| 24 | 13 | return product if product != 1 else 0 |
+| 24 | 24 | def digits(n): |
+| 24 | 25 | # |
+| 24 | 27 | Return 0 if all digits are even. |
+| 24 | 29 | Args: |
+| 24 | 30 | n (int): A positive integer. |
+| 24 | 32 | Returns: |
+| 24 | 35 | # Convert the integer to a string to easily iterate over each digit |
+| 24 | 36 | str_n = str(n) |
+| 24 | 38 | # Initialize the product to 1 |
+| 24 | 39 | product = 1 |
+| 24 | 41 | # Initialize a flag to track if any odd digits were found |
+| 24 | 42 | found_odd = False |
+| 24 | 44 | # Iterate over each character (digit) in the string |
+| 24 | 45 | for char in str_n: |
+| 24 | 46 | # Convert the character back to an integer |
+| 24 | 47 | digit = int(char) |
+| 24 | 49 | # Check if the digit is odd |
+| 24 | 50 | if digit % 2 != 0: |
+| 24 | 51 | # If the digit is odd, multiply it with the current product |
+| 24 | 52 | product = digit |
+| 24 | 53 | # Set the flag to True |
+| 24 | 54 | found_odd = True |
+| 24 | 56 | # If no odd digits were found, return 0 |
+| 24 | 57 | if not found_odd: |
+| 24 | 58 | return 0 |
+| 24 | 60 | # Otherwise, return the product of the odd digits |
+| 24 | 61 | else: |
+| 24 | 62 | return product |
+
+第25页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 25 | 11 | -----Input----- |
+| 25 | 17 | -----Output----- |
+| 25 | 21 | -----Examples----- |
+| 25 | 23 | Input |
+| 25 | 25 | 3 12 6 |
+| 25 | 27 | Output |
+| 25 | 28 | 5 3 |
+| 25 | 30 | Input |
+| 25 | 32 | 2 9 |
+| 25 | 34 | Output |
+| 25 | 35 | 1 7 |
+| 25 | 37 | Input |
+| 25 | 39 | 2 1000000000 4 6 8 4 2 |
+| 25 | 41 | Output |
+| 25 | 42 | 2999999987 2 |
+| 25 | 44 | Input |
+| 25 | 46 | 13 52 0 13 26 52 |
+| 25 | 48 | Output |
+| 25 | 49 | 12 13 |
+| 25 | 51 | -----Note----- |
+
+第26页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 26 | 3 | ```python |
+| 26 | 4 | import math |
+| 26 | 6 | # Read the number of types of swords |
+| 26 | 7 | n = int(input()) |
+| 26 | 8 | # Read the sequence of remaining swords |
+| 26 | 9 | a = list(map(int, input().split()) |
+| 26 | 11 | # Find the minimum and maximum values in the sequence |
+| 26 | 12 | min_swords = min(a) |
+| 26 | 13 | max_swords = max(a) |
+| 26 | 15 | # Calculate the number of swords each person took |
+| 26 | 16 | z = max_swords - min_swords |
+| 26 | 18 | # Calculate the minimum number of people |
+| 26 | 19 | y = 0 |
+| 26 | 20 | if z != 0: |
+| 26 | 21 | for swords in a: |
+| 26 | 22 | y += (swords - min_swords) // z |
+| 26 | 24 | # Output the result |
+| 26 | 25 | print(y, 2) |
+| 26 | 26 | ``` |
+
+第27页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 27 | 11 | -----Input----- |
+| 27 | 17 | -----Output----- |
+| 27 | 21 | -----Examples----- |
+| 27 | 23 | Input |
+| 27 | 27 | 3 12 6 |
+| 27 | 29 | Output |
+| 27 | 31 | 5 3 |
+| 27 | 33 | Input |
+| 27 | 37 | 2 9 |
+| 27 | 39 | Output |
+| 27 | 41 | 1 7 |
+| 27 | 43 | Input |
+| 27 | 47 | 2 1000000000 4 6 8 4 2 |
+| 27 | 49 | Output |
+| 27 | 51 | 2999999987 2 |
+| 27 | 53 | Input |
+| 27 | 57 | 13 52 0 13 26 52 |
+| 27 | 59 | Output |
+| 27 | 61 | 12 13 |
+| 27 | 63 | -----Note----- |
+| 27 | 69 | -----Keywords and Explanations----- |
+
+第28页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 28 | 3 | ```python |
+| 28 | 4 | import math |
+| 28 | 5 | from functools import reduce |
+| 28 | 7 | def gcd(a, b): |
+| 28 | 8 | while b: |
+| 28 | 9 | a, b = b, a % b |
+| 28 | 10 | return a |
+| 28 | 12 | def find_gcd(list): |
+| 28 | 13 | x = reduce(gcd, list) |
+| 28 | 14 | return x |
+| 28 | 16 | n = int(input()) |
+| 28 | 17 | a = list(map(int, input().split()) |
+| 28 | 19 | # Calculate the differences between the maximum and each element in a |
+| 28 | 20 | differences = [max(a) - ai for ai in a] |
+| 28 | 22 | # Find the GCD of all differences to determine the number of swords each person took (z) |
+| 28 | 23 | z = find_gcd(differences) |
+| 28 | 25 | # Calculate the minimum number of people (y) by summing up the differences and dividing by z |
+| 28 | 26 | y = sum(differences) // z |
+| 28 | 28 | print(y, z) |
+| 28 | 29 | ``` |
+| 28 | 38 | ```python |
+| 28 | 39 | def diff_even_odd(numbers): |
+| 28 | 40 | first_even = None |
+| 28 | 41 | first_odd = None |
+| 28 | 43 | for number in numbers: |
+| 28 | 45 | first_even = number |
+| 28 | 47 | first_odd = number |
+| 28 | 50 | break |
+| 28 | 55 | return abs(first_even - first_odd) |
+| 28 | 57 | # Test the function |
+| 28 | 59 | ``` |
+
+第29页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 29 | 3 | ```python |
+| 29 | 4 | def diff_even_odd(numbers): |
+| 29 | 5 | ``` |
+| 29 | 9 | Args: |
+| 29 | 10 | numbers(list): A list of integers. |
+| 29 | 12 | Returns: |
+| 29 | 15 | ```python |
+| 29 | 16 | first_even = None |
+| 29 | 17 | first_odd = None |
+| 29 | 18 | ``` |
+| 29 | 20 | for num in numbers: |
+| 29 | 21 | if first_even is None and num % 2 == 0: |
+| 29 | 22 | first_even = num |
+| 29 | 23 | if first_odd is None and num % 2 != 0: |
+| 29 | 24 | first_odd = num |
+| 29 | 27 | break |
+| 29 | 32 | return first_even - first_odd |
+| 29 | 34 | # Test case |
+| 29 | 36 | ``` |
+| 29 | 40 | ## Listing 16: The output of SEK from MBPP (problem ID 594) |
+| 29 | 42 | Demonstration 1: |
+| 29 | 45 | False |
+| 29 | 47 | True |
+| 29 | 52 | Demonstration 2: |
+| 29 | 55 | Ignore any spaces in the input string. |
+| 29 | 57 | ['()', '()')', '()()')] |
+
+第30页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 30 | 1 | Demonstration 1: |
+| 30 | 5 | -----Input----- |
+| 30 | 10 | -----Output----- |
+| 30 | 12 | -----Example----- |
+| 30 | 13 | Input |
+| 30 | 15 | 4 1 |
+| 30 | 16 | 5 5 5 |
+| 30 | 17 | 3 2 |
+| 30 | 18 | 0 0 |
+| 30 | 19 | Output |
+| 30 | 20 | 10 |
+| 30 | 26 | Demonstration 2: |
+```

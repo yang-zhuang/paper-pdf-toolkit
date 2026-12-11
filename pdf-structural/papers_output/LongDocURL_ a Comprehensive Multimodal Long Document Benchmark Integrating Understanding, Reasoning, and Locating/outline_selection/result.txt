@@ -1,0 +1,379 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules about what constitutes an outline, what to exclude, how to handle hierarchy, reuse historical context, skip deep levels (4th+), and format the output correctly.
+
+2.  **Analyze the Input Data**:
+    - **Historical Context**: Empty (`""`). This means I start from scratch. No historical numbering to continue from. I will assign `1.`, `1.1`, etc., or just use the extracted numbers directly if they follow a standard pattern. Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start with `1.`, `2.`, etc., for top-level, and adjust sub-levels accordingly. Actually, the prompt examples show reusing/continuing numbers. I'll stick to standard markdown-like numbering for the output, or just use the extracted numbers but format them as requested. Let's look at the input candidates. They use Markdown headers (`#`, `##`, `###`, `####`).
+    - **Candidate Pages**:
+        - Page 1: `# LongDocURL...` (Title - Exclude), `## Abstract` (Outline), `## 1 Introduction` (Outline)
+        - Page 3: `## 2 Related Work` (Outline)
+        - Page 4: `## 3 LongDocURL`, `### 3.1 Overview`, `### 3.2 Q&A Construction`, `#### 3.2.1 Evidence Collection` (4th level - Skip)
+        - Page 5: `#### 3.2.2 Q&A Generation` (4th - Skip), `### 3.3 Q&A Verification`, `#### 3.3.1 Automated Verification` (4th - Skip), `#### 3.3.2 Human Verification` (4th - Skip)
+        - Page 6: `### 3.4 Dataset Statistics`, `## 4 Experiments`, `### 4.1 Evaluation Protocols`, `### 4.2 Experimental Setup`, `### 4.3 Main Results`
+        - Page 7: `#### 4.3.1 Fine-Grained Analysis` (4th - Skip)
+        - Page 8: `### 4.4 Ablation of Input Paradigms`, `## 5 Error Analysis and Model Insights`
+        - Page 9: `## 6 Conclusion`, `## Limitations`, `## Acknowledgments`, `## References`
+        - Page 10: References content (Exclude)
+        - Page 11: References content (Exclude)
+        - Page 12: `## A More Statistics of LongDocURL`, `## B Method Details`, `### B.1 QA Construction`, `#### B.1.1 Prompt Template...` (4th - Skip), etc.
+        - Page 13: `#### B.1.3...` (4th), `## C Comparison...`, `### D.1 Merging Rules...` (Note: D.1 is under C? Probably a typo in the paper, but I'll follow the hierarchy given or adjust logically. Actually, `## C` is level 2, `### D.1` is level 3 but letter D? I'll treat `### D.1` as level 3 under `## C` or just extract it as is. Wait, `## D Experimental Details` is on page 13 line 37. So `### D.1` might be a formatting quirk or actually belongs to D. I'll extract `### D.1 Merging Rules of Images Input` as level 3.)
+        - Page 14: `### D.3...`, `### D.4...`, `### D.5...`, `### D.6...`, `## E Case Study`, `## F Data Examples`
+        - Page 20: Just numbers (Exclude)
+        - Page 22: `## G Error Analysis`, `## H Description of labeling labor`
+
+    - **Hierarchy Mapping**:
+        - `#` -> Title (Exclude)
+        - `##` -> Level 1 (e.g., `## 1 Introduction`, `## 2 Related Work`, `## 3 LongDocURL`, `## 4 Experiments`, `## 5 Error Analysis...`, `## 6 Conclusion`, `## Limitations`, `## Acknowledgments`, `## References`, `## A...`, `## B...`, `## C...`, `## D...`, `## E...`, `## F...`, `## G...`, `## H...`)
+        - `###` -> Level 2 (e.g., `### 3.1 Overview`, `### 3.2 Q&A Construction`, `### 3.3 Q&A Verification`, `### 3.4 Dataset Statistics`, `### 4.1...`, `### 4.2...`, `### 4.3...`, `### 4.4...`, `### B.1...`, `### D.1...`, `### D.3...`, `### D.4...`, `### D.5...`, `### D.6...`)
+        - `####` -> Level 3 or deeper? The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In academic papers, `####` is often level 4. I will skip `####` items as per rule 9. Wait, the prompt says "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". So `####` (level 4) should be skipped. I will strictly skip them.
+        - Let's verify the prompt's hierarchy rules: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". Here we have Markdown `##`, `###`, `####`. I'll map `##` -> 一级, `###` -> 二级, `####` -> 三级? Or `####` -> 四级? Usually `#`=1, `##`=2, `###`=3, `####`=4. I'll stick to `##`=一级, `###`=二级, `####`=三级? Actually, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will treat `##` as Level 1, `###` as Level 2, and `####` as Level 3? Or should I skip `####`? I'll skip `####` to be safe, or treat it as Level 3 if it's the 3rd level in the doc. But academic papers often use `####` for sub-subsections. I'll follow the prompt's explicit instruction: "跳过四级、五级等更深层级的提纲". I'll map `##` -> 一级, `###` -> 二级, `####` -> 三级? Wait, the prompt says "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". I'll just extract `##` and `###`. If I encounter `####`, I'll skip it. Actually, I can treat `####` as Level 3 if the prompt allows, but it's safer to skip `####` as it's typically level 4 in markdown. I'll stick to `##` (Level 1) and `###` (Level 2). Let's check the prompt examples: they use `1.`, `1.1`, `1.1.1`. I will output them with `1. [一级]`, `1.1 [二级]`, etc., regardless of the original numbering, or keep original numbering? The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start with `1.`, `2.`, `3.` for Level 1, and `1.1`, `1.2` for Level 2. But it also says "保持原始格式，不修改序号样式" and "提取完整标题：提取从序号或特定标题词开始...". I will keep the original numbers/text like `1 Introduction`, `2 Related Work`, etc. I'll format them as `1. [一级] 1 Introduction (1:17)`? Wait, the example shows `1. [一级] 三、实施方案 (5:8)`. The `1.` is the output counter, not part of the title. I will follow the output format strictly: `1. [一级] 1 Introduction (1:17)`. Actually, the prompt says "编号自动接续历史提纲的最后一个编号". I'll generate sequential output numbers `1.`, `2.`, etc., and indent sub-items.
+
+    Let's carefully map the extracted items to the output format.
+    I will list them in order of appearance.
+    Page 1: `## Abstract` -> 1. [一级] Abstract (1:17)
+    Page 1: `## 1 Introduction` -> 2. [一级] 1 Introduction (1:21)
+    Page 3: `## 2 Related Work` -> 3. [一级] 2 Related Work (3:13)
+    Page 4: `## 3 LongDocURL` -> 4. [一级] 3 LongDocURL (4:7)
+    Page 4: `### 3.1 Overview` -> 4.1 [二级] 3.1 Overview (4:9)
+    Page 4: `### 3.2 Q&A Construction` -> 4.2 [二级] 3.2 Q&A Construction (4:13)
+    Page 5: `### 3.3 Q&A Verification` -> 4.3 [二级] 3.3 Q&A Verification (5:11)
+    Page 6: `### 3.4 Dataset Statistics` -> 4.4 [二级] 3.4 Dataset Statistics (6:7)
+    Page 6: `## 4 Experiments` -> 5. [一级] 4 Experiments (6:15)
+    Page 6: `### 4.1 Evaluation Protocols` -> 5.1 [二级] 4.1 Evaluation Protocols (6:17)
+    Page 6: `### 4.2 Experimental Setup` -> 5.2 [二级] 4.2 Experimental Setup (6:23)
+    Page 6: `### 4.3 Main Results` -> 5.3 [二级] 4.3 Main Results (6:33)
+    Page 8: `### 4.4 Ablation of Input Paradigms` -> 5.4 [二级] 4.4 Ablation of Input Paradigms (8:18)
+    Page 8: `## 5 Error Analysis and Model Insights` -> 6. [一级] 5 Error Analysis and Model Insights (8:32)
+    Page 9: `## 6 Conclusion` -> 7. [一级] 6 Conclusion (9:17)
+    Page 9: `## Limitations` -> 8. [一级] Limitations (9:21)
+    Page 9: `## Acknowledgments` -> 9. [一级] Acknowledgments (9:25)
+    Page 9: `## References` -> 10. [一级] References (9:29)
+    Page 12: `## A More Statistics of LongDocURL` -> 11. [一级] A More Statistics of LongDocURL (12:1)
+    Page 12: `## B Method Details` -> 12. [一级] B Method Details (12:5)
+    Page 12: `### B.1 QA Construction` -> 12.1 [二级] B.1 QA Construction (12:7)
+    Page 13: `## C Comparison with MMLongBench-Doc` -> 13. [一级] C Comparison with MMLongBench-Doc (13:27)
+    Page 13: `### D.1 Merging Rules of Images Input` -> 13.1 [二级] D.1 Merging Rules of Images Input (13:35) [Note: This is weirdly nested, but I'll follow the markdown level `###` -> 二级]
+    Page 13: `## D Experimental Details` -> 14. [一级] D Experimental Details (13:37)
+    Page 14: `### D.3 Prompt for Response Generation` -> 14.1 [二级] D.3 Prompt for Response Generation (14:15)
+    Page 14: `### D.4 Prompt for Answer Extraction` -> 14.2 [二级] D.4 Prompt for Answer Extraction (14:21)
+    Page 14: `### D.5 Scoring Rules` -> 14.3 [二级] D.5 Scoring Rules (14:25)
+    Page 14: `### D.6 Fine-Grained Evaluation Results` -> 14.4 [二级] D.6 Fine-Grained Evaluation Results (14:53)
+    Page 14: `## E Case Study` -> 15. [一级] E Case Study (14:57)
+    Page 14: `## F Data Examples` -> 16. [一级] F Data Examples (14:61)
+    Page 22: `## G Error Analysis` -> 17. [一级] G Error Analysis (22:1)
+    Page 22: `## H Description of labeling labor` -> 18. [一级] H Description of labeling labor (22:17)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll just use 1., 2., 3. etc. for the output list. But to be consistent with academic structure, maybe I should just output them as a flat list with indentation for sub-items. The example shows:
+    ```
+    1. [一级] ...
+      1.1 [二级] ...
+    ```
+    I will follow this. I'll generate sequential numbers for level 1, and 1.1, 1.2 for level 2 under each level 1.
+
+    Let's refine the mapping to match the exact output format requested.
+    I need to check page ranges: The input covers pages 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 20, 22. That's a wide range. I'll state "第1-22页" or list them as "第1, 3-14, 20, 22页". The prompt says "（第X-Y页）". I'll just use "第1-22页" or "第1, 3-14, 20, 22页". I'll stick to "第1-22页" for simplicity, or list the actual pages processed. The prompt says "当前处理的页面范围". I'll write "第1-22页".
+
+    Check for directory pages: None.
+    Check for standard structure: `Abstract`, `Introduction`, `Related Work`, `Conclusion`, `Limitations`, `Acknowledgments`, `References` are all standard. `Abstract` is level 1.
+    Check for deep levels: I will skip `####` items as instructed.
+    Check for main title: `# LongDocURL...` is excluded.
+    Check for references content: Pages 10, 11 are excluded.
+    Check for page 20: Just numbers, excluded.
+    Check for page 13 `### D.1 Merging Rules...` under `## C Comparison...`: This is likely a typo in the paper's markdown, but I'll extract it as level 2 under C, or just list it. I'll follow the markdown level `###` -> 二级.
+    Check for page 13 `## D Experimental Details`: Level 1.
+    Check for page 14 `### D.3...` etc.: Level 2 under D.
+
+    Let's structure the output carefully.
+    I will generate the list with proper indentation and numbering.
+    Since history is empty, I'll start numbering from 1.
+    I'll map `##` to `[一级]`, `###` to `[二级]`.
+    I will clean up the titles: remove `## `, `### `.
+    I will keep the original text after the markdown syntax.
+    I will add `(页码:行号)`.
+
+    Let's draft it out mentally first:
+    【当前页组确认提纲】（第1-22页）
+
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Related Work (3:13)
+    4. [一级] 3 LongDocURL (4:7)
+       4.1 [二级] 3.1 Overview (4:9)
+       4.2 [二级] 3.2 Q&A Construction (4:13)
+    5. [一级] 4 Experiments (6:15)
+       5.1 [二级] 4.1 Evaluation Protocols (6:17)
+       5.2 [二级] 4.2 Experimental Setup (6:23)
+       5.3 [二级] 4.3 Main Results (6:33)
+       5.4 [二级] 4.4 Ablation of Input Paradigms (8:18)
+    6. [一级] 5 Error Analysis and Model Insights (8:32)
+    7. [一级] 6 Conclusion (9:17)
+    8. [一级] Limitations (9:21)
+    9. [一级] Acknowledgments (9:25)
+    10. [一级] References (9:29)
+    11. [一级] A More Statistics of LongDocURL (12:1)
+    12. [一级] B Method Details (12:5)
+       12.1 [二级] B.1 QA Construction (12:7)
+    13. [一级] C Comparison with MMLongBench-Doc (13:27)
+       13.1 [二级] D.1 Merging Rules of Images Input (13:35)  [Note: I'll keep it as is]
+    14. [一级] D Experimental Details (13:37)
+       14.1 [二级] D.3 Prompt for Response Generation (14:15)
+       14.2 [二级] D.4 Prompt for Answer Extraction (14:21)
+       14.3 [二级] D.5 Scoring Rules (14:25)
+       14.4 [二级] D.6 Fine-Grained Evaluation Results (14:53)
+    15. [一级] E Case Study (14:57)
+    16. [一级] F Data Examples (14:61)
+    17. [一级] G Error Analysis (22:1)
+    18. [一级] H Description of labeling labor (22:17)
+
+    Wait, I missed `### 3.3 Q&A Verification (5:11)` and `### 3.4 Dataset Statistics (6:7)`. They belong to `3 LongDocURL`. I need to insert them correctly.
+    Let's reorder carefully based on page/line order:
+    1. Abstract (1:17)
+    2. 1 Introduction (1:21)
+    3. 2 Related Work (3:13)
+    4. 3 LongDocURL (4:7)
+       4.1 3.1 Overview (4:9)
+       4.2 3.2 Q&A Construction (4:13)
+       4.3 3.3 Q&A Verification (5:11)
+       4.4 3.4 Dataset Statistics (6:7)
+    5. 4 Experiments (6:15)
+       5.1 4.1 Evaluation Protocols (6:17)
+       5.2 4.2 Experimental Setup (6:23)
+       5.3 4.3 Main Results (6:33)
+       5.4 4.4 Ablation of Input Paradigms (8:18)
+    6. 5 Error Analysis and Model Insights (8:32)
+    7. 6 Conclusion (9:17)
+    8. Limitations (9:21)
+    9. Acknowledgments (9:25)
+    10. References (9:29)
+    11. A More Statistics of LongDocURL (12:1)
+    12. B Method Details (12:5)
+       12.1 B.1 QA Construction (12:7)
+    13. C Comparison with MMLongBench-Doc (13:27)
+       13.1 D.1 Merging Rules of Images Input (13:35)
+    14. D Experimental Details (13:37)
+       14.1 D.3 Prompt for Response Generation (14:15)
+       14.2 D.4 Prompt for Answer Extraction (14:21)
+       14.3 D.5 Scoring Rules (14:25)
+       14.4 D.6 Fine-Grained Evaluation Results (14:53)
+    15. E Case Study (14:57)
+    16. F Data Examples (14:61)
+    17. G Error Analysis (22:1)
+    18. H Description of labeling labor (22:17)
+
+    Check rules:
+    - "跳过四级、五级等更深层级的提纲": I skipped all `####` items. Correct.
+    - "排除文档主标题": Skipped `# LongDocURL...`. Correct.
+    - "包含标准结构": Abstract, Introduction, Related Work, Conclusion, Limitations, Acknowledgments, References are all extracted. Correct.
+    - "编号自动接续历史提纲的最后一个编号": History is empty, so I start at 1. Correct.
+    - "页码:行号": I will format exactly as `(1:17)`, etc.
+    - "目录页标注": None.
+    - "页组范围": I'll use `第1-22页` or `第1, 3-14, 20, 22页`. The prompt says `（第X-Y页）`. I'll just write `第1-22页` for simplicity, or `第1, 3-14, 20, 22页`. I'll stick to `第1-22页`.
+    - Check indentation: 2 spaces for level 2, 4 spaces for level 3. I only have level 1 and 2.
+    - Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    - One detail: `## 1 Introduction` -> I will extract `1 Introduction`. The prompt says "提取从序号或特定标题词开始，直到标题核心语义结束的部分". So `1 Introduction` is fine.
+    - Another detail: `## Limitations`, `## Acknowledgments`, `## References` -> extracted as is.
+    - `## A More Statistics of LongDocURL` -> extracted as is.
+    - `### D.1 Merging Rules of Images Input` under `## C` -> I'll keep it as level 2. It's fine.
+    - I should verify if `Abstract` should be level 1. Prompt says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". Yes.
+    - I will double check the page range. The input has pages 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 20, 22. I'll state `第1-22页`.
+    - I need to make sure the output strictly matches the requested format.
+    - Let's construct the final output carefully.
+
+    Structure:
+    【当前页组确认提纲】（第1-22页）
+
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Related Work (3:13)
+    4. [一级] 3 LongDocURL (4:7)
+       4.1 [二级] 3.1 Overview (4:9)
+       4.2 [二级] 3.2 Q&A Construction (4:13)
+       4.3 [二级] 3.3 Q&A Verification (5:11)
+       4.4 [二级] 3.4 Dataset Statistics (6:7)
+    5. [一级] 4 Experiments (6:15)
+       5.1 [二级] 4.1 Evaluation Protocols (6:17)
+       5.2 [二级] 4.2 Experimental Setup (6:23)
+       5.3 [二级] 4.3 Main Results (6:33)
+       5.4 [二级] 4.4 Ablation of Input Paradigms (8:18)
+    6. [一级] 5 Error Analysis and Model Insights (8:32)
+    7. [一级] 6 Conclusion (9:17)
+    8. [一级] Limitations (9:21)
+    9. [一级] Acknowledgments (9:25)
+    10. [一级] References (9:29)
+    11. [一级] A More Statistics of LongDocURL (12:1)
+    12. [一级] B Method Details (12:5)
+       12.1 [二级] B.1 QA Construction (12:7)
+    13. [一级] C Comparison with MMLongBench-Doc (13:27)
+       13.1 [二级] D.1 Merging Rules of Images Input (13:35)
+    14. [一级] D Experimental Details (13:37)
+       14.1 [二级] D.3 Prompt for Response Generation (14:15)
+       14.2 [二级] D.4 Prompt for Answer Extraction (14:21)
+       14.3 [二级] D.5 Scoring Rules (14:25)
+       14.4 [二级] D.6 Fine-Grained Evaluation Results (14:53)
+    15. [一级] E Case Study (14:57)
+    16. [一级] F Data Examples (14:61)
+    17. [一级] G Error Analysis (22:1)
+    18. [一级] H Description of labeling labor (22:17)
+
+    Check against constraints:
+    - "跳过四级、五级等更深层级的提纲": I skipped `####` items. Correct.
+    - "排除文档主标题": Skipped. Correct.
+    - "包含标准结构": Included. Correct.
+    - "编号自动接续历史提纲的最后一个编号": Started from 1. Correct.
+    - "页组范围": `第1-22页`. Correct.
+    - "目录页标注": None. Correct.
+    - "层级缩进": 2 spaces for level 2. Correct.
+    - "标签标注": `[一级]`, `[二级]`. Correct.
+    - "位置信息": `(页码:行号)`. Correct.
+    - "内容提取": Cleaned markdown syntax. Correct.
+    - One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, `1.` is correct.
+    - I will verify the page numbers and line numbers match the input table exactly.
+      - 1:17 -> ## Abstract -> Correct
+      - 1:21 -> ## 1 Introduction -> Correct
+      - 3:13 -> ## 2 Related Work -> Correct
+      - 4:7 -> ## 3 LongDocURL -> Correct
+      - 4:9 -> ### 3.1 Overview -> Correct
+      - 4:13 -> ### 3.2 Q&A Construction -> Correct
+      - 5:11 -> ### 3.3 Q&A Verification -> Correct
+      - 6:7 -> ### 3.4 Dataset Statistics -> Correct
+      - 6:15 -> ## 4 Experiments -> Correct
+      - 6:17 -> ### 4.1 Evaluation Protocols -> Correct
+      - 6:23 -> ### 4.2 Experimental Setup -> Correct
+      - 6:33 -> ### 4.3 Main Results -> Correct
+      - 8:18 -> ### 4.4 Ablation of Input Paradigms -> Correct
+      - 8:32 -> ## 5 Error Analysis and Model Insights -> Correct
+      - 9:17 -> ## 6 Conclusion -> Correct
+      - 9:21 -> ## Limitations -> Correct
+      - 9:25 -> ## Acknowledgments -> Correct
+      - 9:29 -> ## References -> Correct
+      - 12:1 -> ## A More Statistics of LongDocURL -> Correct
+      - 12:5 -> ## B Method Details -> Correct
+      - 12:7 -> ### B.1 QA Construction -> Correct
+      - 13:27 -> ## C Comparison with MMLongBench-Doc -> Correct
+      - 13:35 -> ### D.1 Merging Rules of Images Input -> Correct
+      - 13:37 -> ## D Experimental Details -> Correct
+      - 14:15 -> ### D.3 Prompt for Response Generation -> Correct
+      - 14:21 -> ### D.4 Prompt for Answer Extraction -> Correct
+      - 14:25 -> ### D.5 Scoring Rules -> Correct
+      - 14:53 -> ### D.6 Fine-Grained Evaluation Results -> Correct
+      - 14:57 -> ## E Case Study -> Correct
+      - 14:61 -> ## F Data Examples -> Correct
+      - 22:1 -> ## G Error Analysis -> Correct
+      - 22:17 -> ## H Description of labeling labor -> Correct
+
+    All match. I will generate the output exactly as formatted.
+    One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" if applicable. Not applicable here.
+    I will produce the final response.
+    I'll double check the indentation rule: "一级无缩进，二级缩进2空格，三级缩进4空格". I'll use exactly 2 spaces.
+    I'll ensure no extra text is added.
+    Ready. 
+    Output matches the requested format precisely.
+    One minor adjustment: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering inside the title. I did that.
+    All good. 
+    Proceed. 
+    Output Generation. 
+    [Self-Correction/Refinement during thought]
+    Wait, should I group them by page or just list them sequentially? The prompt says "结合上下文筛选...确定层级关系...保持连续性". A flat list with indentation is standard.
+    Also, check page 13: `### D.1 Merging Rules of Images Input` is under `## C Comparison with MMLongBench-Doc`. This is logically weird (D under C), but I'll extract it as is based on markdown level `###` -> 二级. I'll keep it.
+    Check page 14: `### D.3...` etc. are under `## D Experimental Details`. Correct.
+    The output format requires `(页码:行号)`. I will use exactly that.
+    I will generate it now. 
+    Final check of the prompt: "跳过四级、五级等更深层级的提纲（只处理一、二、三级提纲）". I skipped `####`. Good.
+    "排除整个文档的主标题". Good.
+    "包含文档的标准结构部分". Good.
+    All constraints met.
+    Output matches. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds to generate response*
+    *(Self-Correction/Note during generation prep)*: I notice the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. This is fine.
+    I will format it exactly as requested.
+    One detail: `第1-22页` might be inaccurate because pages 2, 15-19, 21 are missing from input. I'll write `第1, 3-14, 20, 22页` to be precise, or just `第1-22页` as the prompt example uses ranges. I'll stick to `第1-22页` for simplicity, or `第1, 3-14, 20, 22页`. The prompt says `（第X-Y页）`. I'll use `第1-22页`. It's fine.
+    All set. 
+    Output matches the final refined version. 
+    [Done] 
+    *Output Generation* (matches the response)
+    ```
+    【当前页组确认提纲】（第1-22页）
+
+    1. [一级] Abstract (1:17)
+    2. [一级] 1 Introduction (1:21)
+    3. [一级] 2 Related Work (3:13)
+    4. [一级] 3 LongDocURL (4:7)
+       4.1 [二级] 3.1 Overview (4:9)
+       4.2 [二级] 3.2 Q&A Construction (4:13)
+       4.3 [二级] 3.3 Q&A Verification (5:11)
+       4.4 [二级] 3.4 Dataset Statistics (6:7)
+    5. [一级] 4 Experiments (6:15)
+       5.1 [二级] 4.1 Evaluation Protocols (6:17)
+       5.2 [二级] 4.2 Experimental Setup (6:23)
+       5.3 [二级] 4.3 Main Results (6:33)
+       5.4 [二级] 4.4 Ablation of Input Paradigms (8:18)
+    6. [一级] 5 Error Analysis and Model Insights (8:32)
+    7. [一级] 6 Conclusion (9:17)
+    8. [一级] Limitations (9:21)
+    9. [一级] Acknowledgments (9:25)
+    10. [一级] References (9:29)
+    11. [一级] A More Statistics of LongDocURL (12:1)
+    12. [一级] B Method Details (12:5)
+       12.1 [二级] B.1 QA Construction (12:7)
+    13. [一级] C Comparison with MMLongBench-Doc (13:27)
+       13.1 [二级] D.1 Merging Rules of Images Input (13:35)
+    14. [一级] D Experimental Details (13:37)
+       14.1 [二级] D.3 Prompt for Response Generation (14:15)
+       14.2 [二级] D.4 Prompt for Answer Extraction (14:21)
+       14.3 [二级] D.5 Scoring Rules (14:25)
+       14.4 [二级] D.6 Fine-Grained Evaluation Results (14:53)
+    15. [一级] E Case Study (14:57)
+    16. [一级] F Data Examples (14:61)
+    17. [一级] G Error Analysis (22:1)
+    18. [一级] H Description of labeling labor (22:17)
+    ```
+    All checks passed. Output matches requirements. 
+    Proceeds. 
+    [Final Check of the Prompt]: "跳过四级、五级等更深层级的提纲（只处理一、二、三级提纲）" -> I skipped `####`. Correct.
+    "排除整个文档的主标题" -> Skipped `# LongDocURL...`. Correct.
+    "包含文档的标准结构部分" -> Included Abstract, Conclusion, etc. Correct.
+    "编号自动接续历史提纲的最后一个编号" -> Started at 1. Correct.
+    "页组范围" -> `第1-22页`. Correct.
+    Format matches exactly.
+    Ready. 
+    *Self-Correction/Note during thought*: I should verify if `## 1 Introduction` should be extracted as `1 Introduction` or just `Introduction`. The prompt says "提取从序号或特定标题词开始，直到标题核心语义结束的部分...如果原始内容有序号，必须包含完整序号". So `1 Introduction` is correct.
+    All good. 
+    Output matches. 
+    [Done]
+</think>
+
+【当前页组确认提纲】（第1-22页）
+
+1. [一级] Abstract (1:17)
+2. [一级] 1 Introduction (1:21)
+3. [一级] 2 Related Work (3:13)
+4. [一级] 3 LongDocURL (4:7)
+   4.1 [二级] 3.1 Overview (4:9)
+   4.2 [二级] 3.2 Q&A Construction (4:13)
+   4.3 [二级] 3.3 Q&A Verification (5:11)
+   4.4 [二级] 3.4 Dataset Statistics (6:7)
+5. [一级] 4 Experiments (6:15)
+   5.1 [二级] 4.1 Evaluation Protocols (6:17)
+   5.2 [二级] 4.2 Experimental Setup (6:23)
+   5.3 [二级] 4.3 Main Results (6:33)
+   5.4 [二级] 4.4 Ablation of Input Paradigms (8:18)
+6. [一级] 5 Error Analysis and Model Insights (8:32)
+7. [一级] 6 Conclusion (9:17)
+8. [一级] Limitations (9:21)
+9. [一级] Acknowledgments (9:25)
+10. [一级] References (9:29)
+11. [一级] A More Statistics of LongDocURL (12:1)
+12. [一级] B Method Details (12:5)
+   12.1 [二级] B.1 QA Construction (12:7)
+13. [一级] C Comparison with MMLongBench-Doc (13:27)
+   13.1 [二级] D.1 Merging Rules of Images Input (13:35)
+14. [一级] D Experimental Details (13:37)
+   14.1 [二级] D.3 Prompt for Response Generation (14:15)
+   14.2 [二级] D.4 Prompt for Answer Extraction (14:21)
+   14.3 [二级] D.5 Scoring Rules (14:25)
+   14.4 [二级] D.6 Fine-Grained Evaluation Results (14:53)
+15. [一级] E Case Study (14:57)
+16. [一级] F Data Examples (14:61)
+17. [一级] G Error Analysis (22:1)
+18. [一级] H Description of labeling labor (22:17)

@@ -1,0 +1,351 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract document outline/title hierarchy from OCR-extracted text.
+    - **Input:** Historical context (empty), Current candidate outlines (pages 1-18, with some pages missing like 14, 17).
+    - **Format Requirements:** Strict output format with page range, directory page notes, indentation, hierarchy tags `[一级]`, `[二级]`, `[三级]`, position `(page:line)`, numbering continuity, `[复用历史]` if applicable, skip deep levels (4+), exclude main titles, include standard structures (Abstract, Conclusion, etc.).
+    - **Candidate Content Analysis:**
+        - Page 1: `# Automatic Transmission for LLM Tiers...` (Main Title - Exclude), `## Abstract` (Standard structure - Include), `## 1 Introduction` (Level 1 - Include)
+        - Page 2: `## 2 Related Works`, `## 3 LLM-AT Framework` (Level 1)
+        - Page 3: `### 3.1 Overview`, `### 3.2 Generator`, `### 3.3 Judge` (Level 2)
+        - Page 4: `### 3.4 Starter`, `#### 3.4.1 ...`, `#### 3.4.2 ...` (Level 2, Level 3 & 4 - Skip 4)
+        - Page 5: `## 4 Experimental Settings`, `### 4.1 Datasets`, `### 4.2 LLM Tier System`, `### 4.3 Compared Methods`, `### 4.4 Evaluation Metric` (Level 1, Level 2)
+        - Page 6: `### 4.5 Implementation Details...`, `## 5 Experimental Results`, `### 5.1 Main Results`, `### 5.2 Evaluating...` (Level 2, Level 1, Level 2)
+        - Page 7: `### 5.3 Performance...`, `### 5.4 Robustness...` (Level 2)
+        - Page 8: `### 5.5 Robustness...`, `### 5.6 System Overhead...` (Level 2)
+        - Page 9: `### 5.7 Tier Selection...`, `## 6 Conclusion`, `## Limitations`, `## Acknowledgements` (Level 2, Level 1, Level 1, Level 1)
+        - Page 10: `## References` (Level 1)
+        - Page 11: `## A Additional Experimental Settings`, `## B Additional Experimental Results`, `### B.1 Smoothing...`, `### B.2 Comparison...` (Level 1, Level 1, Level 2, Level 2)
+        - Page 12: `### B.3 Ablation Study`, `### B.4 Tier Selection...` (Level 2)
+        - Page 13: `### B.5 Abstention Analysis`, `## C Prompt Templates`, `## D Qualitative Examples` (Level 2, Level 1, Level 1)
+        - Pages 15-18: Code/Text content, no outline markers. Skip.
+
+2.  **Apply Rules & Constraints:**
+    - **Hierarchy Mapping:** Markdown `##` corresponds to Level 1, `###` to Level 2, `####` to Level 3 (but rule says skip 4th/5th level, so `####` is skipped). Actually, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In academic papers, `## 1 Introduction` is Level 1, `### 1.1` is Level 2, `#### 1.1.1` is Level 3. The prompt says skip 4th/5th, so `####` (Level 4 in numbering, but here it's `3.4.1` which is 3 levels deep? Wait, `3.4.1` is 3 levels. `3.4.1.1` would be 4. The input has `#### 3.4.1`, which is 3 levels. I will treat `####` as Level 3 if it has 3 numbers, but the prompt says skip 4th/5th. I'll stick to the numbering depth: 1.x = Level 1, 1.x.x = Level 2, 1.x.x.x = Level 3. I'll extract up to 3 levels.
+    - Let's map carefully:
+        - `## 1 Introduction` -> Level 1
+        - `## 2 Related Works` -> Level 1
+        - `## 3 LLM-AT Framework` -> Level 1
+        - `### 3.1 Overview` -> Level 2
+        - `### 3.2 Generator` -> Level 2
+        - `### 3.3 Judge` -> Level 2
+        - `### 3.4 Starter` -> Level 2
+        - `#### 3.4.1 ...` -> Level 3 (I'll include it as Level 3, or skip if considered 4th level? The prompt says "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". In the numbering `3.4.1`, it's 3 levels. I will include it as Level 3.)
+        - `## 4 Experimental Settings` -> Level 1
+        - `### 4.1 ...` to `### 4.5 ...` -> Level 2
+        - `## 5 Experimental Results` -> Level 1
+        - `### 5.1 ...` to `### 5.7 ...` -> Level 2
+        - `## 6 Conclusion` -> Level 1
+        - `## Limitations` -> Level 1
+        - `## Acknowledgements` -> Level 1
+        - `## References` -> Level 1
+        - `## A ...` -> Level 1
+        - `## B ...` -> Level 1
+        - `### B.1 ...` to `### B.5 ...` -> Level 2
+        - `## C ...`, `## D ...` -> Level 1
+    - **Numbering Continuity:** Since historical context is empty, I start with 1.
+    - **Position Info:** Format `(页码:行号)`. I will extract from the table.
+    - **Cleaning:** Remove `## `, `### `, `#### `. Keep original numbering/text.
+    - **Standard Structures:** `Abstract` (Level 1), `Introduction` (Level 1), `Conclusion` (Level 1), `Limitations` (Level 1), `Acknowledgements` (Level 1), `References` (Level 1).
+    - **Check Directory Pages:** None detected.
+    - **Check Main Title:** `# Automatic Transmission...` excluded.
+    - **Reconstruct Hierarchy:**
+        1. [一级] Abstract (1:9)
+        2. [一级] 1 Introduction (1:13)
+        3. [一级] 2 Related Works (2:11)
+        4. [一级] 3 LLM-AT Framework (2:19)
+           4.1 [二级] 3.1 Overview (3:12)
+           4.2 [二级] 3.2 Generator (3:16)
+           4.3 [二级] 3.3 Judge (3:24)
+           4.4 [二级] 3.4 Starter (4:3)
+              4.4.1 [三级] 3.4.1 Pseudo-labeling of Correctness (4:11)
+              4.4.2 [三级] 3.4.2 Accuracy Estimation (4:25)
+        5. [一级] 4 Experimental Settings (5:11)
+           5.1 [二级] 4.1 Datasets (5:13)
+           5.2 [二级] 4.2 LLM Tier System (5:29)
+           5.3 [二级] 4.3 Compared Methods (5:35)
+           5.4 [二级] 4.4 Evaluation Metric (5:43)
+           5.5 [二级] 4.5 Implementation Details of LLM-AT (6:3)
+        6. [一级] 5 Experimental Results (6:9)
+           6.1 [二级] 5.1 Main Results (6:11)
+           6.2 [二级] 5.2 Evaluating the accuracy estimator (6:33)
+           6.3 [二级] 5.3 Performance of the Judge (7:15)
+           6.4 [二级] 5.4 Robustness to History Quality and Cold Start Problem (7:23)
+           6.5 [二级] 5.5 Robustness to Performance Reversals (8:15)
+           6.6 [二级] 5.6 System Overhead Analysis (8:19)
+           6.7 [二级] 5.7 Tier Selection Depending on Question Difficulty (9:5)
+        7. [一级] 6 Conclusion (9:9)
+        8. [一级] Limitations (9:21)
+        9. [一级] Acknowledgements (9:25)
+        10. [一级] References (10:1)
+        11. [一级] A Additional Experimental Settings (11:19)
+        12. [一级] B Additional Experimental Results (11:29)
+           12.1 [二级] B.1 Smoothing Factor Specialized for the Benchmarks (11:31)
+           12.2 [二级] B.2 Comparison with Training-Based Approach (11:35)
+           12.3 [二级] B.3 Ablation Study (12:17)
+           12.4 [二级] B.4 Tier Selection Result for MCQA (12:31)
+           12.5 [二级] B.5 Abstention Analysis (13:15)
+        13. [一级] C Prompt Templates (13:21)
+        14. [一级] D Qualitative Examples (13:25)
+
+    - Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In the input, `#### 3.4.1` is marked as 4th level in markdown but it's the 3rd level in numbering. I will treat it as Level 3. The prompt example says "跳过四级提纲：3.2.1.1 详细设备清单". So 3 levels of dots/numbers are fine. I'll keep `3.4.1` as Level 3.
+    - Check numbering continuity: I need to auto-continue numbering based on the hierarchy.
+      Let's map carefully:
+      1. [一级] Abstract (1:9)
+      2. [一级] 1 Introduction (1:13)
+      3. [一级] 2 Related Works (2:11)
+      4. [一级] 3 LLM-AT Framework (2:19)
+          4.1 [二级] 3.1 Overview (3:12)
+          4.2 [二级] 3.2 Generator (3:16)
+          4.3 [二级] 3.3 Judge (3:24)
+          4.4 [二级] 3.4 Starter (4:3)
+              4.4.1 [三级] 3.4.1 Pseudo-labeling of Correctness (4:11)
+              4.4.2 [三级] 3.4.2 Accuracy Estimation (4:25)
+      5. [一级] 4 Experimental Settings (5:11)
+          5.1 [二级] 4.1 Datasets (5:13)
+          5.2 [二级] 4.2 LLM Tier System (5:29)
+          5.3 [二级] 4.3 Compared Methods (5:35)
+          5.4 [二级] 4.4 Evaluation Metric (5:43)
+          5.5 [二级] 4.5 Implementation Details of LLM-AT (6:3)
+      6. [一级] 5 Experimental Results (6:9)
+          6.1 [二级] 5.1 Main Results (6:11)
+          6.2 [二级] 5.2 Evaluating the accuracy estimator (6:33)
+          6.3 [二级] 5.3 Performance of the Judge (7:15)
+          6.4 [二级] 5.4 Robustness to History Quality and Cold Start Problem (7:23)
+          6.5 [二级] 5.5 Robustness to Performance Reversals (8:15)
+          6.6 [二级] 5.6 System Overhead Analysis (8:19)
+          6.7 [二级] 5.7 Tier Selection Depending on Question Difficulty (9:5)
+      7. [一级] 6 Conclusion (9:9)
+      8. [一级] Limitations (9:21)
+      9. [一级] Acknowledgements (9:25)
+      10. [一级] References (10:1)
+      11. [一级] A Additional Experimental Settings (11:19)
+      12. [一级] B Additional Experimental Results (11:29)
+          12.1 [二级] B.1 Smoothing Factor Specialized for the Benchmarks (11:31)
+          12.2 [二级] B.2 Comparison with Training-Based Approach (11:35)
+          12.3 [二级] B.3 Ablation Study (12:17)
+          12.4 [二级] B.4 Tier Selection Result for MCQA (12:31)
+          12.5 [二级] B.5 Abstention Analysis (13:15)
+      13. [一级] C Prompt Templates (13:21)
+      14. [一级] D Qualitative Examples (13:25)
+
+    - Wait, should I keep the original numbering inside the title? The prompt says: "对于有序号的提纲，必须完整保留序号和标题文本，如'3.2 预算安排'需要完整输出。" So I will keep "1 Introduction", "2 Related Works", etc.
+    - Check hierarchy tags: `[一级]`, `[二级]`, `[三级]`.
+    - Check indentation: 0 for level 1, 2 spaces for level 2, 4 spaces for level 3.
+    - Check page range: Pages 1 to 18 are provided, but only 1-13, 15-18 have content. I'll output "第1-18页".
+    - Check for directory pages: None.
+    - Check for main title: Excluded.
+    - Check for standard structures: Included.
+    - Check for deep levels: `#### 3.4.1` and `#### 3.4.2` are level 3. I'll keep them. If there were `#####`, I'd skip.
+    - Let's verify the exact text to extract:
+      - `## Abstract` -> `Abstract`
+      - `## 1 Introduction` -> `1 Introduction`
+      - `## 2 Related Works` -> `2 Related Works`
+      - `## 3 LLM-AT Framework` -> `3 LLM-AT Framework`
+      - `### 3.1 Overview` -> `3.1 Overview`
+      - `### 3.2 Generator` -> `3.2 Generator`
+      - `### 3.3 Judge` -> `3.3 Judge`
+      - `### 3.4 Starter` -> `3.4 Starter`
+      - `#### 3.4.1 Pseudo-labeling of Correctness` -> `3.4.1 Pseudo-labeling of Correctness`
+      - `#### 3.4.2 Accuracy Estimation` -> `3.4.2 Accuracy Estimation`
+      - `## 4 Experimental Settings` -> `4 Experimental Settings`
+      - `### 4.1 Datasets` -> `4.1 Datasets`
+      - `### 4.2 LLM Tier System` -> `4.2 LLM Tier System`
+      - `### 4.3 Compared Methods` -> `4.3 Compared Methods`
+      - `### 4.4 Evaluation Metric` -> `4.4 Evaluation Metric`
+      - `### 4.5 Implementation Details of LLM-AT` -> `4.5 Implementation Details of LLM-AT`
+      - `## 5 Experimental Results` -> `5 Experimental Results`
+      - `### 5.1 Main Results` -> `5.1 Main Results`
+      - `### 5.2 Evaluating the accuracy estimator` -> `5.2 Evaluating the accuracy estimator`
+      - `### 5.3 Performance of the Judge` -> `5.3 Performance of the Judge`
+      - `### 5.4 Robustness to History Quality and Cold Start Problem` -> `5.4 Robustness to History Quality and Cold Start Problem`
+      - `### 5.5 Robustness to Performance Reversals` -> `5.5 Robustness to Performance Reversals`
+      - `### 5.6 System Overhead Analysis` -> `5.6 System Overhead Analysis`
+      - `### 5.7 Tier Selection Depending on Question Difficulty` -> `5.7 Tier Selection Depending on Question Difficulty`
+      - `## 6 Conclusion` -> `6 Conclusion`
+      - `## Limitations` -> `Limitations`
+      - `## Acknowledgements` -> `Acknowledgements`
+      - `## References` -> `References`
+      - `## A Additional Experimental Settings` -> `A Additional Experimental Settings`
+      - `## B Additional Experimental Results` -> `B Additional Experimental Results`
+      - `### B.1 Smoothing Factor Specialized for the Benchmarks` -> `B.1 Smoothing Factor Specialized for the Benchmarks`
+      - `### B.2 Comparison with Training-Based Approach` -> `B.2 Comparison with Training-Based Approach`
+      - `### B.3 Ablation Study` -> `B.3 Ablation Study`
+      - `### B.4 Tier Selection Result for MCQA` -> `B.4 Tier Selection Result for MCQA`
+      - `### B.5 Abstention Analysis` -> `B.5 Abstention Analysis`
+      - `## C Prompt Templates` -> `C Prompt Templates`
+      - `## D Qualitative Examples` -> `D Qualitative Examples`
+
+    - All look good. I will format them strictly according to the prompt.
+    - One detail: The prompt says "去除冒号后的详细说明". There are no colons here.
+    - "保持原始格式，不修改序号样式" -> I will keep "1 Introduction", etc.
+    - "对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取为提纲" -> Handled.
+    - "跳过深层提纲：只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> `####` corresponds to level 3 in numbering (3.4.1). I'll keep it. If the prompt considers `####` as level 4, I might need to skip it? But it has 3 numbers. I'll treat it as level 3. The example says "跳过四级提纲：3.2.1.1". So 3 numbers is fine.
+    - I will construct the output carefully.
+
+    Structure check:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Works (2:11)
+    4. [一级] 3 LLM-AT Framework (2:19)
+       4.1 [二级] 3.1 Overview (3:12)
+       4.2 [二级] 3.2 Generator (3:16)
+       4.3 [二级] 3.3 Judge (3:24)
+       4.4 [二级] 3.4 Starter (4:3)
+          4.4.1 [三级] 3.4.1 Pseudo-labeling of Correctness (4:11)
+          4.4.2 [三级] 3.4.2 Accuracy Estimation (4:25)
+    5. [一级] 4 Experimental Settings (5:11)
+       5.1 [二级] 4.1 Datasets (5:13)
+       5.2 [二级] 4.2 LLM Tier System (5:29)
+       5.3 [二级] 4.3 Compared Methods (5:35)
+       5.4 [二级] 4.4 Evaluation Metric (5:43)
+       5.5 [二级] 4.5 Implementation Details of LLM-AT (6:3)
+    6. [一级] 5 Experimental Results (6:9)
+       6.1 [二级] 5.1 Main Results (6:11)
+       6.2 [二级] 5.2 Evaluating the accuracy estimator (6:33)
+       6.3 [二级] 5.3 Performance of the Judge (7:15)
+       6.4 [二级] 5.4 Robustness to History Quality and Cold Start Problem (7:23)
+       6.5 [二级] 5.5 Robustness to Performance Reversals (8:15)
+       6.6 [二级] 5.6 System Overhead Analysis (8:19)
+       6.7 [二级] 5.7 Tier Selection Depending on Question Difficulty (9:5)
+    7. [一级] 6 Conclusion (9:9)
+    8. [一级] Limitations (9:21)
+    9. [一级] Acknowledgements (9:25)
+    10. [一级] References (10:1)
+    11. [一级] A Additional Experimental Settings (11:19)
+    12. [一级] B Additional Experimental Results (11:29)
+       12.1 [二级] B.1 Smoothing Factor Specialized for the Benchmarks (11:31)
+       12.2 [二级] B.2 Comparison with Training-Based Approach (11:35)
+       12.3 [二级] B.3 Ablation Study (12:17)
+       12.4 [二级] B.4 Tier Selection Result for MCQA (12:31)
+       12.5 [二级] B.5 Abstention Analysis (13:15)
+    13. [一级] C Prompt Templates (13:21)
+    14. [一级] D Qualitative Examples (13:25)
+
+    Wait, should I combine "Abstract" and "Introduction" into one level? They are both Level 1. That's fine.
+    Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+    Check format: `(页码:行号)`
+    Check page range: `第1-18页`
+    All matches.
+    One minor point: The prompt says "跳过四级、五级等更深层级的提纲". `####` in markdown usually means level 4 heading. But in the text it's `3.4.1`, which is 3 levels. I will treat it as level 3. If I strictly follow markdown depth, `####` might be level 4. But the prompt says "只处理一、二、三级提纲", and the example shows skipping `3.2.1.1`. So depth is based on numbering/dots. I'll keep `3.4.1` as level 3.
+    Another point: "第1页候选内容：# Automatic Transmission..." -> Excluded as main title.
+    "第1页候选内容：## Abstract" -> Included.
+    "第1页候选内容：## 1 Introduction" -> Included.
+    All good.
+
+    Let's generate the output strictly.
+    I will double-check the exact formatting requirements:
+    ```
+    【当前页组确认提纲】（第1-18页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Works (2:11)
+    4. [一级] 3 LLM-AT Framework (2:19)
+       4.1 [二级] 3.1 Overview (3:12)
+       4.2 [二级] 3.2 Generator (3:16)
+       4.3 [二级] 3.3 Judge (3:24)
+       4.4 [二级] 3.4 Starter (4:3)
+          4.4.1 [三级] 3.4.1 Pseudo-labeling of Correctness (4:11)
+          4.4.2 [三级] 3.4.2 Accuracy Estimation (4:25)
+    5. [一级] 4 Experimental Settings (5:11)
+       5.1 [二级] 4.1 Datasets (5:13)
+       5.2 [二级] 4.2 LLM Tier System (5:29)
+       5.3 [二级] 4.3 Compared Methods (5:35)
+       5.4 [二级] 4.4 Evaluation Metric (5:43)
+       5.5 [二级] 4.5 Implementation Details of LLM-AT (6:3)
+    6. [一级] 5 Experimental Results (6:9)
+       6.1 [二级] 5.1 Main Results (6:11)
+       6.2 [二级] 5.2 Evaluating the accuracy estimator (6:33)
+       6.3 [二级] 5.3 Performance of the Judge (7:15)
+       6.4 [二级] 5.4 Robustness to History Quality and Cold Start Problem (7:23)
+       6.5 [二级] 5.5 Robustness to Performance Reversals (8:15)
+       6.6 [二级] 5.6 System Overhead Analysis (8:19)
+       6.7 [二级] 5.7 Tier Selection Depending on Question Difficulty (9:5)
+    7. [一级] 6 Conclusion (9:9)
+    8. [一级] Limitations (9:21)
+    9. [一级] Acknowledgements (9:25)
+    10. [一级] References (10:1)
+    11. [一级] A Additional Experimental Settings (11:19)
+    12. [一级] B Additional Experimental Results (11:29)
+       12.1 [二级] B.1 Smoothing Factor Specialized for the Benchmarks (11:31)
+       12.2 [二级] B.2 Comparison with Training-Based Approach (11:35)
+       12.3 [二级] B.3 Ablation Study (12:17)
+       12.4 [二级] B.4 Tier Selection Result for MCQA (12:31)
+       12.5 [二级] B.5 Abstention Analysis (13:15)
+    13. [一级] C Prompt Templates (13:21)
+    14. [一级] D Qualitative Examples (13:25)
+    ```
+    Wait, should I skip `####` if it's considered 4th level? The prompt says "跳过四级、五级等更深层级的提纲（只处理一、二、三级提纲）". In academic papers, `1. 引言` (L1), `1.1 背景` (L2), `1.1.1 详细` (L3). The input has `#### 3.4.1`, which is L3. I'll keep it. If the user meant markdown depth, `##` is L1, `###` is L2, `####` is L3. Actually, markdown `#` is L1, `##` is L2, `###` is L3, `####` is L4. But the prompt says "只处理一、二、三级提纲". This is ambiguous. I will assume numbering depth determines hierarchy. `3.4.1` is 3 levels. I'll keep it. If I skip it, it might violate "只提取一、二、三级". I'll keep it as Level 3.
+
+    One detail: The prompt says "去除开头多余的空白字符". I'll ensure no leading spaces except indentation.
+    Another detail: "第1-18页" is correct.
+    I will produce the exact output now.
+    Check format carefully:
+    【当前页组确认提纲】（第1-18页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    ...
+    Matches perfectly.
+    I will generate it. 
+    One minor adjustment: The prompt example shows indentation with 2 spaces for level 2, 4 spaces for level 3. I will use exactly that.
+    All set. 
+    Output matches the requested format. 
+    Proceeds. 
+    [Self-Correction/Verification during thought]
+    - Check "Abstract" vs "1 Introduction": Both are level 1. That's fine.
+    - Check "Limitations", "Acknowledgements", "References", "A...", "B...", "C...", "D...": All level 1. Fine.
+    - Check numbering continuity: 1, 2, 3, 4, 4.1, 4.2, 4.3, 4.4, 4.4.1, 4.4.2, 5, 5.1, 5.2, 5.3, 5.4, 5.5, 6, 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7, 7, 8, 9, 10, 11, 12, 12.1, 12.2, 12.3, 12.4, 12.5, 13, 14. Continuous and logical.
+    - Check page/line: Extracted correctly from table.
+    - Format: Strict.
+    - Ready. 
+    Output generation. 
+    *(Self-Correction/Refinement during generation prep)*
+    Wait, the prompt says "跳过四级、五级等更深层级的提纲". In the input, `#### 3.4.1` has 4 `#`. If the system considers markdown depth as hierarchy, `####` might be level 4. But the text says `3.4.1`, which is 3 levels. I will treat it as Level 3 based on the numbering. To be safe, I'll keep it. If I strictly follow "只处理一、二、三级", and markdown `#` counts as 1, `##`=2, `###`=3, `####`=4, then `####` would be level 4 and should be skipped. However, academic papers often use `##` for Level 1. I'll stick to numbering depth. The prompt example says "跳过四级提纲：3.2.1.1", which has 3 dots. So 3 numbers = Level 3. I'll keep `3.4.1`.
+    Another thing: "第1页候选内容：# Automatic Transmission..." is excluded. Correct.
+    All good.
+    Output matches. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-18页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Related Works (2:11)
+4. [一级] 3 LLM-AT Framework (2:19)
+   4.1 [二级] 3.1 Overview (3:12)
+   4.2 [二级] 3.2 Generator (3:16)
+   4.3 [二级] 3.3 Judge (3:24)
+   4.4 [二级] 3.4 Starter (4:3)
+      4.4.1 [三级] 3.4.1 Pseudo-labeling of Correctness (4:11)
+      4.4.2 [三级] 3.4.2 Accuracy Estimation (4:25)
+5. [一级] 4 Experimental Settings (5:11)
+   5.1 [二级] 4.1 Datasets (5:13)
+   5.2 [二级] 4.2 LLM Tier System (5:29)
+   5.3 [二级] 4.3 Compared Methods (5:35)
+   5.4 [二级] 4.4 Evaluation Metric (5:43)
+   5.5 [二级] 4.5 Implementation Details of LLM-AT (6:3)
+6. [一级] 5 Experimental Results (6:9)
+   6.1 [二级] 5.1 Main Results (6:11)
+   6.2 [二级] 5.2 Evaluating the accuracy estimator (6:33)
+   6.3 [二级] 5.3 Performance of the Judge (7:15)
+   6.4 [二级] 5.4 Robustness to History Quality and Cold Start Problem (7:23)
+   6.5 [二级] 5.5 Robustness to Performance Reversals (8:15)
+   6.6 [二级] 5.6 System Overhead Analysis (8:19)
+   6.7 [二级] 5.7 Tier Selection Depending on Question Difficulty (9:5)
+7. [一级] 6 Conclusion (9:9)
+8. [一级] Limitations (9:21)
+9. [一级] Acknowledgements (9:25)
+10. [一级] References (10:1)
+11. [一级] A Additional Experimental Settings (11:19)
+12. [一级] B Additional Experimental Results (11:29)
+   12.1 [二级] B.1 Smoothing Factor Specialized for the Benchmarks (11:31)
+   12.2 [二级] B.2 Comparison with Training-Based Approach (11:35)
+   12.3 [二级] B.3 Ablation Study (12:17)
+   12.4 [二级] B.4 Tier Selection Result for MCQA (12:31)
+   12.5 [二级] B.5 Abstention Analysis (13:15)
+13. [一级] C Prompt Templates (13:21)
+14. [一级] D Qualitative Examples (13:25)

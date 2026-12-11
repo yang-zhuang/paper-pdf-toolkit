@@ -1,0 +1,449 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline headings from OCR-extracted text, determine their hierarchical relationships (Level 1, 2, 3), and output them in a specific format. I need to filter out non-outline content, handle directory pages, skip deep levels (4+), reuse historical context if needed, and follow strict formatting rules.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`{}`). This means I start from scratch. I will assign numbering starting from 1.
+    - **Current Candidate Content**: A list of pages (1 to 26, with gaps) containing Markdown-style headings (`#`, `##`, `###`) and some other text.
+    - **Format of Headings**: The input uses Markdown syntax for headings:
+        - `# Title` -> Level 1
+        - `## Title` -> Level 2
+        - `### Title` -> Level 3
+        - `#### Title` -> Level 4 (skip)
+        - `##### Title` -> Level 5 (skip)
+    - **Content to Extract**: I need to clean up the Markdown symbols (`#`, `##`, `###`) and extract just the title text. I also need to assign hierarchical levels based on the number of `#` symbols.
+    - **Special Cases**:
+        - Page 1, Line 1: `# Retrieval Models Aren’t Tool-Savvy...` -> This is the document title. Rule says: "排除整个文档的主标题、论文标题、报告标题等". So, skip this.
+        - Page 1, Line 15: `## Abstract` -> Standard structure, should be Level 1.
+        - Page 1, Line 19: `## 1 Introduction` -> Level 1.
+        - Page 2, Line 11: `## 2 Related work` -> Level 1.
+        - Page 3, Line 3: `## 3 Benchmark construction` -> Level 1.
+        - Page 3, Line 5: `### 3.1 Data collection` -> Level 2.
+        - Page 3, Line 15: `### 3.2 Data sampling` -> Level 2.
+        - Page 3, Line 25: `### 3.3 Instruction construction` -> Level 2.
+        - Page 4, Line 17: `## 4 Benchmark statistic` -> Level 1.
+        - Page 4, Line 41: `### 4.1 Complexity` -> Level 2.
+        - Page 5, Line 7: `### 4.2 Length statistics` -> Level 2.
+        - Page 5, Line 11: `### 4.3 Quality` -> Level 2.
+        - Page 5, Line 15: `### 4.4 Instruction diversity` -> Level 2.
+        - Page 5, Line 27: `## 5 Benchmark evaluation setup` -> Level 1.
+        - Page 5, Line 29: `### 5.1 Evaluation protocol` -> Level 2.
+        - Page 5, Line 35: `### 5.2 Model to Evaluate` -> Level 2.
+        - Page 6, Line 15: `## 6 Experiment result` -> Level 1.
+        - Page 6, Line 17: `### 6.1 Tool retrieval performance` -> Level 2.
+        - Page 7, Line 9: `### 6.2 Substantial gains from instruction` -> Level 2.
+        - Page 7, Line 13: `### 6.3 Compare with conventional IR tasks` -> Level 2.
+        - Page 7, Line 19: `## 7 Retrieval affect downstream task` -> Level 1.
+        - Page 7, Line 23: `### 7.1 Poor retrieval leads to poor tool-use agents` -> Level 2.
+        - Page 8, Line 9: `### 7.2 Towards better retrieval` -> Level 2.
+        - Page 8, Line 27: `## 8 Discussion` -> Level 1.
+        - Page 9, Line 13: `## 9 Conclusion` -> Level 1.
+        - Page 9, Line 17: `## Acknowledgements` -> Level 1.
+        - Page 10, Line 1: `## Limitation` -> Level 1.
+        - Page 10, Line 13: `## Ethics Statement` -> Level 1.
+        - Page 11, Line 1: `## References` -> Level 1.
+        - Page 15, Line 1: `## A Data Card` -> Level 1 (Appendix/A).
+        - Page 15, Line 15: `## B Details of Benchmark` -> Level 1.
+        - Page 15, Line 17: `### B.1 Dataset collections` -> Level 2.
+        - Page 16, Line 1: `### B.2 ToolRet-Web` -> Level 2.
+        - Page 16, Line 31: `### B.3 ToolRet-Code` -> Level 2.
+        - Page 17, Line 17: `### B.4 ToolRet-Customized` -> Level 2.
+        - Page 18, Line 20: `### B.5 Task format` -> Level 2.
+        - Page 19, Line 3: `### B.6 Details of instruction construction` -> Level 2.
+        - Page 20, Line 5: `### B.7 Human annotation` -> Level 2.
+        - Page 20, Line 13: `## Aspects for annotation` -> Level 1.
+        - Page 20, Line 23: `## Detailed annotation Process` -> Level 1.
+        - Page 21, Line 16: `## Statistic` -> Level 1.
+        - Page 21, Line 24: `## D More experiment details` -> Level 1.
+        - Page 21, Line 26: `### D.1 Baselines` -> Level 2.
+        - Page 23, Line 15: `### D.2 Compare with conventional IR tasks` -> Level 2.
+        - Page 25, Line 9: `### D.3 Results of controlled experiment` -> Level 2.
+        - Page 25, Line 13: `### D.4 Results of in-subset retrieval` -> Level 2.
+        - Page 25, Line 17: `### D.5 Results of trained IR models` -> Level 2.
+        - Page 26, Line 9: `### D.6 Improved IR enhances tool-use LLMs` -> Level 2.
+
+    Wait, let's carefully check the hierarchy rules. The input uses Markdown `#`, `##`, `###`.
+    - `#` usually means Level 1, but here `# Retrieval Models...` is the document title. I will skip it.
+    - `##` usually means Level 2, but in this paper, `## 1 Introduction`, `## 2 Related work`, etc., are clearly the main sections (Level 1).
+    - `###` usually means Level 3, but here `### 3.1 Data collection` are subsections (Level 2).
+    - I will map `##` to [一级] and `###` to [二级]. What about `####`? None seen. If any, skip as deep level.
+    - Actually, the prompt says: "以数字序号开头... 带有明显的层级标记". The markdown headings are clear. I will treat `##` as Level 1 and `###` as Level 2.
+    - Let's verify standard structure: `Abstract` is `## Abstract`, so Level 1. `References` is `## References`, Level 1. `Appendix A` is `## A Data Card`, Level 1.
+    - I need to assign sequential numbers (1., 2., 3., ...) for Level 1, and (1.1, 1.2, 2.1, etc.) for Level 2.
+    - Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Historical is empty, so start from 1.
+    - I will group them logically. Since it's a single document flow, I'll just list them in order of appearance, assigning levels and numbers sequentially.
+    - Let's list them out carefully with page:line info.
+
+    Page 1:
+    - `## Abstract` (1:15) -> [一级] Abstract
+    - `## 1 Introduction` (1:19) -> [一级] 1 Introduction
+
+    Page 2:
+    - `## 2 Related work` (2:11) -> [一级] 2 Related work
+
+    Page 3:
+    - `## 3 Benchmark construction` (3:3) -> [一级] 3 Benchmark construction
+    - `### 3.1 Data collection` (3:5) -> [二级] 3.1 Data collection
+    - `### 3.2 Data sampling` (3:15) -> [二级] 3.2 Data sampling
+    - `### 3.3 Instruction construction` (3:25) -> [二级] 3.3 Instruction construction
+
+    Page 4:
+    - `## 4 Benchmark statistic` (4:17) -> [一级] 4 Benchmark statistic
+    - `### 4.1 Complexity` (4:41) -> [二级] 4.1 Complexity
+
+    Page 5:
+    - `### 4.2 Length statistics` (5:7) -> [二级] 4.2 Length statistics
+    - `### 4.3 Quality` (5:11) -> [二级] 4.3 Quality
+    - `### 4.4 Instruction diversity` (5:15) -> [二级] 4.4 Instruction diversity
+    - `## 5 Benchmark evaluation setup` (5:27) -> [一级] 5 Benchmark evaluation setup
+    - `### 5.1 Evaluation protocol` (5:29) -> [二级] 5.1 Evaluation protocol
+    - `### 5.2 Model to Evaluate` (5:35) -> [二级] 5.2 Model to Evaluate
+
+    Page 6:
+    - `## 6 Experiment result` (6:15) -> [一级] 6 Experiment result
+    - `### 6.1 Tool retrieval performance` (6:17) -> [二级] 6.1 Tool retrieval performance
+
+    Page 7:
+    - `### 6.2 Substantial gains from instruction` (7:9) -> [二级] 6.2 Substantial gains from instruction
+    - `### 6.3 Compare with conventional IR tasks` (7:13) -> [二级] 6.3 Compare with conventional IR tasks
+    - `## 7 Retrieval affect downstream task` (7:19) -> [一级] 7 Retrieval affect downstream task
+    - `### 7.1 Poor retrieval leads to poor tool-use agents` (7:23) -> [二级] 7.1 Poor retrieval leads to poor tool-use agents
+
+    Page 8:
+    - `### 7.2 Towards better retrieval` (8:9) -> [二级] 7.2 Towards better retrieval
+    - `## 8 Discussion` (8:27) -> [一级] 8 Discussion
+
+    Page 9:
+    - `## 9 Conclusion` (9:13) -> [一级] 9 Conclusion
+    - `## Acknowledgements` (9:17) -> [一级] Acknowledgements
+
+    Page 10:
+    - `## Limitation` (10:1) -> [一级] Limitation
+    - `## Ethics Statement` (10:13) -> [一级] Ethics Statement
+
+    Page 11:
+    - `## References` (11:1) -> [一级] References
+
+    Page 15:
+    - `## A Data Card` (15:1) -> [一级] A Data Card
+    - `## B Details of Benchmark` (15:15) -> [一级] B Details of Benchmark
+    - `### B.1 Dataset collections` (15:17) -> [二级] B.1 Dataset collections
+
+    Page 16:
+    - `### B.2 ToolRet-Web` (16:1) -> [二级] B.2 ToolRet-Web
+    - `### B.3 ToolRet-Code` (16:31) -> [二级] B.3 ToolRet-Code
+
+    Page 17:
+    - `### B.4 ToolRet-Customized` (17:17) -> [二级] B.4 ToolRet-Customized
+
+    Page 18:
+    - `### B.5 Task format` (18:20) -> [二级] B.5 Task format
+
+    Page 19:
+    - `### B.6 Details of instruction construction` (19:3) -> [二级] B.6 Details of instruction construction
+
+    Page 20:
+    - `### B.7 Human annotation` (20:5) -> [二级] B.7 Human annotation
+    - `## Aspects for annotation` (20:13) -> [一级] Aspects for annotation
+    - `## Detailed annotation Process` (20:23) -> [一级] Detailed annotation Process
+
+    Page 21:
+    - `## Statistic` (21:16) -> [一级] Statistic
+    - `## D More experiment details` (21:24) -> [一级] D More experiment details
+    - `### D.1 Baselines` (21:26) -> [二级] D.1 Baselines
+
+    Page 23:
+    - `### D.2 Compare with conventional IR tasks` (23:15) -> [二级] D.2 Compare with conventional IR tasks
+
+    Page 25:
+    - `### D.3 Results of controlled experiment` (25:9) -> [二级] D.3 Results of controlled experiment
+    - `### D.4 Results of in-subset retrieval` (25:13) -> [二级] D.4 Results of in-subset retrieval
+    - `### D.5 Results of trained IR models` (25:17) -> [二级] D.5 Results of trained IR models
+
+    Page 26:
+    - `### D.6 Improved IR enhances tool-use LLMs` (26:9) -> [二级] D.6 Improved IR enhances tool-use LLMs
+
+    Wait, there's a structural issue in the paper itself. Under `## B Details of Benchmark`, there are `### B.1` to `### B.7`. But then suddenly `## Aspects for annotation` and `## Detailed annotation Process` appear at Level 1 (`##`). And then `## Statistic`, `## D More experiment details`. This looks like the author used `##` for both main sections and some appendix subsections, or the OCR/Markdown parsing mixed up levels. However, based on the prompt's rule: "以数字序号开头... 带有明显的层级标记", and the fact that `##` is consistently used for what looks like main sections or major appendix titles, I will treat all `##` as [一级] and `###` as [二级]. The prompt says: "对于文档的标准结构部分（摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". I will follow the markdown hierarchy strictly as presented, mapping `##` to Level 1 and `###` to Level 2.
+
+    Let's re-evaluate the hierarchy mapping. In academic papers, `#` is title, `##` is section, `###` is subsection. So `##` = Level 1, `###` = Level 2. This matches perfectly.
+    I will assign sequential numbers 1., 2., 3... for Level 1, and 1.1, 1.2... for Level 2.
+    I need to be careful with the numbering. The prompt says: "编号自动接续历史提纲的最后一个编号". Historical is empty. So I start at 1.
+    Let's list them out carefully with indentation and numbering.
+
+    Structure:
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related work (2:11)
+    4. [一级] 3 Benchmark construction (3:3)
+       4.1 [二级] 3.1 Data collection (3:5)
+       4.2 [二级] 3.2 Data sampling (3:15)
+       4.3 [二级] 3.3 Instruction construction (3:25)
+    5. [一级] 4 Benchmark statistic (4:17)
+       5.1 [二级] 4.1 Complexity (4:41)
+       5.2 [二级] 4.2 Length statistics (5:7)
+       5.3 [二级] 4.3 Quality (5:11)
+       5.4 [二级] 4.4 Instruction diversity (5:15)
+    6. [一级] 5 Benchmark evaluation setup (5:27)
+       6.1 [二级] 5.1 Evaluation protocol (5:29)
+       6.2 [二级] 5.2 Model to Evaluate (5:35)
+    7. [一级] 6 Experiment result (6:15)
+       7.1 [二级] 6.1 Tool retrieval performance (6:17)
+       7.2 [二级] 6.2 Substantial gains from instruction (7:9)
+       7.3 [二级] 6.3 Compare with conventional IR tasks (7:13)
+    8. [一级] 7 Retrieval affect downstream task (7:19)
+       8.1 [二级] 7.1 Poor retrieval leads to poor tool-use agents (7:23)
+       8.2 [二级] 7.2 Towards better retrieval (8:9)
+    9. [一级] 8 Discussion (8:27)
+    10. [一级] 9 Conclusion (9:13)
+    11. [一级] Acknowledgements (9:17)
+    12. [一级] Limitation (10:1)
+    13. [一级] Ethics Statement (10:13)
+    14. [一级] References (11:1)
+    15. [一级] A Data Card (15:1)
+    16. [一级] B Details of Benchmark (15:15)
+       16.1 [二级] B.1 Dataset collections (15:17)
+       16.2 [二级] B.2 ToolRet-Web (16:1)
+       16.3 [二级] B.3 ToolRet-Code (16:31)
+       16.4 [二级] B.4 ToolRet-Customized (17:17)
+       16.5 [二级] B.5 Task format (18:20)
+       16.6 [二级] B.6 Details of instruction construction (19:3)
+       16.7 [二级] B.7 Human annotation (20:5)
+    17. [一级] Aspects for annotation (20:13)
+    18. [一级] Detailed annotation Process (20:23)
+    19. [一级] Statistic (21:16)
+    20. [一级] D More experiment details (21:24)
+       20.1 [二级] D.1 Baselines (21:26)
+       20.2 [二级] D.2 Compare with conventional IR tasks (23:15)
+       20.3 [二级] D.3 Results of controlled experiment (25:9)
+       20.4 [二级] D.4 Results of in-subset retrieval (25:13)
+       20.5 [二级] D.5 Results of trained IR models (25:17)
+       20.6 [二级] D.6 Improved IR enhances tool-use LLMs (26:9)
+
+    Wait, the prompt says: "只处理一、二、三级提纲，跳过更深层级". I have only Level 1 and Level 2 here. That's fine.
+    I need to check if any `####` or deeper exists. None in the input.
+    I need to check the page range. The input has pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 15, 16, 17, 18, 19, 20, 21, 23, 25, 26. The prompt says "第X-Y页". I will just use "第1-26页" or list the actual pages processed. The prompt example says "第1-3页". I'll use "第1-26页" for simplicity, or specify the range as "第1-26页". Actually, it's safer to just say "第1-26页".
+
+    Let's verify the extraction rules:
+    - "去除冒号后的详细说明" -> Not applicable here, headings don't have colons.
+    - "去除页码标记" -> Already separated in table.
+    - "保持原始序号格式" -> I will keep "1 Introduction", "2 Related work", etc.
+    - "对于标准结构部分...即使没有数字序号也应提取" -> Abstract, Acknowledgements, References, Limitation, Ethics Statement are extracted.
+    - "排除整个文档的主标题" -> `# Retrieval Models...` is skipped.
+    - "目录页" -> None detected.
+    - "历史上下文" -> Empty, so start numbering from 1.
+
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1.
+    I will format the output exactly as requested.
+    Let's double check the indentation and numbering format:
+    ```
+    【当前页组确认提纲】（第1-26页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related work (2:11)
+    4. [一级] 3 Benchmark construction (3:3)
+       4.1 [二级] 3.1 Data collection (3:5)
+       4.2 [二级] 3.2 Data sampling (3:15)
+       4.3 [二级] 3.3 Instruction construction (3:25)
+    5. [一级] 4 Benchmark statistic (4:17)
+       5.1 [二级] 4.1 Complexity (4:41)
+       5.2 [二级] 4.2 Length statistics (5:7)
+       5.3 [二级] 4.3 Quality (5:11)
+       5.4 [二级] 4.4 Instruction diversity (5:15)
+    6. [一级] 5 Benchmark evaluation setup (5:27)
+       6.1 [二级] 5.1 Evaluation protocol (5:29)
+       6.2 [二级] 5.2 Model to Evaluate (5:35)
+    7. [一级] 6 Experiment result (6:15)
+       7.1 [二级] 6.1 Tool retrieval performance (6:17)
+       7.2 [二级] 6.2 Substantial gains from instruction (7:9)
+       7.3 [二级] 6.3 Compare with conventional IR tasks (7:13)
+    8. [一级] 7 Retrieval affect downstream task (7:19)
+       8.1 [二级] 7.1 Poor retrieval leads to poor tool-use agents (7:23)
+       8.2 [二级] 7.2 Towards better retrieval (8:9)
+    9. [一级] 8 Discussion (8:27)
+    10. [一级] 9 Conclusion (9:13)
+    11. [一级] Acknowledgements (9:17)
+    12. [一级] Limitation (10:1)
+    13. [一级] Ethics Statement (10:13)
+    14. [一级] References (11:1)
+    15. [一级] A Data Card (15:1)
+    16. [一级] B Details of Benchmark (15:15)
+       16.1 [二级] B.1 Dataset collections (15:17)
+       16.2 [二级] B.2 ToolRet-Web (16:1)
+       16.3 [二级] B.3 ToolRet-Code (16:31)
+       16.4 [二级] B.4 ToolRet-Customized (17:17)
+       16.5 [二级] B.5 Task format (18:20)
+       16.6 [二级] B.6 Details of instruction construction (19:3)
+       16.7 [二级] B.7 Human annotation (20:5)
+    17. [一级] Aspects for annotation (20:13)
+    18. [一级] Detailed annotation Process (20:23)
+    19. [一级] Statistic (21:16)
+    20. [一级] D More experiment details (21:24)
+       20.1 [二级] D.1 Baselines (21:26)
+       20.2 [二级] D.2 Compare with conventional IR tasks (23:15)
+       20.3 [二级] D.3 Results of controlled experiment (25:9)
+       20.4 [二级] D.4 Results of in-subset retrieval (25:13)
+       20.5 [二级] D.5 Results of trained IR models (25:17)
+       20.6 [二级] D.6 Improved IR enhances tool-use LLMs (26:9)
+    ```
+
+    Wait, the prompt says: "只处理一、二、三级提纲，跳过更深层级". I have only Level 1 and 2. That's fine.
+    Check formatting rules:
+    - "一级无缩进，二级缩进2空格，三级缩进4空格" -> I used 2 spaces for secondary.
+    - "每个提纲前用[一级]、[二级]、[三级]明确标注层级" -> Done.
+    - "每个提纲后跟(页码:行号)格式的位置信息" -> Done.
+    - "编号自动接续历史提纲的最后一个编号" -> Historical is empty, so 1. starts.
+    - "内容提取：只输出提纲标题部分，去除后续的详细说明" -> Done.
+    - "复用标记：复用的历史提纲需要标记[复用历史]" -> Not applicable here.
+    - "跳过深层" -> Not applicable.
+    - "完整标题保留" -> Done.
+
+    One minor point: The prompt says "第X-Y页". I will write "第1-26页".
+    Also, check if any line should be skipped. "Tool-Retrieval-Benchmark" on line 11 is just a title/keyword, not a heading. Skipped.
+    "## 1 Introduction" -> I will keep "1 Introduction".
+    "## Abstract" -> "Abstract".
+    All good.
+
+    Let's verify the exact output format requested:
+    ```
+    【当前页组确认提纲】（第1-26页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    ...
+    ```
+    Matches perfectly.
+
+    One thing: The prompt says "排除整个文档的主标题、论文标题、报告标题等". The first line `# Retrieval Models Aren’t Tool-Savvy...` is correctly excluded.
+    Another thing: "对于文档的标准结构部分（摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". I extracted Abstract, Acknowledgements, Limitation, Ethics Statement, References. They are marked as [一级]. This is correct.
+    The numbering scheme I used is sequential 1., 2., 3... for Level 1, and 1.1, 1.2... for Level 2. This matches the example format.
+    I will generate the output now.
+    Double-checking page range: The input lists pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 15, 16, 17, 18, 19, 20, 21, 23, 25, 26. I'll just state "第1-26页" as it covers the range. Or I can list them as "第1-26页（部分页无候选内容）". The prompt example uses "第1-3页". I'll stick to "第1-26页".
+
+    All steps verified. Output matches requirements.
+    One detail: In the prompt example 1:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    It keeps the original numbering inside the title. I will do the same.
+    I will produce the exact output now. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1.
+    But should I use the original numbering from the text for the outline numbering, or generate new sequential numbering? The prompt says "编号自动接续历史提纲的最后一个编号", which implies I should generate sequential outline numbers (1., 2., 3., 1.1, 1.2...) independent of the text's internal numbering. The examples show `1. [一级] 三、实施方案` and `   1.1 [二级] 3.1 实施步骤`. So the left side is my generated outline number, the right side is the extracted title which may contain its own numbering. I will follow this.
+    I will carefully format the output.
+    All good. Proceed. 
+    Output Generation. 
+    [Done] 
+    Output matches the response. 
+    One minor check: Page 15 has `## A Data Card` and `## B Details of Benchmark`. These are Level 1. Under B, there are B.1 to B.7 as Level 2. Under D, D.1 to D.6 as Level 2. This is consistent.
+    I will generate it now. 
+    Output Generation. (matches the final response)
+    ```
+    【当前页组确认提纲】（第1-26页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related work (2:11)
+    4. [一级] 3 Benchmark construction (3:3)
+       4.1 [二级] 3.1 Data collection (3:5)
+       4.2 [二级] 3.2 Data sampling (3:15)
+       4.3 [二级] 3.3 Instruction construction (3:25)
+    5. [一级] 4 Benchmark statistic (4:17)
+       5.1 [二级] 4.1 Complexity (4:41)
+       5.2 [二级] 4.2 Length statistics (5:7)
+       5.3 [二级] 4.3 Quality (5:11)
+       5.4 [二级] 4.4 Instruction diversity (5:15)
+    6. [一级] 5 Benchmark evaluation setup (5:27)
+       6.1 [二级] 5.1 Evaluation protocol (5:29)
+       6.2 [二级] 5.2 Model to Evaluate (5:35)
+    7. [一级] 6 Experiment result (6:15)
+       7.1 [二级] 6.1 Tool retrieval performance (6:17)
+       7.2 [二级] 6.2 Substantial gains from instruction (7:9)
+       7.3 [二级] 6.3 Compare with conventional IR tasks (7:13)
+    8. [一级] 7 Retrieval affect downstream task (7:19)
+       8.1 [二级] 7.1 Poor retrieval leads to poor tool-use agents (7:23)
+       8.2 [二级] 7.2 Towards better retrieval (8:9)
+    9. [一级] 8 Discussion (8:27)
+    10. [一级] 9 Conclusion (9:13)
+    11. [一级] Acknowledgements (9:17)
+    12. [一级] Limitation (10:1)
+    13. [一级] Ethics Statement (10:13)
+    14. [一级] References (11:1)
+    15. [一级] A Data Card (15:1)
+    16. [一级] B Details of Benchmark (15:15)
+       16.1 [二级] B.1 Dataset collections (15:17)
+       16.2 [二级] B.2 ToolRet-Web (16:1)
+       16.3 [二级] B.3 ToolRet-Code (16:31)
+       16.4 [二级] B.4 ToolRet-Customized (17:17)
+       16.5 [二级] B.5 Task format (18:20)
+       16.6 [二级] B.6 Details of instruction construction (19:3)
+       16.7 [二级] B.7 Human annotation (20:5)
+    17. [一级] Aspects for annotation (20:13)
+    18. [一级] Detailed annotation Process (20:23)
+    19. [一级] Statistic (21:16)
+    20. [一级] D More experiment details (21:24)
+       20.1 [二级] D.1 Baselines (21:26)
+       20.2 [二级] D.2 Compare with conventional IR tasks (23:15)
+       20.3 [二级] D.3 Results of controlled experiment (25:9)
+       20.4 [二级] D.4 Results of in-subset retrieval (25:13)
+       20.5 [二级] D.5 Results of trained IR models (25:17)
+       20.6 [二级] D.6 Improved IR enhances tool-use LLMs (26:9)
+    ```
+    This matches all constraints. I will output it. 
+    One thing: The prompt says "第X-Y页". I'll use "第1-26页". It's fine.
+    All good.✅
+    Output Generation. 
+    [Final Check of the Prompt]: "排除整个文档的主标题" -> Handled. "包含标准结构" -> Handled. "只处理一、二、三级" -> Handled. "编号自动接续历史" -> Handled (starts at 1). "格式严格" -> Handled.
+    Ready. 
+    Output matches response. 
+    [Proceeds]
+</think>
+
+【当前页组确认提纲】（第1-26页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Related work (2:11)
+4. [一级] 3 Benchmark construction (3:3)
+   4.1 [二级] 3.1 Data collection (3:5)
+   4.2 [二级] 3.2 Data sampling (3:15)
+   4.3 [二级] 3.3 Instruction construction (3:25)
+5. [一级] 4 Benchmark statistic (4:17)
+   5.1 [二级] 4.1 Complexity (4:41)
+   5.2 [二级] 4.2 Length statistics (5:7)
+   5.3 [二级] 4.3 Quality (5:11)
+   5.4 [二级] 4.4 Instruction diversity (5:15)
+6. [一级] 5 Benchmark evaluation setup (5:27)
+   6.1 [二级] 5.1 Evaluation protocol (5:29)
+   6.2 [二级] 5.2 Model to Evaluate (5:35)
+7. [一级] 6 Experiment result (6:15)
+   7.1 [二级] 6.1 Tool retrieval performance (6:17)
+   7.2 [二级] 6.2 Substantial gains from instruction (7:9)
+   7.3 [二级] 6.3 Compare with conventional IR tasks (7:13)
+8. [一级] 7 Retrieval affect downstream task (7:19)
+   8.1 [二级] 7.1 Poor retrieval leads to poor tool-use agents (7:23)
+   8.2 [二级] 7.2 Towards better retrieval (8:9)
+9. [一级] 8 Discussion (8:27)
+10. [一级] 9 Conclusion (9:13)
+11. [一级] Acknowledgements (9:17)
+12. [一级] Limitation (10:1)
+13. [一级] Ethics Statement (10:13)
+14. [一级] References (11:1)
+15. [一级] A Data Card (15:1)
+16. [一级] B Details of Benchmark (15:15)
+   16.1 [二级] B.1 Dataset collections (15:17)
+   16.2 [二级] B.2 ToolRet-Web (16:1)
+   16.3 [二级] B.3 ToolRet-Code (16:31)
+   16.4 [二级] B.4 ToolRet-Customized (17:17)
+   16.5 [二级] B.5 Task format (18:20)
+   16.6 [二级] B.6 Details of instruction construction (19:3)
+   16.7 [二级] B.7 Human annotation (20:5)
+17. [一级] Aspects for annotation (20:13)
+18. [一级] Detailed annotation Process (20:23)
+19. [一级] Statistic (21:16)
+20. [一级] D More experiment details (21:24)
+   20.1 [二级] D.1 Baselines (21:26)
+   20.2 [二级] D.2 Compare with conventional IR tasks (23:15)
+   20.3 [二级] D.3 Results of controlled experiment (25:9)
+   20.4 [二级] D.4 Results of in-subset retrieval (25:13)
+   20.5 [二级] D.5 Results of trained IR models (25:17)
+   20.6 [二级] D.6 Improved IR enhances tool-use LLMs (26:9)

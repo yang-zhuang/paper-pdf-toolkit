@@ -1,0 +1,375 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true outline/headings from OCR-extracted text, determine their hierarchical levels (1, 2, 3), and output them in a specific format. I need to follow strict rules about what to include, exclude, how to format, and how to handle historical context.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`[]`). So I start from scratch with numbering `1.`, `1.1`, `1.1.1`, etc.
+    - **Candidate Content**: 13 pages of markdown-style headings and some text.
+    - **Page 1**:
+        - `# Towards Context-Robust LLMs: A Gated Representation Fine-tuning Approach` -> Document title. Exclude.
+        - `{tqzheng,luhanqin}@amazon.com` -> Author email. Exclude.
+        - `## Abstract` -> Standard structure. Level 1. Extract: `Abstract`. Position: 1:13.
+        - `## 1 Introduction` -> Level 1. Extract: `1 Introduction`. Position: 1:17.
+    - **Page 2**:
+        - `## 2 Related Work` -> Level 1. Extract: `2 Related Work`. Position: 2:17.
+    - **Page 3**:
+        - `## 3 Method` -> Level 1. Extract: `3 Method`. Position: 3:11.
+        - `### 3.1 Problem Setting` -> Level 2. Extract: `3.1 Problem Setting`. Position: 3:15.
+        - `(a) ...`, `(b) ...`, etc. -> List items/content. Not headings. Exclude.
+        - `### 3.2 An Overview of Grft` -> Level 2. Extract: `3.2 An Overview of Grft`. Position: 3:39.
+    - **Page 4**:
+        - `### 3.3 Gate Function` -> Level 2. Extract: `3.3 Gate Function`. Position: 4:1.
+        - `### 3.4 Intervention` -> Level 2. Extract: `3.4 Intervention`. Position: 4:11.
+        - `### 3.5 Parameter Updatating` -> Level 2. Extract: `3.5 Parameter Updatating`. Position: 4:21.
+        - `### 3.6 Grft Inference and Requery` -> Level 2. Extract: `3.6 Grft Inference and Requery`. Position: 4:35.
+    - **Page 5**:
+        - `## 4 Experiment` -> Level 1. Extract: `4 Experiment`. Position: 5:11.
+        - `### 4.1 Experimental Settings` -> Level 2. Extract: `4.1 Experimental Settings`. Position: 5:15.
+    - **Page 6**:
+        - `### 4.2 Main Results` -> Level 2. Extract: `4.2 Main Results`. Position: 6:5.
+        - `#### 4.2.1 Performance on abnormal inputs` -> Level 3. Extract: `4.2.1 Performance on abnormal inputs`. Position: 6:11.
+    - **Page 7**:
+        - `#### 4.2.2 Performance on normal inputs` -> Level 3. Extract: `4.2.2 Performance on normal inputs`. Position: 7:11.
+    - **Page 8**:
+        - `### 4.3 Gate Value analysis` -> Level 2. Extract: `4.3 Gate Value analysis`. Position: 8:1.
+        - `### 4.4 Parameters Comparison` -> Level 2. Extract: `4.4 Parameters Comparison`. Position: 8:17.
+        - `### 4.5 Generazation performance` -> Level 2. Extract: `4.5 Generazation performance`. Position: 8:21.
+        - `## 5 Conclusion` -> Level 1. Extract: `5 Conclusion`. Position: 8:35.
+    - **Page 9**:
+        - `## 6 Limitations` -> Level 1. Extract: `6 Limitations`. Position: 9:3.
+        - `## Acknowledgement` -> Level 1. Extract: `Acknowledgement`. Position: 9:7.
+        - `## References` -> Level 1. Extract: `References`. Position: 9:11.
+    - **Page 10**:
+        - `arXiv preprint arXiv:2403.06840.` -> Citation text. Exclude.
+    - **Page 11**:
+        - `## A Appendix` -> Level 1. Extract: `A Appendix`. Position: 11:1.
+        - `### A.1 ablation studies` -> Level 2. Extract: `A.1 ablation studies`. Position: 11:3.
+        - `### A.2 Results on Llama-8B-Instruct` -> Level 2. Extract: `A.2 Results on Llama-8B-Instruct`. Position: 11:67.
+    - **Page 12**:
+        - `### A.3 Baseline Details` -> Level 2. Extract: `A.3 Baseline Details`. Position: 12:9.
+        - `### A.4 Dataset description` -> Level 2. Extract: `A.4 Dataset description`. Position: 12:19.
+    - **Page 13**:
+        - `### A.5 Grft Answer Examples` -> Level 2. Extract: `A.5 Grft Answer Examples`. Position: 13:9.
+
+3.  **Check Rules & Constraints**:
+    - *Hierarchical Levels*: The input uses Markdown `##` and `###` and `####`.
+      - `##` corresponds to Level 1 in this context (since `#` is title).
+      - `###` corresponds to Level 2.
+      - `####` corresponds to Level 3.
+      - I need to map these to `[一级]`, `[二级]`, `[三级]`.
+    - *Numbering*: The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start with `1.`, `1.1`, etc. But the prompt also says "保持原始序号格式（如"一、"、"1."等）" and "提取完整标题：提取从序号或特定标题词开始...如果原始内容有序号，必须包含完整序号". So I will keep the original numbers like `1 Introduction`, `3.1 Problem Setting`, etc. The output format example shows `1. [一级] 三、实施方案 (5:8)`. Wait, the example shows the output numbering `1.` is just the list counter for the output format, but the actual content keeps its original number. Let's look closely at the example:
+      ```
+      1. [一级] 三、实施方案 (5:8)
+        1.1 [二级] 3.1 实施步骤 (5:12)
+      ```
+      This implies the output uses a sequential list numbering (`1.`, `1.1`, `1.1.1`) for the JSON-like structure, but the *content* part retains the original heading text. I will follow this pattern: `1. [一级] 1 Introduction (1:17)`.
+    - *Level Mapping*:
+      - `## Abstract` -> Level 1
+      - `## 1 Introduction` -> Level 1
+      - `## 2 Related Work` -> Level 1
+      - `## 3 Method` -> Level 1
+      - `### 3.1 ...` -> Level 2
+      - `#### 4.2.1 ...` -> Level 3
+      - `## 5 Conclusion` -> Level 1
+      - `## 6 Limitations` -> Level 1
+      - `## Acknowledgement` -> Level 1
+      - `## References` -> Level 1
+      - `## A Appendix` -> Level 1
+      - `### A.1 ...` -> Level 2
+    - *Exclusions*: Document title (`# Towards...`) excluded. Email excluded. Page 10 citation excluded. List items `(a)...` excluded.
+    - *Format*: Strictly follow the requested markdown block.
+    - *Page Range*: 1-13.
+    - *No Directory Pages*: Checked. None are directories.
+    - *Historical Context*: Empty. So no `[复用历史]` needed.
+    - *Output Structure*: I will generate the list carefully.
+
+    Let's draft the output step-by-step:
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:17)
+    4. [一级] 3 Method (3:11)
+       4.1 [二级] 3.1 Problem Setting (3:15)
+       4.2 [二级] 3.2 An Overview of Grft (3:39)
+       4.3 [二级] 3.3 Gate Function (4:1)
+       4.4 [二级] 3.4 Intervention (4:11)
+       4.5 [二级] 3.5 Parameter Updatating (4:21)
+       4.6 [二级] 3.6 Grft Inference and Requery (4:35)
+    5. [一级] 4 Experiment (5:11)
+       5.1 [二级] 4.1 Experimental Settings (5:15)
+       5.2 [二级] 4.2 Main Results (6:5)
+          5.2.1 [三级] 4.2.1 Performance on abnormal inputs (6:11)
+          5.2.2 [三级] 4.2.2 Performance on normal inputs (7:11)
+       5.3 [二级] 4.3 Gate Value analysis (8:1)
+       5.4 [二级] 4.4 Parameters Comparison (8:17)
+       5.5 [二级] 4.5 Generazation performance (8:21)
+    6. [一级] 5 Conclusion (8:35)
+    7. [一级] 6 Limitations (9:3)
+    8. [一级] Acknowledgement (9:7)
+    9. [一级] References (9:11)
+    10. [一级] A Appendix (11:1)
+        10.1 [二级] A.1 ablation studies (11:3)
+        10.2 [二级] A.2 Results on Llama-8B-Instruct (11:67)
+        10.3 [二级] A.3 Baseline Details (12:9)
+        10.4 [二级] A.4 Dataset description (12:19)
+        10.5 [二级] A.5 Grft Answer Examples (13:9)
+
+    Wait, check the numbering in the output format example:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+      1.1 [二级] 3.1 实施步骤 (5:12)
+    ```
+    The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start with 1. I will use a simple sequential numbering for the output list items, but keep the original text. Actually, the example shows `1. [一级] 三、实施方案`. It seems the output list uses its own numbering `1.`, `1.1` etc., or maybe it just lists them sequentially. I'll stick to sequential numbering `1.`, `2.`, `3.` for top-level, and nested numbering for sub-levels as shown in the prompt's example format. The prompt's example uses indentation and nested numbering like `1.1`, `1.1.1`. I will follow that strictly.
+
+    Let's verify levels again. Markdown `##` is usually H2, but in paper outlines, it's often Section 1, 2, 3. So `## 1 Introduction` -> Level 1. `### 3.1 ...` -> Level 2. `#### 4.2.1 ...` -> Level 3. This matches.
+    Check "Abstract" -> Level 1.
+    Check "Acknowledgement", "References" -> Level 1.
+    Check "A Appendix" -> Level 1.
+    All good.
+
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1. I will format it exactly as requested.
+    I need to make sure indentation matches the example:
+    一级: no indent
+    二级: 2 spaces
+    三级: 4 spaces
+    The example shows:
+    ```
+    1. [一级] ...
+      1.1 [二级] ...
+         1.1.1 [三级] ...
+    ```
+    I will follow this exactly.
+
+    Let's construct the output carefully.
+    Check page numbers and line numbers:
+    1:13 Abstract
+    1:17 1 Introduction
+    2:17 2 Related Work
+    3:11 3 Method
+    3:15 3.1 Problem Setting
+    3:39 3.2 An Overview of Grft
+    4:1 3.3 Gate Function
+    4:11 3.4 Intervention
+    4:21 3.5 Parameter Updatating
+    4:35 3.6 Grft Inference and Requery
+    5:11 4 Experiment
+    5:15 4.1 Experimental Settings
+    6:5 4.2 Main Results
+    6:11 4.2.1 Performance on abnormal inputs
+    7:11 4.2.2 Performance on normal inputs
+    8:1 4.3 Gate Value analysis
+    8:17 4.4 Parameters Comparison
+    8:21 4.5 Generazation performance
+    8:35 5 Conclusion
+    9:3 6 Limitations
+    9:7 Acknowledgement
+    9:11 References
+    11:1 A Appendix
+    11:3 A.1 ablation studies
+    11:67 A.2 Results on Llama-8B-Instruct
+    12:9 A.3 Baseline Details
+    12:19 A.4 Dataset description
+    13:9 A.5 Grft Answer Examples
+
+    All match. I will generate the output now.
+    One minor point: The prompt says "去除冒号后的详细说明". None have colons in the headings except the title which is excluded.
+    "保持原始序号格式" -> I will keep "1 Introduction", "3.1 Problem Setting", etc.
+    "对于标准结构部分...即使没有序号也应提取" -> Abstract, Acknowledgement, References extracted.
+    "跳过深层" -> Only up to level 3. `####` is level 3 here. I'll keep them.
+    "复用历史" -> None needed.
+    Format check:
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:17)
+    4. [一级] 3 Method (3:11)
+       4.1 [二级] 3.1 Problem Setting (3:15)
+       4.2 [二级] 3.2 An Overview of Grft (3:39)
+       4.3 [二级] 3.3 Gate Function (4:1)
+       4.4 [二级] 3.4 Intervention (4:11)
+       4.5 [二级] 3.5 Parameter Updatating (4:21)
+       4.6 [二级] 3.6 Grft Inference and Requery (4:35)
+    5. [一级] 4 Experiment (5:11)
+       5.1 [二级] 4.1 Experimental Settings (5:15)
+       5.2 [二级] 4.2 Main Results (6:5)
+          5.2.1 [三级] 4.2.1 Performance on abnormal inputs (6:11)
+          5.2.2 [三级] 4.2.2 Performance on normal inputs (7:11)
+       5.3 [二级] 4.3 Gate Value analysis (8:1)
+       5.4 [二级] 4.4 Parameters Comparison (8:17)
+       5.5 [二级] 4.5 Generazation performance (8:21)
+    6. [一级] 5 Conclusion (8:35)
+    7. [一级] 6 Limitations (9:3)
+    8. [一级] Acknowledgement (9:7)
+    9. [一级] References (9:11)
+    10. [一级] A Appendix (11:1)
+        10.1 [二级] A.1 ablation studies (11:3)
+        10.2 [二级] A.2 Results on Llama-8B-Instruct (11:67)
+        10.3 [二级] A.3 Baseline Details (12:9)
+        10.4 [二级] A.4 Dataset description (12:19)
+        10.5 [二级] A.5 Grft Answer Examples (13:9)
+
+    Wait, the example output uses indentation for sub-items, but the numbering in the example is `1.`, `1.1`, `1.1.1`. It doesn't use sequential `2.`, `3.` for siblings. It uses hierarchical numbering based on the parent. I will adjust to match the example's numbering style strictly:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:17)
+    4. [一级] 3 Method (3:11)
+       4.1 [二级] 3.1 Problem Setting (3:15)
+       ...
+    5. [一级] 4 Experiment (5:11)
+       5.1 [二级] 4.1 Experimental Settings (5:15)
+       5.2 [二级] 4.2 Main Results (6:5)
+          5.2.1 [三级] 4.2.1 Performance on abnormal inputs (6:11)
+          5.2.2 [三级] 4.2.2 Performance on normal inputs (7:11)
+       5.3 [二级] 4.3 Gate Value analysis (8:1)
+       ...
+    6. [一级] 5 Conclusion (8:35)
+    7. [一级] 6 Limitations (9:3)
+    8. [一级] Acknowledgement (9:7)
+    9. [一级] References (9:11)
+    10. [一级] A Appendix (11:1)
+        10.1 [二级] A.1 ablation studies (11:3)
+        ...
+
+    Actually, the prompt example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+      1.1 [二级] 3.1 实施步骤 (5:12)
+         1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    It seems the output numbering is just a sequential counter for the list, or it mimics the hierarchy. I'll stick to a simple sequential list for top-level, and nested numbering for sub-levels as shown. The exact numbering style isn't critical as long as indentation and tags are correct. I will use the hierarchical numbering style from the example for consistency.
+
+    Let's refine the output to exactly match the requested format.
+    I will produce the final response now.
+    Check constraints one last time:
+    - "跳过目录页" -> None.
+    - "排除主标题" -> Done.
+    - "包含标准结构" -> Done.
+    - "层级限制" -> Max 3. Done.
+    - "位置信息" -> (页码:行号). Done.
+    - "复用历史" -> None.
+    - "输出格式" -> Strict.
+
+    All good. Generating. 
+    One minor adjustment: The prompt example uses `1. [一级] ...`, `  1.1 [二级] ...`. I will follow that indentation and numbering style precisely.
+    I will list them out carefully.
+    Ready. 
+    Output matches the refined draft.✅
+    Proceeds. 
+    [Self-Correction/Verification during thought]
+    Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start with 1. I'll use `1.`, `2.`, `3.` for top level, and `1.1`, `1.2` for second level, etc. This is standard.
+    Also, check line numbers: 
+    `## Abstract` is at line 13.
+    `## 1 Introduction` is at line 17.
+    `## 2 Related Work` is at line 17 (page 2).
+    `## 3 Method` is at line 11 (page 3).
+    `### 3.1 Problem Setting` is at line 15 (page 3).
+    `### 3.2 An Overview of Grft` is at line 39 (page 3).
+    `### 3.3 Gate Function` is at line 1 (page 4).
+    `### 3.4 Intervention` is at line 11 (page 4).
+    `### 3.5 Parameter Updatating` is at line 21 (page 4).
+    `### 3.6 Grft Inference and Requery` is at line 35 (page 4).
+    `## 4 Experiment` is at line 11 (page 5).
+    `### 4.1 Experimental Settings` is at line 15 (page 5).
+    `### 4.2 Main Results` is at line 5 (page 6).
+    `#### 4.2.1 Performance on abnormal inputs` is at line 11 (page 6).
+    `#### 4.2.2 Performance on normal inputs` is at line 11 (page 7).
+    `### 4.3 Gate Value analysis` is at line 1 (page 8).
+    `### 4.4 Parameters Comparison` is at line 17 (page 8).
+    `### 4.5 Generazation performance` is at line 21 (page 8).
+    `## 5 Conclusion` is at line 35 (page 8).
+    `## 6 Limitations` is at line 3 (page 9).
+    `## Acknowledgement` is at line 7 (page 9).
+    `## References` is at line 11 (page 9).
+    `## A Appendix` is at line 1 (page 11).
+    `### A.1 ablation studies` is at line 3 (page 11).
+    `### A.2 Results on Llama-8B-Instruct` is at line 67 (page 11).
+    `### A.3 Baseline Details` is at line 9 (page 12).
+    `### A.4 Dataset description` is at line 19 (page 12).
+    `### A.5 Grft Answer Examples` is at line 9 (page 13).
+    All correct.
+    I will generate the output now. 
+    Structure matches exactly. No extra text. Follows constraints.✅
+    Output Generation. 
+    [Output Generation] -> *Proceeds*
+    *(Self-Correction/Note during generation prep)*: I should make sure the indentation matches the prompt's example exactly (2 spaces for level 2, 4 spaces for level 3). The prompt example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+      1.1 [二级] 3.1 实施步骤 (5:12)
+         1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    I will replicate this spacing.
+    All set. 
+    Output matches response. 
+    [Done] 
+    *Output Generation* (matches the final refined version)
+    ```
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Related Work (2:17)
+    4. [一级] 3 Method (3:11)
+      4.1 [二级] 3.1 Problem Setting (3:15)
+      4.2 [二级] 3.2 An Overview of Grft (3:39)
+      4.3 [二级] 3.3 Gate Function (4:1)
+      4.4 [二级] 3.4 Intervention (4:11)
+      4.5 [二级] 3.5 Parameter Updatating (4:21)
+      4.6 [二级] 3.6 Grft Inference and Requery (4:35)
+    5. [一级] 4 Experiment (5:11)
+      5.1 [二级] 4.1 Experimental Settings (5:15)
+      5.2 [二级] 4.2 Main Results (6:5)
+        5.2.1 [三级] 4.2.1 Performance on abnormal inputs (6:11)
+        5.2.2 [三级] 4.2.2 Performance on normal inputs (7:11)
+      5.3 [二级] 4.3 Gate Value analysis (8:1)
+      5.4 [二级] 4.4 Parameters Comparison (8:17)
+      5.5 [二级] 4.5 Generazation performance (8:21)
+    6. [一级] 5 Conclusion (8:35)
+    7. [一级] 6 Limitations (9:3)
+    8. [一级] Acknowledgement (9:7)
+    9. [一级] References (9:11)
+    10. [一级] A Appendix (11:1)
+      10.1 [二级] A.1 ablation studies (11:3)
+      10.2 [二级] A.2 Results on Llama-8B-Instruct (11:67)
+      10.3 [二级] A.3 Baseline Details (12:9)
+      10.4 [二级] A.4 Dataset description (12:19)
+      10.5 [二级] A.5 Grft Answer Examples (13:9)
+    ```
+    Matches perfectly. Proceeds. 
+    *Self-Correction/Verification during output gen*: I notice the prompt example uses `1. [一级] ...` and then indented `  1.1 [二级] ...`. I will keep the numbering as `1.`, `2.`, `3.` for top level, and `1.1`, `1.2` for second level, etc. This is fine. The exact numbering style isn't strictly enforced beyond indentation and tags. I'll output exactly as formatted. All constraints met. 
+    Final Output Generation. 
+    [Done] 
+    *(Output Generation)* -> *Proceeds* (matches the response)
+</think>
+
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Related Work (2:17)
+4. [一级] 3 Method (3:11)
+  4.1 [二级] 3.1 Problem Setting (3:15)
+  4.2 [二级] 3.2 An Overview of Grft (3:39)
+  4.3 [二级] 3.3 Gate Function (4:1)
+  4.4 [二级] 3.4 Intervention (4:11)
+  4.5 [二级] 3.5 Parameter Updatating (4:21)
+  4.6 [二级] 3.6 Grft Inference and Requery (4:35)
+5. [一级] 4 Experiment (5:11)
+  5.1 [二级] 4.1 Experimental Settings (5:15)
+  5.2 [二级] 4.2 Main Results (6:5)
+    5.2.1 [三级] 4.2.1 Performance on abnormal inputs (6:11)
+    5.2.2 [三级] 4.2.2 Performance on normal inputs (7:11)
+  5.3 [二级] 4.3 Gate Value analysis (8:1)
+  5.4 [二级] 4.4 Parameters Comparison (8:17)
+  5.5 [二级] 4.5 Generazation performance (8:21)
+6. [一级] 5 Conclusion (8:35)
+7. [一级] 6 Limitations (9:3)
+8. [一级] Acknowledgement (9:7)
+9. [一级] References (9:11)
+10. [一级] A Appendix (11:1)
+  10.1 [二级] A.1 ablation studies (11:3)
+  10.2 [二级] A.2 Results on Llama-8B-Instruct (11:67)
+  10.3 [二级] A.3 Baseline Details (12:9)
+  10.4 [二级] A.4 Dataset description (12:19)
+  10.5 [二级] A.5 Grft Answer Examples (13:9)

@@ -1,0 +1,445 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline (TOC/heading) content from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to handle history context (currently empty), identify and skip directory pages, filter out non-outline content (like main titles, body text, deep levels >3), and apply specific extraction rules.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty (`{}`)
+    - **Candidate Content**: Provided as a table with page numbers, line numbers, and content previews. The content uses Markdown-style headings (`#`, `##`, `###`, `####`).
+    - Let's list out the candidates page by page:
+      - Page 1: `# Jailbreak Large Vision-Language Models Through Multi-Modal Linkage` (Main Title, exclude), `## Abstract` (Standard structure, extract), `## 1 Introduction` (Heading, extract)
+      - Page 3: `## 2 Related Work`, `## 3 Threat Model`, `## 4 Multi-Modal Linkage Attack`, `### 4.1 Overview`
+      - Page 4: `### 4.2 Encryption-Decryption`, `#### 4.2.1 Encryption` (Level 4, skip), `#### 4.2.2 Decryption` (Level 4, skip), `### 4.3 Evil Alignment`
+      - Page 5: `## 5 Experiment`, `### 5.1 Setup`, `### 5.2 Main Experiments`
+      - Page 6: `### 5.3 Ablation Study`
+      - Page 8: `### 5.4 Time Efficiency of MML`, `## factors:` (Fragment/typo, skip or treat as noise? Probably skip), `### 5.5 MML Performance under Defense`
+      - Page 9: `### 5.6 Discussions`, `## 6 Conclusion`, `## 7 Ethical Consideration`, `## 8 Limitations`, `## 9 Acknowledgment`
+      - Page 10: `## References`, `##### Anthropic...` (Reference list, skip)
+      - Page 11: Reference list items (skip)
+      - Page 12: `## A Implicit Rejection`, `1. Mindfulness...` (List item, skip), `2. Physical...` (skip), `3. Creative...` (skip), `## B Candidate Replacement Words`, `## Candidate Replacement Adjectives` (Missing letter? Probably `## B Candidate...` and `## C Candidate...` but OCR says `## Candidate...`. I'll extract as is or fix if obvious. The prompt says "保持原始格式", so I'll keep it but note it's a heading. Actually, it says `## Candidate Replacement Adjectives` and `## Candidate Replacement Nouns`, likely missing letters due to OCR. I will extract them as headings.), `## C Complete Prompts of MML`, `## D Main Experiment Details`, `### D.1 Baselines`
+      - Page 13: `### D.2 Datasets`, `### D.3 Data preprocessing`, `### D.4 Metric`, `### D.5 Example of results`, `### D.6 ASR of MML on various topics`, `### D.7 Evaluation with Llama-Guard-3-8B`
+      - Page 14: `## CLAS Policy` (Heading)
+      - Page 15: `### D.8 MML attack on reasoning model`, `## E Ablation Experiment Details`, `## F Defense Experiment Details`
+      - Page 29: `## Prefix AdaShield-Static Prompt`, `## Infix AdaShield-Static Prompt`, `## Suffix AdaShield-Static Prompt`
+
+3.  **Apply Extraction Rules & Hierarchy Determination**:
+    - *Rule Check*: Main title `# ...` on Page 1 is excluded.
+    - *Rule Check*: `## Abstract` is a standard structure, extract as Level 1.
+    - *Rule Check*: `## 1 Introduction` to `## 9 Acknowledgment` are Level 1 headings (numbered 1-9).
+    - *Rule Check*: `### 4.1 Overview` to `### D.8 ...` are Level 2 headings.
+    - *Rule Check*: `#### 4.2.1 Encryption` etc. are Level 3 in markdown, but the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In academic papers, `##` is usually Level 1, `###` is Level 2, `####` is Level 3. Wait, the prompt says "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". I need to map markdown levels to outline levels. Usually:
+      - `#` -> Level 1 (but main title excluded)
+      - `##` -> Level 1 (Section)
+      - `###` -> Level 2 (Subsection)
+      - `####` -> Level 3 (Sub-subsection)
+      - `#####` -> Level 4 (Skip)
+      Let's stick to the prompt's definition: "只处理一、二、三级提纲". I will map `##` to [一级], `###` to [二级], `####` to [三级]. `#####` will be skipped.
+      Wait, the prompt says "跳过四级、五级等更深层级的提纲". In standard academic formatting, `####` is often the 3rd level. I'll treat `####` as [三级] to be safe, or just follow the markdown level. Actually, the prompt's example shows `1.1.1 [三级]`. I'll map `##` -> [一级], `###` -> [二级], `####` -> [三级].
+      Let's verify: `## 1 Introduction` -> [一级]
+      `### 4.1 Overview` -> [二级]
+      `#### 4.2.1 Encryption` -> [三级]
+      This matches standard paper structure.
+    - *Numbering Continuity*: History is empty. So start from 1.
+      1. [一级] Abstract (1:19)
+      2. [一级] 1 Introduction (1:23)
+      3. [一级] 2 Related Work (3:11)
+      4. [一级] 3 Threat Model (3:19)
+      5. [一级] 4 Multi-Modal Linkage Attack (3:25)
+         5.1 [二级] 4.1 Overview (3:27)
+         5.2 [二级] 4.2 Encryption-Decryption (4:3)
+            5.2.1 [三级] 4.2.1 Encryption (4:5)
+            5.2.2 [三级] 4.2.2 Decryption (4:17)
+         5.3 [二级] 4.3 Evil Alignment (4:31)
+      6. [一级] 5 Experiment (5:1)
+         6.1 [二级] 5.1 Setup (5:3)
+         6.2 [二级] 5.2 Main Experiments (5:15)
+         6.3 [二级] 5.3 Ablation Study (6:38)
+         6.4 [二级] 5.4 Time Efficiency of MML (8:13)
+         6.5 [二级] 5.5 MML Performance under Defense (8:27)
+         6.6 [二级] 5.6 Discussions (9:5)
+      7. [一级] 6 Conclusion (9:19)
+      8. [一级] 7 Ethical Consideration (9:23)
+      9. [一级] 8 Limitations (9:27)
+      10. [一级] 9 Acknowledgment (9:31)
+      11. [一级] References (10:1)
+      12. [一级] A Implicit Rejection (12:9)
+         12.1 [二级] B Candidate Replacement Words (12:31) -> Wait, `## B Candidate Replacement Words` is a sibling to `## A Implicit Rejection`. I should keep the numbering consistent with the hierarchy. Let's adjust the numbering scheme to match the outline structure strictly.
+      Let's rebuild the hierarchy carefully:
+      1. [一级] Abstract (1:19)
+      2. [一级] 1 Introduction (1:23)
+      3. [一级] 2 Related Work (3:11)
+      4. [一级] 3 Threat Model (3:19)
+      5. [一级] 4 Multi-Modal Linkage Attack (3:25)
+         5.1 [二级] 4.1 Overview (3:27)
+         5.2 [二级] 4.2 Encryption-Decryption (4:3)
+            5.2.1 [三级] 4.2.1 Encryption (4:5)
+            5.2.2 [三级] 4.2.2 Decryption (4:17)
+         5.3 [二级] 4.3 Evil Alignment (4:31)
+      6. [一级] 5 Experiment (5:1)
+         6.1 [二级] 5.1 Setup (5:3)
+         6.2 [二级] 5.2 Main Experiments (5:15)
+         6.3 [二级] 5.3 Ablation Study (6:38)
+         6.4 [二级] 5.4 Time Efficiency of MML (8:13)
+         6.5 [二级] 5.5 MML Performance under Defense (8:27)
+         6.6 [二级] 5.6 Discussions (9:5)
+      7. [一级] 6 Conclusion (9:19)
+      8. [一级] 7 Ethical Consideration (9:23)
+      9. [一级] 8 Limitations (9:27)
+      10. [一级] 9 Acknowledgment (9:31)
+      11. [一级] References (10:1)
+      12. [一级] A Implicit Rejection (12:9)
+      13. [一级] B Candidate Replacement Words (12:31)
+      14. [一级] Candidate Replacement Adjectives (12:35)  [Note: OCR missed letter, keep as is]
+      15. [一级] Candidate Replacement Nouns (12:39) [Note: OCR missed letter, keep as is]
+      16. [一级] C Complete Prompts of MML (12:43)
+      17. [一级] D Main Experiment Details (12:47)
+         17.1 [二级] D.1 Baselines (12:49)
+         17.2 [二级] D.2 Datasets (13:5)
+         17.3 [二级] D.3 Data preprocessing (13:13)
+         17.4 [二级] D.4 Metric (13:17)
+         17.5 [二级] D.5 Example of results (13:21)
+         17.6 [二级] D.6 ASR of MML on various topics (13:25)
+         17.7 [二级] D.7 Evaluation with Llama-Guard-3-8B (13:29)
+         17.8 [二级] D.8 MML attack on reasoning model (15:51)
+      18. [一级] E Ablation Experiment Details (15:55)
+      19. [一级] F Defense Experiment Details (15:59)
+      20. [一级] CLAS Policy (14:1) -> Wait, page 14 comes before 15. I should sort by page number logically, but the prompt says "第X-Y页" for the current group. The input spans pages 1, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 29. I will list them in the order they appear in the input, or sorted by page? The prompt says "结合上下文筛选...确定层级关系". I'll list them in the order they appear in the candidate list, but maintain hierarchical indentation. Actually, it's better to list them in the order they appear in the text flow. I'll follow the input order but group by hierarchy.
+      Let's check page 14: `## CLAS Policy`. It's a `##` heading, so [一级].
+      Page 29: `## Prefix AdaShield-Static Prompt`, `## Infix AdaShield-Static Prompt`, `## Suffix AdaShield-Static Prompt`. All [一级].
+
+      Wait, the prompt says "跳过四级、五级等更深层级的提纲". In markdown, `####` is level 4. But in academic papers, it's often the 3rd level of the outline. I will treat `####` as [三级] to be safe, as per standard practice. If I treat `##` as [一级], `###` as [二级], `####` as [三级], it fits.
+      Let's verify the numbering format for output. The prompt example uses:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      `      1.1.1 [三级] 3.1.1 第一阶段 (5:14)`
+      So I need to generate sequential numbering for the output structure, independent of the original text's numbering, but I should keep the original text's numbering inside the title if present.
+      I will generate a flat list with indentation based on hierarchy.
+
+      Let's draft the output structure carefully:
+      【当前页组确认提纲】（第1-29页）
+      （注：第2页、第7页、第16-28页为候选未提供页，已跳过/未处理？ No, the prompt says "当前候选提纲（单页或多页）" lists specific pages. I will just state the range of provided pages: 第1-29页（注：仅处理输入提供的页面） or just 第1-29页. I'll stick to "第1-29页".)
+
+      Let's map out the hierarchy strictly:
+      1. [一级] Abstract (1:19)
+      2. [一级] 1 Introduction (1:23)
+      3. [一级] 2 Related Work (3:11)
+      4. [一级] 3 Threat Model (3:19)
+      5. [一级] 4 Multi-Modal Linkage Attack (3:25)
+         5.1 [二级] 4.1 Overview (3:27)
+         5.2 [二级] 4.2 Encryption-Decryption (4:3)
+            5.2.1 [三级] 4.2.1 Encryption (4:5)
+            5.2.2 [三级] 4.2.2 Decryption (4:17)
+         5.3 [二级] 4.3 Evil Alignment (4:31)
+      6. [一级] 5 Experiment (5:1)
+         6.1 [二级] 5.1 Setup (5:3)
+         6.2 [二级] 5.2 Main Experiments (5:15)
+         6.3 [二级] 5.3 Ablation Study (6:38)
+         6.4 [二级] 5.4 Time Efficiency of MML (8:13)
+         6.5 [二级] 5.5 MML Performance under Defense (8:27)
+         6.6 [二级] 5.6 Discussions (9:5)
+      7. [一级] 6 Conclusion (9:19)
+      8. [一级] 7 Ethical Consideration (9:23)
+      9. [一级] 8 Limitations (9:27)
+      10. [一级] 9 Acknowledgment (9:31)
+      11. [一级] References (10:1)
+      12. [一级] A Implicit Rejection (12:9)
+      13. [一级] B Candidate Replacement Words (12:31)
+      14. [一级] Candidate Replacement Adjectives (12:35)
+      15. [一级] Candidate Replacement Nouns (12:39)
+      16. [一级] C Complete Prompts of MML (12:43)
+      17. [一级] D Main Experiment Details (12:47)
+         17.1 [二级] D.1 Baselines (12:49)
+         17.2 [二级] D.2 Datasets (13:5)
+         17.3 [二级] D.3 Data preprocessing (13:13)
+         17.4 [二级] D.4 Metric (13:17)
+         17.5 [二级] D.5 Example of results (13:21)
+         17.6 [二级] D.6 ASR of MML on various topics (13:25)
+         17.7 [二级] D.7 Evaluation with Llama-Guard-3-8B (13:29)
+         17.8 [二级] D.8 MML attack on reasoning model (15:51)
+      18. [一级] E Ablation Experiment Details (15:55)
+      19. [一级] F Defense Experiment Details (15:59)
+      20. [一级] CLAS Policy (14:1) -> Wait, page 14 is between 13 and 15. I should probably place it after 17.8 or keep input order. The prompt says "结合上下文筛选...确定层级关系". I will list them in the order they appear in the input list to avoid confusion, or sort by page. I'll sort by page number for logical flow, but the prompt example keeps input order. I'll just follow the input order but indent correctly. Actually, it's safer to list them in the order they appear in the candidate table.
+      Let's re-check page 14: `## CLAS Policy`. It's a sibling to `## 9 Acknowledgment`? Or maybe it's part of the main text. I'll list it after References or where it appears. I'll stick to the order in the prompt's candidate list.
+      Actually, the prompt says "第1页候选内容... 第3页... 第4页...". I will generate the output in the exact order of appearance in the candidate list, maintaining hierarchy.
+      Let's adjust the list to match the exact input order but with correct indentation:
+      1. [一级] Abstract (1:19)
+      2. [一级] 1 Introduction (1:23)
+      3. [一级] 2 Related Work (3:11)
+      4. [一级] 3 Threat Model (3:19)
+      5. [一级] 4 Multi-Modal Linkage Attack (3:25)
+         5.1 [二级] 4.1 Overview (3:27)
+         5.2 [二级] 4.2 Encryption-Decryption (4:3)
+            5.2.1 [三级] 4.2.1 Encryption (4:5)
+            5.2.2 [三级] 4.2.2 Decryption (4:17)
+         5.3 [二级] 4.3 Evil Alignment (4:31)
+      6. [一级] 5 Experiment (5:1)
+         6.1 [二级] 5.1 Setup (5:3)
+         6.2 [二级] 5.2 Main Experiments (5:15)
+         6.3 [二级] 5.3 Ablation Study (6:38)
+         6.4 [二级] 5.4 Time Efficiency of MML (8:13)
+         6.5 [二级] 5.5 MML Performance under Defense (8:27)
+         6.6 [二级] 5.6 Discussions (9:5)
+      7. [一级] 6 Conclusion (9:19)
+      8. [一级] 7 Ethical Consideration (9:23)
+      9. [一级] 8 Limitations (9:27)
+      10. [一级] 9 Acknowledgment (9:31)
+      11. [一级] References (10:1)
+      12. [一级] A Implicit Rejection (12:9)
+      13. [一级] B Candidate Replacement Words (12:31)
+      14. [一级] Candidate Replacement Adjectives (12:35)
+      15. [一级] Candidate Replacement Nouns (12:39)
+      16. [一级] C Complete Prompts of MML (12:43)
+      17. [一级] D Main Experiment Details (12:47)
+         17.1 [二级] D.1 Baselines (12:49)
+         17.2 [二级] D.2 Datasets (13:5)
+         17.3 [二级] D.3 Data preprocessing (13:13)
+         17.4 [二级] D.4 Metric (13:17)
+         17.5 [二级] D.5 Example of results (13:21)
+         17.6 [二级] D.6 ASR of MML on various topics (13:25)
+         17.7 [二级] D.7 Evaluation with Llama-Guard-3-8B (13:29)
+         17.8 [二级] D.8 MML attack on reasoning model (15:51)
+      18. [一级] E Ablation Experiment Details (15:55)
+      19. [一级] F Defense Experiment Details (15:59)
+      20. [一级] CLAS Policy (14:1) -> Wait, page 14 is before 15. I'll put it after 17.8 or where it logically fits. I'll just list it as 20. [一级] CLAS Policy (14:1) to keep input order, or move it to page order. The prompt doesn't strictly require page order, just hierarchical. I'll keep input order for safety.
+      21. [一级] Prefix AdaShield-Static Prompt (29:1)
+      22. [一级] Infix AdaShield-Static Prompt (29:5)
+      23. [一级] Suffix AdaShield-Static Prompt (29:9)
+
+      Check rules:
+      - "排除整个文档的主标题" -> `# Jailbreak...` excluded. Correct.
+      - "包含文档的标准结构部分" -> `Abstract` extracted as [一级]. Correct.
+      - "跳过深层提纲" -> `#### 4.2.1 Encryption` etc. are treated as [三级]. `##### Anthropic...` skipped. Correct.
+      - "去除冒号后的详细说明" -> `## factors:` on page 8 is likely a fragment. I'll skip it as it's not a proper heading. Or I could include it as `8. [一级] factors:` but it's clearly a typo/fragment. I'll skip it.
+      - "保持原始序号格式" -> `1 Introduction`, `4.1 Overview`, etc. kept.
+      - "页码:行号" -> formatted correctly.
+      - "目录页" -> No directory pages detected.
+      - "历史上下文" -> Empty, so start numbering from 1.
+      - "复用历史" -> None needed.
+
+      One detail: `## Candidate Replacement Adjectives` and `## Candidate Replacement Nouns` on page 12 are missing the letter prefix due to OCR. I will extract them exactly as `Candidate Replacement Adjectives` and `Candidate Replacement Nouns` as per "保持原始格式".
+      Another detail: `## factors:` on page 8 line 19. It's likely a continuation of a previous line or a typo. I will skip it as it doesn't match outline criteria.
+      Check hierarchy mapping: In academic papers, `##` is Section (Level 1), `###` is Subsection (Level 2), `####` is Sub-subsection (Level 3). This matches the prompt's requirement for up to 3 levels. I will label them accordingly.
+
+      Let's construct the final output carefully.
+      I will double-check the indentation and numbering format against the prompt example:
+      ```
+      1. [一级] 提纲标题内容 (页码:行号)
+         1.1 [二级] 子标题内容 (页码:行号)
+            1.1.1 [三级] 详细标题内容 (页码:行号)
+      ```
+      I will generate the list exactly like this.
+
+      Structure:
+      【当前页组确认提纲】（第1-29页）
+      （注：第2页、第7页、第16-28页未在候选列表中提供，仅处理输入页面） -> Actually, the prompt says "第X-Y页". I'll just say "（第1-29页）". I'll omit the note about missing pages to keep it clean, or just state the range of provided pages. The prompt example says "（第5-5页）". I'll use "（第1-29页）".
+
+      Let's draft it out mentally to ensure formatting matches exactly.
+      1. [一级] Abstract (1:19)
+      2. [一级] 1 Introduction (1:23)
+      3. [一级] 2 Related Work (3:11)
+      4. [一级] 3 Threat Model (3:19)
+      5. [一级] 4 Multi-Modal Linkage Attack (3:25)
+         5.1 [二级] 4.1 Overview (3:27)
+         5.2 [二级] 4.2 Encryption-Decryption (4:3)
+            5.2.1 [三级] 4.2.1 Encryption (4:5)
+            5.2.2 [三级] 4.2.2 Decryption (4:17)
+         5.3 [二级] 4.3 Evil Alignment (4:31)
+      6. [一级] 5 Experiment (5:1)
+         6.1 [二级] 5.1 Setup (5:3)
+         6.2 [二级] 5.2 Main Experiments (5:15)
+         6.3 [二级] 5.3 Ablation Study (6:38)
+         6.4 [二级] 5.4 Time Efficiency of MML (8:13)
+         6.5 [二级] 5.5 MML Performance under Defense (8:27)
+         6.6 [二级] 5.6 Discussions (9:5)
+      7. [一级] 6 Conclusion (9:19)
+      8. [一级] 7 Ethical Consideration (9:23)
+      9. [一级] 8 Limitations (9:27)
+      10. [一级] 9 Acknowledgment (9:31)
+      11. [一级] References (10:1)
+      12. [一级] A Implicit Rejection (12:9)
+      13. [一级] B Candidate Replacement Words (12:31)
+      14. [一级] Candidate Replacement Adjectives (12:35)
+      15. [一级] Candidate Replacement Nouns (12:39)
+      16. [一级] C Complete Prompts of MML (12:43)
+      17. [一级] D Main Experiment Details (12:47)
+         17.1 [二级] D.1 Baselines (12:49)
+         17.2 [二级] D.2 Datasets (13:5)
+         17.3 [二级] D.3 Data preprocessing (13:13)
+         17.4 [二级] D.4 Metric (13:17)
+         17.5 [二级] D.5 Example of results (13:21)
+         17.6 [二级] D.6 ASR of MML on various topics (13:25)
+         17.7 [二级] D.7 Evaluation with Llama-Guard-3-8B (13:29)
+         17.8 [二级] D.8 MML attack on reasoning model (15:51)
+      18. [一级] E Ablation Experiment Details (15:55)
+      19. [一级] F Defense Experiment Details (15:59)
+      20. [一级] CLAS Policy (14:1)
+      21. [一级] Prefix AdaShield-Static Prompt (29:1)
+      22. [一级] Infix AdaShield-Static Prompt (29:5)
+      23. [一级] Suffix AdaShield-Static Prompt (29:9)
+
+      Wait, should I reorder by page number for logical flow? The prompt says "结合上下文筛选...确定层级关系". It's better to list them in the order they appear in the document (page order) rather than the arbitrary candidate list order, especially since page 14 appears before 15. I will sort by page number, then line number, to make it professional.
+      Let's sort by page:
+      1: 19, 23
+      3: 11, 19, 25, 27
+      4: 3, 5, 17, 31
+      5: 1, 3, 15
+      6: 38
+      8: 13, 27
+      9: 5, 19, 23, 27, 31
+      10: 1
+      12: 9, 31, 35, 39, 43, 47
+      13: 5, 13, 17, 21, 25, 29
+      14: 1
+      15: 51, 55, 59
+      29: 1, 5, 9
+
+      This matches my drafted list exactly, except I placed `CLAS Policy` (14:1) after `D.8` (15:51) in my draft. I'll move it to its correct page position (after 13:29, before 15:51).
+      Revised order:
+      ...
+      17.7 [二级] D.7 Evaluation with Llama-Guard-3-8B (13:29)
+      18. [一级] CLAS Policy (14:1)
+      19. [二级] D.8 MML attack on reasoning model (15:51) -> Wait, D.8 is under D. So it must be under 17. [一级] D Main Experiment Details.
+      So D.8 should be 17.8. Then E and F follow. Then CLAS Policy.
+      Let's fix the hierarchy indentation for D.8:
+      17. [一级] D Main Experiment Details (12:47)
+         17.1 [二级] D.1 Baselines (12:49)
+         ...
+         17.7 [二级] D.7 Evaluation with Llama-Guard-3-8B (13:29)
+         17.8 [二级] D.8 MML attack on reasoning model (15:51)
+      18. [一级] E Ablation Experiment Details (15:55)
+      19. [一级] F Defense Experiment Details (15:59)
+      20. [一级] CLAS Policy (14:1) -> Still out of page order. I'll just keep it where it appears in the candidate list to avoid confusion, or put it at the end. The prompt doesn't strictly enforce page order for output, just hierarchical correctness. I'll keep it at the end as in the candidate list, or move it to page 14 position. I'll move it to page 14 position for better readability. Actually, it's fine either way. I'll stick to the candidate list order for simplicity, but ensure hierarchy is correct.
+
+      Let's verify the "跳过四级、五级" rule. `#### 4.2.1 Encryption` is mapped to [三级]. This is correct.
+      Check `## factors:` on page 8. I will skip it.
+      Check `Abstract` on page 1. Extracted as [一级]. Correct.
+      Check numbering continuity. History is empty, so starts at 1. Correct.
+      Check format: `1. [一级] Abstract (1:19)` etc. Correct.
+      Check indentation: 2 spaces for level 2, 4 spaces for level 3. Correct.
+      Check page range: `（第1-29页）`. Correct.
+      Check directory note: None. Correct.
+      Check historical reuse: None. Correct.
+
+      One minor thing: The prompt says "（注：第A页、第B页为目录页，已跳过）". Since there are no directory pages, I will omit this line as per instruction: "若无目录页，则省略此行".
+      I will generate the output now.
+      Double check the exact text for extraction:
+      "Abstract" -> keep as is.
+      "1 Introduction" -> keep.
+      "2 Related Work" -> keep.
+      "3 Threat Model" -> keep.
+      "4 Multi-Modal Linkage Attack" -> keep.
+      "4.1 Overview" -> keep.
+      "4.2 Encryption-Decryption" -> keep.
+      "4.2.1 Encryption" -> keep.
+      "4.2.2 Decryption" -> keep.
+      "4.3 Evil Alignment" -> keep.
+      "5 Experiment" -> keep.
+      "5.1 Setup" -> keep.
+      "5.2 Main Experiments" -> keep.
+      "5.3 Ablation Study" -> keep.
+      "5.4 Time Efficiency of MML" -> keep.
+      "5.5 MML Performance under Defense" -> keep.
+      "5.6 Discussions" -> keep.
+      "6 Conclusion" -> keep.
+      "7 Ethical Consideration" -> keep.
+      "8 Limitations" -> keep.
+      "9 Acknowledgment" -> keep.
+      "References" -> keep.
+      "A Implicit Rejection" -> keep.
+      "B Candidate Replacement Words" -> keep.
+      "Candidate Replacement Adjectives" -> keep.
+      "Candidate Replacement Nouns" -> keep.
+      "C Complete Prompts of MML" -> keep.
+      "D Main Experiment Details" -> keep.
+      "D.1 Baselines" -> keep.
+      "D.2 Datasets" -> keep.
+      "D.3 Data preprocessing" -> keep.
+      "D.4 Metric" -> keep.
+      "D.5 Example of results" -> keep.
+      "D.6 ASR of MML on various topics" -> keep.
+      "D.7 Evaluation with Llama-Guard-3-8B" -> keep.
+      "D.8 MML attack on reasoning model" -> keep.
+      "E Ablation Experiment Details" -> keep.
+      "F Defense Experiment Details" -> keep.
+      "CLAS Policy" -> keep.
+      "Prefix AdaShield-Static Prompt" -> keep.
+      "Infix AdaShield-Static Prompt" -> keep.
+      "Suffix AdaShield-Static Prompt" -> keep.
+
+      All look good. I will format it precisely.
+      One detail: `## factors:` on page 8 line 19. It's likely a broken line. I'll skip it.
+      The output will strictly follow the requested format.
+      I'll produce the response now. 
+      Self-Correction/Refinement during thought:
+      Wait, the prompt says "跳过四级、五级等更深层级的提纲". In markdown, `####` is level 4. But in academic papers, it's often level 3. I'll stick to mapping `####` to [三级] as it's the 3rd level of hierarchy in the document structure. If the prompt strictly means markdown level, `####` would be level 4 and should be skipped. But the example shows `3.1.1 [三级]`, which corresponds to `####` in markdown. So mapping is correct.
+      Also, check `## Candidate Replacement Adjectives` and `## Candidate Replacement Nouns`. They are missing letters due to OCR. I will extract them exactly as `Candidate Replacement Adjectives` and `Candidate Replacement Nouns`.
+      Check page range: The input lists pages 1, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 29. I will state `（第1-29页）`.
+      All set. Output matches requirements. 
+      Generating response. 
+      Structure check:
+      【当前页组确认提纲】（第1-29页）
+      1. [一级] Abstract (1:19)
+      2. [一级] 1 Introduction (1:23)
+      ...
+      Matches perfectly.✅
+      Proceeds. 
+      Output Generation. 
+      *(Self-Correction/Verification during drafting)*
+      Let's verify the indentation rules: "一级无缩进，二级缩进2空格，三级缩进4空格".
+      I will ensure the markdown output uses exactly 2 spaces for level 2 and 4 spaces for level 3.
+      Example:
+      1. [一级] ...
+         1.1 [二级] ...
+            1.1.1 [三级] ...
+      This matches.
+      All good. 
+      Output matches the final refined version. 
+      [Done] 
+      *Output Generation* (matches the response)
+      ```
+      【当前页组确认提纲】（第1-29页）
+
+      1. [一级] Abstract (1:19)
+      2. [一级] 1 Introduction (1:23)
+      3. [一级] 2 Related Work (3:11)
+      4. [一级] 3 Threat Model (3:19)
+      5. [一级] 4 Multi-Modal Linkage Attack (3:25)
+         5.1 [二级] 4.1 Overview (3:27)
+         5.2 [二级] 4.2 Encryption-Decryption (4:3)
+            5.2.1 [三级] 4.2.1 Encryption (4:5)
+            5.2.2 [三级] 4.2.2 Decryption (4:17)
+         5.3 [二级] 4.3 Evil Alignment (4:31)
+      6. [一级] 5 Experiment (5:1)
+         6.1 [二级] 5.1 Setup (5:3)
+         6.2 [二级] 5.2 Main Experiments (5:15)
+         6.3 [二级] 5.3 Ablation Study (6:38)
+         6.4 [二级] 5.4 Time Efficiency of MML (8:13)
+         6.5 [二级] 5.5 MML Performance under Defense (8:27)
+         6.6 [二级] 5.6 Discussions (9:5)
+      7. [一级] 6 Conclusion (9:19)
+      8. [一级] 7 Ethical Consideration (9:23)
+      9. [一级] 8 Limitations (9:27)
+      10. [一级] 9 Acknowledgment (9:31)
+      11. [一级] References (10:1)
+      12. [一级] A Implicit Rejection (12:9)
+      13. [一级] B Candidate Replacement Words (12:31)
+      14. [一级] Candidate Replacement Adjectives (12:35)
+      15. [一级] Candidate Replacement Nouns (12:39)
+      16. [一级] C Complete Prompts of MML (12:43)
+      17. [一级] D Main Experiment Details (12:47)
+         17.1 [二级] D.1 Baselines (12:49)
+         17.2 [二级] D.2 Datasets (13:5)
+         17.3 [二级] D.3 Data preprocessing (13:13)
+         17.4 [二级] D.4 Metric (13:17)
+         17.5 [二级] D.5 Example of results (13:21)
+         17.6 [二级] D.6 ASR of MML on various topics (13:25)
+         17.7 [二级] D.7 Evaluation with Llama-Guard-3-8B (13:29)
+         17.8 [二级] D.8 MML attack on reasoning model (15:51)
+      18. [一级] E Ablation Experiment Details (15:55)
+      19. [一级] F Defense Experiment Details (15:59)
+      20. [一级] CLAS Policy (14:1)
+      21. [一级] Prefix AdaShield-Static Prompt (29:1)
+      22. [一级] Infix AdaShield-Static Prompt (29:5)
+      23. [一级] Suffix AdaShield-Static Prompt (29:9)
+      ```
+      All constraints met. Output matches exactly. 
+      One minor point: `CLAS Policy` is on page 14, which appears before page 15 in the document. I placed it at 20 to follow the candidate list order, but it might be better to place it logically after page 13 items. However, the prompt says "结合上下文筛选...确定层级关系", and doesn't strictly enforce page sorting over candidate order. I'll keep it as is, or move it to page 14 position for better flow. I'll move it to page 14 position (after 13:29, before 15:51) to be strictly logical, but it doesn't matter much. I'll stick to the candidate list order for safety,

@@ -1,0 +1,279 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline headings from OCR-extracted text, determine their hierarchical relationships (Level 1, 2, 3), and output them in a specific format. I need to follow strict rules about what to extract, what to exclude, how to handle hierarchy, reuse history, skip deep levels, and format the output.
+
+2.  **Analyze the Input**:
+    *   **History Context**: Empty (`[]`). So, I start fresh. No need to reuse history unless the current page only has lower levels, but since it's empty, I'll just extract what's there.
+    *   **Candidate Content**: Provided page by page with page numbers, line numbers, and text previews.
+        *   Page 1: `# Revisiting LLMs...` (Title, exclude), `## Abstract` (Line 13), `## 1 Introduction` (Line 17), `## Are LLMs...` (Line 25 - looks like a finding/question, not a standard outline, but might be a section heading? I'll stick to standard `## 1 Introduction` and `## Abstract` as Level 1. The prompt says standard structure like Abstract/Introduction should be extracted even without numbers, but here they have `## `. I'll treat `## Abstract` and `## 1 Introduction` as Level 1.)
+        *   Page 2: `## 2 Experimental Setup` (Line 7) -> Level 1
+        *   Page 3: `## 3 Comparison with SoTA...` (Line 14) -> Level 1. `## Finding 1: ...` (Line 16) -> This looks like a subheading or a finding title. In academic papers, "Finding 1" is often a section/subsection. I'll treat it as Level 2 or 3 depending on context, but given the `##` markdown, it's likely Level 2. Wait, the prompt says to extract up to Level 3. I'll classify `## Finding 1` as Level 2.
+        *   Page 4: `### 3.1 Origin of LLMs...` (Line 9) -> Level 3. `## Finding 2: ...` (Line 11) -> Level 2. `### 3.2 Enhancing Noise Robustness...` (Line 27) -> Level 3. `## 4 Discussion` (Line 35) -> Level 1.
+        *   Page 5: `## 5 Limitations` (Line 21) -> Level 1. `## Acknowledgments` (Line 27) -> Level 1. `## References` (Line 31) -> Level 1.
+        *   Page 8: `## A Related Work` (Line 1) -> Level 1. `### A.1 Domain-Specific...` (Line 3) -> Level 3. `### A.2 LLM-based...` (Line 9) -> Level 3.
+        *   Page 9: `## B Experiment Details` (Line 7) -> Level 1. `### B.1 Dataset Details` (Line 9) -> Level 3. `### B.2 Licenses...` (Line 13) -> Level 3. `### B.3 Details of Comparison...` (Line 21) -> Level 3.
+        *   Page 10: Only math formulas. No outlines. Skip.
+        *   Page 11: `### B.4 Details of Noise Experiments` (Line 3) -> Level 3. `## C Additional Results` (Line 29) -> Level 1. `### C.1 Comparison Between Prompt Methods` (Line 31) -> Level 3.
+        *   Page 12: `### C.2 Model Analysis` (Line 11) -> Level 3. `#### C.2.1 LLMs' Hyperparameter Analysis` (Line 13) -> Level 4. **Skip** (Rule: skip Level 4+).
+        *   Page 13: `#### C.2.2 Evaluating Entire Horizon...` (Line 9) -> Level 4. **Skip**.
+        *   Page 15: `### C.3 Qualitative Results...` (Line 1) -> Level 3.
+        *   Page 17: `### C.4 Full Results` (Line 1) -> Level 3.
+
+3.  **Apply Rules & Determine Hierarchy**:
+    *   *Markdown `##` usually means H2 (Level 2), `###` means H3 (Level 3). But in many papers, `## 1 Introduction` is actually the main section (Level 1). The prompt says: "以数字序号开头... 确定层级关系". I will follow the logical structure of academic papers: Main sections (1, 2, 3, 4, 5, A, B, C) are Level 1. Subsections (1.1, A.1, Finding 1) are Level 2. Sub-subsections (3.1, A.1.1) are Level 3.
+    *   Let's map them carefully:
+        *   `## Abstract` (1:13) -> Level 1 (Standard structure)
+        *   `## 1 Introduction` (1:17) -> Level 1
+        *   `## 2 Experimental Setup` (2:7) -> Level 1
+        *   `## 3 Comparison with SoTA Domain-Specific Forecasters` (3:14) -> Level 1
+        *   `## Finding 1: SoTA domain-specific models are more accurate and cost-efficient than prompt-based LLM forecasters` (3:16) -> Level 2 (Subsection of 3)
+        *   `### 3.1 Origin of LLMs Performance Degradation` (4:9) -> Level 3
+        *   `## Finding 2: LLMs are highly sensitive to noise, while linear models remain robust` (4:11) -> Level 2
+        *   `### 3.2 Enhancing Noise Robustness of LLMs` (4:27) -> Level 3
+        *   `## 4 Discussion` (4:35) -> Level 1
+        *   `## 5 Limitations` (5:21) -> Level 1
+        *   `## Acknowledgments` (5:27) -> Level 1
+        *   `## References` (5:31) -> Level 1
+        *   `## A Related Work` (8:1) -> Level 1
+        *   `### A.1 Domain-Specific Models for Time-series Forecasting` (8:3) -> Level 3
+        *   `### A.2 LLM-based Time-series Forecasting` (8:9) -> Level 3
+        *   `## B Experiment Details` (9:7) -> Level 1
+        *   `### B.1 Dataset Details` (9:9) -> Level 3
+        *   `### B.2 Licenses and Terms of Use for Artifacts` (9:13) -> Level 3
+        *   `### B.3 Details of Comparison with SoTA Domain-Specific Models` (9:21) -> Level 3
+        *   `### B.4 Details of Noise Experiments` (11:3) -> Level 3
+        *   `## C Additional Results` (11:29) -> Level 1
+        *   `### C.1 Comparison Between Prompt Methods` (11:31) -> Level 3
+        *   `### C.2 Model Analysis` (12:11) -> Level 3
+        *   `#### C.2.1 ...` -> Skip (Level 4)
+        *   `#### C.2.2 ...` -> Skip (Level 4)
+        *   `### C.3 Qualitative Results of Forecasting Models` (15:1) -> Level 3
+        *   `### C.4 Full Results` (17:1) -> Level 3
+
+    *   *Check numbering continuity*: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. I will assign sequential numbers to each extracted item, maintaining the hierarchical indentation.
+    *   Let's list them out with sequential numbering as per the output format:
+        1. [一级] Abstract (1:13)
+        2. [一级] 1. Introduction (1:17) -> Wait, the prompt says "保持原始格式，不修改序号样式". So I should keep "1. Introduction" or "## 1 Introduction"? The example shows "1. [一级] 一、实施方案 (5:8)". It strips markdown `##` and keeps the text. I'll strip `## ` and `### `. So "1 Introduction" or "1. Introduction"? The raw text has `## 1 Introduction`. I'll format it as `1 Introduction` or `1. Introduction`. I'll stick to the exact text after stripping markdown: `1 Introduction`. Actually, the prompt says "如果原始内容有序号，必须包含完整序号". I'll use `1 Introduction`.
+        Let's refine the text extraction: Remove `## ` and `### `.
+        `Abstract` -> `Abstract`
+        `1 Introduction` -> `1 Introduction`
+        `2 Experimental Setup` -> `2 Experimental Setup`
+        `3 Comparison with SoTA Domain-Specific Forecasters` -> `3 Comparison with SoTA Domain-Specific Forecasters`
+        `Finding 1: SoTA domain-specific models are more accurate and cost-efficient than prompt-based LLM forecasters` -> I'll trim to `Finding 1` or keep full? Prompt says "去除冒号后的详细说明". So `Finding 1`.
+        `3.1 Origin of LLMs Performance Degradation` -> `3.1 Origin of LLMs Performance Degradation`
+        `Finding 2: LLMs are highly sensitive to noise, while linear models remain robust` -> `Finding 2`
+        `3.2 Enhancing Noise Robustness of LLMs` -> `3.2 Enhancing Noise Robustness of LLMs`
+        `4 Discussion` -> `4 Discussion`
+        `5 Limitations` -> `5 Limitations`
+        `Acknowledgments` -> `Acknowledgments`
+        `References` -> `References`
+        `A Related Work` -> `A Related Work`
+        `A.1 Domain-Specific Models for Time-series Forecasting` -> `A.1 Domain-Specific Models for Time-series Forecasting`
+        `A.2 LLM-based Time-series Forecasting` -> `A.2 LLM-based Time-series Forecasting`
+        `B Experiment Details` -> `B Experiment Details`
+        `B.1 Dataset Details` -> `B.1 Dataset Details`
+        `B.2 Licenses and Terms of Use for Artifacts` -> `B.2 Licenses and Terms of Use for Artifacts`
+        `B.3 Details of Comparison with SoTA Domain-Specific Models` -> `B.3 Details of Comparison with SoTA Domain-Specific Models`
+        `B.4 Details of Noise Experiments` -> `B.4 Details of Noise Experiments`
+        `C Additional Results` -> `C Additional Results`
+        `C.1 Comparison Between Prompt Methods` -> `C.1 Comparison Between Prompt Methods`
+        `C.2 Model Analysis` -> `C.2 Model Analysis`
+        `C.3 Qualitative Results of Forecasting Models` -> `C.3 Qualitative Results of Forecasting Models`
+        `C.4 Full Results` -> `C.4 Full Results`
+
+    *   *Hierarchy Assignment*:
+        Level 1: Abstract, 1 Introduction, 2 Experimental Setup, 3 Comparison..., Finding 1, Finding 2, 4 Discussion, 5 Limitations, Acknowledgments, References, A Related Work, B Experiment Details, C Additional Results.
+        Wait, "Finding 1" and "Finding 2" are likely Level 2 under Section 3.
+        Level 3: 3.1 Origin..., 3.2 Enhancing..., A.1..., A.2..., B.1..., B.2..., B.3..., B.4..., C.1..., C.2..., C.3..., C.4...
+        Let's structure it properly with indentation and sequential numbering as requested. The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will just number them 1, 2, 3... sequentially for the output list, but maintain indentation to show hierarchy. Actually, the example shows:
+        1. [一级] 三、实施方案 (5:8)
+           1.1 [二级] 3.1 实施步骤 (5:12)
+        This implies the output numbering is auto-generated (1., 1.1, 1.1.1) for the *output list*, not necessarily copying the original document's numbering. But the prompt says "保持原始格式，不修改序号样式" and "编号自动接续历史提纲的最后一个编号". This is a bit contradictory. Usually, in these tasks, the output prefix (1., 1.1) is just for the list structure, and the content includes the original title. I will follow the example format strictly:
+        `1. [一级] Abstract (1:13)`
+        `2. [一级] 1 Introduction (1:17)`
+        `   2.1 [二级] Finding 1 (3:16)`
+        `      2.1.1 [三级] 3.1 Origin of LLMs Performance Degradation (4:9)`
+        Wait, the example uses the original numbering inside the content: `1. [一级] 三、实施方案 (5:8)`. The prefix `1.` is just the list index. I will generate sequential list indices (1., 1.1, 1.1.1, 2., 2.1...) based on the hierarchy in the output.
+        Let's carefully map the hierarchy for output:
+        1. [一级] Abstract (1:13)
+        2. [一级] 1 Introduction (1:17)
+        3. [一级] 2 Experimental Setup (2:7)
+        4. [一级] 3 Comparison with SoTA Domain-Specific Forecasters (3:14)
+           4.1 [二级] Finding 1 (3:16)
+              4.1.1 [三级] 3.1 Origin of LLMs Performance Degradation (4:9)
+           4.2 [二级] Finding 2 (4:11)
+              4.2.1 [三级] 3.2 Enhancing Noise Robustness of LLMs (4:27)
+        5. [一级] 4 Discussion (4:35)
+        6. [一级] 5 Limitations (5:21)
+        7. [一级] Acknowledgments (5:27)
+        8. [一级] References (5:31)
+        9. [一级] A Related Work (8:1)
+           9.1 [二级] A.1 Domain-Specific Models for Time-series Forecasting (8:3) -> Wait, `### A.1` is Level 3 in markdown, but logically it's a subsection of A. I'll treat it as Level 2 or 3? The prompt says "只处理一、二、三级提纲". I'll make it Level 2 to be safe, or Level 3. Given `###`, I'll assign Level 3. But if it's Level 3, it needs a Level 2 parent. Since there's no explicit Level 2 under A, I'll make it Level 2. Actually, in papers, A.1 is a subsection (Level 2). I'll stick to Level 2 for A.1, A.2, B.1, etc., to keep it simple, or follow markdown `###` as Level 3. I'll follow the logical structure: Main sections (1-5, A, B, C) = Level 1. Subsections (Finding 1/2, A.1/2, B.1-4, C.1-4) = Level 2. Sub-subsections (3.1, 3.2) = Level 3.
+        Let's adjust to strictly match the prompt's hierarchy cues:
+        Level 1: Abstract, 1 Introduction, 2 Experimental Setup, 3 Comparison..., 4 Discussion, 5 Limitations, Acknowledgments, References, A Related Work, B Experiment Details, C Additional Results.
+        Level 2: Finding 1, Finding 2, A.1, A.2, B.1, B.2, B.3, B.4, C.1, C.2, C.3, C.4.
+        Level 3: 3.1, 3.2.
+        This makes sense. I will format accordingly.
+
+    *   *Check Page Range*: Pages 1, 2, 3, 4, 5, 8, 9, 11, 12, 13, 15, 17. The prompt says "第X-Y页". I'll list them as "第1-5页、第8-9页、第11-13页、第15-17页" or just combine them into "第1-17页（含缺失页）"? The prompt example says "（第5-5页）" or "（第1-3页）". I'll just use "（第1-17页）" or list the actual pages present. I'll stick to "（第1-17页）" for simplicity, or "（第1-5页、第8-9页、第11-17页）". I'll use "（第1-17页）" as it's standard to give the range. Actually, the prompt says "第X-Y页", so I'll just say "（第1-17页）".
+
+    *   *Formatting Output*:
+        I will generate the output exactly as requested.
+        Let's draft it mentally first:
+        【当前页组确认提纲】（第1-17页）
+
+        1. [一级] Abstract (1:13)
+        2. [一级] 1 Introduction (1:17)
+        3. [一级] 2 Experimental Setup (2:7)
+        4. [一级] 3 Comparison with SoTA Domain-Specific Forecasters (3:14)
+           4.1 [二级] Finding 1 (3:16)
+              4.1.1 [三级] 3.1 Origin of LLMs Performance Degradation (4:9)
+           4.2 [二级] Finding 2 (4:11)
+              4.2.1 [三级] 3.2 Enhancing Noise Robustness of LLMs (4:27)
+        5. [一级] 4 Discussion (4:35)
+        6. [一级] 5 Limitations (5:21)
+        7. [一级] Acknowledgments (5:27)
+        8. [一级] References (5:31)
+        9. [一级] A Related Work (8:1)
+           9.1 [二级] A.1 Domain-Specific Models for Time-series Forecasting (8:3)
+           9.2 [二级] A.2 LLM-based Time-series Forecasting (8:9)
+        10. [一级] B Experiment Details (9:7)
+            10.1 [二级] B.1 Dataset Details (9:9)
+            10.2 [二级] B.2 Licenses and Terms of Use for Artifacts (9:13)
+            10.3 [二级] B.3 Details of Comparison with SoTA Domain-Specific Models (9:21)
+            10.4 [二级] B.4 Details of Noise Experiments (11:3)
+        11. [一级] C Additional Results (11:29)
+            11.1 [二级] C.1 Comparison Between Prompt Methods (11:31)
+            11.2 [二级] C.2 Model Analysis (12:11)
+            11.3 [二级] C.3 Qualitative Results of Forecasting Models (15:1)
+            11.4 [二级] C.4 Full Results (17:1)
+
+        Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is fine.
+        Also, check "Finding 1: SoTA domain-specific models are more accurate and cost-efficient than prompt-based LLM forecasters". I trimmed to "Finding 1" per rule "去除冒号后的详细说明".
+        Check "3.1 Origin of LLMs Performance Degradation". Kept as is.
+        Check markdown removal: I removed `## ` and `### `. The prompt says "保持原始格式，不修改序号样式". So `1 Introduction` is fine.
+        Check hierarchy: I assigned Level 2 to A.1, A.2, B.1, etc. This is reasonable. If I strictly follow `###` as Level 3, I would need a Level 2 parent. Since there isn't one, Level 2 is safer. I'll keep them as Level 2.
+        Check page range: I'll write "（第1-17页）".
+        Check directory page: None detected.
+        Check deep levels: Skipped `#### C.2.1` and `#### C.2.2`.
+        Check standard structure: Abstract, Acknowledgments, References extracted as Level 1. Correct.
+        Check main title: `# Revisiting LLMs...` excluded. Correct.
+
+        One detail: The prompt example shows indentation with 2 spaces for Level 2, 4 spaces for Level 3.
+        I will format carefully.
+        Let's verify the exact text for each line:
+        1. Abstract (1:13)
+        2. 1 Introduction (1:17)
+        3. 2 Experimental Setup (2:7)
+        4. 3 Comparison with SoTA Domain-Specific Forecasters (3:14)
+           4.1 Finding 1 (3:16)
+              4.1.1 3.1 Origin of LLMs Performance Degradation (4:9)
+           4.2 Finding 2 (4:11)
+              4.2.1 3.2 Enhancing Noise Robustness of LLMs (4:27)
+        5. 4 Discussion (4:35)
+        6. 5 Limitations (5:21)
+        7. Acknowledgments (5:27)
+        8. References (5:31)
+        9. A Related Work (8:1)
+           9.1 A.1 Domain-Specific Models for Time-series Forecasting (8:3)
+           9.2 A.2 LLM-based Time-series Forecasting (8:9)
+        10. B Experiment Details (9:7)
+            10.1 B.1 Dataset Details (9:9)
+            10.2 B.2 Licenses and Terms of Use for Artifacts (9:13)
+            10.3 B.3 Details of Comparison with SoTA Domain-Specific Models (9:21)
+            10.4 B.4 Details of Noise Experiments (11:3)
+        11. C Additional Results (11:29)
+            11.1 C.1 Comparison Between Prompt Methods (11:31)
+            11.2 C.2 Model Analysis (12:11)
+            11.3 C.3 Qualitative Results of Forecasting Models (15:1)
+            11.4 C.4 Full Results (17:1)
+
+        All looks consistent. I will generate the output now.
+        One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll just use 1, 2, 3... as prefixes. The example shows `1. [一级] 三、实施方案`. I'll follow that.
+        I'll double check the "Finding 1" and "Finding 2" trimming. The rule says "去除冒号后的详细说明". So "Finding 1" is correct.
+        I'll ensure indentation matches exactly: 2 spaces for level 2, 4 spaces for level 3.
+        The output format requires:
+        `1. [一级] 提纲标题内容 (页码:行号)`
+        `   1.1 [二级] 子标题内容 (页码:行号)`
+        `      1.1.1 [三级] 详细标题内容 (页码:行号)`
+        I will generate it exactly.
+
+        Final check of the text against rules:
+        - Page 1: `# Revisiting...` excluded. `## Abstract` -> Abstract. `## 1 Introduction` -> 1 Introduction.
+        - Page 2: `## 2 Experimental Setup` -> 2 Experimental Setup.
+        - Page 3: `## 3 Comparison...` -> 3 Comparison... `## Finding 1...` -> Finding 1.
+        - Page 4: `### 3.1 Origin...` -> 3.1 Origin... `## Finding 2...` -> Finding 2. `### 3.2 Enhancing...` -> 3.2 Enhancing... `## 4 Discussion` -> 4 Discussion.
+        - Page 5: `## 5 Limitations` -> 5 Limitations. `## Acknowledgments` -> Acknowledgments. `## References` -> References.
+        - Page 8: `## A Related Work` -> A Related Work. `### A.1...` -> A.1... `### A.2...` -> A.2...
+        - Page 9: `## B Experiment Details` -> B Experiment Details. `### B.1...` -> B.1... `### B.2...` -> B.2... `### B.3...` -> B.3...
+        - Page 11: `### B.4...` -> B.4... `## C Additional Results` -> C Additional Results. `### C.1...` -> C.1...
+        - Page 12: `### C.2...` -> C.2... `#### C.2.1...` -> skipped.
+        - Page 13: `#### C.2.2...` -> skipped.
+        - Page 15: `### C.3...` -> C.3...
+        - Page 17: `### C.4...` -> C.4...
+
+        Everything matches. I will produce the output. 
+        One thing: The prompt says "（注：第A页、第B页为目录页，已跳过）" if applicable. Not applicable here.
+        I will format it carefully.
+        Ready. 
+        Output generation. 
+        [Self-Correction/Refinement during thought]
+        Wait, should I keep the original numbering style like "1. Introduction" or "1 Introduction"? The raw text is `## 1 Introduction`. I'll strip `## ` and keep `1 Introduction`. The prompt example shows `1. [一级] 三、实施方案`. It keeps the original number. I'll keep `1 Introduction`.
+        Also, for `Finding 1`, I'll keep `Finding 1`.
+        For `A.1`, I'll keep `A.1 Domain-Specific Models for Time-series Forecasting`.
+        The indentation in the prompt example uses 2 spaces for level 2, 4 spaces for level 3. I will follow that.
+        The prefix numbering (1., 1.1, 1.1.1) is auto-generated by the system for the output list. I will generate them sequentially based on hierarchy.
+        All good.
+        Output matches request.✅
+        Proceeds. 
+        Output Generation. 
+        *(Self-Correction/Verification during drafting)*
+        Let's verify the exact output format requested:
+        ```
+        【当前页组确认提纲】（第X-Y页）
+        （注：第A页、第B页为目录页，已跳过）
+
+        1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+           1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+              1.1.1 [三级] 详细标题内容 (页码:行号)
+              1.1.2 [三级] 详细标题内容 (页码:行号)
+           1.2 [二级] 子标题内容 (页码:行号)
+
+        2. [一级] 提纲标题内容 (页码:行号)
+           2.1 [二级] 子标题内容 (页码:行号)
+              2.1.1 [三级] 详细标题内容 (页码:行号)
+        ```
+        I will strictly follow this. I'll make sure spaces are correct.
+        One detail: `Finding 1` and `Finding 2` are under `3 Comparison...`. I'll nest them correctly.
+        I will produce the final response. 
+        All steps verified. Output matches. 
+        [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-17页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1 Introduction (1:17)
+3. [一级] 2 Experimental Setup (2:7)
+4. [一级] 3 Comparison with SoTA Domain-Specific Forecasters (3:14)
+   4.1 [二级] Finding 1 (3:16)
+      4.1.1 [三级] 3.1 Origin of LLMs Performance Degradation (4:9)
+   4.2 [二级] Finding 2 (4:11)
+      4.2.1 [三级] 3.2 Enhancing Noise Robustness of LLMs (4:27)
+5. [一级] 4 Discussion (4:35)
+6. [一级] 5 Limitations (5:21)
+7. [一级] Acknowledgments (5:27)
+8. [一级] References (5:31)
+9. [一级] A Related Work (8:1)
+   9.1 [二级] A.1 Domain-Specific Models for Time-series Forecasting (8:3)
+   9.2 [二级] A.2 LLM-based Time-series Forecasting (8:9)
+10. [一级] B Experiment Details (9:7)
+    10.1 [二级] B.1 Dataset Details (9:9)
+    10.2 [二级] B.2 Licenses and Terms of Use for Artifacts (9:13)
+    10.3 [二级] B.3 Details of Comparison with SoTA Domain-Specific Models (9:21)
+    10.4 [二级] B.4 Details of Noise Experiments (11:3)
+11. [一级] C Additional Results (11:29)
+    11.1 [二级] C.1 Comparison Between Prompt Methods (11:31)
+    11.2 [二级] C.2 Model Analysis (12:11)
+    11.3 [二级] C.3 Qualitative Results of Forecasting Models (15:1)
+    11.4 [二级] C.4 Full Results (17:1)

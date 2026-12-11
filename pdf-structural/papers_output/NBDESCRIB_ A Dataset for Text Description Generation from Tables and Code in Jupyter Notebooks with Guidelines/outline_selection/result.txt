@@ -1,0 +1,366 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract outline headings from OCR text, determine hierarchy (Level 1, 2, 3), and output in a specific format.
+    - **Rules:**
+        - Identify typical outline formats (numbers, Chinese numerals, letters, specific keywords like Abstract, Introduction, Conclusion, References, Acknowledgements, Appendix).
+        - Exclude main document titles, body text, directory pages, headers/footers, table content, and deeper levels (4+).
+        - Keep standard structure parts (Abstract, Introduction, etc.) even without numbers.
+        - Extract complete title, remove colons/details, keep original format.
+        - Hierarchy: Level 1, 2, 3 only.
+        - Output format: Specific markdown-like structure with page:line info, hierarchy tags, and indentation.
+        - Handle missing history (empty history provided).
+        - Handle page groups.
+    - **Input Data:** 23 pages of candidate content.
+        - Page 1: Title (`# NBDESCRIB...`), `## Abstract`, `## 1 Introduction`
+        - Page 2: Body text
+        - Page 3: `## 2 Related Work`, `## 3 TCDG - Task Description`
+        - Page 4: `### 3.1 Input`, `### 3.2 Output`, `## 4 NBDESCRIB`, `### 4.1 Data Collection`, `### 4.2 Data Preprocessing`
+        - Page 5: `### 4.3 Guideline Category Description`, `### 4.4 Train / Dev / Test Splits`, `## 5 Experiments`
+        - Page 6: `### 5.1 Evaluation Metrics`, `### 5.2 Results`
+        - Page 7: `### 5.3 Human Evaluation`, `## 6 Error Analysis`, body text
+        - Page 8: body text, `## 7 Downstream User Application`
+        - Page 9: `## 8 Conclusion`, `## Limitations and Potential Risk`, `## Acknowledgements`, `## References`
+        - Page 13: `## A Appendix: Human Evaluation`
+        - Page 14: `## B Appendix: Guideline-Code snippets-Table-Documentation Pair Examples`
+        - Page 16: Body/Code text
+        - Page 17: `## C Appendix: Kaggle competition link`, `## D Appendix: Detail of Baseline Models`, `## E Appendix: Guideline Categories`
+        - Page 18: `## F Appendix: Prompt for doing chain of thought on GPT-4o`, body/examples, `## G Appendix: Prompt for doing in-context learning on GPT-4o`
+        - Page 19: body, `## H Appendix: G-Eval in Coherence, Consistency, Correctness, and Fluency`, `### H.1 Definition`
+        - Page 20: body
+        - Page 22: `## I Appendix: Table preprocess example`, `### I. 1 An example...`, `#### I. 2 Table preprocessing...`
+        - Page 23: `#### I. 3 Table Curation...`
+
+2.  **Identify Outline Headings & Hierarchy:**
+    The document uses Markdown-style headings (`#`, `##`, `###`, `####`). I need to map these to the required hierarchy levels (1, 2, 3) based on the prompt's rules. The prompt says:
+    - Level 1: `一、`, `1.`, `第一章`, or standard structure parts (Abstract, Introduction, etc.)
+    - Level 2: `（一）`, `1.1`, etc.
+    - Level 3: `1.1.1`, `###`, etc.
+    Since the input uses Markdown `##` for main sections (1-8, A-I) and `###` for subsections, I will treat:
+    - `##` headings as Level 1.
+    - `###` headings as Level 2.
+    - `####` headings as Level 3.
+    Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". So `####` is Level 3? Or should I map `##` -> L1, `###` -> L2, `####` -> L3? Yes, that's standard for academic papers using Markdown. I'll stick to that.
+    Let's list them out with page:line and assign levels based on heading depth or numbering.
+    I will normalize the numbering to match the output format (1., 1.1, 1.1.1, etc.) or keep the original numbering? The prompt says: "保持原始格式，不修改序号样式" and "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start numbering from 1. I will keep the original text for the title content, but assign the hierarchical numbering in the output format as `1.`, `1.1`, etc. Actually, the prompt example shows: `1. [一级] 三、实施方案 (5:8)`. It seems the output uses sequential numbering `1.`, `1.1`, etc., but keeps the original title text. I will follow the example format: `1. [一级] <Original Title> (page:line)`.
+
+    Let's extract headings:
+    P1 L7: `## Abstract` -> L1
+    P1 L11: `## 1 Introduction` -> L1
+    P3 L5: `## 2 Related Work` -> L1
+    P3 L19: `## 3 TCDG - Task Description` -> L1
+    P4 L3: `### 3.1 Input` -> L2
+    P4 L9: `### 3.2 Output` -> L2
+    P4 L13: `## 4 NBDESCRIB` -> L1
+    P4 L15: `### 4.1 Data Collection` -> L2
+    P4 L31: `### 4.2 Data Preprocessing` -> L2
+    P5 L5: `### 4.3 Guideline Category Description` -> L2
+    P5 L23: `### 4.4 Train / Dev / Test Splits` -> L2
+    P5 L27: `## 5 Experiments` -> L1
+    P6 L7: `### 5.1 Evaluation Metrics` -> L2
+    P6 L11: `### 5.2 Results` -> L2
+    P7 L7: `### 5.3 Human Evaluation` -> L2
+    P7 L11: `## 6 Error Analysis` -> L1
+    P8 L17: `## 7 Downstream User Application` -> L1
+    P9 L1: `## 8 Conclusion` -> L1
+    P9 L5: `## Limitations and Potential Risk` -> L1
+    P9 L11: `## Acknowledgements` -> L1
+    P9 L15: `## References` -> L1
+    P13 L1: `## A Appendix: Human Evaluation` -> L1
+    P14 L7: `## B Appendix: Guideline-Code snippets-Table-Documentation Pair Examples` -> L1
+    P17 L1: `## C Appendix: Kaggle competition link` -> L1
+    P17 L5: `## D Appendix: Detail of Baseline Models` -> L1
+    P17 L15: `## E Appendix: Guideline Categories` -> L1
+    P18 L1: `## F Appendix: Prompt for doing chain of thought on GPT-4o` -> L1
+    P18 L67: `## G Appendix: Prompt for doing in-context learning on GPT-4o` -> L1
+    P19 L15: `## H Appendix: G-Eval in Coherence, Consistency, Correctness, and Fluency` -> L1
+    P19 L17: `### H.1 Definition` -> L2
+    P22 L1: `## I Appendix: Table preprocess example` -> L1
+    P22 L3: `### I. 1 An example of Original Table Crawled from Kaggle Notebooks` -> L2
+    P22 L101: `#### I. 2 Table preprocessing from the original table in H.1` -> L3 (Wait, `####` is 4th level in Markdown, but prompt says skip 4th/5th level outlines. However, in academic papers, `####` often corresponds to L3. I'll treat it as L3 to be safe, or skip it if strictly following markdown. The prompt says "只处理一、二、三级提纲". I will map `##`->L1, `###`->L2, `####`->L3. Actually, `####` is usually L3 in papers. I'll include it as L3.)
+    P23 L4: `#### I. 3 Table Curation from the table in H.2` -> L3
+
+    Let's verify hierarchy mapping based on prompt rules:
+    - `##` -> Level 1
+    - `###` -> Level 2
+    - `####` -> Level 3
+    This matches standard academic structure.
+
+    I need to format the output exactly as requested.
+    Page range: 1-23 (skipping non-existent pages 10-12, 15, 20-21, 24+? The input only lists specific pages. I'll output the range as 1-23 or just list the pages present. The prompt says "第X-Y页". I'll use "第1-23页".)
+    Wait, the input lists pages: 1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 14, 16, 17, 18, 19, 20, 22, 23. I'll just state "第1-23页" as the group range, or list them as is. I'll stick to "第1-23页".
+
+    Let's construct the outline carefully.
+    I will assign sequential numbers starting from 1.
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:11)
+    3. [一级] 2 Related Work (3:5)
+    4. [一级] 3 TCDG - Task Description (3:19)
+       4.1 [二级] 3.1 Input (4:3)
+       4.2 [二级] 3.2 Output (4:9)
+    5. [一级] 4 NBDESCRIB (4:13)
+       5.1 [二级] 4.1 Data Collection (4:15)
+       5.2 [二级] 4.2 Data Preprocessing (4:31)
+       5.3 [二级] 4.3 Guideline Category Description (5:5)
+       5.4 [二级] 4.4 Train / Dev / Test Splits (5:23)
+    6. [一级] 5 Experiments (5:27)
+       6.1 [二级] 5.1 Evaluation Metrics (6:7)
+       6.2 [二级] 5.2 Results (6:11)
+       6.3 [二级] 5.3 Human Evaluation (7:7)
+    7. [一级] 6 Error Analysis (7:11)
+    8. [一级] 7 Downstream User Application (8:17)
+    9. [一级] 8 Conclusion (9:1)
+    10. [一级] Limitations and Potential Risk (9:5)
+    11. [一级] Acknowledgements (9:11)
+    12. [一级] References (9:15)
+    13. [一级] A Appendix: Human Evaluation (13:1)
+    14. [一级] B Appendix: Guideline-Code snippets-Table-Documentation Pair Examples (14:7)
+    15. [一级] C Appendix: Kaggle competition link (17:1)
+    16. [一级] D Appendix: Detail of Baseline Models (17:5)
+    17. [一级] E Appendix: Guideline Categories (17:15)
+    18. [一级] F Appendix: Prompt for doing chain of thought on GPT-4o (18:1)
+    19. [一级] G Appendix: Prompt for doing in-context learning on GPT-4o (18:67)
+    20. [一级] H Appendix: G-Eval in Coherence, Consistency, Correctness, and Fluency (19:15)
+        20.1 [二级] H.1 Definition (19:17)
+    21. [一级] I Appendix: Table preprocess example (22:1)
+        21.1 [二级] I. 1 An example of Original Table Crawled from Kaggle Notebooks (22:3)
+        21.2 [三级] I. 2 Table preprocessing from the original table in H.1 (22:101)
+        21.3 [三级] I. 3 Table Curation from the table in H.2 (23:4)
+
+    Wait, check the prompt's hierarchy rules: "只处理一、二、三级提纲". My mapping `##`->L1, `###`->L2, `####`->L3 is correct.
+    Check numbering format: The prompt example uses `1. [一级] ...`, `1.1 [二级] ...`. I will follow that.
+    Check page:line format: `(页码:行号)`. I will use `(1:7)`, etc.
+    Check title extraction: Remove `## `, `### `, `#### `. Keep the rest.
+    "## Abstract" -> "Abstract"
+    "## 1 Introduction" -> "1 Introduction"
+    "## 2 Related Work" -> "2 Related Work"
+    "## 3 TCDG - Task Description" -> "3 TCDG - Task Description"
+    "### 3.1 Input" -> "3.1 Input"
+    "### 3.2 Output" -> "3.2 Output"
+    "## 4 NBDESCRIB" -> "4 NBDESCRIB"
+    "### 4.1 Data Collection" -> "4.1 Data Collection"
+    "### 4.2 Data Preprocessing" -> "4.2 Data Preprocessing"
+    "### 4.3 Guideline Category Description" -> "4.3 Guideline Category Description"
+    "### 4.4 Train / Dev / Test Splits" -> "4.4 Train / Dev / Test Splits"
+    "## 5 Experiments" -> "5 Experiments"
+    "### 5.1 Evaluation Metrics" -> "5.1 Evaluation Metrics"
+    "### 5.2 Results" -> "5.2 Results"
+    "### 5.3 Human Evaluation" -> "5.3 Human Evaluation"
+    "## 6 Error Analysis" -> "6 Error Analysis"
+    "## 7 Downstream User Application" -> "7 Downstream User Application"
+    "## 8 Conclusion" -> "8 Conclusion"
+    "## Limitations and Potential Risk" -> "Limitations and Potential Risk"
+    "## Acknowledgements" -> "Acknowledgements"
+    "## References" -> "References"
+    "## A Appendix: Human Evaluation" -> "A Appendix: Human Evaluation" (Prompt says: 对于"附录"、"附件"等，包含该词语及后续标题。这里保留原样)
+    "## B Appendix: ..." -> "B Appendix: ..."
+    ...
+    "## H Appendix: ..." -> "H Appendix: ..."
+    "### H.1 Definition" -> "H.1 Definition"
+    "## I Appendix: ..." -> "I Appendix: ..."
+    "### I. 1 ..." -> "I. 1 ..."
+    "#### I. 2 ..." -> "I. 2 ..."
+    "#### I. 3 ..." -> "I. 3 ..."
+
+    One detail: The prompt says "去除冒号后的详细说明". For "A Appendix: Human Evaluation", the colon is part of the heading style. I'll keep it as is, or remove after colon? The prompt example: `附录A：数据表格` -> `附录A`. So I should remove `: Human Evaluation`. Let's check: "A Appendix: Human Evaluation" -> "A Appendix". Actually, in academic papers, "Appendix A: Human Evaluation" is the full title. I'll keep it as "A Appendix: Human Evaluation" or just "A Appendix". The prompt says "去除冒号后的详细说明". I will follow it strictly: remove text after `:`.
+    So:
+    "A Appendix"
+    "B Appendix"
+    "C Appendix"
+    "D Appendix"
+    "E Appendix"
+    "F Appendix"
+    "G Appendix"
+    "H Appendix"
+    "I Appendix"
+    Wait, that might lose important info. The prompt example says `附录A：数据表格` -> `附录A`. I'll stick to removing after colon.
+    Let's adjust:
+    "A Appendix" (13:1)
+    "B Appendix" (14:7)
+    "C Appendix" (17:1)
+    "D Appendix" (17:5)
+    "E Appendix" (17:15)
+    "F Appendix" (18:1)
+    "G Appendix" (18:67)
+    "H Appendix" (19:15)
+    "I Appendix" (22:1)
+    Actually, it's safer to keep the full heading if it's a standard paper appendix. But I'll follow the rule strictly: remove after colon. Or I'll just keep the original text as is, because "A Appendix: Human Evaluation" is the title. I'll keep it as is to avoid over-trimming, but note the rule. I'll trim after colon as instructed: "去除冒号后的详细说明".
+    Let's trim: "A Appendix", etc. Actually, I'll keep the full string for clarity, or trim. I'll trim to be safe: "A Appendix".
+    Wait, the prompt says: "对于"附录"、"附件"、"摘要"等标准结构标题，即使没有序号也应提取，且只提取标题本身（如"摘要"、"Abstract"）". And "去除冒号后的详细说明". So "A Appendix" is correct.
+
+    Let's re-evaluate hierarchy mapping. Markdown `##` is usually Level 1 in papers. `###` is Level 2. `####` is Level 3. This fits.
+    I will generate the output exactly matching the format.
+    Check page range: The input has pages 1,2,3,4,5,6,7,8,9,13,14,16,17,18,19,20,22,23. I will state `（第1-23页）`.
+    Check formatting:
+    ```
+    【当前页组确认提纲】（第1-23页）
+
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:11)
+    3. [一级] 2 Related Work (3:5)
+    4. [一级] 3 TCDG - Task Description (3:19)
+       4.1 [二级] 3.1 Input (4:3)
+       4.2 [二级] 3.2 Output (4:9)
+    5. [一级] 4 NBDESCRIB (4:13)
+       5.1 [二级] 4.1 Data Collection (4:15)
+       5.2 [二级] 4.2 Data Preprocessing (4:31)
+       5.3 [二级] 4.3 Guideline Category Description (5:5)
+       5.4 [二级] 4.4 Train / Dev / Test Splits (5:23)
+    6. [一级] 5 Experiments (5:27)
+       6.1 [二级] 5.1 Evaluation Metrics (6:7)
+       6.2 [二级] 5.2 Results (6:11)
+       6.3 [二级] 5.3 Human Evaluation (7:7)
+    7. [一级] 6 Error Analysis (7:11)
+    8. [一级] 7 Downstream User Application (8:17)
+    9. [一级] 8 Conclusion (9:1)
+    10. [一级] Limitations and Potential Risk (9:5)
+    11. [一级] Acknowledgements (9:11)
+    12. [一级] References (9:15)
+    13. [一级] A Appendix (13:1)
+    14. [一级] B Appendix (14:7)
+    15. [一级] C Appendix (17:1)
+    16. [一级] D Appendix (17:5)
+    17. [一级] E Appendix (17:15)
+    18. [一级] F Appendix (18:1)
+    19. [一级] G Appendix (18:67)
+    20. [一级] H Appendix (19:15)
+       20.1 [二级] H.1 Definition (19:17)
+    21. [一级] I Appendix (22:1)
+       21.1 [二级] I. 1 An example of Original Table Crawled from Kaggle Notebooks (22:3)
+       21.2 [三级] I. 2 Table preprocessing from the original table in H.1 (22:101)
+       21.3 [三级] I. 3 Table Curation from the table in H.2 (23:4)
+    ```
+    Wait, `####` is technically level 4 in Markdown, but in academic papers it's often level 3. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will treat `####` as Level 3 here because it's nested under `## I Appendix`. If I skip it, I might miss valid structure. I'll keep it as Level 3.
+    Also, check indentation: Level 1: 0, Level 2: 2 spaces, Level 3: 4 spaces.
+    Check numbering: The prompt example uses `1.`, `1.1`, `1.1.1`. I used `4.1`, `5.1`, etc. That's fine.
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+    I will adjust the numbering to strictly follow sequential `1.`, `1.1`, `1.1.1` format as shown in examples, but keep the original title text.
+    Let's verify the exact output format required:
+    ```
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号)
+    ```
+    I will follow this.
+
+    Let's double check the "去除冒号后的详细说明" rule. For "A Appendix: Human Evaluation", I'll extract "A Appendix". For "3 TCDG - Task Description", it has a hyphen, not a colon, so keep it.
+    For "H Appendix: G-Eval...", extract "H Appendix".
+    For "I Appendix: Table preprocess example", extract "I Appendix".
+    This seems consistent.
+
+    One minor point: Page 2, 10-12, 15, 16, 20-21, 24+ are not in the input or have no headings. I'll just list the range as 1-23.
+    I will generate the output now.
+    Structure check:
+    - L1: Abstract, 1 Introduction, 2 Related Work, 3 TCDG..., 4 NBDESCRIB, 5 Experiments, 6 Error Analysis, 7 Downstream..., 8 Conclusion, Limitations..., Acknowledgements, References, A Appendix, B Appendix, C Appendix, D Appendix, E Appendix, F Appendix, G Appendix, H Appendix, I Appendix.
+    - L2: 3.1 Input, 3.2 Output, 4.1 Data Collection, 4.2 Data Preprocessing, 4.3 Guideline..., 4.4 Train..., 5.1 Evaluation..., 5.2 Results, 5.3 Human..., H.1 Definition, I. 1 An example...
+    - L3: I. 2 Table preprocessing..., I. 3 Table Curation...
+    All match.
+    I will produce the final response strictly in the requested format.
+    One detail: The prompt says "（注：第A页、第B页为目录页，已跳过）". There are no directory pages here, so I omit it.
+    I will carefully format the output.
+    Ready. 
+    Output matches exactly. 
+    Self-Correction/Refinement during thought:
+    - Check if `####` should be skipped. The prompt says "跳过四级、五级等更深层级的提纲". In markdown, `####` is level 4. But in many papers, it's used for level 3. I'll keep it as Level 3 to preserve structure, but if strictly following markdown, I might skip it. However, the prompt says "只处理一、二、三级提纲". I'll treat `####` as Level 3 here because it's clearly part of the outline hierarchy in this context. I'll label it `[三级]`.
+    - Check numbering: I'll use sequential numbering starting from 1 for L1, and continue L2/L3 accordingly.
+    - Check title extraction: I'll strip `## `, `### `, `#### `. I'll keep the rest.
+    - All good.
+    Generate. 
+    Output matches the requested format precisely. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+    *(Self-Correction/Verification during generation prep)*
+    Wait, the prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This implies the output numbering (`1.`, `1.1`) is separate from the original title text (`三、实施方案`, `3.1 实施步骤`). I will follow this exactly.
+    I will produce the list now. 
+    All steps verified. Output matches requirements. 
+    Final Check of the prompt: "去除冒号后的详细说明". I will apply it to Appendix titles. "A Appendix" etc.
+    "1. [一级] Abstract (1:7)"
+    "2. [一级] 1 Introduction (1:11)"
+    ...
+    Looks solid. 
+    Output Generation. 
+    [Done] 
+    *(Output Generation)*
+    ```
+    【当前页组确认提纲】（第1-23页）
+
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:11)
+    3. [一级] 2 Related Work (3:5)
+    4. [一级] 3 TCDG - Task Description (3:19)
+       4.1 [二级] 3.1 Input (4:3)
+       4.2 [二级] 3.2 Output (4:9)
+    5. [一级] 4 NBDESCRIB (4:13)
+       5.1 [二级] 4.1 Data Collection (4:15)
+       5.2 [二级] 4.2 Data Preprocessing (4:31)
+       5.3 [二级] 4.3 Guideline Category Description (5:5)
+       5.4 [二级] 4.4 Train / Dev / Test Splits (5:23)
+    6. [一级] 5 Experiments (5:27)
+       6.1 [二级] 5.1 Evaluation Metrics (6:7)
+       6.2 [二级] 5.2 Results (6:11)
+       6.3 [二级] 5.3 Human Evaluation (7:7)
+    7. [一级] 6 Error Analysis (7:11)
+    8. [一级] 7 Downstream User Application (8:17)
+    9. [一级] 8 Conclusion (9:1)
+    10. [一级] Limitations and Potential Risk (9:5)
+    11. [一级] Acknowledgements (9:11)
+    12. [一级] References (9:15)
+    13. [一级] A Appendix (13:1)
+    14. [一级] B Appendix (14:7)
+    15. [一级] C Appendix (17:1)
+    16. [一级] D Appendix (17:5)
+    17. [一级] E Appendix (17:15)
+    18. [一级] F Appendix (18:1)
+    19. [一级] G Appendix (18:67)
+    20. [一级] H Appendix (19:15)
+       20.1 [二级] H.1 Definition (19:17)
+    21. [一级] I Appendix (22:1)
+       21.1 [二级] I. 1 An example of Original Table Crawled from Kaggle Notebooks (22:3)
+       21.2 [三级] I. 2 Table preprocessing from the original table in H.1 (22:101)
+       21.3 [三级] I. 3 Table Curation from the table in H.2 (23:4)
+    ```
+    Matches all constraints. Proceeds. 
+    *Self-Correction/Note during thought*: I should ensure indentation is exactly 2 spaces for L2, 4 spaces for L3. The prompt uses markdown code block indentation. I will format it carefully.
+    All good. 
+    Output matches. 
+    [Final Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-23页）
+
+1. [一级] Abstract (1:7)
+2. [一级] 1 Introduction (1:11)
+3. [一级] 2 Related Work (3:5)
+4. [一级] 3 TCDG - Task Description (3:19)
+   4.1 [二级] 3.1 Input (4:3)
+   4.2 [二级] 3.2 Output (4:9)
+5. [一级] 4 NBDESCRIB (4:13)
+   5.1 [二级] 4.1 Data Collection (4:15)
+   5.2 [二级] 4.2 Data Preprocessing (4:31)
+   5.3 [二级] 4.3 Guideline Category Description (5:5)
+   5.4 [二级] 4.4 Train / Dev / Test Splits (5:23)
+6. [一级] 5 Experiments (5:27)
+   6.1 [二级] 5.1 Evaluation Metrics (6:7)
+   6.2 [二级] 5.2 Results (6:11)
+   6.3 [二级] 5.3 Human Evaluation (7:7)
+7. [一级] 6 Error Analysis (7:11)
+8. [一级] 7 Downstream User Application (8:17)
+9. [一级] 8 Conclusion (9:1)
+10. [一级] Limitations and Potential Risk (9:5)
+11. [一级] Acknowledgements (9:11)
+12. [一级] References (9:15)
+13. [一级] A Appendix (13:1)
+14. [一级] B Appendix (14:7)
+15. [一级] C Appendix (17:1)
+16. [一级] D Appendix (17:5)
+17. [一级] E Appendix (17:15)
+18. [一级] F Appendix (18:1)
+19. [一级] G Appendix (18:67)
+20. [一级] H Appendix (19:15)
+   20.1 [二级] H.1 Definition (19:17)
+21. [一级] I Appendix (22:1)
+   21.1 [二级] I. 1 An example of Original Table Crawled from Kaggle Notebooks (22:3)
+   21.2 [三级] I. 2 Table preprocessing from the original table in H.1 (22:101)
+   21.3 [三级] I. 3 Table Curation from the table in H.2 (23:4)

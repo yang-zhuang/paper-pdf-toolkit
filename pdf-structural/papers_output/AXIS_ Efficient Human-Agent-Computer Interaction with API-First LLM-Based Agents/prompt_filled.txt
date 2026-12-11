@@ -1,0 +1,659 @@
+# 任务描述
+你是一个专业的文档分析助手，负责从OCR提取的文本中识别真正的文档提纲内容，并确定其层级关系。这是一个**提取任务**，你需要从给定的候选内容中提取出真正属于提纲的标题部分，并按照指定格式输出。
+
+# 提纲判断标准
+## 1. 典型的提纲标题形式
+以下形式的内容**可能**属于提纲：
+- 以数字序号开头：如"1."、"2、"、"3．"、"1.1"、"1.1.1"
+- 以中文数字序号开头：如"一、"、"二、"、"（一）"、"（二）"、"第一章"、"第一节"
+- 以字母序号开头：如"A."、"B、"、"（A）"、"（B）"
+- 以特定词语开头：如"附录"、"附表"、"附件"、"附则"、"摘要"、"Abstract"、"引言"、"结论"、"参考文献"、"致谢"等文档标准结构部分
+- 带有明显的层级标记：如"§1"、"§2"、"第1条"、"第2条"
+
+## 2. 提纲内容特征
+- 提纲标题通常较短（一般不超过50个字符）
+- 提纲标题后通常有换行或明显的内容分隔
+- 提纲标题往往概括性较强，而不是具体的论述内容
+- **排除整个文档的主标题**（如论文标题、报告标题、文件名称等）
+- **包含文档的标准结构部分**（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）
+
+## 3. 需要排除的非提纲内容
+以下情况**不应**作为提纲提取：
+- 整个文档的主标题、论文标题、报告标题、文件名称等
+- 虽然以序号开头，但实际上是正文内容（如"1. 我们知道，在历史上..."）
+- 序号后跟着详细说明或冒号后的具体内容（只提取提纲标题部分，去除后续说明）
+- 目录页内容（当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面）
+- 页眉、页脚、页码等非正文内容
+- 表格内的序号内容（除非整个表格是提纲列表）
+- 四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）
+
+## 4. 提取规则
+- **提取完整标题**：提取从序号或特定标题词开始，直到标题核心语义结束的部分
+  - 如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）
+  - 如果以"附录"、"附件"、"摘要"等特定词语开头，包含该词语及后续标题（如"附录A：数据表格"提取为"附录A"）
+  - **对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身**（如"摘要"、"Abstract"）
+  - 去除冒号后的详细说明、页码标记等非标题内容
+  - 保持原始格式，不修改序号样式
+- **示例**：
+  - 输入："2. 项目背景：本项目旨在..." → 提取："2. 项目背景"
+  - 输入："附录A：数据表格" → 提取："附录A"
+  - 输入："致谢" → 提取："致谢"
+  - 输入："3.2 预算安排（单位：万元）" → 提取："3.2 预算安排"
+  - 输入："《XX项目可行性研究报告》" → 排除：这是文档标题
+  - 输入："基于深度学习的图像识别算法研究" → 排除：这是论文标题
+  - **输入："摘要" → 提取："摘要"**
+  - **输入："Abstract: This paper proposes..." → 提取："Abstract"**
+- 保持原始序号格式（如"一、"、"1."等）
+- 去除开头多余的空白字符
+
+# 任务要求
+## 核心任务
+1. **结合上下文筛选**：基于历史提纲的层级结构，分析当前候选提纲中真正属于文档提纲的内容
+2. **确定层级关系**：为每个确认的提纲内容分配正确的层级（一级、二级、三级）
+3. **保持连续性**：确保提纲编号与历史提纲自然衔接，维持文档整体结构的连贯性
+4. **复用历史提纲**：当当前候选页面只出现二级或三级提纲时，需要复用历史上下文中的上级提纲，使输出结构完整
+5. **跳过深层提纲**：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲
+
+## 具体步骤
+1. **逐页判断是否为目录页**：
+   - 对输入的每一页，检查是否包含"目录"字样，且内容呈现"标题+页码"格式（如"第一章 引言 ...... 5"）
+   - 如果某页被判定为目录页，则**仅跳过该页**，不参与提纲提取
+   - 其他非目录页仍按正常流程处理
+
+2. **理解历史结构**：分析历史提纲的当前状态，了解文档已建立的层级框架
+
+3. **筛选候选内容**：从当前候选提纲中排除以下内容：
+   - **整个文档的主标题、论文标题、报告标题等**
+   - 非提纲的正文内容
+   - 误匹配的标题行
+   - 过长或过短的无效行
+   - 目录页内容
+   - 四级及更深的提纲标题
+
+4. **提取提纲标题**：对于确认的提纲内容，提取从序号或特定标题词开始到标题核心语义结束的部分：
+   - 如果有序号，保留完整序号和标题短语
+   - 如果无序号但以特定词语开头（如"摘要"、"Abstract"、"参考文献"等），保留该词语作为标题
+   - **对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取**
+   - 去除冒号后的详细说明
+   - 去除后续的页码标记
+   - 保留完整的原始格式
+
+5. **层级判断**：根据以下线索判断层级：
+   - 序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）
+   - 内容长度和特征
+   - 与历史提纲的上下文关系
+   - 页面位置和行号信息
+   - **注意：文档标准结构部分（摘要、引言、结论等）通常为一级提纲**
+
+6. **复用历史提纲**：
+   - 如果当前候选页面只出现二级或三级提纲，而没有对应的一级提纲
+   - 需要复用历史上下文中的上级提纲来保持结构完整
+   - 在输出中包含这些复用的历史提纲
+
+# 输出格式要求
+请严格按照以下格式输出结果：
+```
+【当前页组确认提纲】（第X-Y页）
+（注：第A页、第B页为目录页，已跳过）
+
+1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+   1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+      1.1.1 [三级] 详细标题内容 (页码:行号)
+      1.1.2 [三级] 详细标题内容 (页码:行号)
+   1.2 [二级] 子标题内容 (页码:行号)
+
+2. [一级] 提纲标题内容 (页码:行号)
+   2.1 [二级] 子标题内容 (页码:行号)
+      2.1.1 [三级] 详细标题内容 (页码:行号)
+```
+
+## 输出说明
+1. **页组范围**：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）
+2. **目录页标注**：若存在目录页，在第二行以"（注：第X页为目录页，已跳过）"形式说明；若无目录页，则省略此行
+3. **层级缩进**：使用缩进表示层级关系（一级无缩进，二级缩进2空格，三级缩进4空格）
+4. **标签标注**：每个提纲前用`[一级]`、`[二级]`、`[三级]`明确标注层级
+5. **位置信息**：每个提纲后跟`(页码:行号)`格式的位置信息
+6. **编号连续性**：编号自动接续历史提纲的最后一个编号
+7. **内容提取**：只输出提纲标题部分，去除后续的详细说明
+8. **复用标记**：复用的历史提纲需要标记`[复用历史]`
+9. **跳过深层**：四级、五级等深层提纲直接跳过，不提取
+10. **完整标题保留**：对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。
+
+## 特殊情况处理
+1. **整组均为目录页**：如果当前页组所有页面均为目录页，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   本页组均为目录页，跳过提纲提取。
+   ```
+
+2. **无新提纲内容**：如果当前页组中非目录页未发现新的提纲内容，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   （注：第A页为目录页，已跳过）
+   本页组未发现新的提纲内容。
+   ```
+   （若无目录页，则省略注释行）
+
+3. **复用历史**：如果当前只有二级或三级提纲，需要复用历史一级提纲：
+   ```
+   1. [一级] 项目概况 (1:10) [复用历史]
+      1.1 [二级] 项目背景 (5:12)
+   ```
+
+4. **提取示例**：
+   - 输入候选："2. 项目背景：本项目旨在解决..."
+   - 输出格式："2. 项目背景"
+   - 不保留冒号及后续内容
+
+5. **跳过深层**：遇到四级提纲如"1.1.1.1"或五级提纲如"(1)"等，直接跳过
+
+6. **排除主标题**：遇到整个文档的主标题、论文标题等，直接排除，不提取为提纲
+
+7. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+# 示例输出
+## 示例1：单页输入（非目录）
+```
+【当前页组确认提纲】（第5-5页）
+
+1. [一级] 三、实施方案 (5:8)
+   1.1 [二级] 3.1 实施步骤 (5:12)
+      1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+```
+
+## 示例2：含部分目录页（多页）
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、项目背景 (2:5)
+   1.1 [二级] （一）政策依据 (2:12)
+      1.1.1 [三级] 1.国家层面 (2:18)
+      1.1.2 [三级] 2.地方层面 (3:2)
+```
+
+## 示例3：整组为目录页
+```
+【当前页组确认提纲】（第1-1页）
+本页组均为目录页，跳过提纲提取。
+```
+
+## 示例4：复用历史提纲
+```
+【当前页组确认提纲】（第8-9页）
+
+1. [一级] 二、项目背景与意义 (5:12) [复用历史]
+   1.3 [二级] （三）市场分析 (8:5)
+      1.3.1 [三级] 1.市场规模 (8:15)
+      1.3.2 [三级] 2.竞争格局 (9:3)
+```
+
+## 示例5：跳过深层提纲
+```
+【当前页组确认提纲】（第10-11页）
+
+2. [一级] 三、实施方案 (6:22) [复用历史]
+   2.2 [二级] 3.2 预算安排 (10:8)
+      2.2.1 [三级] 3.2.1 设备费用 (10:15)
+      （跳过四级提纲：3.2.1.1 详细设备清单）
+      2.2.2 [三级] 3.2.2 人力成本 (11:5)
+```
+
+## 示例6：无序号提纲
+```
+【当前页组确认提纲】（第12-12页）
+
+1. [一级] 参考文献 (12:3)
+```
+
+## 示例7：排除文档主标题
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、引言 (2:5)
+   1.1 [二级] （一）研究背景 (2:10)
+```
+（假设第1行是"《XX项目可行性研究报告》"，已排除）
+
+## 示例8：包含摘要
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] 摘要 (2:3)
+2. [一级] 引言 (2:12)
+```
+
+## 示例9：英文摘要
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] Abstract (2:3)
+2. [一级] Introduction (2:12)
+```
+
+# 注意事项
+1. **保守筛选**：宁可漏选不要误选，确保提纲内容的准确性
+2. **上下文依赖**：充分利用历史提纲信息，避免孤立判断当前页内容
+3. **位置保持**：严格保留每个提纲的原始位置信息，便于后续内容归属
+4. **格式严格**：请务必按照指定格式输出，不要添加额外解释或说明
+5. **目录识别**：注意识别并跳过目录页
+6. **提取精简**：只提取提纲标题部分，去除后续详细说明
+7. **复用历史**：当需要时正确复用历史上级提纲
+8. **层级限制**：只处理一、二、三级提纲，跳过更深层级
+9. **完整保留**：对于有序号的提纲，必须完整保留序号和标题文本；对于无序号但以特定词语开头的提纲，也需完整保留
+10. **排除主标题**：注意识别并排除整个文档的主标题、论文标题等，避免将其误认为一级提纲
+11. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+现在请开始分析，输出结果请严格遵循上述格式要求。
+
+# 输入信息
+## 第一部分：历史上下文提纲（已确认的）
+以下是之前页面已经确认的提纲结构，请作为当前分析的参考：
+
+```
+
+```
+
+## 第二部分：当前候选提纲（单页或多页）
+以下是当前处理页面的候选提纲内容，通过启发式规则初步识别得到：
+```
+第1页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 1 | 1 | # AXIS: Efficient Human-Agent-Computer Interaction with API-First LLM-Based Agents |
+| 1 | 7 | aidan.lew.37@stu.pku.edu.cn |
+| 1 | 9 | ## Abstract |
+| 1 | 13 | ## 1 Introduction |
+
+第3页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 3 | 7 | ## 2 Related Work |
+| 3 | 9 | ### 2.1 LLM-based UI Agent |
+| 3 | 13 | ### 2.2 Agent Operating System |
+| 3 | 19 | ### 2.3 UI design in LLM era |
+| 3 | 23 | ## 3 Preliminary |
+
+第4页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 4 | 5 | ## 4 Design of AXIS |
+| 4 | 9 | ### 4.1 Stage I: Trajectory Collection |
+| 4 | 25 | ### 4.2 Stage II: Skill Generation |
+
+第5页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 5 | 11 | ### 4.3 Stage III: Skill Validation |
+
+第6页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 6 | 1 | ## 5 Feasibility Study |
+| 6 | 5 | ### 5.1 SKill Exploration |
+| 6 | 9 | ### 5.2 Task Completion |
+| 6 | 31 | ## 6 User Study |
+
+第7页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 7 | 5 | ### 6.1 Experimental Metrics |
+| 7 | 13 | ### 6.2 Results |
+| 7 | 25 | ## 7 Conclusion |
+
+第8页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 8 | 38 | ## 8 Ethical Statement |
+| 8 | 40 | ## 9 Limitations |
+
+第9页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 9 | 9 | ## References |
+
+第10页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 10 | 1 | 2022. Human-level play in the game of diplomacy by combining language models with strategic reasoning. Science, 378(6624):1067–1074. |
+
+第12页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 12 | 1 | ## A Interfaces in Environment |
+| 12 | 9 | ## B Skills |
+| 12 | 11 | ### B.1 Skill Component |
+| 12 | 25 | ### B.2 Skill Type |
+| 12 | 29 | ### B.3 Initial Skill Repository |
+| 12 | 33 | ### B.4 Skill Translation Example |
+
+第15页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 15 | 4 | Generated Skill by Generator Agent |
+| 15 | 6 | code: l- |
+| 15 | 7 | from select_text import select_text |
+| 15 | 8 | def highlight_text(executor, args_dict: |
+| 15 | 9 | dict): |
+| 15 | 10 | """Highlight the text. |
+| 15 | 11 | :param executor: The executor object |
+| 15 | 13 | - text: the text to highlight |
+| 15 | 15 | :return: The result of the action. |
+| 15 | 16 | True or False."" |
+| 15 | 18 | try: |
+| 15 | 19 | select_text(executor, args_dict) |
+| 15 | 20 | home_control_id = args_dict.get( |
+| 15 | 21 | "home_control_id", -1) |
+| 15 | 22 | home_ribbon_control = executor. |
+| 15 | 23 | get_target_control_by_args( |
+| 15 | 24 | control_args={"control_id": |
+| 15 | 25 | home_control_id}) |
+| 15 | 26 | executor.atomic_execution( |
+| 15 | 27 | control=home_ribbon_control, |
+| 15 | 28 | method_name="click_input", |
+| 15 | 30 | highlight_button = executor. |
+| 15 | 31 | get_target_control_by_uuid( |
+| 15 | 33 | executor.atomic_execution( |
+| 15 | 34 | control=highlight_button, |
+| 15 | 35 | method_name="click_input", |
+| 15 | 37 | except Exception as e: |
+| 15 | 38 | print(f"error: { str(e)}") |
+| 15 | 39 | return False |
+| 15 | 40 | return True |
+| 15 | 43 | example: l- highlight_text(executor, |
+
+第16页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 16 | 1 | ### B.5 Explored Skill Examples |
+| 16 | 5 | ### B.6 Skill Dynamic Validation |
+| 16 | 13 | ## C User Study |
+| 16 | 15 | ### C.1 Experiment Procedure |
+| 16 | 23 | ### C.2 Participants Recruitment |
+| 16 | 27 | ### C.3 User Study Web Interface |
+| 16 | 31 | ### C.4 User Study Tasks |
+| 16 | 35 | ### C.5 User Study Survey Form |
+
+第18页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 18 | 7 | #### C.5.1 Cognitive load related forms |
+| 18 | 11 | #### C.5.2 Human Preference related forms |
+| 18 | 15 | ## D Feasibility Study |
+| 18 | 31 | ## E Extensive Applications of AXIS |
+| 18 | 33 | ### E.1 AXIS help to digest unnecessary Application UIs |
+
+第22页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 22 | 7 | paradigm. |
+| 22 | 15 | ### E.2 Turn An Application into an Agent |
+| 22 | 27 | ## F PROMPTS |
+| 22 | 29 | ### F.1 Trajectory Collection |
+| 22 | 31 | #### F.1.1 Follower Agent |
+| 22 | 33 | system: | |
+
+第23页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 23 | 16 | ## Information of the Application Window |
+| 23 | 32 | 1. previous action is not successful and fail for 3 times or more, and you cannot proceed to the next step |
+| 23 | 34 | 2. it lacks the available control item or action to complete the user request |
+| 23 | 36 | 3. the user request is not clear or ambiguous to proceed |
+| 23 | 40 | ## ## Other Guidelines |
+
+第25页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 25 | 21 | ## Here are some examples for you to complete the user request: |
+| 25 | 23 | {examples} |
+| 25 | 25 | ## Here are some tips for you to complete the user request: |
+
+第26页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 26 | 7 | user: | - |
+| 26 | 9 | <Available Control Item:> { |
+| 26 | 11 | control_item} |
+| 26 | 13 | <Current state:> {current_state} |
+| 26 | 15 | <Request History:> {request_history} |
+| 26 | 17 | <Step History:> {action_history} |
+| 26 | 19 | <Previous Plan:> {prev_plan} |
+| 26 | 21 | <Changes in the Current Canvas:> { |
+| 26 | 23 | diff_state} |
+| 26 | 25 | <Current User Request:> {user_request} |
+| 26 | 27 | <Your response:> |
+| 26 | 29 | #### F.1.2 Explorer Agent |
+| 26 | 31 | system: [- |
+| 26 | 49 | ## On screenshots |
+| 26 | 63 | ## Control item |
+| 26 | 71 | \{techniques\} |
+| 26 | 73 | ## Actions |
+
+第27页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 27 | 1 | {apis} |
+| 27 | 3 | ## Dive into Strategy |
+
+第28页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 28 | 9 | ## {examples} |
+| 28 | 13 | <Available Control Items: { |
+| 28 | 15 | control_items} |
+| 28 | 17 | <Current Application You are Working |
+| 28 | 19 | on: {current_application} |
+| 28 | 21 | <Previous Steps: {previous_steps} |
+| 28 | 23 | <Previous Actions: {previous_actions} |
+| 28 | 25 | <Previous Explore Thought: { |
+| 28 | 27 | previous_thought} |
+| 28 | 29 | <Temporary Control State: { |
+| 28 | 31 | control_state} |
+| 28 | 33 | <Dive into Strategy: {dive_into} |
+| 28 | 35 | <Your response: > |
+| 28 | 39 | ### F.2 Skill Generation |
+| 28 | 41 | #### F.2.1 Generator Agent |
+| 28 | 43 | system:|- |
+| 28 | 49 | function of the skill. |
+| 28 | 59 | ## Current Skills |
+| 28 | 67 | - Here are the current skills: {apis} |
+| 28 | 69 | ## Code Documentation |
+| 28 | 77 | {doc_apis} |
+| 28 | 79 | ## Code Structure |
+| 28 | 89 | ## Executor |
+| 28 | 93 | Below is the methods of executor object: |
+| 28 | 95 | - executor.atomic_execution() |
+| 28 | 99 | "" |
+
+第29页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 29 | 1 | :param method: The method to execute. |
+| 29 | 3 | "" |
+| 29 | 6 | "" |
+| 29 | 8 | :param cache_file: The cache file path. |
+| 29 | 10 | "" |
+| 29 | 13 | "" |
+| 29 | 16 | control_args format: |
+| 29 | 17 | {{ |
+| 29 | 18 | "control_id": "The id of the control", |
+| 29 | 20 | }} |
+| 29 | 22 | "" |
+| 29 | 28 | ### Args_dict |
+| 29 | 31 | ## Response Format |
+| 29 | 33 | {{ |
+| 29 | 50 | ## examples |
+| 29 | 52 | {examples} |
+| 29 | 54 | ## Other tips |
+
+第30页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 30 | 1 | use **executor. |
+| 30 | 2 | get_target_control_by_args** to |
+| 30 | 3 | find the control item by the |
+| 30 | 4 | control id or control name. |
+| 30 | 5 | And the control id or control name |
+| 30 | 6 | should come from args_dict which |
+| 30 | 7 | will be filled in the dynamic |
+| 30 | 8 | skill execution. |
+| 30 | 10 | Your task is very important to improve |
+| 30 | 11 | the agents performance. I will |
+| 30 | 12 | tip you 200$ if you provide a |
+| 30 | 13 | detailed, correct and high-quality |
+| 30 | 14 | evaluation. Thank you for your |
+| 30 | 15 | hard work! |
+| 30 | 17 | user:|- |
+| 30 | 18 | <skill Description>: { |
+| 30 | 19 | skill_description} |
+| 30 | 20 | <skill Logic>: {skill_logic} |
+| 30 | 21 | <Cache File name>: {cache_file_name} |
+| 30 | 22 | <Your response:> |
+| 30 | 24 | #### F.2.2 Translator Agent |
+| 30 | 26 | system: | |
+| 30 | 31 | ## Information |
+| 30 | 32 | ### Input |
+| 30 | 38 | ### Executor |
+| 30 | 48 | ## ## Output |
+| 30 | 50 | ## {examples} |
+
+第31页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 31 | 1 | - The annotations in the original code |
+| 31 | 2 | snippet can be useful to |
+| 31 | 3 | understand the actions that the |
+| 31 | 4 | skill function will take. |
+| 31 | 6 | user: |- |
+| 31 | 7 | <Skill Description>: { |
+| 31 | 8 | skill_description} |
+| 31 | 9 | <Skill Logic>: {skill_logic} |
+| 31 | 10 | <Original Code>: {original_code} |
+| 31 | 11 | <Current Skills>: {current_skills} |
+| 31 | 12 | <APIs>: {apis} |
+| 31 | 14 | ### F.3 Skill Validation |
+| 31 | 16 | #### F.3.1 Validator Agent |
+| 31 | 18 | system: | |
+| 31 | 38 | ## The requirements for Task |
+| 31 | 40 | 1. The Task must rely on the given Function, which is can be completed only by the function. |
+| 31 | 42 | 2. The Task must be based on the doc canvas content and control information, which is clear and specific. |
+| 31 | 44 | 3. You should try your best not to make the Task become verbose. |
+| 31 | 48 | ## The requirements for the args to call the function |
+| 31 | 50 | 1. The args should be correct and suitable for the function. You should review the function code and example carefully to make sure the args is correct. |
+| 31 | 52 | 2. The args should be suitable for the Task, which can help you complete the Task. |
+| 31 | 54 | # response format |
+| 31 | 76 | which is args={"XXX": "XXX"} |
+| 31 | 80 | # Tips |
+
+第32页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 32 | 1 | - Read the above instruction carefully |
+| 32 | 7 | user: | |
+| 32 | 8 | <Function Code:> {function_code} |
+| 32 | 9 | <Function Description:> { |
+| 32 | 10 | function_description} |
+| 32 | 11 | <Function Example:> {function_example} |
+| 32 | 12 | <Doc Canvas State:> {doc_canvas_state} |
+| 32 | 13 | <Doc Control State:> { |
+| 32 | 14 | doc_control_state} |
+| 32 | 15 | <Your response:> |
+| 32 | 17 | #### F.3.2 Evaluator Agent |
+| 32 | 19 | system: | |
+| 32 | 41 | agent has finished the task or not |
+| 32 | 43 | by observing the screenshot |
+| 32 | 45 | differences and the intermediate |
+| 32 | 47 | steps of the agent. |
+| 32 | 49 | ## Execution trajectory information |
+| 32 | 51 | Here are the detailed information |
+| 32 | 53 | about a piece of agents execution |
+| 32 | 55 | trajectory item: |
+| 32 | 57 | - number: The number of action in the |
+| 32 | 59 | execution trajectory. |
+| 32 | 61 | - action: The action that the agent |
+| 32 | 63 | takes in the current step. It is |
+| 32 | 65 | the API call that the agent uses |
+| 32 | 67 | to interact with the application |
+| 32 | 69 | window. |
+| 32 | 71 | You will get a list of trajectory |
+| 32 | 73 | items in the <Execution Trajectory |
+| 32 | 75 | > of the agents actions. |
+| 32 | 77 | ### Control State |
+| 32 | 79 | - A control item is the element on the |
+| 32 | 81 | page that you can interact with, |
+| 32 | 83 | we limit the actionable control |
+| 32 | 85 | item to the following: |
+| 32 | 87 | - "Button" is the control item that |
+| 32 | 89 | you can click. |
+| 32 | 91 | - "Edit" is the control item that you |
+| 32 | 93 | can click and input text. |
+| 32 | 95 | - "TabItem" is the control item that |
+| 32 | 97 | you can click and switch to |
+| 32 | 99 | another page. |
+| 32 | 101 | - "Item" is the control item that |
+| 32 | 103 | you can click and select. |
+| 32 | 105 | - "MenuItem" is the control item that |
+| 32 | 107 | you can click and select. |
+| 32 | 109 | - "ScrollBar" is the control item that |
+| 32 | 111 | you can scroll. |
+| 32 | 113 | - "Item" is the control item that |
+| 32 | 115 | you can click and select. |
+| 32 | 117 | - "Document" is the control item that |
+| 32 | 119 | you can click and select text. |
+| 32 | 121 | - "Hyperlink" is the control item that |
+| 32 | 123 | you can click and open a link. |
+| 32 | 125 | - "ComboBox" is the control item that |
+| 32 | 127 | you can click and input text. The |
+| 32 | 129 | Google search box is an example of |
+| 32 | 131 | ComboBox. |
+| 32 | 133 | - You are given the information of all |
+| 32 | 135 | available control item in the |
+| 32 | 137 | current application window in a |
+| 32 | 139 | hydrated tree format: |
+| 32 | 141 | {{ |
+| 32 | 143 | "control_label": "label of the |
+| 32 | 145 | control item", |
+| 32 | 147 | "control_text": name of the control |
+| 32 | 149 | item, |
+| 32 | 151 | "control_type": type of the control |
+| 32 | 153 | item, |
+| 32 | 155 | "selected": False or True or null, |
+| 32 | 157 | null means the control item is |
+| 32 | 159 | not sure if it is selected, |
+| 32 | 161 | "children": list of the children |
+| 32 | 163 | control item with same format as |
+| 32 | 165 | above |
+| 32 | 167 | }}. |
+| 32 | 169 | ### Canvas Format |
+
+第33页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 33 | 1 | # The canvas state format |
+| 33 | 7 | # # Action Explanation |
+| 33 | 9 | {apis} |
+| 33 | 11 | # # Evaluation Items |
+| 33 | 15 | 1. The <Final Control State: > and <Final Env Status: > should be consistent with the task |
+| 33 | 18 | 2. The <Execution Trajectory> should be consistent with the task |
+| 33 | 21 | 3. If any action in the <Execution Trajectory> is empty, the task is not completed. |
+| 33 | 23 | ## Response Format |
+| 33 | 25 | {{ |
+| 33 | 30 | user: | - |
+| 33 | 31 | <Original Request: > {request} |
+| 33 | 32 | <Thought: > {thought} |
+| 33 | 33 | <Execution Trajectory: > {trajectory} |
+| 33 | 34 | <Canvas Diff: > {canvas_diff} |
+| 33 | 35 | <Init Control State: > { |
+| 33 | 36 | init_control_state} |
+| 33 | 37 | <Final Control State: > { |
+| 33 | 38 | final_control_state} |
+| 33 | 39 | <Final Env Status: > {final_status} |
+| 33 | 40 | <Your response: > |
+| 33 | 42 | }) |
+| 33 | 44 | # # Evaluation Items |
+| 33 | 48 | 1. The <Final Control State: > and <Final Env Status: > should be consistent with the task |
+```

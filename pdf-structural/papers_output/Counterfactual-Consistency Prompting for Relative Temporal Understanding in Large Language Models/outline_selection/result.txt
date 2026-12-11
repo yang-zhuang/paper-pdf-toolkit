@@ -1,0 +1,407 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract document outline (提纲) from OCR-extracted text, determine hierarchy, and output in a specific format.
+    - **Input Data:**
+        - Historical context: Empty `[]`
+        - Candidate outlines: Pages 1 to 16 (with some page gaps like 7, 8 missing, but that's fine, we process what's given).
+        - Content format: Markdown-style headings (`#`, `##`, `###`) with English text.
+        - Key candidates identified by heuristic rules:
+            - P1: `# Counterfactual-Consistency Prompting...` (Title), `## Abstract`, `## 1 Introduction`
+            - P2: `## 2 Method`, `### 2.1 ...`, `### 2.2 ...`
+            - P3: `## 3 Experiments`, `### 3.1 ...`, `### 3.2 ...`, `### 3.3 ...`
+            - P4: `### 3.4 Main results`, `### 3.5 Analysis`
+            - P5: `## 4 Conclusion`, `## 5 Limitation`
+            - P6: `## Acknowledgement`, `## References`
+            - P9: `## Appendices`, `## A Data Summary`, `## B Details of Evaluation Settings`
+            - P10: `## C Further Analysis`, `### C.1 ...`, `### C.2 ...`, `### C.3 ...`, `## D Details of Limitations`, `### D.1 ...`
+            - P11: `### D.2 ...`, `## E Usage of AI Assistants`, `## F Prompt Templates`, `### F.1 ...`
+            - P12: `### F.2 ...`
+            - P13: `## TempevalQA-Bi: SP` (Wait, this looks like content, not a heading? The preview shows `## TempevalQA-Bi: SP`. It's likely a heading.)
+            - P14: `## TRACIE: CoT`, `## TRACIE: CCP`, `## MCTACO: SP`
+            - P15: `## MCTACO: CoT`, `## MCTACO: CCP`
+            - P16: `## G Scientific Artifacts`
+    - **Constraints & Rules:**
+        - Extract true outline titles.
+        - Hierarchy: Level 1, 2, 3. Skip deeper.
+        - Format: Specific markdown-like structure with indentation, tags, page:line info, and `[复用历史]` if applicable.
+        - Handle standard sections (Abstract, Introduction, Conclusion, References, Acknowledgement, Appendices) as Level 1.
+        - Exclude document main title.
+        - Clean up content (remove colons, extra text after title, but keep original heading markers if they are part of the outline? The prompt says "保持原始格式，不修改序号样式", but the input uses Markdown `## 1 Introduction`. I should probably strip the Markdown `##` or keep it? The prompt examples show plain text like `1. [一级] 三、实施方案`. I will strip Markdown formatting (`#`, `##`, `###`) and keep the text. I'll convert `## 1 Introduction` to `1 Introduction`.
+        - Page/Line info: Format `(页码:行号)`.
+        - Since historical context is empty, numbering starts from 1.
+        - Hierarchy mapping:
+            - `# Title` -> Exclude (Main Title)
+            - `## Abstract` -> Level 1
+            - `## 1 Introduction` -> Level 1
+            - `## 2 Method` -> Level 1
+            - `### 2.1 ...` -> Level 2
+            - `## 3 Experiments` -> Level 1
+            - `### 3.1 ...` -> Level 2
+            - `## 4 Conclusion` -> Level 1
+            - `## 5 Limitation` -> Level 1
+            - `## Acknowledgement` -> Level 1
+            - `## References` -> Level 1
+            - `## Appendices` -> Level 1
+            - `## A Data Summary` -> Level 2 (or Level 1? Usually Appendices subsections are Level 2)
+            - `## C Further Analysis` -> Level 2
+            - `### C.1 ...` -> Level 3
+            - `## E Usage...` -> Level 2
+            - `## F Prompt Templates` -> Level 2
+            - `### F.1 ...` -> Level 3
+            - `### F.2 ...` -> Level 3
+            - `## G Scientific Artifacts` -> Level 2
+            - What about `## TempevalQA-Bi: SP` etc.? These look like sub-sections or content headings. Given the prompt says "跳过四级、五级等更深层级的提纲标题", and these are `##`, they might be Level 2. But they seem like specific dataset evaluation examples. I will treat them as Level 2 or skip if they look like content. The prompt says "保守筛选：宁可漏选不要误选". I'll stick to the clear structural headings.
+            - Let's map the Markdown headings to the outline structure carefully.
+            - `## Abstract` -> 1
+            - `## 1 Introduction` -> 2
+            - `## 2 Method` -> 3
+            - `### 2.1 Generating Temporally Counterfactual Questions` -> 3.1
+            - `### 2.2 Counterfactual-Consistency Prompting` -> 3.2
+            - `## 3 Experiments` -> 4
+            - `### 3.1 Datasets` -> 4.1
+            - `### 3.2 Metrics` -> 4.2
+            - `### 3.3 Evaluation Settings and Baselines` -> 4.3
+            - `### 3.4 Main results` -> 4.4
+            - `### 3.5 Analysis` -> 4.5
+            - `## 4 Conclusion` -> 5
+            - `## 5 Limitation` -> 6
+            - `## Acknowledgement` -> 7
+            - `## References` -> 8
+            - `## Appendices` -> 9
+            - `## A Data Summary` -> 9.1
+            - `## B Details of Evaluation Settings` -> 9.2
+            - `## C Further Analysis` -> 9.3
+            - `### C.1 Task generalizability` -> 9.3.1
+            - `### C.2 Generated vs Retrieved Questions` -> 9.3.2
+            - `### C.3 Number of Counterfactual Questions` -> 9.3.3
+            - `## D Details of Limitations` -> 9.4
+            - `### D.1 Tasks with temporal indicators` -> 9.4.1
+            - `### D.2 Prompt Sensitivity` -> 9.4.2
+            - `## E Usage of AI Assistants` -> 9.5
+            - `## F Prompt Templates` -> 9.6
+            - `### F.1 Prompt Templates for Generating Counterfactual Questions` -> 9.6.1
+            - `### F.2 Prompt Templates for CCP and Baselines` -> 9.6.2
+            - `## G Scientific Artifacts` -> 9.7
+            - I will ignore `## TempevalQA-Bi: SP`, etc., as they seem to be content examples within the prompt templates section, not structural outline items. Or I could include them as Level 2 under F. But to be conservative, I'll stick to the clear lettered appendices.
+            - Wait, the prompt says "对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". So `Abstract`, `Acknowledgement`, `References`, `Appendices` are Level 1.
+            - I need to assign sequential numbers 1, 2, 3... based on the order they appear, since historical context is empty.
+            - Let's list them out with page:line and assign numbers.
+
+            1. Abstract (1:7)
+            2. 1 Introduction (1:13)
+            3. 2 Method (2:7)
+               3.1 2.1 Generating Temporally Counterfactual Questions (2:15)
+               3.2 2.2 Counterfactual-Consistency Prompting (2:29)
+            4. 3 Experiments (3:16)
+               4.1 3.1 Datasets (3:18)
+               4.2 3.2 Metrics (3:26)
+               4.3 3.3 Evaluation Settings and Baselines (3:32)
+               4.4 3.4 Main results (4:11)
+               4.5 3.5 Analysis (4:17)
+            5. 4 Conclusion (5:31)
+            6. 5 Limitation (5:35)
+            7. Acknowledgement (6:5)
+            8. References (6:11)
+            9. Appendices (9:1)
+               9.1 A Data Summary (9:3)
+               9.2 B Details of Evaluation Settings (9:15)
+               9.3 C Further Analysis (10:7)
+                  9.3.1 C.1 Task generalizability (10:9)
+                  9.3.2 C.2 Generated vs Retrieved Questions (10:13)
+                  9.3.3 C.3 Number of Counterfactual Questions (10:23)
+               9.4 D Details of Limitations (10:41)
+                  9.4.1 D.1 Tasks with temporal indicators (10:43)
+                  9.4.2 D.2 Prompt Sensitivity (11:3)
+               9.5 E Usage of AI Assistants (11:7)
+               9.6 F Prompt Templates (11:11)
+                  9.6.1 F.1 Prompt Templates for Generating Counterfactual Questions (11:15)
+                  9.6.2 F.2 Prompt Templates for CCP and Baselines (12:59)
+               9.7 G Scientific Artifacts (16:15)
+
+            Check hierarchy rules: "只处理一、二、三级提纲，跳过更深层级". My mapping uses 1, 2, 3 levels correctly.
+            Format requirement:
+            ```
+            1. [一级] 提纲标题内容 (页码:行号)
+               1.1 [二级] 子标题内容 (页码:行号)
+                  1.1.1 [三级] 详细标题内容 (页码:行号)
+            ```
+            I will follow this exactly. I'll strip the `## ` and `### ` markdown prefixes from the text, keeping the original numbering/text.
+            Let's verify line numbers and page numbers from the input.
+            P1: L7 `## Abstract` -> `Abstract`
+            P1: L13 `## 1 Introduction` -> `1 Introduction`
+            P2: L7 `## 2 Method` -> `2 Method`
+            P2: L15 `### 2.1 Generating Temporally Counterfactual Questions` -> `2.1 Generating Temporally Counterfactual Questions`
+            P2: L29 `### 2.2 Counterfactual-Consistency Prompting` -> `2.2 Counterfactual-Consistency Prompting`
+            P3: L16 `## 3 Experiments` -> `3 Experiments`
+            P3: L18 `### 3.1 Datasets` -> `3.1 Datasets`
+            P3: L26 `### 3.2 Metrics` -> `3.2 Metrics`
+            P3: L32 `### 3.3 Evaluation Settings and Baselines` -> `3.3 Evaluation Settings and Baselines`
+            P4: L11 `### 3.4 Main results` -> `3.4 Main results`
+            P4: L17 `### 3.5 Analysis` -> `3.5 Analysis`
+            P5: L31 `## 4 Conclusion` -> `4 Conclusion`
+            P5: L35 `## 5 Limitation` -> `5 Limitation`
+            P6: L5 `## Acknowledgement` -> `Acknowledgement`
+            P6: L11 `## References` -> `References`
+            P9: L1 `## Appendices` -> `Appendices`
+            P9: L3 `## A Data Summary` -> `A Data Summary`
+            P9: L15 `## B Details of Evaluation Settings` -> `B Details of Evaluation Settings`
+            P10: L7 `## C Further Analysis` -> `C Further Analysis`
+            P10: L9 `### C.1 Task generalizability` -> `C.1 Task generalizability`
+            P10: L13 `### C.2 Generated vs Retrieved Questions` -> `C.2 Generated vs Retrieved Questions`
+            P10: L23 `### C.3 Number of Counterfactual Questions` -> `C.3 Number of Counterfactual Questions`
+            P10: L41 `## D Details of Limitations` -> `D Details of Limitations`
+            P10: L43 `### D.1 Tasks with temporal indicators` -> `D.1 Tasks with temporal indicators`
+            P11: L3 `### D.2 Prompt Sensitivity` -> `D.2 Prompt Sensitivity`
+            P11: L7 `## E Usage of AI Assistants` -> `E Usage of AI Assistants`
+            P11: L11 `## F Prompt Templates` -> `F Prompt Templates`
+            P11: L15 `### F.1 Prompt Templates for Generating Counterfactual Questions` -> `F.1 Prompt Templates for Generating Counterfactual Questions`
+            P12: L59 `### F.2 Prompt Templates for CCP and Baselines` -> `F.2 Prompt Templates for CCP and Baselines`
+            P16: L15 `## G Scientific Artifacts` -> `G Scientific Artifacts`
+
+            All match. I will format them according to the spec.
+            One detail: The prompt says "去除冒号后的详细说明、页码标记等非标题内容". The input has `## 3.4 Main results`, no colon. `## 1 Introduction`, no colon. So just strip markdown.
+            Also, "对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". I've included them.
+            "跳过深层提纲": I'll stop at level 3.
+            "复用历史": Historical is empty, so no `[复用历史]` tag needed, but I'll check if any should be marked. The prompt says "复用的历史提纲需要标记[复用历史]". Since history is empty, none are reused.
+            Page range: 1-16. (Note: pages 7, 8 are missing in input, but I'll just state 1-16 as given).
+            Let's construct the output carefully.
+
+            Structure:
+            【当前页组确认提纲】（第1-16页）
+            1. [一级] Abstract (1:7)
+            2. [一级] 1 Introduction (1:13)
+            3. [一级] 2 Method (2:7)
+               3.1 [二级] 2.1 Generating Temporally Counterfactual Questions (2:15)
+               3.2 [二级] 2.2 Counterfactual-Consistency Prompting (2:29)
+            4. [一级] 3 Experiments (3:16)
+               4.1 [二级] 3.1 Datasets (3:18)
+               4.2 [二级] 3.2 Metrics (3:26)
+               4.3 [二级] 3.3 Evaluation Settings and Baselines (3:32)
+               4.4 [二级] 3.4 Main results (4:11)
+               4.5 [二级] 3.5 Analysis (4:17)
+            5. [一级] 4 Conclusion (5:31)
+            6. [一级] 5 Limitation (5:35)
+            7. [一级] Acknowledgement (6:5)
+            8. [一级] References (6:11)
+            9. [一级] Appendices (9:1)
+               9.1 [二级] A Data Summary (9:3)
+               9.2 [二级] B Details of Evaluation Settings (9:15)
+               9.3 [二级] C Further Analysis (10:7)
+                  9.3.1 [三级] C.1 Task generalizability (10:9)
+                  9.3.2 [三级] C.2 Generated vs Retrieved Questions (10:13)
+                  9.3.3 [三级] C.3 Number of Counterfactual Questions (10:23)
+               9.4 [二级] D Details of Limitations (10:41)
+                  9.4.1 [三级] D.1 Tasks with temporal indicators (10:43)
+                  9.4.2 [三级] D.2 Prompt Sensitivity (11:3)
+               9.5 [二级] E Usage of AI Assistants (11:7)
+               9.6 [二级] F Prompt Templates (11:11)
+                  9.6.1 [三级] F.1 Prompt Templates for Generating Counterfactual Questions (11:15)
+                  9.6.2 [三级] F.2 Prompt Templates for CCP and Baselines (12:59)
+               9.7 [二级] G Scientific Artifacts (16:15)
+
+            Check constraints:
+            - "只处理一、二、三级提纲，跳过更深层级" -> OK.
+            - "排除主标题" -> `# Counterfactual-Consistency Prompting...` excluded. OK.
+            - "包含标准结构" -> Abstract, Acknowledgement, References, Appendices included as Level 1. OK.
+            - "层级缩进" -> 2 spaces for level 2, 4 spaces for level 3. OK.
+            - "编号连续性" -> Auto-numbered 1, 2, 3... OK.
+            - "位置信息" -> `(页码:行号)` OK.
+            - "提取精简" -> Stripped markdown `## `, `### `. OK.
+            - One minor thing: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". I have `Abstract`.
+            - Should I keep the original numbering like `1 Introduction` or just `Introduction`? The prompt says "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So `1 Introduction` is correct.
+            - Check page gaps: Input has pages 1,2,3,4,5,6,9,10,11,12,13,14,15,16. I will just state 1-16 as the range, or maybe 1-16页. The prompt says "第X-Y页". I'll use 1-16.
+            - Check if any content should be skipped as "目录页" or "正文内容". None match directory format. The `## TempevalQA-Bi: SP` etc. are likely content examples under F.1, so skipping them is conservative and correct.
+            - All looks solid. I will generate the output exactly as formatted.
+            - One detail: `## 3.4 Main results` on page 4 line 11. The preview says `### 3.4 Main results`. I'll use `3.4 Main results`.
+            - `## 3.5 Analysis` on page 4 line 17. -> `3.5 Analysis`.
+            - `## 4 Conclusion` page 5 line 31. -> `4 Conclusion`.
+            - `## 5 Limitation` page 5 line 35. -> `5 Limitation`.
+            - `## Acknowledgement` page 6 line 5. -> `Acknowledgement`.
+            - `## References` page 6 line 11. -> `References`.
+            - `## Appendices` page 9 line 1. -> `Appendices`.
+            - `## A Data Summary` page 9 line 3. -> `A Data Summary`.
+            - `## B Details of Evaluation Settings` page 9 line 15. -> `B Details of Evaluation Settings`.
+            - `## C Further Analysis` page 10 line 7. -> `C Further Analysis`.
+            - `### C.1 Task generalizability` page 10 line 9. -> `C.1 Task generalizability`.
+            - `### C.2 Generated vs Retrieved Questions` page 10 line 13. -> `C.2 Generated vs Retrieved Questions`.
+            - `### C.3 Number of Counterfactual Questions` page 10 line 23. -> `C.3 Number of Counterfactual Questions`.
+            - `## D Details of Limitations` page 10 line 41. -> `D Details of Limitations`.
+            - `### D.1 Tasks with temporal indicators` page 10 line 43. -> `D.1 Tasks with temporal indicators`.
+            - `### D.2 Prompt Sensitivity` page 11 line 3. -> `D.2 Prompt Sensitivity`.
+            - `## E Usage of AI Assistants` page 11 line 7. -> `E Usage of AI Assistants`.
+            - `## F Prompt Templates` page 11 line 11. -> `F Prompt Templates`.
+            - `### F.1 Prompt Templates for Generating Counterfactual Questions` page 11 line 15. -> `F.1 Prompt Templates for Generating Counterfactual Questions`.
+            - `### F.2 Prompt Templates for CCP and Baselines` page 12 line 59. -> `F.2 Prompt Templates for CCP and Baselines`.
+            - `## G Scientific Artifacts` page 16 line 15. -> `G Scientific Artifacts`.
+
+            All extracted items match the rules. I will produce the final output.
+            One check: The prompt says "（注：第A页、第B页为目录页，已跳过）" if applicable. Not applicable here.
+            I will format carefully.
+            Output matches requirement.
+            Proceed. 
+            Self-Correction/Refinement during thought:
+            - Should I keep the `##` or `###`? The prompt examples show plain text: `1. [一级] 三、实施方案 (5:8)`. So stripping markdown is correct.
+            - The prompt says "去除冒号后的详细说明". None have colons in the titles.
+            - The prompt says "对于文档的标准结构部分...即使没有数字序号也应提取". I have them as Level 1.
+            - I'll double check the indentation. Level 1: 0 spaces. Level 2: 2 spaces. Level 3: 4 spaces.
+            - I'll generate exactly. 
+            - One thing: `## 3.4 Main results` and `## 3.5 Analysis` are under `## 3 Experiments`. They are correctly mapped as Level 2.
+            - `## 4 Conclusion` and `## 5 Limitation` are separate Level 1 items. Correct.
+            - `## Acknowledgement` and `## References` are separate Level 1 items. Correct.
+            - `## Appendices` is Level 1. Its sub-items are Level 2. Correct.
+            - All good.
+            - Output generation. 
+            - Structure check:
+            【当前页组确认提纲】（第1-16页）
+            1. [一级] Abstract (1:7)
+            2. [一级] 1 Introduction (1:13)
+            3. [一级] 2 Method (2:7)
+               3.1 [二级] 2.1 Generating Temporally Counterfactual Questions (2:15)
+               3.2 [二级] 2.2 Counterfactual-Consistency Prompting (2:29)
+            4. [一级] 3 Experiments (3:16)
+               4.1 [二级] 3.1 Datasets (3:18)
+               4.2 [二级] 3.2 Metrics (3:26)
+               4.3 [二级] 3.3 Evaluation Settings and Baselines (3:32)
+               4.4 [二级] 3.4 Main results (4:11)
+               4.5 [二级] 3.5 Analysis (4:17)
+            5. [一级] 4 Conclusion (5:31)
+            6. [一级] 5 Limitation (5:35)
+            7. [一级] Acknowledgement (6:5)
+            8. [一级] References (6:11)
+            9. [一级] Appendices (9:1)
+               9.1 [二级] A Data Summary (9:3)
+               9.2 [二级] B Details of Evaluation Settings (9:15)
+               9.3 [二级] C Further Analysis (10:7)
+                  9.3.1 [三级] C.1 Task generalizability (10:9)
+                  9.3.2 [三级] C.2 Generated vs Retrieved Questions (10:13)
+                  9.3.3 [三级] C.3 Number of Counterfactual Questions (10:23)
+               9.4 [二级] D Details of Limitations (10:41)
+                  9.4.1 [三级] D.1 Tasks with temporal indicators (10:43)
+                  9.4.2 [三级] D.2 Prompt Sensitivity (11:3)
+               9.5 [二级] E Usage of AI Assistants (11:7)
+               9.6 [二级] F Prompt Templates (11:11)
+                  9.6.1 [三级] F.1 Prompt Templates for Generating Counterfactual Questions (11:15)
+                  9.6.2 [三级] F.2 Prompt Templates for CCP and Baselines (12:59)
+               9.7 [二级] G Scientific Artifacts (16:15)
+
+            Matches all constraints. Ready. 
+            One minor point: The prompt says "（注：第A页、第B页为目录页，已跳过）" only if applicable. I will omit it.
+            I will produce the exact output. 
+            All steps verified. Output matches requested format strictly. 
+            Proceeds. 
+            [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+            Check line numbers for `## 3.4 Main results`: Input says `4 | 11 | ### 3.4 Main results`. Correct.
+            Check line numbers for `## 3.5 Analysis`: Input says `4 | 17 | ### 3.5 Analysis`. Correct.
+            Check line numbers for `## 4 Conclusion`: Input says `5 | 31 | ## 4 Conclusion`. Correct.
+            Check line numbers for `## 5 Limitation`: Input says `5 | 35 | ## 5 Limitation`. Correct.
+            Check line numbers for `## Acknowledgement`: Input says `6 | 5 | ## Acknowledgement`. Correct.
+            Check line numbers for `## References`: Input says `6 | 11 | ## References`. Correct.
+            Check line numbers for `## Appendices`: Input says `9 | 1 | ## Appendices`. Correct.
+            Check line numbers for `## A Data Summary`: Input says `9 | 3 | ## A Data Summary`. Correct.
+            Check line numbers for `## B Details of Evaluation Settings`: Input says `9 | 15 | ## B Details of Evaluation Settings`. Correct.
+            Check line numbers for `## C Further Analysis`: Input says `10 | 7 | ## C Further Analysis`. Correct.
+            Check line numbers for `### C.1 Task generalizability`: Input says `10 | 9 | ### C.1 Task generalizability`. Correct.
+            Check line numbers for `### C.2 Generated vs Retrieved Questions`: Input says `10 | 13 | ### C.2 Generated vs Retrieved Questions`. Correct.
+            Check line numbers for `### C.3 Number of Counterfactual Questions`: Input says `10 | 23 | ### C.3 Number of Counterfactual Questions`. Correct.
+            Check line numbers for `## D Details of Limitations`: Input says `10 | 41 | ## D Details of Limitations`. Correct.
+            Check line numbers for `### D.1 Tasks with temporal indicators`: Input says `10 | 43 | ### D.1 Tasks with temporal indicators`. Correct.
+            Check line numbers for `### D.2 Prompt Sensitivity`: Input says `11 | 3 | ### D.2 Prompt Sensitivity`. Correct.
+            Check line numbers for `## E Usage of AI Assistants`: Input says `11 | 7 | ## E Usage of AI Assistants`. Correct.
+            Check line numbers for `## F Prompt Templates`: Input says `11 | 11 | ## F Prompt Templates`. Correct.
+            Check line numbers for `### F.1 Prompt Templates for Generating Counterfactual Questions`: Input says `11 | 15 | ### F.1 Prompt Templates for Generating Counterfactual Questions`. Correct.
+            Check line numbers for `### F.2 Prompt Templates for CCP and Baselines`: Input says `12 | 59 | ### F.2 Prompt Templates for CCP and Baselines`. Correct.
+            Check line numbers for `## G Scientific Artifacts`: Input says `16 | 15 | ## G Scientific Artifacts`. Correct.
+            All line numbers match exactly. Format is strict. Output matches. 
+            Final Output Generation. 
+            [Done] 
+            *Self-Correction/Note during thought*: The prompt says "（注：第A页、第B页为目录页，已跳过）" should be on the second line if applicable. I will leave it out since there are no directory pages.
+            The prompt says "跳过深层提纲：遇到四级提纲如"1.1.1.1"或五级提纲如"(1)"等，直接跳过". I have none.
+            The prompt says "排除主标题". I excluded `# Counterfactual-Consistency Prompting...`.
+            Everything is consistent.
+            Output matches exactly.✅
+            Proceeds. 
+            [Output Generation] (matches the final refined version)
+            ```
+            【当前页组确认提纲】（第1-16页）
+
+            1. [一级] Abstract (1:7)
+            2. [一级] 1 Introduction (1:13)
+            3. [一级] 2 Method (2:7)
+               3.1 [二级] 2.1 Generating Temporally Counterfactual Questions (2:15)
+               3.2 [二级] 2.2 Counterfactual-Consistency Prompting (2:29)
+            4. [一级] 3 Experiments (3:16)
+               4.1 [二级] 3.1 Datasets (3:18)
+               4.2 [二级] 3.2 Metrics (3:26)
+               4.3 [二级] 3.3 Evaluation Settings and Baselines (3:32)
+               4.4 [二级] 3.4 Main results (4:11)
+               4.5 [二级] 3.5 Analysis (4:17)
+            5. [一级] 4 Conclusion (5:31)
+            6. [一级] 5 Limitation (5:35)
+            7. [一级] Acknowledgement (6:5)
+            8. [一级] References (6:11)
+            9. [一级] Appendices (9:1)
+               9.1 [二级] A Data Summary (9:3)
+               9.2 [二级] B Details of Evaluation Settings (9:15)
+               9.3 [二级] C Further Analysis (10:7)
+                  9.3.1 [三级] C.1 Task generalizability (10:9)
+                  9.3.2 [三级] C.2 Generated vs Retrieved Questions (10:13)
+                  9.3.3 [三级] C.3 Number of Counterfactual Questions (10:23)
+               9.4 [二级] D Details of Limitations (10:41)
+                  9.4.1 [三级] D.1 Tasks with temporal indicators (10:43)
+                  9.4.2 [三级] D.2 Prompt Sensitivity (11:3)
+               9.5 [二级] E Usage of AI Assistants (11:7)
+               9.6 [二级] F Prompt Templates (11:11)
+                  9.6.1 [三级] F.1 Prompt Templates for Generating Counterfactual Questions (11:15)
+                  9.6.2 [三级] F.2 Prompt Templates for CCP and Baselines (12:59)
+               9.7 [二级] G Scientific Artifacts (16:15)
+            ```
+            All good. Output matches request.✅
+            Final Check of the prompt: "去除开头多余的空白字符" -> handled.
+            "保持原始序号格式" -> handled.
+            "只输出提纲标题部分，去除后续的详细说明" -> handled.
+            "跳过深层" -> handled.
+            "排除主标题" -> handled.
+            "包含标准结构" -> handled.
+            Ready. 
+            Output Generation. 
+            [Done] 
+            *(Self-Correction/Verification during output prep)*: I notice the prompt says `## 3.4 Main results` and `## 3.5 Analysis` are on page 4. I will keep them as is. The formatting is correct. I will produce the exact block. 
+            One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. I will follow that spacing.
+            All set. 
+            Output matches. 
+            [Proceeds]
+</think>
+
+【当前页组确认提纲】（第1-16页）
+
+1. [一级] Abstract (1:7)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Method (2:7)
+   3.1 [二级] 2.1 Generating Temporally Counterfactual Questions (2:15)
+   3.2 [二级] 2.2 Counterfactual-Consistency Prompting (2:29)
+4. [一级] 3 Experiments (3:16)
+   4.1 [二级] 3.1 Datasets (3:18)
+   4.2 [二级] 3.2 Metrics (3:26)
+   4.3 [二级] 3.3 Evaluation Settings and Baselines (3:32)
+   4.4 [二级] 3.4 Main results (4:11)
+   4.5 [二级] 3.5 Analysis (4:17)
+5. [一级] 4 Conclusion (5:31)
+6. [一级] 5 Limitation (5:35)
+7. [一级] Acknowledgement (6:5)
+8. [一级] References (6:11)
+9. [一级] Appendices (9:1)
+   9.1 [二级] A Data Summary (9:3)
+   9.2 [二级] B Details of Evaluation Settings (9:15)
+   9.3 [二级] C Further Analysis (10:7)
+      9.3.1 [三级] C.1 Task generalizability (10:9)
+      9.3.2 [三级] C.2 Generated vs Retrieved Questions (10:13)
+      9.3.3 [三级] C.3 Number of Counterfactual Questions (10:23)
+   9.4 [二级] D Details of Limitations (10:41)
+      9.4.1 [三级] D.1 Tasks with temporal indicators (10:43)
+      9.4.2 [三级] D.2 Prompt Sensitivity (11:3)
+   9.5 [二级] E Usage of AI Assistants (11:7)
+   9.6 [二级] F Prompt Templates (11:11)
+      9.6.1 [三级] F.1 Prompt Templates for Generating Counterfactual Questions (11:15)
+      9.6.2 [三级] F.2 Prompt Templates for CCP and Baselines (12:59)
+   9.7 [二级] G Scientific Artifacts (16:15)

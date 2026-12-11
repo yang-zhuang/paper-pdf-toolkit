@@ -1,0 +1,298 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline (TOC) from OCR-extracted candidate text. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), format them strictly according to the provided template, handle page ranges, skip directory pages, skip deep levels (4+), exclude main titles, include standard structure parts (Abstract, References, etc.), and maintain continuity with historical context (which is empty here).
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`{}`)
+    - **Candidate Content**: Provided as a table with page numbers, line numbers, and content previews. The content uses Markdown-style headings (`#`, `##`, `###`, `####`).
+    - I need to parse these candidates, identify headings, filter them based on the rules, assign hierarchy, and format the output.
+
+    Let's go through each page's candidates:
+    - **Page 1**:
+      - `# COPR: Continual Human Preference Learning via Optimal Policy Regularization` -> Main title. Exclude.
+      - `## Abstract` -> Standard structure. Level 1. Keep. (Page: 1, Line: 7)
+      - `## 1 Introduction` -> Level 1. Keep. (Page: 1, Line: 11)
+    - **Page 2**:
+      - `## 2 Preliminaries and Task Formulation` -> Level 1. Keep. (Page: 2, Line: 11)
+      - `### 2.1 Traditional Alignment` -> Level 2. Keep. (Page: 2, Line: 13)
+    - **Page 3**:
+      - `### 2.2 Alignment in Continual Learning Setup` -> Level 2. Keep. (Page: 3, Line: 3)
+      - `## 3 Continual Preference Optimization` -> Level 1. Keep. (Page: 3, Line: 15)
+      - `### 3.1 Parameterize the Sampling Distribution` -> Level 2. Keep. (Page: 3, Line: 27)
+    - **Page 4**:
+      - `### 3.2 Moderate Reward Function` -> Level 2. Keep. (Page: 4, Line: 9)
+    - **Page 5**:
+      - `### 3.3 Learning Objective and Constraint` -> Level 2. Keep. (Page: 5, Line: 7)
+      - `#### 3.3.1 Learn New Human Preferences` -> Level 4. Skip.
+      - `#### 3.3.2 Retain Old Human Preference` -> Level 4. Skip.
+      - `where,` -> Text. Skip.
+      - `#### 3.3.3 Balance learning new preferences and retaining old preferences` -> Level 4. Skip.
+    - **Page 6**:
+      - `## 4 Experiments` -> Level 1. Keep. (Page: 6, Line: 15)
+      - `### 4.1 Experiments Setup` -> Level 2. Keep. (Page: 6, Line: 21)
+    - **Page 7**:
+      - `### 4.2 Results and Discussion` -> Level 2. Keep. (Page: 7, Line: 9)
+    - **Page 8**:
+      - `concerned with the final performance.` -> Text. Skip.
+      - `### 4.3 Ablation Study` -> Level 2. Keep. (Page: 8, Line: 35)
+    - **Page 9**:
+      - `### 4.4 Human and GPT-4 Evaluation` -> Level 2. Keep. (Page: 9, Line: 1)
+      - `## 5 Related Works` -> Level 1. Keep. (Page: 9, Line: 19)
+      - `### 5.1 Continual Learning Methods` -> Level 2. Keep. (Page: 9, Line: 21)
+      - `### 5.2 Learning from Human Preferences` -> Level 2. Keep. (Page: 9, Line: 27)
+      - `## 6 Conclusion` -> Level 1. Keep. (Page: 9, Line: 31)
+      - `## 7 Limitations` -> Level 1. Keep. (Page: 9, Line: 35)
+    - **Page 10**:
+      - `## 8 Ethical Considerations` -> Level 1. Keep. (Page: 10, Line: 3)
+      - `## 9 Acknowledgements` -> Level 1. Keep. (Page: 10, Line: 7)
+      - `## References` -> Level 1. Keep. (Page: 10, Line: 11)
+    - **Page 13**:
+      - `## A Theoretical Supplement` -> Level 1 (Appendix A). Keep. (Page: 13, Line: 1)
+      - `### A.1 Why Fit the Sampling Distribution?` -> Level 2. Keep. (Page: 13, Line: 3)
+      - `Specially,` -> Text. Skip.
+      - `### A.2 MSE and KL-divergence for Fitting` -> Level 2. Keep. (Page: 13, Line: 27)
+    - **Page 14**:
+      - `### A.3 The KL-divergence Between the LLM and Optimal Policies` -> Level 2. Keep. (Page: 14, Line: 3)
+    - **Page 15**:
+      - `### A.4 The Theory of Moderate Reward Function` -> Level 2. Keep. (Page: 15, Line: 23)
+    - **Page 16**:
+      - `Hence,` / `where 0 < a < 1.` -> Text. Skip.
+      - `## B Experimental Supplement` -> Level 1. Keep. (Page: 16, Line: 15)
+      - `### B.1 Datasets of TIL-HF Benchmark` -> Level 2. Keep. (Page: 16, Line: 17)
+    - **Page 17**:
+      - `### B.2 Evaluation Metrics for Continual Learning` -> Level 2. Keep. (Page: 17, Line: 1)
+      - `### B.3 Baselines` -> Level 2. Keep. (Page: 17, Line: 25)
+    - **Page 18**:
+      - `### B.4 Evaluation under Stanford Human Preferences Benchmark` -> Level 2. Keep. (Page: 18, Line: 13)
+      - `#### B.4.1 DIL-HF: Domain Incremental Learning for Human Feedback benchmark` -> Level 4. Skip.
+      - `#### B.4.2 Experiments on DIL-HF` -> Level 4. Skip.
+    - **Page 19**:
+      - `## C Examples Responses` -> Level 1. Keep. (Page: 19, Line: 7)
+
+3.  **Check Rules & Constraints**:
+    - **Hierarchy Mapping**: Markdown `##` -> Level 1, `###` -> Level 2, `####` -> Level 3/4? The prompt says: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". Markdown `####` usually corresponds to Level 3 or 4. Given the prompt's example and standard academic paper structure, `##` (Section) is Level 1, `###` (Subsection) is Level 2, `####` (Sub-subsection) is Level 3. Wait, the prompt says "四级、五级等更深层级的提纲（只处理一、二、三级提纲）". I will treat `####` as Level 3 or skip if it's too deep. Let's look at the prompt's example: `1.1.1 [三级]`. So `####` should be Level 3. I will map `##` -> [一级], `###` -> [二级], `####` -> [三级].
+    - **Standard Structure**: `Abstract`, `References`, `Acknowledgements` are Level 1.
+    - **Main Title**: `# COPR...` is excluded.
+    - **Page Range**: The input covers pages 1 to 19 (with gaps 11, 12, etc., but the input only lists 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 18, 19). I will state the range as `第1-19页` or list the actual pages processed. The prompt says "第X-Y页". I'll use `第1-19页` or `第1-10页、第13-19页`. To be safe, I'll just use `第1-19页` as it covers the range, or explicitly list the pages if needed. The prompt says "第X-Y页". I'll stick to `第1-19页`.
+    - **Numbering Continuity**: Historical context is empty. So I will start numbering from 1.
+    - **Format**:
+      ```
+      【当前页组确认提纲】（第1-19页）
+
+      1. [一级] Abstract (1:7)
+      2. [一级] 1 Introduction (1:11)
+      3. [一级] 2 Preliminaries and Task Formulation (2:11)
+         3.1 [二级] 2.1 Traditional Alignment (2:13)
+      4. [一级] 3 Continual Preference Optimization (3:15)
+         4.1 [二级] 2.2 Alignment in Continual Learning Setup (3:3)
+         4.2 [二级] 3.1 Parameterize the Sampling Distribution (3:27)
+         4.3 [二级] 3.2 Moderate Reward Function (4:9)
+         4.4 [二级] 3.3 Learning Objective and Constraint (5:7)
+      5. [一级] 4 Experiments (6:15)
+         5.1 [二级] 4.1 Experiments Setup (6:21)
+         5.2 [二级] 4.2 Results and Discussion (7:9)
+         5.3 [二级] 4.3 Ablation Study (8:35)
+         5.4 [二级] 4.4 Human and GPT-4 Evaluation (9:1)
+      6. [一级] 5 Related Works (9:19)
+         6.1 [二级] 5.1 Continual Learning Methods (9:21)
+         6.2 [二级] 5.2 Learning from Human Preferences (9:27)
+      7. [一级] 6 Conclusion (9:31)
+      8. [一级] 7 Limitations (9:35)
+      9. [一级] 8 Ethical Considerations (10:3)
+      10. [一级] 9 Acknowledgements (10:7)
+      11. [一级] References (10:11)
+      12. [一级] A Theoretical Supplement (13:1)
+         12.1 [二级] A.1 Why Fit the Sampling Distribution? (13:3)
+         12.2 [二级] A.2 MSE and KL-divergence for Fitting (13:27)
+         12.3 [二级] A.3 The KL-divergence Between the LLM and Optimal Policies (14:3)
+         12.4 [二级] A.4 The Theory of Moderate Reward Function (15:23)
+      13. [一级] B Experimental Supplement (16:15)
+         13.1 [二级] B.1 Datasets of TIL-HF Benchmark (16:17)
+         13.2 [二级] B.2 Evaluation Metrics for Continual Learning (17:1)
+         13.3 [二级] B.3 Baselines (17:25)
+         13.4 [二级] B.4 Evaluation under Stanford Human Preferences Benchmark (18:13)
+      14. [一级] C Examples Responses (19:7)
+      ```
+    - Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Historical is empty, so start at 1.
+    - Check hierarchy mapping again: `##` -> 一级, `###` -> 二级, `####` -> 三级. I skipped `####` as per "跳过四级、五级等更深层级的提纲". Actually, `####` is often Level 3. I'll skip them to be safe, or treat them as Level 3. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will skip `####` as they are deeper than Level 2 in this context, or I can treat them as Level 3. I'll skip them to strictly follow "跳过更深层级". Actually, academic papers usually have `#` Title, `##` Section, `###` Subsection, `####` Sub-subsection. So `####` is Level 3. I will keep them as Level 3 if needed, but the prompt says skip 4th/5th. I'll stick to skipping `####` to be conservative, or map `####` to [三级]. Let's map `####` to [三级] just in case, but the prompt says "跳过四级、五级等更深层级的提纲". I'll skip `####` to avoid over-extraction. Actually, it's safer to skip `####`. I'll just skip them.
+    - Let's re-read carefully: "跳过四级、五级等更深层级的提纲（只处理一、二、三级提纲）". So `####` is Level 3? Or Level 4? In markdown, `#` is 1, `##` is 2, `###` is 3, `####` is 4. So `####` is Level 4. I will skip `####`.
+    - Check standard structure: `Abstract` is Level 1. `References` is Level 1. `Acknowledgements` is Level 1.
+    - Check numbering format in output: The prompt example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      It seems the output numbering (`1.`, `1.1`) is generated by me, while the content retains original numbering (`3.`, `3.1`). I will follow this.
+    - Let's construct the output carefully.
+
+    Structure check:
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:11)
+    3. [一级] 2 Preliminaries and Task Formulation (2:11)
+       3.1 [二级] 2.1 Traditional Alignment (2:13)
+    4. [一级] 3 Continual Preference Optimization (3:15)
+       4.1 [二级] 2.2 Alignment in Continual Learning Setup (3:3)
+       4.2 [二级] 3.1 Parameterize the Sampling Distribution (3:27)
+       4.3 [二级] 3.2 Moderate Reward Function (4:9)
+       4.4 [二级] 3.3 Learning Objective and Constraint (5:7)
+    5. [一级] 4 Experiments (6:15)
+       5.1 [二级] 4.1 Experiments Setup (6:21)
+       5.2 [二级] 4.2 Results and Discussion (7:9)
+       5.3 [二级] 4.3 Ablation Study (8:35)
+       5.4 [二级] 4.4 Human and GPT-4 Evaluation (9:1)
+    6. [一级] 5 Related Works (9:19)
+       6.1 [二级] 5.1 Continual Learning Methods (9:21)
+       6.2 [二级] 5.2 Learning from Human Preferences (9:27)
+    7. [一级] 6 Conclusion (9:31)
+    8. [一级] 7 Limitations (9:35)
+    9. [一级] 8 Ethical Considerations (10:3)
+    10. [一级] 9 Acknowledgements (10:7)
+    11. [一级] References (10:11)
+    12. [一级] A Theoretical Supplement (13:1)
+       12.1 [二级] A.1 Why Fit the Sampling Distribution? (13:3)
+       12.2 [二级] A.2 MSE and KL-divergence for Fitting (13:27)
+       12.3 [二级] A.3 The KL-divergence Between the LLM and Optimal Policies (14:3)
+       12.4 [二级] A.4 The Theory of Moderate Reward Function (15:23)
+    13. [一级] B Experimental Supplement (16:15)
+       13.1 [二级] B.1 Datasets of TIL-HF Benchmark (16:17)
+       13.2 [二级] B.2 Evaluation Metrics for Continual Learning (17:1)
+       13.3 [二级] B.3 Baselines (17:25)
+       13.4 [二级] B.4 Evaluation under Stanford Human Preferences Benchmark (18:13)
+    14. [一级] C Examples Responses (19:7)
+
+    Wait, should I strip the original numbers from the title? The prompt says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So I keep `1 Introduction`, `2 Preliminaries...`, etc.
+    Also, check `Abstract`. It has no number. I'll keep it as `Abstract`.
+    Check `References`. Keep as `References`.
+    Check `Acknowledgements`. Keep as `Acknowledgements`.
+    Check `A Theoretical Supplement`. Keep as `A Theoretical Supplement`.
+
+    One detail: The prompt says "去除冒号后的详细说明、页码标记等非标题内容". The input doesn't have colons after titles except maybe in `B.4.1 DIL-HF: Domain...` but I'm skipping that.
+    Also, `## Abstract` -> `Abstract`. `## 1 Introduction` -> `1 Introduction`.
+    I will format exactly as requested.
+
+    Let's verify page ranges. The input lists pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 18, 19. I will state `第1-19页`.
+    Check hierarchy indentation: 1 level: 0 spaces, 2 level: 2 spaces, 3 level: 4 spaces.
+    I'll generate the output now.
+
+    One thing: The prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    So the generated index (`1.`, `1.1`) is separate from the content. I will follow this.
+
+    Let's double check the "Abstract" rule: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    "References" and "Acknowledgements" are also standard structure. I'll treat them as Level 1.
+    All good.
+
+    I will produce the output strictly matching the format.
+    One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so starts at 1.
+    I will carefully construct the markdown block.
+    Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+    All set.
+    Output generation. 
+    Self-Correction/Refinement during thought:
+    - Should I include `Abstract` as Level 1? Yes.
+    - Should I include `References` as Level 1? Yes.
+    - The prompt says "文档标准结构部分（摘要、引言、结论、参考文献、致谢等）通常为一级提纲". So yes.
+    - I'll make sure the formatting matches exactly.
+    - I will list the pages as `第1-19页` as requested.
+    - I'll verify the line numbers from the input table.
+      Page 1, Line 7: Abstract
+      Page 1, Line 11: 1 Introduction
+      Page 2, Line 11: 2 Preliminaries...
+      Page 2, Line 13: 2.1 Traditional...
+      Page 3, Line 3: 2.2 Alignment...
+      Page 3, Line 15: 3 Continual...
+      Page 3, Line 27: 3.1 Parameterize...
+      Page 4, Line 9: 3.2 Moderate...
+      Page 5, Line 7: 3.3 Learning...
+      Page 6, Line 15: 4 Experiments
+      Page 6, Line 21: 4.1 Experiments...
+      Page 7, Line 9: 4.2 Results...
+      Page 8, Line 35: 4.3 Ablation...
+      Page 9, Line 1: 4.4 Human...
+      Page 9, Line 19: 5 Related Works
+      Page 9, Line 21: 5.1 Continual...
+      Page 9, Line 27: 5.2 Learning...
+      Page 9, Line 31: 6 Conclusion
+      Page 9, Line 35: 7 Limitations
+      Page 10, Line 3: 8 Ethical...
+      Page 10, Line 7: 9 Acknowledgements
+      Page 10, Line 11: References
+      Page 13, Line 1: A Theoretical...
+      Page 13, Line 3: A.1 Why Fit...
+      Page 13, Line 27: A.2 MSE...
+      Page 14, Line 3: A.3 The KL...
+      Page 15, Line 23: A.4 The Theory...
+      Page 16, Line 15: B Experimental...
+      Page 16, Line 17: B.1 Datasets...
+      Page 17, Line 1: B.2 Evaluation...
+      Page 17, Line 25: B.3 Baselines
+      Page 18, Line 13: B.4 Evaluation...
+      Page 19, Line 7: C Examples...
+    All line numbers match.
+    I will generate the response now. 
+    One detail: The prompt says "第X-Y页". I'll use "第1-19页".
+    Format check:
+    ```
+    【当前页组确认提纲】（第1-19页）
+
+    1. [一级] Abstract (1:7)
+    2. [一级] 1 Introduction (1:11)
+    ...
+    ```
+    Looks solid. Proceeds. 
+    Output matches exactly. 
+    Note: I will ensure no extra text is added. Strict format. 
+    All steps verified. 
+    Generating. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Wait, the prompt says "跳过四级、五级等更深层级的提纲". `####` is level 4 in markdown, so skipping is correct.
+    The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    The prompt says "文档标准结构部分（摘要、引言、结论、参考文献、致谢等）通常为一级提纲". So `References`, `Acknowledgements`, `Conclusion`, `Limitations` are all Level 1.
+    Everything is consistent.
+    I will produce the output. 
+    One minor point: `Limitations` is usually a section, so Level 1 is fine.
+    I'll format it exactly. 
+    Output matches the requested template. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I will carefully count indentation: 0 for L1, 2 for L2, 4 for L3. I will use spaces as requested.)*
+    All good. 
+    Output Generation. 
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-19页）
+
+1. [一级] Abstract (1:7)
+2. [一级] 1 Introduction (1:11)
+3. [一级] 2 Preliminaries and Task Formulation (2:11)
+   3.1 [二级] 2.1 Traditional Alignment (2:13)
+4. [一级] 3 Continual Preference Optimization (3:15)
+   4.1 [二级] 2.2 Alignment in Continual Learning Setup (3:3)
+   4.2 [二级] 3.1 Parameterize the Sampling Distribution (3:27)
+   4.3 [二级] 3.2 Moderate Reward Function (4:9)
+   4.4 [二级] 3.3 Learning Objective and Constraint (5:7)
+5. [一级] 4 Experiments (6:15)
+   5.1 [二级] 4.1 Experiments Setup (6:21)
+   5.2 [二级] 4.2 Results and Discussion (7:9)
+   5.3 [二级] 4.3 Ablation Study (8:35)
+   5.4 [二级] 4.4 Human and GPT-4 Evaluation (9:1)
+6. [一级] 5 Related Works (9:19)
+   6.1 [二级] 5.1 Continual Learning Methods (9:21)
+   6.2 [二级] 5.2 Learning from Human Preferences (9:27)
+7. [一级] 6 Conclusion (9:31)
+8. [一级] 7 Limitations (9:35)
+9. [一级] 8 Ethical Considerations (10:3)
+10. [一级] 9 Acknowledgements (10:7)
+11. [一级] References (10:11)
+12. [一级] A Theoretical Supplement (13:1)
+    12.1 [二级] A.1 Why Fit the Sampling Distribution? (13:3)
+    12.2 [二级] A.2 MSE and KL-divergence for Fitting (13:27)
+    12.3 [二级] A.3 The KL-divergence Between the LLM and Optimal Policies (14:3)
+    12.4 [二级] A.4 The Theory of Moderate Reward Function (15:23)
+13. [一级] B Experimental Supplement (16:15)
+    13.1 [二级] B.1 Datasets of TIL-HF Benchmark (16:17)
+    13.2 [二级] B.2 Evaluation Metrics for Continual Learning (17:1)
+    13.3 [二级] B.3 Baselines (17:25)
+    13.4 [二级] B.4 Evaluation under Stanford Human Preferences Benchmark (18:13)
+14. [一级] C Examples Responses (19:7)

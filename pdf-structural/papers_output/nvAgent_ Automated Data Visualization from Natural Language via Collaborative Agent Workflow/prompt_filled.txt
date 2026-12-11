@@ -1,0 +1,566 @@
+# 任务描述
+你是一个专业的文档分析助手，负责从OCR提取的文本中识别真正的文档提纲内容，并确定其层级关系。这是一个**提取任务**，你需要从给定的候选内容中提取出真正属于提纲的标题部分，并按照指定格式输出。
+
+# 提纲判断标准
+## 1. 典型的提纲标题形式
+以下形式的内容**可能**属于提纲：
+- 以数字序号开头：如"1."、"2、"、"3．"、"1.1"、"1.1.1"
+- 以中文数字序号开头：如"一、"、"二、"、"（一）"、"（二）"、"第一章"、"第一节"
+- 以字母序号开头：如"A."、"B、"、"（A）"、"（B）"
+- 以特定词语开头：如"附录"、"附表"、"附件"、"附则"、"摘要"、"Abstract"、"引言"、"结论"、"参考文献"、"致谢"等文档标准结构部分
+- 带有明显的层级标记：如"§1"、"§2"、"第1条"、"第2条"
+
+## 2. 提纲内容特征
+- 提纲标题通常较短（一般不超过50个字符）
+- 提纲标题后通常有换行或明显的内容分隔
+- 提纲标题往往概括性较强，而不是具体的论述内容
+- **排除整个文档的主标题**（如论文标题、报告标题、文件名称等）
+- **包含文档的标准结构部分**（如摘要、引言、结论、参考文献等，即使没有数字序号也应提取）
+
+## 3. 需要排除的非提纲内容
+以下情况**不应**作为提纲提取：
+- 整个文档的主标题、论文标题、报告标题、文件名称等
+- 虽然以序号开头，但实际上是正文内容（如"1. 我们知道，在历史上..."）
+- 序号后跟着详细说明或冒号后的具体内容（只提取提纲标题部分，去除后续说明）
+- 目录页内容（当页面出现"目录"字眼、且内容为"标题+页码"格式时，跳过整个页面）
+- 页眉、页脚、页码等非正文内容
+- 表格内的序号内容（除非整个表格是提纲列表）
+- 四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）
+
+## 4. 提取规则
+- **提取完整标题**：提取从序号或特定标题词开始，直到标题核心语义结束的部分
+  - 如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）
+  - 如果以"附录"、"附件"、"摘要"等特定词语开头，包含该词语及后续标题（如"附录A：数据表格"提取为"附录A"）
+  - **对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身**（如"摘要"、"Abstract"）
+  - 去除冒号后的详细说明、页码标记等非标题内容
+  - 保持原始格式，不修改序号样式
+- **示例**：
+  - 输入："2. 项目背景：本项目旨在..." → 提取："2. 项目背景"
+  - 输入："附录A：数据表格" → 提取："附录A"
+  - 输入："致谢" → 提取："致谢"
+  - 输入："3.2 预算安排（单位：万元）" → 提取："3.2 预算安排"
+  - 输入："《XX项目可行性研究报告》" → 排除：这是文档标题
+  - 输入："基于深度学习的图像识别算法研究" → 排除：这是论文标题
+  - **输入："摘要" → 提取："摘要"**
+  - **输入："Abstract: This paper proposes..." → 提取："Abstract"**
+- 保持原始序号格式（如"一、"、"1."等）
+- 去除开头多余的空白字符
+
+# 任务要求
+## 核心任务
+1. **结合上下文筛选**：基于历史提纲的层级结构，分析当前候选提纲中真正属于文档提纲的内容
+2. **确定层级关系**：为每个确认的提纲内容分配正确的层级（一级、二级、三级）
+3. **保持连续性**：确保提纲编号与历史提纲自然衔接，维持文档整体结构的连贯性
+4. **复用历史提纲**：当当前候选页面只出现二级或三级提纲时，需要复用历史上下文中的上级提纲，使输出结构完整
+5. **跳过深层提纲**：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲
+
+## 具体步骤
+1. **逐页判断是否为目录页**：
+   - 对输入的每一页，检查是否包含"目录"字样，且内容呈现"标题+页码"格式（如"第一章 引言 ...... 5"）
+   - 如果某页被判定为目录页，则**仅跳过该页**，不参与提纲提取
+   - 其他非目录页仍按正常流程处理
+
+2. **理解历史结构**：分析历史提纲的当前状态，了解文档已建立的层级框架
+
+3. **筛选候选内容**：从当前候选提纲中排除以下内容：
+   - **整个文档的主标题、论文标题、报告标题等**
+   - 非提纲的正文内容
+   - 误匹配的标题行
+   - 过长或过短的无效行
+   - 目录页内容
+   - 四级及更深的提纲标题
+
+4. **提取提纲标题**：对于确认的提纲内容，提取从序号或特定标题词开始到标题核心语义结束的部分：
+   - 如果有序号，保留完整序号和标题短语
+   - 如果无序号但以特定词语开头（如"摘要"、"Abstract"、"参考文献"等），保留该词语作为标题
+   - **对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取**
+   - 去除冒号后的详细说明
+   - 去除后续的页码标记
+   - 保留完整的原始格式
+
+5. **层级判断**：根据以下线索判断层级：
+   - 序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）
+   - 内容长度和特征
+   - 与历史提纲的上下文关系
+   - 页面位置和行号信息
+   - **注意：文档标准结构部分（摘要、引言、结论等）通常为一级提纲**
+
+6. **复用历史提纲**：
+   - 如果当前候选页面只出现二级或三级提纲，而没有对应的一级提纲
+   - 需要复用历史上下文中的上级提纲来保持结构完整
+   - 在输出中包含这些复用的历史提纲
+
+# 输出格式要求
+请严格按照以下格式输出结果：
+```
+【当前页组确认提纲】（第X-Y页）
+（注：第A页、第B页为目录页，已跳过）
+
+1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+   1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+      1.1.1 [三级] 详细标题内容 (页码:行号)
+      1.1.2 [三级] 详细标题内容 (页码:行号)
+   1.2 [二级] 子标题内容 (页码:行号)
+
+2. [一级] 提纲标题内容 (页码:行号)
+   2.1 [二级] 子标题内容 (页码:行号)
+      2.1.1 [三级] 详细标题内容 (页码:行号)
+```
+
+## 输出说明
+1. **页组范围**：顶部明确标注当前处理的页面范围（如"第5-5页"表示单页，"第1-3页"表示多页）
+2. **目录页标注**：若存在目录页，在第二行以"（注：第X页为目录页，已跳过）"形式说明；若无目录页，则省略此行
+3. **层级缩进**：使用缩进表示层级关系（一级无缩进，二级缩进2空格，三级缩进4空格）
+4. **标签标注**：每个提纲前用`[一级]`、`[二级]`、`[三级]`明确标注层级
+5. **位置信息**：每个提纲后跟`(页码:行号)`格式的位置信息
+6. **编号连续性**：编号自动接续历史提纲的最后一个编号
+7. **内容提取**：只输出提纲标题部分，去除后续的详细说明
+8. **复用标记**：复用的历史提纲需要标记`[复用历史]`
+9. **跳过深层**：四级、五级等深层提纲直接跳过，不提取
+10. **完整标题保留**：对于有序号的提纲，必须完整保留序号和标题文本，如"3.2 预算安排"需要完整输出。
+
+## 特殊情况处理
+1. **整组均为目录页**：如果当前页组所有页面均为目录页，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   本页组均为目录页，跳过提纲提取。
+   ```
+
+2. **无新提纲内容**：如果当前页组中非目录页未发现新的提纲内容，请输出：
+   ```
+   【当前页组确认提纲】（第X-Y页）
+   （注：第A页为目录页，已跳过）
+   本页组未发现新的提纲内容。
+   ```
+   （若无目录页，则省略注释行）
+
+3. **复用历史**：如果当前只有二级或三级提纲，需要复用历史一级提纲：
+   ```
+   1. [一级] 项目概况 (1:10) [复用历史]
+      1.1 [二级] 项目背景 (5:12)
+   ```
+
+4. **提取示例**：
+   - 输入候选："2. 项目背景：本项目旨在解决..."
+   - 输出格式："2. 项目背景"
+   - 不保留冒号及后续内容
+
+5. **跳过深层**：遇到四级提纲如"1.1.1.1"或五级提纲如"(1)"等，直接跳过
+
+6. **排除主标题**：遇到整个文档的主标题、论文标题等，直接排除，不提取为提纲
+
+7. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+# 示例输出
+## 示例1：单页输入（非目录）
+```
+【当前页组确认提纲】（第5-5页）
+
+1. [一级] 三、实施方案 (5:8)
+   1.1 [二级] 3.1 实施步骤 (5:12)
+      1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+```
+
+## 示例2：含部分目录页（多页）
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、项目背景 (2:5)
+   1.1 [二级] （一）政策依据 (2:12)
+      1.1.1 [三级] 1.国家层面 (2:18)
+      1.1.2 [三级] 2.地方层面 (3:2)
+```
+
+## 示例3：整组为目录页
+```
+【当前页组确认提纲】（第1-1页）
+本页组均为目录页，跳过提纲提取。
+```
+
+## 示例4：复用历史提纲
+```
+【当前页组确认提纲】（第8-9页）
+
+1. [一级] 二、项目背景与意义 (5:12) [复用历史]
+   1.3 [二级] （三）市场分析 (8:5)
+      1.3.1 [三级] 1.市场规模 (8:15)
+      1.3.2 [三级] 2.竞争格局 (9:3)
+```
+
+## 示例5：跳过深层提纲
+```
+【当前页组确认提纲】（第10-11页）
+
+2. [一级] 三、实施方案 (6:22) [复用历史]
+   2.2 [二级] 3.2 预算安排 (10:8)
+      2.2.1 [三级] 3.2.1 设备费用 (10:15)
+      （跳过四级提纲：3.2.1.1 详细设备清单）
+      2.2.2 [三级] 3.2.2 人力成本 (11:5)
+```
+
+## 示例6：无序号提纲
+```
+【当前页组确认提纲】（第12-12页）
+
+1. [一级] 参考文献 (12:3)
+```
+
+## 示例7：排除文档主标题
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为目录页，已跳过）
+
+1. [一级] 一、引言 (2:5)
+   1.1 [二级] （一）研究背景 (2:10)
+```
+（假设第1行是"《XX项目可行性研究报告》"，已排除）
+
+## 示例8：包含摘要
+```
+【当前页组确认提纲】（第1-2页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] 摘要 (2:3)
+2. [一级] 引言 (2:12)
+```
+
+## 示例9：英文摘要
+```
+【当前页组确认提纲】（第1-3页）
+（注：第1页为封面页，已跳过）
+
+1. [一级] Abstract (2:3)
+2. [一级] Introduction (2:12)
+```
+
+# 注意事项
+1. **保守筛选**：宁可漏选不要误选，确保提纲内容的准确性
+2. **上下文依赖**：充分利用历史提纲信息，避免孤立判断当前页内容
+3. **位置保持**：严格保留每个提纲的原始位置信息，便于后续内容归属
+4. **格式严格**：请务必按照指定格式输出，不要添加额外解释或说明
+5. **目录识别**：注意识别并跳过目录页
+6. **提取精简**：只提取提纲标题部分，去除后续详细说明
+7. **复用历史**：当需要时正确复用历史上级提纲
+8. **层级限制**：只处理一、二、三级提纲，跳过更深层级
+9. **完整保留**：对于有序号的提纲，必须完整保留序号和标题文本；对于无序号但以特定词语开头的提纲，也需完整保留
+10. **排除主标题**：注意识别并排除整个文档的主标题、论文标题等，避免将其误认为一级提纲
+11. **包含标准结构**：对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲
+
+现在请开始分析，输出结果请严格遵循上述格式要求。
+
+# 输入信息
+## 第一部分：历史上下文提纲（已确认的）
+以下是之前页面已经确认的提纲结构，请作为当前分析的参考：
+
+```
+
+```
+
+## 第二部分：当前候选提纲（单页或多页）
+以下是当前处理页面的候选提纲内容，通过启发式规则初步识别得到：
+```
+第1页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 1 | 1 | # NVAGENT: Automated Data Visualization from Natural Language via Collaborative Agent Workflow |
+| 1 | 9 | ## Abstract |
+| 1 | 13 | ## 1 Introduction |
+
+第2页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 2 | 13 | ## 2 Problem Formulation |
+| 2 | 19 | VisType: VISUALIZE BAR |
+| 2 | 21 | FROM ALL_Documents GROUP BY Date_Stored |
+| 2 | 22 | Binning: BIN Date_Stored BY WEEKDAY |
+| 2 | 26 | ## 3 NVAGENT: Our Approach |
+| 2 | 28 | ### 3.1 An Overview |
+
+第3页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 3 | 9 | ### 3.2 Processor Agent |
+| 3 | 23 | ### 3.3 Composer Agent |
+
+第4页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 4 | 9 | ### 3.4 Validator Agent |
+| 4 | 23 | ## 4 Experiments and Analysis |
+| 4 | 25 | ### 4.1 Experimental Setup |
+
+第5页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 5 | 21 | ### 4.2 Overall Performance |
+
+第6页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 6 | 17 | ### 4.3 Effectiveness of Each Agent |
+
+第7页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 7 | 21 | ### 4.4 Impact of LLM Backbones |
+| 7 | 31 | ### 4.5 Impact of Prompting Techniques |
+| 7 | 37 | ### 4.6 Qualitative Analysis |
+
+第8页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 8 | 28 | ## 5 Related Work |
+
+第9页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 9 | 13 | ## 6 Conclusion |
+| 9 | 17 | ## Acknowledgements |
+
+第10页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 10 | 1 | ## Limitations |
+| 10 | 5 | ## References |
+
+第14页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 14 | 1 | ## A Detailed Experiment Setups |
+
+第16页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 16 | 15 | ## B Additional Experiment Results |
+| 16 | 23 | ## C Evaluation Results with Detailed Metrics |
+| 16 | 27 | ## D Case Study |
+
+第19页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 19 | 1 | # Visualization Comparison Evaluation Guide |
+| 19 | 5 | Evaluation criteria: |
+| 19 | 7 | 1. Appropriateness of chart type: Check if the selected chart type is suitable for expressing the data and relationships required by the query. |
+| 19 | 9 | 2. Data completeness: Ensure the chart includes all necessary data required by the query. |
+| 19 | 11 | 3. Readability: Assess the clarity of the chart, accuracy of labels, and overall layout. |
+| 19 | 13 | 4. Aesthetics: Consider if the chart's color scheme, proportions, and overall design are visually pleasing. |
+| 19 | 15 | 5. Information conveyance: Judge if the chart effectively conveys the main information or insights required by the query. |
+| 19 | 17 | Evaluation process: |
+| 19 | 19 | 1. Carefully read the natural language query. |
+| 19 | 21 | 2. Observe the visualization results generated by two models. |
+| 19 | 23 | 3. Based on the above criteria, choose the better visualization, or select a tie if they are equally good. |
+| 19 | 25 | 4. If neither visualization satisfies the query requirements well, please choose the relatively better one. |
+| 19 | 29 | Start Evaluation |
+| 19 | 31 | Evaluated 0 / 500 pairs |
+
+第22页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 22 | 1 | import matplotlib.pyplot as plt |
+| 22 | 2 | import pandas as pd |
+| 22 | 3 | import os |
+| 22 | 4 | import duckdb |
+| 22 | 6 | # Set data folder path |
+| 22 | 9 | # Connect to database |
+| 22 | 10 | con = duckdb.connect(database='memory:') |
+| 22 | 12 | # Read all CSV files and create view |
+| 22 | 14 | for file in csv_files: |
+| 22 | 15 | table_name = os.path.splittext(file)[0] |
+| 22 | 18 | # Execute SQL query |
+| 22 | 19 | sql = f'' |
+| 22 | 21 | FROM All_Documents |
+| 22 | 22 | GROUP BY Date_Stored |
+| 22 | 24 | df = con.execute(sql).fetchdf() |
+| 22 | 25 | con.close() |
+| 22 | 27 | # Rename columns |
+| 22 | 30 | # Apply binning operation |
+| 22 | 31 | flag = True |
+| 22 | 35 | # Group by and calculate count |
+| 22 | 36 | if flag: |
+| 22 | 39 | # Ensure all seven days of the week are included |
+| 22 | 43 | df = df.sort_values('Date_Stored') |
+| 22 | 45 | # Create visualization |
+| 22 | 47 | ax.spines['top'].set_visible(False) |
+| 22 | 48 | ax.spines['right'].set_visible(False) |
+| 22 | 50 | ax.set_xlabel('Date_Stored') |
+| 22 | 51 | ax.set_ylabel('count_Document_ID') |
+| 22 | 53 | plt.xticks(rotation=45) |
+| 22 | 54 | plt.tight_layout() |
+| 22 | 55 | plt.show() |
+
+第24页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 24 | 1 | ## E Prompts Details |
+| 24 | 5 | Prompt template for Processor Agent |
+| 24 | 11 | [Instructions] |
+| 24 | 12 | 1. Schema Filtering: |
+| 24 | 19 | 2. New Schema Generation: |
+| 24 | 22 | 3. Augmented Explanation: |
+| 24 | 26 | 4. Classification: |
+| 24 | 29 | - elif only one table: predict SINGLE |
+| 24 | 31 | _____ |
+| 24 | 32 | Here is a typical example: |
+| 24 | 33 | [Database Schema] |
+| 24 | 34 | [DB_ID] dorm_1 |
+| 24 | 35 | [Schema] |
+| 24 | 36 | # Table: Student |
+| 24 | 38 | (stuid, And This is a id type column), |
+| 24 | 42 | (sex, Value examples: ['M', 'F'].), |
+| 24 | 47 | # Table: Dorm |
+| 24 | 49 | (dormid, And This is a id type column), |
+
+第25页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 25 | 5 | # Table: Dorm_amenity |
+| 25 | 8 | (amenid, And This is a id type column), |
+| 25 | 12 | # Table: Has_amenity |
+| 25 | 15 | (dormid, And This is a id type column), |
+| 25 | 16 | (amenid, And This is a id type column) |
+| 25 | 19 | # Table: Lives_in |
+| 25 | 22 | (stuid, And This is a id type column), |
+| 25 | 23 | (dormid, And This is a id type column), |
+| 25 | 27 | [Query] |
+| 25 | 31 | Now we can think step by step |
+| 25 | 33 | [Filtered Schema] |
+| 25 | 36 | "Student": ["stuid", "fname"], |
+| 25 | 37 | "Dorm": ["dormid", "dorm name"], |
+| 25 | 38 | "Lives_in": ["stuid", "dormid"] |
+| 25 | 41 | [New Schema] |
+| 25 | 43 | # Table: Student |
+| 25 | 46 | (stuid, And This is a id type column), |
+| 25 | 50 | # Table: Dorm [ |
+| 25 | 51 | (dormid, And This is a id type column), |
+| 25 | 55 | # Table: Lives_in |
+| 25 | 57 | (stuid, And This is a id type column), |
+| 25 | 58 | (dormid, And This is a id type column), |
+
+第27页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 27 | 1 | ## You can consider a VQL sentence as "VIS TYPE + SQL + BINNING" |
+| 27 | 5 | ## Key Components: |
+| 27 | 7 | 1. Visualization Type: bar, pie, line, scatter, stacked bar, grouped line, grouped scatter |
+| 27 | 9 | 2. SQL Components: SELECT, FROM, JOIN, WHERE, GROUP BY, ORDER BY |
+| 27 | 11 | ### 3. Binning: BIN [COLUMN] BY [INTERVAL], [INTERVAL]: [YEAR, MONTH, DAY, WEEKDAY] |
+| 27 | 15 | ## [Special Rules] |
+| 27 | 17 | ### a. For simple visualizations: |
+| 27 | 25 | 1. X-axis |
+| 27 | 27 | 2. Y-axis (aggregate function) |
+| 27 | 29 | 3. Grouping column |
+| 27 | 31 | ### c. When "COLORED BY" is mentioned in the question: |
+| 27 | 33 | ## - Use complex visualization type(STACKED BAR for bar charts, GROUPED LINE for line charts, GROUPED SCATTER for scatter charts) |
+| 27 | 39 | ### d. Aggregate Functions: |
+| 27 | 41 | - Use COUNT for counting occurrences |
+| 27 | 43 | - Use SUM only for numeric columns |
+| 27 | 45 | - When in doubt, prefer COUNT over SUM |
+| 27 | 47 | ### e. Time based questions: |
+| 27 | 55 | ## [Constraints] |
+| 27 | 69 | - NEVER use window functions in SQL |
+| 27 | 71 | ## Now we could think step by step: |
+| 27 | 73 | 1. First choose visualize type and binning, then construct a specific sketch for the natural language query |
+| 27 | 75 | 2. Second generate SQL components following the sketch. |
+| 27 | 77 | 3. Third add Visualize type and BINNING into the SQL components to generate final VQL |
+
+第29页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 29 | 2 | Let's think step by step: |
+| 29 | 3 | 1. We need to select 3 columns for STACKED BAR chart, order_date as X-axis, SUM(total_amount) as Y-axis, customer_type as group column. |
+| 29 | 4 | 2. We need to join the Orders and Customers tables. |
+| 29 | 5 | 3. We need to group by customer type. |
+| 29 | 6 | 4. We do not need to use any window function for MONTH. |
+| 29 | 8 | sql |
+| 29 | 9 | “sql |
+| 29 | 11 | FROM Orders AS O |
+| 29 | 13 | GROUP BY C.customer_type |
+| 29 | 17 | Final VQL: |
+| 29 | 21 | _____ |
+| 29 | 22 | Here is a new question: |
+| 29 | 24 | [Database Schema] |
+| 29 | 25 | {desc_str} |
+| 29 | 27 | [Augmented Explanation] |
+| 29 | 28 | {augmented_explanation} |
+| 29 | 30 | [Query] |
+| 29 | 31 | {query} |
+
+第30页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 30 | 1 | ## [ORDER BY] [BIN BY] |
+| 30 | 7 | ## Key Components: |
+| 30 | 9 | 1. Visualization Type: bar, pie, line, scatter, stacked bar, grouped line, grouped scatter |
+| 30 | 11 | 2. SQL Components: SELECT, FROM, JOIN, WHERE, GROUP BY, ORDER BY |
+| 30 | 13 | ### 3. Binning: BIN [COLUMN] BY [INTERVAL], [INTERVAL]: [YEAR, MONTH, DAY, WEEKDAY] |
+| 30 | 17 | ## [Special Rules] |
+| 30 | 19 | a. For simple visualizations: |
+| 30 | 27 | 1. X-axis |
+| 30 | 29 | 2. Y-axis (aggregate function) |
+| 30 | 31 | 3. Grouping column |
+| 30 | 33 | ### c. When "COLORED BY" is mentioned in the question: |
+| 30 | 41 | ### d. Aggregate Functions: |
+| 30 | 43 | - Use COUNT for counting occurrences |
+| 30 | 45 | - Use SUM only for numeric columns |
+| 30 | 47 | - When in doubt, prefer COUNT over SUM |
+| 30 | 49 | ### e. Time based questions: |
+| 30 | 57 | ## [Constraints] |
+| 30 | 71 | - NEVER use window functions in SQL |
+| 30 | 73 | ## Now we could think step by step: |
+| 30 | 75 | 1. First choose visualize type and binning, then construct a specific sketch for the natural language query |
+| 30 | 77 | 2. Second generate SQL components following the sketch. |
+| 30 | 79 | 3. Third add Visualize type and BINNING into the SQL components to generate final VQL |
+
+第32页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 32 | 2 | Visualize type: LINE, BINNING: True |
+| 32 | 3 | VQL Sketch: |
+| 32 | 7 | Let's think step by step: |
+| 32 | 8 | 1. We need to select 2 columns for LINE chart, year as X-axis, COUNT(year) as Y-axis. |
+| 32 | 9 | 2. We need to join the course and section tables to get the number of courses offered by the Psychology department in each year. |
+| 32 | 10 | 3. We need to filter the courses by the Psychology department. |
+| 32 | 11 | 4. We do not need to use any window function for YEAR. |
+| 32 | 13 | sql |
+| 32 | 14 | “‘sql |
+| 32 | 15 | SELECT S.year, COUNT(S.year) |
+| 32 | 16 | FROM course AS C |
+| 32 | 18 | WHERE C.dept_name = ‘Psychology’ |
+| 32 | 22 | Final VQL: |
+| 32 | 25 | Here is a new question: |
+| 32 | 27 | [Database Schema] |
+| 32 | 28 | {desc_str} |
+| 32 | 30 | [Augmented Explanation] |
+| 32 | 31 | {augmented_explanation} |
+| 32 | 33 | [Query] |
+| 32 | 34 | {query} |
+| 32 | 38 | ## Prompt template for Validator Agent |
+
+第33页候选内容：
+| 页码 | 行号 | 内容预览（前500字符） |
+|------|------|---------------------|
+| 33 | 1 | ## [Background] |
+| 33 | 3 | ## Visualize [TYPE] SELECT [COLUMNS] FROM [TABLES] [JOIN] [WHERE] [GROUP BY] [ORDER BY] [BIN BY] |
+| 33 | 7 | ## Key Components: |
+| 33 | 9 | 1. Visualization Type: bar, pie, line, scatter, stacked bar, grouped line, grouped scatter |
+| 33 | 11 | 2. SQL Components: SELECT, FROM, JOIN, WHERE, GROUP BY, ORDER BY |
+| 33 | 13 | ### 3. Binning: BIN [COLUMN] BY [INTERVAL], [INTERVAL]: [YEAR, MONTH, DAY, WEEKDAY] |
+| 33 | 17 | ## [Special Rules] |
+| 33 | 19 | a. For simple visualizations: |
+| 33 | 27 | 1. X-axis |
+| 33 | 29 | 3. Grouping column |
+| 33 | 31 | 2. Y-axis (aggregate function) |
+| 33 | 33 | ### c. When "COLORED BY" is mentioned in the question: |
+| 33 | 41 | ### d. Aggregate Functions: |
+| 33 | 43 | - Use COUNT for counting occurrences |
+| 33 | 45 | - Use SUM only for numeric columns |
+| 33 | 47 | - When in doubt, prefer COUNT over SUM |
+| 33 | 49 | ### e. Time based questions: |
+| 33 | 57 | ## [Constraints] |
+| 33 | 69 | - NEVER use date functions in SQL |
+| 33 | 71 | ## [Query] |
+| 33 | 73 | {query} |
+| 33 | 75 | ## [Database info] |
+| 33 | 77 | {db_info} |
+```

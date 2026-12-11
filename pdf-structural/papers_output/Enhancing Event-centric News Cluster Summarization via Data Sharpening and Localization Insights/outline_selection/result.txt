@@ -1,0 +1,350 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text, determine its hierarchy (Level 1, 2, 3), and output it in a specific format. I need to follow strict rules about what constitutes an outline, how to handle hierarchy, skip deep levels (4+), exclude main titles, handle standard sections (Abstract, References, etc.), and reuse historical context if needed.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`{}`)
+    - **Candidate Content**: Provided as a table per page (Page 1 to Page 15, skipping 7 and 10/11 presumably). I need to process pages 1-15.
+    - **Content Preview per Page**:
+        - P1: Title, Authors, `## Abstract`, `## 1 Introduction`
+        - P2: `## 2 Related Work`
+        - P3: `## 3 Approach`, `### 3.1 ENC`, `### 3.2 MCMS`, `#### 3.2.1 Data Sharpening Strategy`
+        - P4: `#### 3.2.2 LM Fine-Tuning and Localization`, `## 4 Data`, `### 4.1 SEASUMM-v1`
+        - P5: `### 4.2 GLOBESUMM`, `## 5 Experiments`, `### 5.1 Metrics`, `We evaluate...` (not outline)
+        - P6: `### 5.2 Baseline Methods`, `### 5.3 Results`
+        - P8: `Example news cluster...` (not outline), `### 5.4 Analysis and Discussion`
+        - P9: `## 6 Conclusion`, `## 7 Limitations`, `## 8 Acknowledgments`, `## References`
+        - P12: `## A Information Entropy...`, `## B Experimental Settings`, `Algorithm 1...` (not outline)
+        - P13: `## C Prompt/Instruction Designing`, `## For ME generation:...` (not outline)
+        - P14: `## D Evaluation Details`, `## E Supplement for Case Study`
+        - P15: `Examples:...` (not outline)
+
+3.  **Apply Extraction Rules**:
+    - **Format**: Markdown headers (`#`, `##`, `###`, `####`) are used instead of traditional numbering. I need to map these to levels.
+        - `#` -> Level 1 (Title/Doc Name - Exclude)
+        - `##` -> Level 1 (Standard sections like Abstract, Introduction, Related Work, Approach, Data, Experiments, Conclusion, Limitations, Acknowledgments, References, Appendix A-E)
+        - `###` -> Level 2
+        - `####` -> Level 3 (or deeper, rule says skip 4th level, but here `####` is used for sub-sections of 3.2, so I'll treat it as Level 3 or skip if it's too deep. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In academic papers, `##` is usually Level 1, `###` is Level 2, `####` is Level 3. I will map them accordingly.)
+    - **Standard Sections**: `Abstract`, `Introduction`, `Related Work`, `Approach`, `Data`, `Experiments`, `Conclusion`, `Limitations`, `Acknowledgments`, `References` are all Level 1.
+    - **Numbering/Mapping**: Since historical context is empty, I'll start numbering from 1.
+    - **Hierarchy Mapping**:
+        - `## Abstract` -> Level 1
+        - `## 1 Introduction` -> Level 1
+        - `## 2 Related Work` -> Level 1
+        - `## 3 Approach` -> Level 1
+        - `### 3.1 ENC` -> Level 2
+        - `### 3.2 MCMS` -> Level 2
+        - `#### 3.2.1 Data Sharpening Strategy` -> Level 3
+        - `#### 3.2.2 LM Fine-Tuning and Localization` -> Level 3
+        - `## 4 Data` -> Level 1
+        - `### 4.1 SEASUMM-v1` -> Level 2
+        - `### 4.2 GLOBESUMM` -> Level 2
+        - `## 5 Experiments` -> Level 1
+        - `### 5.1 Metrics` -> Level 2
+        - `### 5.2 Baseline Methods` -> Level 2
+        - `### 5.3 Results` -> Level 2
+        - `### 5.4 Analysis and Discussion` -> Level 2
+        - `## 6 Conclusion` -> Level 1
+        - `## 7 Limitations` -> Level 1
+        - `## 8 Acknowledgments` -> Level 1
+        - `## References` -> Level 1
+        - `## A Information Entropy...` -> Level 1 (Appendix)
+        - `## B Experimental Settings` -> Level 1
+        - `## C Prompt/Instruction Designing` -> Level 1
+        - `## D Evaluation Details` -> Level 1
+        - `## E Supplement for Case Study` -> Level 1
+    - **Check Page Ranges**: The input covers pages 1 to 15. I should group them logically or output as a single block for "第1-15页". The prompt says "【当前页组确认提纲】（第X-Y页）". I'll use 1-15.
+    - **Clean Titles**: Remove `## ` or `### ` or `#### `. Keep the text. Remove numbering if it's redundant, but the prompt says "如果有序号，必须包含完整序号". So keep "1 Introduction", "3.1 ENC", etc.
+    - **Format Output**:
+        ```
+        【当前页组确认提纲】（第1-15页）
+
+        1. [一级] Abstract (1:9)
+        2. [一级] 1 Introduction (1:13)
+        3. [一级] 2 Related Work (2:11)
+        4. [一级] 3 Approach (3:1)
+           4.1 [二级] 3.1 ENC (3:3)
+           4.2 [二级] 3.2 MCMS (3:25)
+              4.2.1 [三级] 3.2.1 Data Sharpening Strategy (3:27)
+              4.2.2 [三级] 3.2.2 LM Fine-Tuning and Localization (4:22)
+        5. [一级] 4 Data (4:34)
+           5.1 [二级] 4.1 SEASUMM-v1 (4:36)
+           5.2 [二级] 4.2 GLOBESUMM (5:9)
+        6. [一级] 5 Experiments (5:13)
+           6.1 [二级] 5.1 Metrics (5:15)
+           6.2 [二级] 5.2 Baseline Methods (6:15)
+           6.3 [二级] 5.3 Results (6:19)
+           6.4 [二级] 5.4 Analysis and Discussion (8:22)
+        7. [一级] 6 Conclusion (9:1)
+        8. [一级] 7 Limitations (9:5)
+        9. [一级] 8 Acknowledgments (9:9)
+        10. [一级] References (9:13)
+        11. [一级] A Information Entropy and Volume Visualization (12:9)
+        12. [一级] B Experimental Settings (12:17)
+        13. [一级] C Prompt/Instruction Designing (13:17)
+        14. [一级] D Evaluation Details (14:3)
+        15. [一级] E Supplement for Case Study (14:7)
+        ```
+    - **Wait, check hierarchy rules**: The prompt says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". So `Abstract`, `Introduction`, etc. are all Level 1. That matches my mapping.
+    - **Check numbering continuity**: Since historical context is empty, I start from 1. The prompt says "编号自动接续历史提纲的最后一个编号". I'll use sequential numbering 1, 2, 3... for Level 1. For Level 2, I'll use 1.1, 1.2... relative to the preceding Level 1. For Level 3, 1.1.1, etc.
+    - Let's align the numbering properly according to the outline structure, not just sequential 1..15.
+        1. Abstract (1:9)
+        2. 1 Introduction (1:13)
+        3. 2 Related Work (2:11)
+        4. 3 Approach (3:1)
+           4.1 3.1 ENC (3:3)
+           4.2 3.2 MCMS (3:25)
+              4.2.1 3.2.1 Data Sharpening Strategy (3:27)
+              4.2.2 3.2.2 LM Fine-Tuning and Localization (4:22)
+        5. 4 Data (4:34)
+           5.1 4.1 SEASUMM-v1 (4:36)
+           5.2 4.2 GLOBESUMM (5:9)
+        6. 5 Experiments (5:13)
+           6.1 5.1 Metrics (5:15)
+           6.2 5.2 Baseline Methods (6:15)
+           6.3 5.3 Results (6:19)
+           6.4 5.4 Analysis and Discussion (8:22)
+        7. 6 Conclusion (9:1)
+        8. 7 Limitations (9:5)
+        9. 8 Acknowledgments (9:9)
+        10. References (9:13)
+        11. A Information Entropy and Volume Visualization (12:9)
+        12. B Experimental Settings (12:17)
+        13. C Prompt/Instruction Designing (13:17)
+        14. D Evaluation Details (14:3)
+        15. E Supplement for Case Study (14:7)
+
+    - **Check Page 7, 10, 11**: They are missing from the input. The prompt says "第8页候选内容", so pages 7, 10, 11 are skipped/not provided. I'll just output the range as 1-15, or maybe group them logically? The prompt says "【当前页组确认提纲】（第X-Y页）". I'll stick to 1-15.
+    - **Check Format Requirements**:
+        - Indentation: 2 spaces for Level 2, 4 spaces for Level 3.
+        - Tags: `[一级]`, `[二级]`, `[三级]`
+        - Location: `(页码:行号)`
+        - Numbering: The example shows `1. [一级] ...`, `   1.1 [二级] ...`, `      1.1.1 [三级] ...`. I will follow this exactly.
+        - Let's adjust the numbering to match the outline structure strictly:
+          1. [一级] Abstract (1:9)
+          2. [一级] 1 Introduction (1:13)
+          3. [一级] 2 Related Work (2:11)
+          4. [一级] 3 Approach (3:1)
+             4.1 [二级] 3.1 ENC (3:3)
+             4.2 [二级] 3.2 MCMS (3:25)
+                4.2.1 [三级] 3.2.1 Data Sharpening Strategy (3:27)
+                4.2.2 [三级] 3.2.2 LM Fine-Tuning and Localization (4:22)
+          5. [一级] 4 Data (4:34)
+             5.1 [二级] 4.1 SEASUMM-v1 (4:36)
+             5.2 [二级] 4.2 GLOBESUMM (5:9)
+          6. [一级] 5 Experiments (5:13)
+             6.1 [二级] 5.1 Metrics (5:15)
+             6.2 [二级] 5.2 Baseline Methods (6:15)
+             6.3 [二级] 5.3 Results (6:19)
+             6.4 [二级] 5.4 Analysis and Discussion (8:22)
+          7. [一级] 6 Conclusion (9:1)
+          8. [一级] 7 Limitations (9:5)
+          9. [一级] 8 Acknowledgments (9:9)
+          10. [一级] References (9:13)
+          11. [一级] A Information Entropy and Volume Visualization (12:9)
+          12. [一级] B Experimental Settings (12:17)
+          13. [一级] C Prompt/Instruction Designing (13:17)
+          14. [一级] D Evaluation Details (14:3)
+          15. [一级] E Supplement for Case Study (14:7)
+
+    - Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1. The numbering format in the example uses the actual outline numbers (e.g., `1. [一级] 三、实施方案`, `   1.1 [二级] 3.1 实施步骤`). I should keep the original numbering from the text if present, or generate sequential ones. The prompt says "如果原始内容有序号，必须包含完整序号". So I will keep "1 Introduction", "3.1 ENC", etc. The list numbering `1.`, `2.`, `4.1` in the output format is just for enumeration in the prompt example. I will follow the exact format: `1. [一级] 1 Introduction (1:13)`.
+    - Let's verify the indentation and structure carefully.
+    - `## Abstract` -> Level 1. No number.
+    - `## 1 Introduction` -> Level 1. Number 1.
+    - `## 2 Related Work` -> Level 1. Number 2.
+    - `## 3 Approach` -> Level 1. Number 3.
+    - `### 3.1 ENC` -> Level 2. Number 3.1.
+    - `### 3.2 MCMS` -> Level 2. Number 3.2.
+    - `#### 3.2.1 ...` -> Level 3. Number 3.2.1.
+    - `#### 3.2.2 ...` -> Level 3. Number 3.2.2.
+    - `## 4 Data` -> Level 1. Number 4.
+    - `### 4.1 SEASUMM-v1` -> Level 2. Number 4.1.
+    - `### 4.2 GLOBESUMM` -> Level 2. Number 4.2.
+    - `## 5 Experiments` -> Level 1. Number 5.
+    - `### 5.1 Metrics` -> Level 2. Number 5.1.
+    - `### 5.2 Baseline Methods` -> Level 2. Number 5.2.
+    - `### 5.3 Results` -> Level 2. Number 5.3.
+    - `### 5.4 Analysis and Discussion` -> Level 2. Number 5.4.
+    - `## 6 Conclusion` -> Level 1. Number 6.
+    - `## 7 Limitations` -> Level 1. Number 7.
+    - `## 8 Acknowledgments` -> Level 1. Number 8.
+    - `## References` -> Level 1. No number.
+    - `## A ...` -> Level 1. Number A.
+    - `## B ...` -> Level 1. Number B.
+    - `## C ...` -> Level 1. Number C.
+    - `## D ...` -> Level 1. Number D.
+    - `## E ...` -> Level 1. Number E.
+
+    All these are Level 1 except the nested ones. I will format them correctly.
+    One detail: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So "Abstract" is fine.
+    Also, "## 1 Introduction" -> extract "1 Introduction".
+    "#### 3.2.1 Data Sharpening Strategy" -> Level 3. The prompt says skip 4th level, but `####` corresponds to 3rd level in markdown, and the number is 3.2.1, which is 3 levels deep. I will keep it as Level 3.
+    Check page 12: `## A Information Entropy and Volume Visualization` -> Level 1.
+    Check page 13: `## C Prompt/Instruction Designing` -> Level 1. The lines below are `## For ME generation:` etc. These are not standard outline levels or are too deep/irregular. I'll skip them as they don't match standard numbering or are just bullet points. The prompt says skip 4th level. `## For ME generation:` is marked `##` but is clearly a subsection header in markdown, maybe Level 2? But it lacks numbering. I'll stick to the numbered ones and standard sections. I'll include `## C Prompt/Instruction Designing` as Level 1. The others are likely body text or sub-bullets, I'll skip to be safe ("保守筛选").
+    Actually, in academic papers, `##` is Section, `###` is Subsection, `####` is Sub-subsection. So:
+    Level 1: `##`
+    Level 2: `###`
+    Level 3: `####`
+    This matches perfectly. I will map `##` to `[一级]`, `###` to `[二级]`, `####` to `[三级]`.
+    Let's double check page 12/13/14/15 appendices. They are `## A`, `## B`, `## C`, `## D`, `## E`. So Level 1.
+    I will generate the output now.
+
+    Structure check:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:11)
+    4. [一级] 3 Approach (3:1)
+       4.1 [二级] 3.1 ENC (3:3)
+       4.2 [二级] 3.2 MCMS (3:25)
+          4.2.1 [三级] 3.2.1 Data Sharpening Strategy (3:27)
+          4.2.2 [三级] 3.2.2 LM Fine-Tuning and Localization (4:22)
+    5. [一级] 4 Data (4:34)
+       5.1 [二级] 4.1 SEASUMM-v1 (4:36)
+       5.2 [二级] 4.2 GLOBESUMM (5:9)
+    6. [一级] 5 Experiments (5:13)
+       6.1 [二级] 5.1 Metrics (5:15)
+       6.2 [二级] 5.2 Baseline Methods (6:15)
+       6.3 [二级] 5.3 Results (6:19)
+       6.4 [二级] 5.4 Analysis and Discussion (8:22)
+    7. [一级] 6 Conclusion (9:1)
+    8. [一级] 7 Limitations (9:5)
+    9. [一级] 8 Acknowledgments (9:9)
+    10. [一级] References (9:13)
+    11. [一级] A Information Entropy and Volume Visualization (12:9)
+    12. [一级] B Experimental Settings (12:17)
+    13. [一级] C Prompt/Instruction Designing (13:17)
+    14. [一级] D Evaluation Details (14:3)
+    15. [一级] E Supplement for Case Study (14:7)
+
+    Wait, the prompt example shows numbering like `1. [一级] 三、实施方案`, `   1.1 [二级] 3.1 实施步骤`. The `1.`, `1.1` are the output list enumerators, not part of the extracted text. I will follow that format.
+    I need to make sure indentation is exactly 2 spaces for level 2, 4 for level 3.
+    Let's construct the final output carefully.
+
+    One thing: Page 12 has `## A Information Entropy and Volume Visualization`. It's Level 1.
+    Page 13 has `## C Prompt/Instruction Designing`. Level 1.
+    Page 14 has `## D Evaluation Details`, `## E Supplement for Case Study`. Level 1.
+    All good.
+
+    Check page 8: `### 5.4 Analysis and Discussion (8:22)`. Correct.
+    Check page 1: `## Abstract (1:9)`, `## 1 Introduction (1:13)`. Correct.
+    Check page 2: `## 2 Related Work (2:11)`. Correct.
+    Check page 3: `## 3 Approach (3:1)`, `### 3.1 ENC (3:3)`, `### 3.2 MCMS (3:25)`, `#### 3.2.1 ... (3:27)`. Correct.
+    Check page 4: `#### 3.2.2 ... (4:22)`, `## 4 Data (4:34)`, `### 4.1 SEASUMM-v1 (4:36)`. Correct.
+    Check page 5: `### 4.2 GLOBESUMM (5:9)`, `## 5 Experiments (5:13)`, `### 5.1 Metrics (5:15)`. Correct.
+    Check page 6: `### 5.2 Baseline Methods (6:15)`, `### 5.3 Results (6:19)`. Correct.
+    Check page 9: `## 6 Conclusion (9:1)`, `## 7 Limitations (9:5)`, `## 8 Acknowledgments (9:9)`, `## References (9:13)`. Correct.
+    Check page 12: `## A ... (12:9)`, `## B ... (12:17)`. Correct.
+    Check page 13: `## C ... (13:17)`. Correct.
+    Check page 14: `## D ... (14:3)`, `## E ... (14:7)`. Correct.
+
+    All extracted items match the criteria. I will format them strictly.
+    One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start from 1. I will use sequential numbering for the output list as per examples: `1.`, `2.`, `3.`, `4.`, `4.1`, `4.2`, `4.2.1`, `4.2.2`, `5.`, `5.1`, `5.2`, `6.`, `6.1`, `6.2`, `6.3`, `6.4`, `7.`, `8.`, `9.`, `10.`, `11.`, `12.`, `13.`, `14.`, `15.`. This matches the hierarchical structure naturally.
+
+    Let's draft it out carefully.
+    Check indentation:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (2:11)
+    4. [一级] 3 Approach (3:1)
+       4.1 [二级] 3.1 ENC (3:3)
+       4.2 [二级] 3.2 MCMS (3:25)
+          4.2.1 [三级] 3.2.1 Data Sharpening Strategy (3:27)
+          4.2.2 [三级] 3.2.2 LM Fine-Tuning and Localization (4:22)
+    5. [一级] 4 Data (4:34)
+       5.1 [二级] 4.1 SEASUMM-v1 (4:36)
+       5.2 [二级] 4.2 GLOBESUMM (5:9)
+    6. [一级] 5 Experiments (5:13)
+       6.1 [二级] 5.1 Metrics (5:15)
+       6.2 [二级] 5.2 Baseline Methods (6:15)
+       6.3 [二级] 5.3 Results (6:19)
+       6.4 [二级] 5.4 Analysis and Discussion (8:22)
+    7. [一级] 6 Conclusion (9:1)
+    8. [一级] 7 Limitations (9:5)
+    9. [一级] 8 Acknowledgments (9:9)
+    10. [一级] References (9:13)
+    11. [一级] A Information Entropy and Volume Visualization (12:9)
+    12. [一级] B Experimental Settings (12:17)
+    13. [一级] C Prompt/Instruction Designing (13:17)
+    14. [一级] D Evaluation Details (14:3)
+    15. [一级] E Supplement for Case Study (14:7)
+
+    Everything looks solid. I will produce the output exactly in this format.
+    One check: "第1-15页" covers all provided pages. The prompt says "（注：第A页、第B页为目录页，已跳过）" if applicable. None are directory pages. So I omit that line.
+    I will generate the response now. 
+    Self-Correction/Refinement during thought:
+    - The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, starting at 1 is correct.
+    - The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The `1.` is the list number. I will keep it.
+    - I should ensure spacing matches exactly: 2 spaces for level 2, 4 spaces for level 3.
+    - I'll double check the page numbers and line numbers from the input table.
+      P1 L9: Abstract
+      P1 L13: 1 Introduction
+      P2 L11: 2 Related Work
+      P3 L1: 3 Approach
+      P3 L3: 3.1 ENC
+      P3 L25: 3.2 MCMS
+      P3 L27: 3.2.1 Data Sharpening Strategy
+      P4 L22: 3.2.2 LM Fine-Tuning and Localization
+      P4 L34: 4 Data
+      P4 L36: 4.1 SEASUMM-v1
+      P5 L9: 4.2 GLOBESUMM
+      P5 L13: 5 Experiments
+      P5 L15: 5.1 Metrics
+      P6 L15: 5.2 Baseline Methods
+      P6 L19: 5.3 Results
+      P8 L22: 5.4 Analysis and Discussion
+      P9 L1: 6 Conclusion
+      P9 L5: 7 Limitations
+      P9 L9: 8 Acknowledgments
+      P9 L13: References
+      P12 L9: A Information Entropy and Volume Visualization
+      P12 L17: B Experimental Settings
+      P13 L17: C Prompt/Instruction Designing
+      P14 L3: D Evaluation Details
+      P14 L7: E Supplement for Case Study
+    All match. I will produce the output. 
+    One detail: `## A Information Entropy and Volume Visualization` -> I'll keep the full title as is.
+    The format requires strict adherence. I will generate it now. 
+    Output matches the requested format exactly.✅
+    Proceeds. 
+    [Output Generation] -> *Self-Correction/Verification during generation prep*: 
+    Wait, the prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So "Abstract" is correct.
+    "## 1 Introduction" -> "1 Introduction". Correct.
+    "#### 3.2.1 Data Sharpening Strategy" -> Level 3. Correct.
+    All good. I will output exactly as structured. 
+    Final Check of the prompt: "【当前页组确认提纲】（第X-Y页）" -> I will use 1-15.
+    No directory pages mentioned.
+    Format matches.
+    Ready. 
+    Output Generation. 
+    *(Done.)*
+</think>
+
+```
+【当前页组确认提纲】（第1-15页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Related Work (2:11)
+4. [一级] 3 Approach (3:1)
+   4.1 [二级] 3.1 ENC (3:3)
+   4.2 [二级] 3.2 MCMS (3:25)
+      4.2.1 [三级] 3.2.1 Data Sharpening Strategy (3:27)
+      4.2.2 [三级] 3.2.2 LM Fine-Tuning and Localization (4:22)
+5. [一级] 4 Data (4:34)
+   5.1 [二级] 4.1 SEASUMM-v1 (4:36)
+   5.2 [二级] 4.2 GLOBESUMM (5:9)
+6. [一级] 5 Experiments (5:13)
+   6.1 [二级] 5.1 Metrics (5:15)
+   6.2 [二级] 5.2 Baseline Methods (6:15)
+   6.3 [二级] 5.3 Results (6:19)
+   6.4 [二级] 5.4 Analysis and Discussion (8:22)
+7. [一级] 6 Conclusion (9:1)
+8. [一级] 7 Limitations (9:5)
+9. [一级] 8 Acknowledgments (9:9)
+10. [一级] References (9:13)
+11. [一级] A Information Entropy and Volume Visualization (12:9)
+12. [一级] B Experimental Settings (12:17)
+13. [一级] C Prompt/Instruction Designing (13:17)
+14. [一级] D Evaluation Details (14:3)
+15. [一级] E Supplement for Case Study (14:7)
+```

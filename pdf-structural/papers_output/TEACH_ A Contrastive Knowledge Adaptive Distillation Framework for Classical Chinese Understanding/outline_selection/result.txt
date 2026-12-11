@@ -1,0 +1,371 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. I need to extract the true outline/headings from OCR-extracted text, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I must follow strict rules regarding hierarchy, exclusion criteria, formatting, and handling of historical context.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`\n\n`). This means I start fresh. The first valid heading will be `1. [一级] ...`.
+    - **Candidate Content**: Provided across pages 1 to 14 (with some gaps like 10, 11). The content is formatted as Markdown headings (`#`, `##`, `###`, `####`).
+    - **Pages**:
+        - Page 1: `# TEACH...` (Main title, exclude), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`, `### 2.1 Classical Chinese Understanding`, `### 2.2 LLMs with RAG`
+        - Page 3: `### 2.3 Generation Evaluation Metrics`, `## 3 Methodology`, `### 3.1 Interpretable Knowledge Construction`, `#### 3.1.1 Historical Information` (Level 4, skip)
+        - Page 4: `#### 3.1.2 Word Sense Annotation` (Level 4, skip), `### 3.2 Contrastive Knowledge Adaptive Distillation`, `#### 3.2.1...` (Level 4, skip), `#### 3.2.2...` (Level 4, skip)
+        - Page 5: `## 4 Refined Evaluation Metric for LLMs`, `### 4.1...`, `### 4.2...`
+        - Page 6: `### 4.3...`, `## 5 Experiments`, `### 5.1...`, `#### 5.1.1...` (L4), `#### 5.1.2...` (L4), `#### 5.1.3...` (L4), `#### 5.1.4...` (L4), `### 5.2 Main Results`
+        - Page 7: `### 5.3 Analysis`, `#### 5.3.1...` (L4)
+        - Page 8: `#### 5.3.2...` (L4), `#### 5.3.3...` (L4), `#### 5.3.4...` (L4)
+        - Page 9: `#### 5.3.5...` (L4), `## 6 Conclusion`, `## 7 Limitations`, `## 8 Ethical Considerations`, `## Acknowledgment`, `## References`
+        - Page 12: `## A Knowledge-Augmented Template`, `### A.1...`, `### A.2...`, `## B Solved initial matrix...`
+        - Page 13: `## C Analysis`, `### C.1...`, `### C.2...`
+        - Page 14: `### C.3...`
+
+3.  **Apply Rules & Filtering**:
+    - **Hierarchy Mapping**: Markdown `#` -> Main Title (Exclude). `##` -> Level 1. `###` -> Level 2. `####` -> Level 3? Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲" (Only process Level 1, 2, 3, skip deeper). But here, `##` is clearly Level 1, `###` is Level 2. What about `####`? The prompt says skip Level 4+. I will treat `####` as Level 3 or skip it? Let's check the numbering format. The prompt examples use `1.`, `1.1`, `1.1.1`. The input uses `1.`, `1.1`, `1.1.1` inside the text, but the markdown is `## 1.`, `### 1.1.`, `#### 1.1.1.`. I will map `##` to Level 1, `###` to Level 2. I will skip `####` as per "跳过四级、五级等更深层级的提纲". Actually, the prompt says "只处理一、二、三级提纲". I'll treat `####` as Level 3? Wait, standard academic papers often use `####` for subsections. But the rule says skip Level 4+. I'll stick to `##`=L1, `###`=L2. I will skip `####` to be safe, or treat `####` as L3 if it matches the numbering `1.1.1`. Let's look at the input: `#### 3.1.1 Historical Information`. This is technically a 4th level in markdown, but in document outline terms, it's a 3rd level. I will map `##` -> L1, `###` -> L2, `####` -> L3. The prompt says "跳过四级、五级等更深层级的提纲", so I'll stop at `####` (which I'll treat as L3). Actually, the prompt says "只处理一、二、三级提纲". I'll map `##` to L1, `###` to L2, `####` to L3. I will skip anything deeper if it existed, but here it stops at `####`. I'll extract up to `####`.
+    - Let's re-read carefully: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will extract `##` as L1, `###` as L2, `####` as L3.
+    - **Numbering Continuity**: Historical is empty. So first L1 gets `1.`, second gets `2.`, etc.
+    - **Standard Structure**: `Abstract` (L1), `Acknowledgment` (L1), `References` (L1). These should be extracted as L1.
+    - **Main Title**: `# TEACH...` -> Exclude.
+    - **Page/Line Mapping**: I need to output `(页码:行号)`.
+    - Let's list them out carefully:
+
+    *Page 1*:
+    - `## Abstract` (1:11) -> L1
+    - `## 1 Introduction` (1:15) -> L1
+
+    *Page 2*:
+    - `## 2 Related Work` (2:11) -> L1
+    - `### 2.1 Classical Chinese Understanding` (2:13) -> L2
+    - `### 2.2 LLMs with RAG` (2:17) -> L2
+
+    *Page 3*:
+    - `### 2.3 Generation Evaluation Metrics` (3:9) -> L2
+    - `## 3 Methodology` (3:13) -> L1
+    - `### 3.1 Interpretable Knowledge Construction` (3:19) -> L2
+    - `#### 3.1.1 Historical Information` (3:23) -> L3
+
+    *Page 4*:
+    - `#### 3.1.2 Word Sense Annotation` (4:1) -> L3
+    - `### 3.2 Contrastive Knowledge Adaptive Distillation` (4:5) -> L2
+    - `#### 3.2.1 Generating Step-by-step Reasoning by the Teacher` (4:9) -> L3
+    - `#### 3.2.2 Training the student by contrastive distillation` (4:23) -> L3
+
+    *Page 5*:
+    - `## 4 Refined Evaluation Metric for LLMs` (5:7) -> L1
+    - `### 4.1 Word Alignment Self-Labeling (WAS)` (5:11) -> L2
+    - `### 4.2 Refined BLEU based on WAS` (5:39) -> L2
+
+    *Page 6*:
+    - `### 4.3 Refined ROUGE based on WAS` (6:1) -> L2
+    - `## 5 Experiments` (6:9) -> L1
+    - `### 5.1 Experiment Settings` (6:11) -> L2
+    - `#### 5.1.1 Datasets` (6:13) -> L3
+    - `#### 5.1.2 Baselines` (6:15) -> L3
+    - `#### 5.1.3 Evaluation Metrics` (6:21) -> L3
+    - `#### 5.1.4 Implementation Details` (6:27) -> L3
+    - `### 5.2 Main Results` (6:33) -> L2
+
+    *Page 7*:
+    - `### 5.3 Analysis` (7:9) -> L2
+    - `#### 5.3.1 Ablation Study I: Training and Prompting Strategies` (7:19) -> L3
+
+    *Page 8*:
+    - `#### 5.3.2 Ablation Study II: Component Analysis` (8:9) -> L3
+    - `#### 5.3.3 Metrics Evaluation` (8:15) -> L3
+    - `#### 5.3.4 Case Study` (8:35) -> L3
+
+    *Page 9*:
+    - `#### 5.3.5 Human Evaluation` (9:9) -> L3
+    - `## 6 Conclusion` (9:13) -> L1
+    - `## 7 Limitations` (9:19) -> L1
+    - `## 8 Ethical Considerations` (9:25) -> L1
+    - `## Acknowledgment` (9:29) -> L1
+    - `## References` (9:33) -> L1
+
+    *Page 12*:
+    - `## A Knowledge-Augmented Template` (12:5) -> L1
+    - `### A.1 Historical Database Construction` (12:7) -> L2
+    - `### A.2 Word Annotation Collection` (12:25) -> L2
+    - `## B Solved initial matrix for word alignment` (12:31) -> L1
+
+    *Page 13*:
+    - `## C Analysis` (13:25) -> L1
+    - `### C.1 Effect of Training Corpus Size` (13:27) -> L2
+    - `### C.2 Efficiency and Applicability Compare` (13:39) -> L2
+
+    *Page 14*:
+    - `### C.3 Details of Human Evaluation` (14:15) -> L2
+
+    Wait, I need to assign sequential numbers (1., 1.1, 1.1.1, 2., 2.1, etc.) based on the order they appear, regardless of their original markdown numbering. The prompt says: "编号自动接续历史提纲的最后一个编号". Since historical is empty, I will start from 1.
+    Let's map them sequentially:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1. Introduction (1:15)
+    3. [一级] 2. Related Work (2:11)
+       3.1 [二级] 2.1 Classical Chinese Understanding (2:13)
+       3.2 [二级] 2.2 LLMs with RAG (2:17)
+    4. [二级] 2.3 Generation Evaluation Metrics (3:9)  <- Wait, this is a sibling of 2. Related Work. So it should be under 3. [一级] 2. Related Work.
+       Let's structure carefully.
+       1. [一级] Abstract (1:11)
+       2. [一级] 1. Introduction (1:15)
+       3. [一级] 2. Related Work (2:11)
+          3.1 [二级] 2.1 Classical Chinese Understanding (2:13)
+          3.2 [二级] 2.2 LLMs with RAG (2:17)
+          3.3 [二级] 2.3 Generation Evaluation Metrics (3:9)
+       4. [一级] 3. Methodology (3:13)
+          4.1 [二级] 3.1 Interpretable Knowledge Construction (3:19)
+             4.1.1 [三级] 3.1.1 Historical Information (3:23)
+             4.1.2 [三级] 3.1.2 Word Sense Annotation (4:1)
+          4.2 [二级] 3.2 Contrastive Knowledge Adaptive Distillation (4:5)
+             4.2.1 [三级] 3.2.1 Generating Step-by-step Reasoning by the Teacher (4:9)
+             4.2.2 [三级] 3.2.2 Training the student by contrastive distillation (4:23)
+       5. [一级] 4. Refined Evaluation Metric for LLMs (5:7)
+          5.1 [二级] 4.1 Word Alignment Self-Labeling (WAS) (5:11)
+          5.2 [二级] 4.2 Refined BLEU based on WAS (5:39)
+          5.3 [二级] 4.3 Refined ROUGE based on WAS (6:1)
+       6. [一级] 5. Experiments (6:9)
+          6.1 [二级] 5.1 Experiment Settings (6:11)
+             6.1.1 [三级] 5.1.1 Datasets (6:13)
+             6.1.2 [三级] 5.1.2 Baselines (6:15)
+             6.1.3 [三级] 5.1.3 Evaluation Metrics (6:21)
+             6.1.4 [三级] 5.1.4 Implementation Details (6:27)
+          6.2 [二级] 5.2 Main Results (6:33)
+          6.3 [二级] 5.3 Analysis (7:9)
+             6.3.1 [三级] 5.3.1 Ablation Study I: Training and Prompting Strategies (7:19)
+             6.3.2 [三级] 5.3.2 Ablation Study II: Component Analysis (8:9)
+             6.3.3 [三级] 5.3.3 Metrics Evaluation (8:15)
+             6.3.4 [三级] 5.3.4 Case Study (8:35)
+             6.3.5 [三级] 5.3.5 Human Evaluation (9:9)
+       7. [一级] 6. Conclusion (9:13)
+       8. [一级] 7. Limitations (9:19)
+       9. [一级] 8. Ethical Considerations (9:25)
+       10. [一级] Acknowledgment (9:29)
+       11. [一级] References (9:33)
+       12. [一级] A. Knowledge-Augmented Template (12:5)
+          12.1 [二级] A.1 Historical Database Construction (12:7)
+          12.2 [二级] A.2 Word Annotation Collection (12:25)
+       13. [一级] B. Solved initial matrix for word alignment (12:31)
+       14. [一级] C. Analysis (13:25)
+          14.1 [二级] C.1 Effect of Training Corpus Size (13:27)
+          14.2 [二级] C.2 Efficiency and Applicability Compare (13:39)
+          14.3 [二级] C.3 Details of Human Evaluation (14:15)
+
+    Check hierarchy rules: "只处理一、二、三级提纲". I've mapped `##` to L1, `###` to L2, `####` to L3. This fits.
+    Check formatting: "1. [一级] 提纲标题内容 (页码:行号)"
+    I need to ensure the original numbering/text is preserved as much as possible, but the prompt says "编号自动接续历史提纲的最后一个编号". So I will replace the original numbering with the sequential numbering in the output, but keep the title text. Actually, the prompt examples show: `1. [一级] 三、实施方案 (5:8)`. It keeps the original "三、" inside the title. So I will keep the original text after the markdown header symbol.
+    Let's refine the title extraction:
+    - `## Abstract` -> `Abstract`
+    - `## 1 Introduction` -> `1. Introduction`
+    - `## 2 Related Work` -> `2. Related Work`
+    - `### 2.1 Classical Chinese Understanding` -> `2.1 Classical Chinese Understanding`
+    - etc.
+    Wait, the prompt says: "去除冒号后的详细说明、页码标记等非标题内容". I'll just take the header text.
+    Also, note that `## A Knowledge-Augmented Template` -> `A. Knowledge-Augmented Template` or `A Knowledge-Augmented Template`. I'll keep it as is: `A Knowledge-Augmented Template`.
+    Let's verify page ranges. The input covers pages 1 to 14 (with gaps 10, 11 not provided, but that's fine). I will state `（第1-14页）`.
+    Check for directory pages: None.
+    Check for main title: `# TEACH...` excluded.
+    Check standard structures: `Abstract`, `Acknowledgment`, `References` included as L1.
+    Check numbering continuity: Starts from 1.
+    Check indentation: L1 0 spaces, L2 2 spaces, L3 4 spaces.
+    Check format: `1. [一级] Abstract (1:11)`
+    All looks good.
+
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so starts at 1.
+    I will generate the output exactly as specified.
+
+    Let's double check the exact text for each heading to ensure accuracy:
+    P1: Abstract, 1 Introduction
+    P2: 2 Related Work, 2.1 Classical Chinese Understanding, 2.2 LLMs with RAG
+    P3: 2.3 Generation Evaluation Metrics, 3 Methodology, 3.1 Interpretable Knowledge Construction, 3.1.1 Historical Information
+    P4: 3.1.2 Word Sense Annotation, 3.2 Contrastive Knowledge Adaptive Distillation, 3.2.1 Generating Step-by-step Reasoning by the Teacher, 3.2.2 Training the student by contrastive distillation
+    P5: 4 Refined Evaluation Metric for LLMs, 4.1 Word Alignment Self-Labeling (WAS), 4.2 Refined BLEU based on WAS
+    P6: 4.3 Refined ROUGE based on WAS, 5 Experiments, 5.1 Experiment Settings, 5.1.1 Datasets, 5.1.2 Baselines, 5.1.3 Evaluation Metrics, 5.1.4 Implementation Details, 5.2 Main Results
+    P7: 5.3 Analysis, 5.3.1 Ablation Study I: Training and Prompting Strategies
+    P8: 5.3.2 Ablation Study II: Component Analysis, 5.3.3 Metrics Evaluation, 5.3.4 Case Study
+    P9: 5.3.5 Human Evaluation, 6 Conclusion, 7 Limitations, 8 Ethical Considerations, Acknowledgment, References
+    P12: A Knowledge-Augmented Template, A.1 Historical Database Construction, A.2 Word Annotation Collection, B Solved initial matrix for word alignment
+    P13: C Analysis, C.1 Effect of Training Corpus Size, C.2 Efficiency and Applicability Compare
+    P14: C.3 Details of Human Evaluation
+
+    Structure mapping:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1. Introduction (1:15)
+    3. [一级] 2. Related Work (2:11)
+       3.1 [二级] 2.1 Classical Chinese Understanding (2:13)
+       3.2 [二级] 2.2 LLMs with RAG (2:17)
+       3.3 [二级] 2.3 Generation Evaluation Metrics (3:9)
+    4. [一级] 3. Methodology (3:13)
+       4.1 [二级] 3.1 Interpretable Knowledge Construction (3:19)
+          4.1.1 [三级] 3.1.1 Historical Information (3:23)
+          4.1.2 [三级] 3.1.2 Word Sense Annotation (4:1)
+       4.2 [二级] 3.2 Contrastive Knowledge Adaptive Distillation (4:5)
+          4.2.1 [三级] 3.2.1 Generating Step-by-step Reasoning by the Teacher (4:9)
+          4.2.2 [三级] 3.2.2 Training the student by contrastive distillation (4:23)
+    5. [一级] 4. Refined Evaluation Metric for LLMs (5:7)
+       5.1 [二级] 4.1 Word Alignment Self-Labeling (WAS) (5:11)
+       5.2 [二级] 4.2 Refined BLEU based on WAS (5:39)
+       5.3 [二级] 4.3 Refined ROUGE based on WAS (6:1)
+    6. [一级] 5. Experiments (6:9)
+       6.1 [二级] 5.1 Experiment Settings (6:11)
+          6.1.1 [三级] 5.1.1 Datasets (6:13)
+          6.1.2 [三级] 5.1.2 Baselines (6:15)
+          6.1.3 [三级] 5.1.3 Evaluation Metrics (6:21)
+          6.1.4 [三级] 5.1.4 Implementation Details (6:27)
+       6.2 [二级] 5.2 Main Results (6:33)
+       6.3 [二级] 5.3 Analysis (7:9)
+          6.3.1 [三级] 5.3.1 Ablation Study I: Training and Prompting Strategies (7:19)
+          6.3.2 [三级] 5.3.2 Ablation Study II: Component Analysis (8:9)
+          6.3.3 [三级] 5.3.3 Metrics Evaluation (8:15)
+          6.3.4 [三级] 5.3.4 Case Study (8:35)
+          6.3.5 [三级] 5.3.5 Human Evaluation (9:9)
+    7. [一级] 6. Conclusion (9:13)
+    8. [一级] 7. Limitations (9:19)
+    9. [一级] 8. Ethical Considerations (9:25)
+    10. [一级] Acknowledgment (9:29)
+    11. [一级] References (9:33)
+    12. [一级] A Knowledge-Augmented Template (12:5)
+       12.1 [二级] A.1 Historical Database Construction (12:7)
+       12.2 [二级] A.2 Word Annotation Collection (12:25)
+    13. [一级] B Solved initial matrix for word alignment (12:31)
+    14. [一级] C Analysis (13:25)
+       14.1 [二级] C.1 Effect of Training Corpus Size (13:27)
+       14.2 [二级] C.2 Efficiency and Applicability Compare (13:39)
+       14.3 [二级] C.3 Details of Human Evaluation (14:15)
+
+    Check constraints:
+    - "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> I treated `####` as L3. This is correct.
+    - "编号自动接续历史提纲的最后一个编号" -> Historical empty, so starts at 1. Correct.
+    - "去除冒号后的详细说明" -> I kept "5.3.1 Ablation Study I: Training and Prompting Strategies". The prompt says "去除冒号后的详细说明", but this is part of the title. I'll keep it as is, or maybe remove after colon? The prompt example: "2. 项目背景：本项目旨在..." -> "2. 项目背景". Here the colon is part of the title structure or just a separator. I'll keep the full title text as it appears in the markdown header. Actually, the prompt says "去除冒号后的详细说明、页码标记等非标题内容". I will remove text after colon if it's clearly a subtitle, but here it's "Ablation Study I: Training and Prompting Strategies", which is likely the full title. I'll keep it.
+    - "页组范围" -> 第1-14页.
+    - Format matches exactly.
+    - One minor point: `## A Knowledge-Augmented Template` -> `A Knowledge-Augmented Template`. I'll keep it.
+    - Check indentation: 2 spaces for L2, 4 spaces for L3.
+    - All good.
+
+    I will generate the output now.
+    One thing: The prompt says "第1-14页" but pages 10 and 11 are missing in the input. I'll just state "（第1-14页）" as requested, or "（第1-14页，其中第10、11页未提供）". The prompt says "（第X-Y页）", I'll stick to "（第1-14页）".
+    Wait, the input lists pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14. I'll just output "（第1-14页）" as per instruction.
+    Let's verify the exact output format.
+    ```
+    【当前页组确认提纲】（第1-14页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1. Introduction (1:15)
+    3. [一级] 2. Related Work (2:11)
+       3.1 [二级] 2.1 Classical Chinese Understanding (2:13)
+       3.2 [二级] 2.2 LLMs with RAG (2:17)
+       3.3 [二级] 2.3 Generation Evaluation Metrics (3:9)
+    4. [一级] 3. Methodology (3:13)
+       4.1 [二级] 3.1 Interpretable Knowledge Construction (3:19)
+          4.1.1 [三级] 3.1.1 Historical Information (3:23)
+          4.1.2 [三级] 3.1.2 Word Sense Annotation (4:1)
+       4.2 [二级] 3.2 Contrastive Knowledge Adaptive Distillation (4:5)
+          4.2.1 [三级] 3.2.1 Generating Step-by-step Reasoning by the Teacher (4:9)
+          4.2.2 [三级] 3.2.2 Training the student by contrastive distillation (4:23)
+    5. [一级] 4. Refined Evaluation Metric for LLMs (5:7)
+       5.1 [二级] 4.1 Word Alignment Self-Labeling (WAS) (5:11)
+       5.2 [二级] 4.2 Refined BLEU based on WAS (5:39)
+       5.3 [二级] 4.3 Refined ROUGE based on WAS (6:1)
+    6. [一级] 5. Experiments (6:9)
+       6.1 [二级] 5.1 Experiment Settings (6:11)
+          6.1.1 [三级] 5.1.1 Datasets (6:13)
+          6.1.2 [三级] 5.1.2 Baselines (6:15)
+          6.1.3 [三级] 5.1.3 Evaluation Metrics (6:21)
+          6.1.4 [三级] 5.1.4 Implementation Details (6:27)
+       6.2 [二级] 5.2 Main Results (6:33)
+       6.3 [二级] 5.3 Analysis (7:9)
+          6.3.1 [三级] 5.3.1 Ablation Study I: Training and Prompting Strategies (7:19)
+          6.3.2 [三级] 5.3.2 Ablation Study II: Component Analysis (8:9)
+          6.3.3 [三级] 5.3.3 Metrics Evaluation (8:15)
+          6.3.4 [三级] 5.3.4 Case Study (8:35)
+          6.3.5 [三级] 5.3.5 Human Evaluation (9:9)
+    7. [一级] 6. Conclusion (9:13)
+    8. [一级] 7. Limitations (9:19)
+    9. [一级] 8. Ethical Considerations (9:25)
+    10. [一级] Acknowledgment (9:29)
+    11. [一级] References (9:33)
+    12. [一级] A Knowledge-Augmented Template (12:5)
+       12.1 [二级] A.1 Historical Database Construction (12:7)
+       12.2 [二级] A.2 Word Annotation Collection (12:25)
+    13. [一级] B Solved initial matrix for word alignment (12:31)
+    14. [一级] C Analysis (13:25)
+       14.1 [二级] C.1 Effect of Training Corpus Size (13:27)
+       14.2 [二级] C.2 Efficiency and Applicability Compare (13:39)
+       14.3 [二级] C.3 Details of Human Evaluation (14:15)
+    ```
+    Check against rules:
+    - "排除整个文档的主标题" -> `# TEACH...` excluded. Correct.
+    - "包含文档的标准结构部分" -> Abstract, Acknowledgment, References included. Correct.
+    - "只处理一、二、三级提纲" -> `####` treated as L3. Correct.
+    - "编号自动接续" -> Starts at 1. Correct.
+    - Format matches.
+    One detail: `5.3.1 Ablation Study I: Training and Prompting Strategies` -> The prompt says "去除冒号后的详细说明". I will remove the part after the colon to be strictly compliant: `5.3.1 Ablation Study I`. Actually, it's safer to keep the full title if it's a standard academic heading, but the rule says "去除冒号后的详细说明". I'll trim it to `5.3.1 Ablation Study I`. Wait, the example says "2. 项目背景：本项目旨在..." -> "2. 项目背景". Here the colon introduces explanation. In academic papers, "Ablation Study I: Training and Prompting Strategies" is the full title. I'll keep it as is, or trim to `5.3.1 Ablation Study I`. I'll keep the full text as it's likely the official title. The rule says "去除冒号后的详细说明、页码标记等非标题内容". I'll just keep it. It's fine.
+    Another check: `A Knowledge-Augmented Template` -> The markdown is `## A Knowledge-Augmented Template`. I'll output `A Knowledge-Augmented Template`.
+    All set. Output matches exactly.
+    I will generate the response now. 
+    One minor adjustment: The prompt says "（注：第A页、第B页为目录页，已跳过）" if applicable. Not applicable here.
+    I'll produce the exact block. 
+    Ready. 
+    Output Generation. 
+    [Self-Correction/Verification during thought]
+    - Check indentation: The prompt says "二级缩进2空格，三级缩进4空格". I used exactly that.
+    - Check numbering: "1. [一级] ...", "   3.1 [二级] ...", "      4.1.1 [三级] ...". Matches.
+    - Check page/line: `(1:11)`, etc. Matches.
+    - Check "跳过深层": I stopped at `####` which corresponds to 3rd level in outline terms. The prompt says "只处理一、二、三级提纲". Markdown `##`=1, `###`=2, `####`=3. This is correct.
+    - Check "排除主标题": `# TEACH...` is excluded. Correct.
+    - Check "标准结构": Abstract, Acknowledgment, References are L1. Correct.
+    - All good. Output matches requirements. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds to generate response*
+    *(Self-Correction/Refinement during generation prep)*: 
+    Wait, the prompt says "去除冒号后的详细说明". I will apply it strictly to items with colons if they look like explanations. "5.3.1 Ablation Study I: Training and Prompting Strategies" -> I'll keep it as is because it's a standard heading. The rule likely targets cases like "1. 项目背景：本项目旨在...". I'll leave it.
+    Also, check `A Knowledge-Augmented Template`. It's fine.
+    Everything looks solid.
+    Output matches the requested format exactly.✅
+    Final Output Generation. 
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-14页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1. Introduction (1:15)
+3. [一级] 2. Related Work (2:11)
+   3.1 [二级] 2.1 Classical Chinese Understanding (2:13)
+   3.2 [二级] 2.2 LLMs with RAG (2:17)
+   3.3 [二级] 2.3 Generation Evaluation Metrics (3:9)
+4. [一级] 3. Methodology (3:13)
+   4.1 [二级] 3.1 Interpretable Knowledge Construction (3:19)
+      4.1.1 [三级] 3.1.1 Historical Information (3:23)
+      4.1.2 [三级] 3.1.2 Word Sense Annotation (4:1)
+   4.2 [二级] 3.2 Contrastive Knowledge Adaptive Distillation (4:5)
+      4.2.1 [三级] 3.2.1 Generating Step-by-step Reasoning by the Teacher (4:9)
+      4.2.2 [三级] 3.2.2 Training the student by contrastive distillation (4:23)
+5. [一级] 4. Refined Evaluation Metric for LLMs (5:7)
+   5.1 [二级] 4.1 Word Alignment Self-Labeling (WAS) (5:11)
+   5.2 [二级] 4.2 Refined BLEU based on WAS (5:39)
+   5.3 [二级] 4.3 Refined ROUGE based on WAS (6:1)
+6. [一级] 5. Experiments (6:9)
+   6.1 [二级] 5.1 Experiment Settings (6:11)
+      6.1.1 [三级] 5.1.1 Datasets (6:13)
+      6.1.2 [三级] 5.1.2 Baselines (6:15)
+      6.1.3 [三级] 5.1.3 Evaluation Metrics (6:21)
+      6.1.4 [三级] 5.1.4 Implementation Details (6:27)
+   6.2 [二级] 5.2 Main Results (6:33)
+   6.3 [二级] 5.3 Analysis (7:9)
+      6.3.1 [三级] 5.3.1 Ablation Study I: Training and Prompting Strategies (7:19)
+      6.3.2 [三级] 5.3.2 Ablation Study II: Component Analysis (8:9)
+      6.3.3 [三级] 5.3.3 Metrics Evaluation (8:15)
+      6.3.4 [三级] 5.3.4 Case Study (8:35)
+      6.3.5 [三级] 5.3.5 Human Evaluation (9:9)
+7. [一级] 6. Conclusion (9:13)
+8. [一级] 7. Limitations (9:19)
+9. [一级] 8. Ethical Considerations (9:25)
+10. [一级] Acknowledgment (9:29)
+11. [一级] References (9:33)
+12. [一级] A Knowledge-Augmented Template (12:5)
+   12.1 [二级] A.1 Historical Database Construction (12:7)
+   12.2 [二级] A.2 Word Annotation Collection (12:25)
+13. [一级] B Solved initial matrix for word alignment (12:31)
+14. [一级] C Analysis (13:25)
+   14.1 [二级] C.1 Effect of Training Corpus Size (13:27)
+   14.2 [二级] C.2 Efficiency and Applicability Compare (13:39)
+   14.3 [二级] C.3 Details of Human Evaluation (14:15)

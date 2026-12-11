@@ -1,0 +1,11 @@
+SkillOS-base outputs a generic "partition into disjoint sets" recipe with no numbers, no formulas, no example. The skill from SkillOS provides a complete theoretical framework AND a fully-worked example.
+
+<div style="text-align: center;"><img src="imgs/img_in_image_box_135_347_1053_792.jpg" alt="Image" width="77%" /></div>
+
+
+<div style="text-align: center;">Figure 18 | Case study on math-reasoning skill curation. SKILLOS-base produces a generic partitioning recipe, while SKILLOS curates a concrete and reusable counting framework with explicit constraints, equations, and a worked example.</div>
+
+
+Simplified Skill Representation. Following Anthropic's skill paradigm (Anthropic, 2025b), we instantiate each skill as a single Markdown file that combines a YAML frontmatter and Markdown body. This simplification keeps the curator's action space tractable, but it discards two affordances of the original SKILL.md format: (i) supporting scripts and external resource files that allow skills to encapsulate executable procedures rather than purely declarative knowledge, and (ii) hierarchical organization in which a top-level skill can reference or compose lower-level sub-skills. As a result, behaviors that are most naturally expressed as runnable code or as compositions of finer-grained primitives must currently be flattened into prose. Extending SKILLOS to multi-file, hierarchical, and partially executable skills is a natural next step.
+
+Frozen Agent Executor. Throughout training, we keep the agent executor $\pi_{L}$ frozen and optimize only the skill curator $\pi_{S}$. This decoupling is deliberate: it isolates the contribution of skill curation, makes the recipe modular across executors, and avoids confounding our analysis with executor-side adaptation. The downside is that the curator can only shape the system's behavior through what it writes into SKILLREPO; any miscalibration between the curated skills and the executor's idiosyncrasies must be absorbed by the curator alone. Joint or alternating optimization of $\pi_{S}$ and $\pi_{L}$ may yield a better-aligned pair, at the cost of executor specificity and substantially higher training cost.

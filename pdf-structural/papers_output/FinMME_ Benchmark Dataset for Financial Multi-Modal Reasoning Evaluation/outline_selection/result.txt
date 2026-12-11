@@ -1,0 +1,342 @@
+Here's a thinking process:
+
+1.  **Understand the User's Goal:** The user wants me to act as a professional document analysis assistant. My task is to extract a document outline from OCR-extracted text, determine its hierarchical levels (Level 1, Level 2, Level 3), and output it in a specific format.
+
+2.  **Analyze the Input Data:**
+    *   **Historical Context:** Empty (`{}`)
+    *   **Current Candidate Outline:** A list of pages (1-9, 11-13) with markdown-style headers (`#`, `##`, `###`) and some text fragments.
+    *   **Content Preview:**
+        *   Page 1: `# FINMME: Benchmark Dataset...` (Title), `## Abstract`, `## 1 Introduction`
+        *   Page 2: `## 2 Related Work`, `### 2.1 Multi-modal Large Language Models`, `### 2.2 Multi-Modal Evaluation Datasets`
+        *   Page 3: `## 3 FINMME Dataset...`, `### 3.1 Statistical Characteristics`, `### 3.2 Fine-grained Data Labels`
+        *   Page 4: `## in Appendix C` (fragment), `### 3.3 Question-Answer Design`, `### 3.4 Data Sources`, `### 3.5 Annotation Process`
+        *   Page 5: `### 3.6 Quality Control Protocol`, `### 3.7 Summary`, `## 4 FINMME Benchmark...`, `### 4.1 Hallucination Penalty`
+        *   Page 6: `is calculated as:`, `### 4.2 Knowledge-unbiased Evaluation`, `### 4.3 FinScore`, `## 5 Experiment`, `### 5.1 Competing MLLMs`, `### 5.2 Evaluation Methods`, `### 5.3 Main Results and Key Insights`
+        *   Page 7: `multi-turn reasoning tasks.`, `### 5.4 Domain-specific Performance Analysis`
+        *   Page 8: `### 5.5 Asset Class Analysis`, `room for improvement.`, `### 5.6 Stability Analysis`, `## 6 Conclusion`
+        *   Page 9: `## Limitations`, `## Acknowledgments`, `## References`
+        *   Page 11: `## A More Related Work`, `## B Expert Consultation Process Record`
+        *   Page 12: `## C Dataset Details`, `## D Additional Results`
+        *   Page 13: `## E Dataset Comparison`, `## F Additional Cases`
+
+3.  **Apply Rules & Constraints:**
+    *   **Hierarchy Mapping:** The input uses Markdown headers (`#`, `##`, `###`). I need to map these to the required `[一级]`, `[二级]`, `[三级]` format.
+        *   `#` -> Title/Document Main Title -> Exclude (Rule: "排除整个文档的主标题")
+        *   `##` -> Level 1 Outline (e.g., `## Abstract`, `## 1 Introduction`, `## 2 Related Work`, etc.)
+        *   `###` -> Level 2 Outline
+        *   Are there `####`? No. So Level 3 would be needed if there were deeper levels, but the prompt says "只处理一、二、三级提纲，跳过更深层级". I'll map `##` to Level 1, `###` to Level 2. Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". Since the input only has up to `###`, I will treat `###` as Level 2. If there were `####`, I'd skip them. Actually, in academic papers, `##` (Level 1 in Markdown) often corresponds to main sections (Level 1 outline), and `###` corresponds to subsections (Level 2 outline). I will stick to this mapping.
+    *   **Standard Structure:** `Abstract`, `Acknowledgments`, `References`, `Limitations`, `Conclusion` are standard structure parts. They should be extracted as Level 1.
+    *   **Numbering/Continuity:** The prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so start from 1.
+    *   **Format:** Need to assign sequential numbers (1., 1.1, 1.1.1, 2., 2.1, etc.) based on hierarchy. The prompt says "编号自动接续历史提纲的最后一个编号", but also shows examples like `1. [一级] 三、实施方案 (5:8)`. This implies the output numbering should be sequential (1., 2., 3...) and match the hierarchical structure, regardless of the original text's numbering, OR it might mean keeping the original numbering if present. Let's look at the example: `1. [一级] 三、实施方案 (5:8)` -> The output number is `1.`, but the content is `三、实施方案`. Another example: `2. [一级] 二、项目背景与意义 (5:12) [复用历史]`. So the output prefix is a sequential counter (1., 1.1, 2., etc.), and the content is the extracted title. I will follow this pattern.
+    *   **Position Info:** `(页码:行号)` format.
+    *   **Skip Deep Levels:** Only up to Level 3. Here, max is `###` (Level 2).
+    *   **Exclude Main Title:** `# FINMME: Benchmark Dataset...` is excluded.
+    *   **Check for Directory Pages:** None of the pages look like a table of contents with page numbers. So no skipping.
+    *   **Content Cleaning:** Remove markdown `## `, `### `. Keep the text. Remove trailing punctuation if any, but keep the core title.
+    *   **Mapping `##` to Level 1, `###` to Level 2:**
+        Let's list them out:
+        P1: `Abstract` (1:15), `1 Introduction` (1:19)
+        P2: `2 Related Work` (2:5), `2.1 Multi-modal Large Language Models` (2:7), `2.2 Multi-Modal Evaluation Datasets` (2:19)
+        P3: `3 FINMME Dataset...` (3:7), `3.1 Statistical Characteristics` (3:11), `3.2 Fine-grained Data Labels` (3:15)
+        P4: `3.3 Question-Answer Design` (4:11), `3.4 Data Sources` (4:23), `3.5 Annotation Process` (4:27)
+        P5: `3.6 Quality Control Protocol` (5:9), `3.7 Summary` (5:13), `4 FINMME Benchmark...` (5:25), `4.1 Hallucination Penalty` (5:29)
+        P6: `4.2 Knowledge-unbiased Evaluation` (6:7), `4.3 FinScore` (6:15), `5 Experiment` (6:29), `5.1 Competing MLLMs` (6:31), `5.2 Evaluation Methods` (6:35), `5.3 Main Results and Key Insights` (6:39)
+        P7: `5.4 Domain-specific Performance Analysis` (7:21)
+        P8: `5.5 Asset Class Analysis` (8:11), `5.6 Stability Analysis` (8:23), `6 Conclusion` (8:27)
+        P9: `Limitations` (9:3), `Acknowledgments` (9:7), `References` (9:11)
+        P11: `A More Related Work` (11:25), `B Expert Consultation Process Record` (11:29)
+        P12: `C Dataset Details` (12:15), `D Additional Results` (12:21)
+        P13: `E Dataset Comparison` (13:3), `F Additional Cases` (13:17)
+
+    *   **Hierarchy Assignment:**
+        Level 1 (`##`): Abstract, 1 Introduction, 2 Related Work, 3 FINMME Dataset..., 4 FINMME Benchmark..., 5 Experiment, 6 Conclusion, Limitations, Acknowledgments, References, A More Related Work, B Expert..., C Dataset Details, D Additional Results, E Dataset Comparison, F Additional Cases.
+        Level 2 (`###`): All the `2.1`, `2.2`, `3.1`-`3.7`, `4.1`-`4.3`, `5.1`-`5.6` items.
+        Wait, the prompt says "只处理一、二、三级提纲". I will map `##` to Level 1, `###` to Level 2. If there were `####`, I'd skip.
+        Let's structure the output carefully. I need to assign sequential numbers (1., 1.1, 1.2, 2., 2.1, etc.) based on the hierarchy.
+        Actually, the prompt examples show:
+        `1. [一级] 三、实施方案 (5:8)`
+        `  1.1 [二级] 3.1 实施步骤 (5:12)`
+        So I will generate a sequential outline tree.
+
+        Let's build the tree:
+        1. [一级] Abstract (1:15)
+        2. [一级] 1 Introduction (1:19)
+           2.1 [二级] 2.1 Multi-modal Large Language Models (2:7) -> Wait, this belongs to "2 Related Work", not "1 Introduction". I need to group them correctly by hierarchy, not just sequentially in reading order.
+        Let's group by parent:
+        1. [一级] Abstract (1:15)
+        2. [一级] 1 Introduction (1:19)
+        3. [一级] 2 Related Work (2:5)
+           3.1 [二级] 2.1 Multi-modal Large Language Models (2:7)
+           3.2 [二级] 2.2 Multi-Modal Evaluation Datasets (2:19)
+        4. [一级] 3 FINMME Dataset: High-Quality Financial Multi-Modal Dataset (3:7)
+           4.1 [二级] 3.1 Statistical Characteristics (3:11)
+           4.2 [二级] 3.2 Fine-grained Data Labels (3:15)
+           4.3 [二级] 3.3 Question-Answer Design (4:11)
+           4.4 [二级] 3.4 Data Sources (4:23)
+           4.5 [二级] 3.5 Annotation Process (4:27)
+           4.6 [二级] 3.6 Quality Control Protocol (5:9)
+           4.7 [二级] 3.7 Summary (5:13)
+        5. [一级] 4 FINMME Benchmark: Comprehensive Financial Multi-Modal Evaluation (5:25)
+           5.1 [二级] 4.1 Hallucination Penalty (5:29)
+           5.2 [二级] 4.2 Knowledge-unbiased Evaluation (6:7)
+           5.3 [二级] 4.3 FinScore (6:15)
+        6. [一级] 5 Experiment (6:29)
+           6.1 [二级] 5.1 Competing MLLMs (6:31)
+           6.2 [二级] 5.2 Evaluation Methods (6:35)
+           6.3 [二级] 5.3 Main Results and Key Insights (6:39)
+           6.4 [二级] 5.4 Domain-specific Performance Analysis (7:21)
+           6.5 [二级] 5.5 Asset Class Analysis (8:11)
+           6.6 [二级] 5.6 Stability Analysis (8:23)
+        7. [一级] 6 Conclusion (8:27)
+        8. [一级] Limitations (9:3)
+        9. [一级] Acknowledgments (9:7)
+        10. [一级] References (9:11)
+        11. [一级] A More Related Work (11:25)
+        12. [一级] B Expert Consultation Process Record (11:29)
+        13. [一级] C Dataset Details (12:15)
+        14. [一级] D Additional Results (12:21)
+        15. [一级] E Dataset Comparison (13:3)
+        16. [一级] F Additional Cases (13:17)
+
+        Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1.
+        I should check if `Abstract`, `Limitations`, `Acknowledgments`, `References`, `Conclusion` are considered Level 1. Yes, standard structure parts are Level 1.
+        The appendices (A-F) are also Level 1 (`##`).
+        I will format them exactly as requested.
+        One detail: The prompt says "去除冒号后的详细说明". I'll clean the titles slightly: "3 FINMME Dataset: High-Quality Financial Multi-Modal Dataset" -> "3 FINMME Dataset: High-Quality Financial Multi-Modal Dataset" (keep as is, it's the title). Actually, I'll just strip the markdown `## ` and `### `.
+        Let's verify the format:
+        `1. [一级] Abstract (1:15)`
+        `2. [一级] 1 Introduction (1:19)`
+        `3. [一级] 2 Related Work (2:5)`
+        `   3.1 [二级] 2.1 Multi-modal Large Language Models (2:7)`
+        `   3.2 [二级] 2.2 Multi-Modal Evaluation Datasets (2:19)`
+        `4. [一级] 3 FINMME Dataset: High-Quality Financial Multi-Modal Dataset (3:7)`
+        `   4.1 [二级] 3.1 Statistical Characteristics (3:11)`
+        ... and so on.
+
+        Check constraints:
+        - "只处理一、二、三级提纲，跳过更深层级" -> OK.
+        - "排除整个文档的主标题" -> `# FINMME...` excluded. OK.
+        - "包含标准结构" -> Abstract, Conclusion, Limitations, Acknowledgments, References included. OK.
+        - "编号连续性" -> I will generate sequential numbers 1., 1.1, 1.2, 2., 2.1... based on the tree structure.
+        - "页码:行号" -> Included.
+        - "跳过深层" -> No deeper than `###`.
+        - "复用历史" -> None needed.
+        - "目录页" -> None.
+
+        Let's carefully construct the output tree. I'll make sure indentation is exactly 2 spaces for Level 2, 4 spaces for Level 3.
+        Structure:
+        1. [一级] Abstract (1:15)
+        2. [一级] 1 Introduction (1:19)
+        3. [一级] 2 Related Work (2:5)
+           3.1 [二级] 2.1 Multi-modal Large Language Models (2:7)
+           3.2 [二级] 2.2 Multi-Modal Evaluation Datasets (2:19)
+        4. [一级] 3 FINMME Dataset: High-Quality Financial Multi-Modal Dataset (3:7)
+           4.1 [二级] 3.1 Statistical Characteristics (3:11)
+           4.2 [二级] 3.2 Fine-grained Data Labels (3:15)
+           4.3 [二级] 3.3 Question-Answer Design (4:11)
+           4.4 [二级] 3.4 Data Sources (4:23)
+           4.5 [二级] 3.5 Annotation Process (4:27)
+           4.6 [二级] 3.6 Quality Control Protocol (5:9)
+           4.7 [二级] 3.7 Summary (5:13)
+        5. [一级] 4 FINMME Benchmark: Comprehensive Financial Multi-Modal Evaluation (5:25)
+           5.1 [二级] 4.1 Hallucination Penalty (5:29)
+           5.2 [二级] 4.2 Knowledge-unbiased Evaluation (6:7)
+           5.3 [二级] 4.3 FinScore (6:15)
+        6. [一级] 5 Experiment (6:29)
+           6.1 [二级] 5.1 Competing MLLMs (6:31)
+           6.2 [二级] 5.2 Evaluation Methods (6:35)
+           6.3 [二级] 5.3 Main Results and Key Insights (6:39)
+           6.4 [二级] 5.4 Domain-specific Performance Analysis (7:21)
+           6.5 [二级] 5.5 Asset Class Analysis (8:11)
+           6.6 [二级] 5.6 Stability Analysis (8:23)
+        7. [一级] 6 Conclusion (8:27)
+        8. [一级] Limitations (9:3)
+        9. [一级] Acknowledgments (9:7)
+        10. [一级] References (9:11)
+        11. [一级] A More Related Work (11:25)
+        12. [一级] B Expert Consultation Process Record (11:29)
+        13. [一级] C Dataset Details (12:15)
+        14. [一级] D Additional Results (12:21)
+        15. [一级] E Dataset Comparison (13:3)
+        16. [一级] F Additional Cases (13:17)
+
+        Wait, should I keep the original numbering inside the title? The prompt says: "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". So yes, keep "2.1 Multi-modal...".
+        Also, check page range: The input covers pages 1 to 13 (note page 10 is missing in input, but that's fine, I'll output 第1-13页).
+        I will format it exactly as requested.
+        One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The numbering prefix is sequential. I'll stick to that.
+        Let's double check the "目录页" rule. None are directories.
+        Check "标准结构": Abstract, Conclusion, Limitations, Acknowledgments, References are all standard. They are `##` level, so Level 1.
+        Check "跳过深层": Only `##` and `###` exist. So Level 1 and Level 2.
+        Check "编号连续性": I will generate 1., 2., 3., 3.1, 3.2, 4., 4.1... etc. This matches the hierarchical structure.
+        All good.
+
+        One thing: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+        I will produce the output now.
+        Structure check:
+        【当前页组确认提纲】（第1-13页）
+        1. [一级] Abstract (1:15)
+        2. [一级] 1 Introduction (1:19)
+        3. [一级] 2 Related Work (2:5)
+           3.1 [二级] 2.1 Multi-modal Large Language Models (2:7)
+           3.2 [二级] 2.2 Multi-Modal Evaluation Datasets (2:19)
+        4. [一级] 3 FINMME Dataset: High-Quality Financial Multi-Modal Dataset (3:7)
+           4.1 [二级] 3.1 Statistical Characteristics (3:11)
+           4.2 [二级] 3.2 Fine-grained Data Labels (3:15)
+           4.3 [二级] 3.3 Question-Answer Design (4:11)
+           4.4 [二级] 3.4 Data Sources (4:23)
+           4.5 [二级] 3.5 Annotation Process (4:27)
+           4.6 [二级] 3.6 Quality Control Protocol (5:9)
+           4.7 [二级] 3.7 Summary (5:13)
+        5. [一级] 4 FINMME Benchmark: Comprehensive Financial Multi-Modal Evaluation (5:25)
+           5.1 [二级] 4.1 Hallucination Penalty (5:29)
+           5.2 [二级] 4.2 Knowledge-unbiased Evaluation (6:7)
+           5.3 [二级] 4.3 FinScore (6:15)
+        6. [一级] 5 Experiment (6:29)
+           6.1 [二级] 5.1 Competing MLLMs (6:31)
+           6.2 [二级] 5.2 Evaluation Methods (6:35)
+           6.3 [二级] 5.3 Main Results and Key Insights (6:39)
+           6.4 [二级] 5.4 Domain-specific Performance Analysis (7:21)
+           6.5 [二级] 5.5 Asset Class Analysis (8:11)
+           6.6 [二级] 5.6 Stability Analysis (8:23)
+        7. [一级] 6 Conclusion (8:27)
+        8. [一级] Limitations (9:3)
+        9. [一级] Acknowledgments (9:7)
+        10. [一级] References (9:11)
+        11. [一级] A More Related Work (11:25)
+        12. [一级] B Expert Consultation Process Record (11:29)
+        13. [一级] C Dataset Details (12:15)
+        14. [一级] D Additional Results (12:21)
+        15. [一级] E Dataset Comparison (13:3)
+        16. [一级] F Additional Cases (13:17)
+
+        Wait, should I merge the appendices (A-F) under a single "Appendices" level 1 if it existed? It doesn't exist in the input. So they are separate Level 1 items. That's fine.
+        Check indentation: The prompt says "一级无缩进，二级缩进2空格，三级缩进4空格". I'll use exactly 2 spaces for Level 2.
+        Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+        All matches.
+        One detail: "第1页候选内容" has `# FINMME...` which is excluded. Correct.
+        I will generate the output exactly as structured.
+        I'll quickly verify line numbers and page numbers from the input table.
+        P1: 15, 19
+        P2: 5, 7, 19
+        P3: 7, 11, 15
+        P4: 11, 23, 27
+        P5: 9, 13, 25, 29
+        P6: 7, 15, 29, 31, 35, 39
+        P7: 21
+        P8: 11, 23, 27
+        P9: 3, 7, 11
+        P11: 25, 29
+        P12: 15, 21
+        P13: 3, 17
+        All match.
+        Output matches requirements. Proceed. 
+        One minor adjustment: The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1. The sequential numbering in the output (1., 2., 3., 3.1, etc.) is correct.
+        I will produce the final response. 
+        Self-Correction/Refinement during thought: 
+        Should I keep the original numbering inside the title? Yes, per rule: "如果原始内容有序号，必须包含完整序号". So "2.1 Multi-modal Large Language Models" is correct.
+        Should I strip markdown `## `? Yes.
+        Format check: `   3.1 [二级] 2.1 Multi-modal Large Language Models (2:7)` -> matches indentation.
+        All good. Output matches exactly. 
+        Generate. 
+        [Output Generation] -> matches the refined structure. 
+        Note: I will ensure strict formatting. No extra text. Just the requested block.
+        One thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The numbering prefix is sequential. I'll follow that.
+        Final check of the prompt: "请严格按照以下格式输出结果：... 【当前页组确认提纲】（第X-Y页）\n\n1. [一级] ...". I will follow exactly.
+        Ready. 
+        Output Generation. 
+        *(Self-Correction/Verification during drafting)*
+        Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". My mapping: `##` -> Level 1, `###` -> Level 2. This is correct.
+        What about `Abstract`? It's Level 1.
+        What about `Limitations`, `Acknowledgments`, `References`? Level 1.
+        What about `A More Related Work` etc.? Level 1.
+        All consistent.
+        I will produce the output now. 
+        Structure:
+        【当前页组确认提纲】（第1-13页）
+        1. [一级] Abstract (1:15)
+        2. [一级] 1 Introduction (1:19)
+        3. [一级] 2 Related Work (2:5)
+           3.1 [二级] 2.1 Multi-modal Large Language Models (2:7)
+           3.2 [二级] 2.2 Multi-Modal Evaluation Datasets (2:19)
+        4. [一级] 3 FINMME Dataset: High-Quality Financial Multi-Modal Dataset (3:7)
+           4.1 [二级] 3.1 Statistical Characteristics (3:11)
+           4.2 [二级] 3.2 Fine-grained Data Labels (3:15)
+           4.3 [二级] 3.3 Question-Answer Design (4:11)
+           4.4 [二级] 3.4 Data Sources (4:23)
+           4.5 [二级] 3.5 Annotation Process (4:27)
+           4.6 [二级] 3.6 Quality Control Protocol (5:9)
+           4.7 [二级] 3.7 Summary (5:13)
+        5. [一级] 4 FINMME Benchmark: Comprehensive Financial Multi-Modal Evaluation (5:25)
+           5.1 [二级] 4.1 Hallucination Penalty (5:29)
+           5.2 [二级] 4.2 Knowledge-unbiased Evaluation (6:7)
+           5.3 [二级] 4.3 FinScore (6:15)
+        6. [一级] 5 Experiment (6:29)
+           6.1 [二级] 5.1 Competing MLLMs (6:31)
+           6.2 [二级] 5.2 Evaluation Methods (6:35)
+           6.3 [二级] 5.3 Main Results and Key Insights (6:39)
+           6.4 [二级] 5.4 Domain-specific Performance Analysis (7:21)
+           6.5 [二级] 5.5 Asset Class Analysis (8:11)
+           6.6 [二级] 5.6 Stability Analysis (8:23)
+        7. [一级] 6 Conclusion (8:27)
+        8. [一级] Limitations (9:3)
+        9. [一级] Acknowledgments (9:7)
+        10. [一级] References (9:11)
+        11. [一级] A More Related Work (11:25)
+        12. [一级] B Expert Consultation Process Record (11:29)
+        13. [一级] C Dataset Details (12:15)
+        14. [一级] D Additional Results (12:21)
+        15. [一级] E Dataset Comparison (13:3)
+        16. [一级] F Additional Cases (13:17)
+
+        Looks solid. Matches all constraints. Output matches exactly. 
+        Proceeds. 
+        [Output Generation] (matches the refined structure) -> *Done.* 
+        *Self-Correction/Note during thought*: I should verify if the prompt expects me to keep the original numbering *as part of the title string* or if I should re-number everything sequentially. The prompt says: "编号自动接续历史提纲的最后一个编号" and shows examples like `1. [一级] 三、实施方案 (5:8)`. This implies the `1.` is the sequential output number, and `三、实施方案` is the extracted title. I will follow this. The output prefix numbers will be sequential (1., 2., 3., 3.1, etc.) based on hierarchy. This is standard for outline generation.
+        All good. 
+        Output matches request.✅
+        Final Check of the prompt: "去除冒号后的详细说明" -> I removed `## ` and `### `. The titles are clean.
+        "页码:行号" -> Included.
+        "缩进" -> 2 spaces for level 2.
+        Ready. 
+        Output Generation. 
+        *(Done.)*
+</think>
+
+```
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Related Work (2:5)
+   3.1 [二级] 2.1 Multi-modal Large Language Models (2:7)
+   3.2 [二级] 2.2 Multi-Modal Evaluation Datasets (2:19)
+4. [一级] 3 FINMME Dataset: High-Quality Financial Multi-Modal Dataset (3:7)
+   4.1 [二级] 3.1 Statistical Characteristics (3:11)
+   4.2 [二级] 3.2 Fine-grained Data Labels (3:15)
+   4.3 [二级] 3.3 Question-Answer Design (4:11)
+   4.4 [二级] 3.4 Data Sources (4:23)
+   4.5 [二级] 3.5 Annotation Process (4:27)
+   4.6 [二级] 3.6 Quality Control Protocol (5:9)
+   4.7 [二级] 3.7 Summary (5:13)
+5. [一级] 4 FINMME Benchmark: Comprehensive Financial Multi-Modal Evaluation (5:25)
+   5.1 [二级] 4.1 Hallucination Penalty (5:29)
+   5.2 [二级] 4.2 Knowledge-unbiased Evaluation (6:7)
+   5.3 [二级] 4.3 FinScore (6:15)
+6. [一级] 5 Experiment (6:29)
+   6.1 [二级] 5.1 Competing MLLMs (6:31)
+   6.2 [二级] 5.2 Evaluation Methods (6:35)
+   6.3 [二级] 5.3 Main Results and Key Insights (6:39)
+   6.4 [二级] 5.4 Domain-specific Performance Analysis (7:21)
+   6.5 [二级] 5.5 Asset Class Analysis (8:11)
+   6.6 [二级] 5.6 Stability Analysis (8:23)
+7. [一级] 6 Conclusion (8:27)
+8. [一级] Limitations (9:3)
+9. [一级] Acknowledgments (9:7)
+10. [一级] References (9:11)
+11. [一级] A More Related Work (11:25)
+12. [一级] B Expert Consultation Process Record (11:29)
+13. [一级] C Dataset Details (12:15)
+14. [一级] D Additional Results (12:21)
+15. [一级] E Dataset Comparison (13:3)
+16. [一级] F Additional Cases (13:17)
+```

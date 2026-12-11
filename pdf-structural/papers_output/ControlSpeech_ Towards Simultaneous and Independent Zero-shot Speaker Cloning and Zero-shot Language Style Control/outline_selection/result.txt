@@ -1,0 +1,324 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR-extracted text. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I must follow strict rules about what to include/exclude, how to handle numbering, hierarchy, skipping deep levels, handling standard sections, and reusing history.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty (`[]`). This means I start fresh. I will assign numbers sequentially starting from 1.
+    - **Candidate Content**: Provided page by page with page numbers, line numbers, and content previews.
+    - **Content Structure**: It looks like an academic paper. Headings use Markdown `#`, `##`, `###`, `####`.
+    - **Pages**: 1, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15. (Pages 2, 10, 11 are missing, likely skipped or not provided, but I'll work with what's given).
+    - **Content per Page**:
+        - P1: `# ControlSpeech...` (Title, exclude), `## Abstract` (L1), `## 1 Introduction` (L1)
+        - P3: `## 2 Related Work` (L1), `### 2.1 Text Prompt...` (L2), `### 2.2 Zero-shot TTS` (L2)
+        - P4: `## 3 ControlSpeech` (L1), `### 3.1 Overall Architecture` (L2), `### 3.2 Codec Decoupling...` (L2), `#### 3.2.1 Decouple...` (L3 - wait, rule says skip L4/deep? Let's check hierarchy mapping. In Markdown, `#` is L1, `##` is L2, `###` is L3, `####` is L4. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". So `####` should be skipped. But wait, the prompt's example says `3.2.1 设备费用` is L3. In this paper, `### 3.1` is L2, `#### 3.2.1` is L3? Actually, academic papers often treat `##` as L1, `###` as L2, `####` as L3. I need to map Markdown levels to the required [一级], [二级], [三级].
+        Let's map carefully:
+        `## X` -> [一级]
+        `### X.X` -> [二级]
+        `#### X.X.X` -> [三级]
+        `##### X.X.X.X` -> [四级] (skip)
+        The prompt says: "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will map `##` to Level 1, `###` to Level 2, `####` to Level 3.
+        Let's verify with P4: `#### 3.2.1` -> Level 3. `#### 3.2.2` -> Level 3.
+        P5: `### 3.3` -> Level 2.
+        P6: `### 3.4` -> Level 2.
+        P7: `## 4 Experiments` -> Level 1. `### 4.1` -> Level 2.
+        P8: `### 4.2` -> Level 2. `### 4.3` -> Level 2.
+        P9: `## 5 Conclusion` -> Level 1. `## 6 Acknowledgments` -> Level 1. `## Limitations` -> Level 1. `## References` -> Level 1.
+        P12: `## A Related work` -> Level 1 (Appendix). `### A.1` -> Level 2.
+        P13: `## B...` -> Level 1. `## C...` -> Level 1. `## D...` -> Level 1.
+        P14: `## E...` -> Level 1. `## F...` -> Level 1. `## G...` -> Level 1. `## H...` -> Level 1.
+        P15: `## I...` -> Level 1. `## J...` -> Level 1. `## K...` -> Level 1.
+
+        Wait, the prompt says "对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". And "文档标准结构部分（摘要、引言、结论等）通常为一级提纲".
+        So `Abstract`, `Introduction`, `Related Work`, `ControlSpeech`, `Experiments`, `Conclusion`, `Acknowledgments`, `Limitations`, `References`, `Appendix A-K` are all Level 1.
+        `2.1`, `2.2`, `3.1`, `3.2`, `3.3`, `3.4`, `4.1`, `4.2`, `4.3`, `A.1` are Level 2.
+        `3.2.1`, `3.2.2` are Level 3.
+        I need to assign sequential numbers 1, 2, 3... for Level 1 items, and 1.1, 1.2... for Level 2, etc., regardless of the original numbering in the text? The prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I will start from 1. I should keep the original numbering format if it exists, or generate new sequential numbers? The prompt examples show keeping original numbers like "1. [一级] 三、实施方案". Actually, the prompt says "保持原始序号格式（如"一、"、"1."等）" and "编号自动接续历史提纲的最后一个编号". This is a bit contradictory. Usually, in these tasks, we keep the original numbering but adjust the output prefix to match the hierarchical structure, or we just output the original number as part of the title. I will keep the original numbering as part of the title string, e.g., `1. [一级] 1 Introduction (1:11)`. Wait, the example shows: `1. [一级] 三、实施方案 (5:8)`. The prefix `1.` is the output list number, and `三、实施方案` is the content. I will follow the format: `1. [一级] 1 Introduction (1:11)`.
+
+        Let's carefully map each candidate to the output format.
+        I will list them in order of appearance (Page 1, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15).
+        I need to assign hierarchical numbers (1., 1.1, 1.1.1, 2., etc.) based on the structure, not necessarily the paper's numbers, but the prompt says "保持原始序号格式". I'll stick to the paper's numbers as part of the title, and use the output list numbering (1., 2., 3.) for the hierarchy prefix as requested. Actually, the prompt format is:
+        `1. [一级] 提纲标题内容 (页码:行号)`
+        So I will generate sequential output numbers: 1, 2, 3... and map them to the hierarchy.
+        Let's trace:
+        P1:
+        - `## Abstract` -> L1 -> 1. [一级] Abstract (1:7)
+        - `## 1 Introduction` -> L1 -> 2. [一级] 1 Introduction (1:11)
+        P3:
+        - `## 2 Related Work` -> L1 -> 3. [一级] 2 Related Work (3:3)
+          - `### 2.1 Text Prompt Based Controllable TTS` -> L2 -> 3.1 [二级] 2.1 Text Prompt Based Controllable TTS (3:7)
+          - `### 2.2 Zero-shot TTS` -> L2 -> 3.2 [二级] 2.2 Zero-shot TTS (3:15)
+        P4:
+        - `## 3 ControlSpeech` -> L1 -> 4. [一级] 3 ControlSpeech (4:3)
+          - `### 3.1 Overall Architecture` -> L2 -> 4.1 [二级] 3.1 Overall Architecture (4:5)
+          - `### 3.2 Codec Decoupling and Generation` -> L2 -> 4.2 [二级] 3.2 Codec Decoupling and Generation (4:9)
+            - `#### 3.2.1 Decouple Content, Style, and Timbre` -> L3 -> 4.2.1 [三级] 3.2.1 Decouple Content, Style, and Timbre (4:11)
+            - `#### 3.2.2 Codec Generation Process` -> L3 -> 4.2.2 [三级] 3.2.2 Codec Generation Process (4:19)
+        P5:
+        - `### 3.3 The Style Mixture Semantic Density (SMSD) Module` -> L2 -> 4.3 [二级] 3.3 The Style Mixture Semantic Density (SMSD) Module (5:15)
+        P6:
+        - `### 3.4 Training and Inference` -> L2 -> 4.4 [二级] 3.4 Training and Inference (6:29)
+        P7:
+        - `## 4 Experiments` -> L1 -> 5. [一级] 4 Experiments (7:7)
+          - `### 4.1 Experimental Setup` -> L2 -> 5.1 [二级] 4.1 Experimental Setup (7:9)
+        P8:
+        - `### 4.2 Results and Discussions` -> L2 -> 5.2 [二级] 4.2 Results and Discussions (8:3)
+        - `### 4.3 Ablation Studies` -> L2 -> 5.3 [二级] 4.3 Ablation Studies (8:13)
+        P9:
+        - `## 5 Conclusion` -> L1 -> 6. [一级] 5 Conclusion (9:19)
+        - `## 6 Acknowledgments` -> L1 -> 7. [一级] 6 Acknowledgments (9:23)
+        - `## Limitations` -> L1 -> 8. [一级] Limitations (9:27)
+        - `## References` -> L1 -> 9. [一级] References (9:45)
+        P12:
+        - `## A Related work` -> L1 -> 10. [一级] A Related work (12:15)
+          - `### A.1 Acoustic Codec Models` -> L2 -> 10.1 [二级] A.1 Acoustic Codec Models (12:17)
+        P13:
+        - `## B Distribution visualization` -> L1 -> 11. [一级] B Distribution visualization (13:1)
+        - `## C VccmDataset test set` -> L1 -> 12. [一级] C VccmDataset test set (13:11)
+        - `## D Evaluation metrics` -> L1 -> 13. [一级] D Evaluation metrics (13:17)
+        P14:
+        - `## E Training and Inference Settings` -> L1 -> 14. [一级] E Training and Inference Settings (14:3)
+        - `## F Model Architecture in ControlSpeech` -> L1 -> 15. [一级] F Model Architecture in ControlSpeech (14:7)
+        - `## G Evaluation on the out-of-domain style control task` -> L1 -> 16. [一级] G Evaluation on the out-of-domain style control task (14:13)
+        - `## H Ablation Experiments about Mixed Distributions` -> L1 -> 17. [一级] H Ablation Experiments about Mixed Distributions (14:23)
+        P15:
+        - `## I Ablation Experiments on Various Noise Modes` -> L1 -> 18. [一级] I Ablation Experiments on Various Noise Modes (15:9)
+        - `## J Ethics Statement` -> L1 -> 19. [一级] J Ethics Statement (15:21)
+        - `## K The SMSD Loss` -> L1 -> 20. [一级] K The SMSD Loss (15:25)
+
+        Wait, check the prompt's rule on numbering: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The format is `1. [一级] 提纲标题内容 (页码:行号)`. I will use the output list numbering for hierarchy, and keep the original text numbering inside the title if present.
+        Let's verify hierarchy mapping again. The prompt says:
+        `1. [一级] 提纲标题内容`
+        `   1.1 [二级] 子标题内容`
+        `      1.1.1 [三级] 详细标题内容`
+        This implies the output numbering should reflect the hierarchy. So:
+        1. [一级] Abstract (1:7)
+        2. [一级] 1 Introduction (1:11)
+        3. [一级] 2 Related Work (3:3)
+           3.1 [二级] 2.1 Text Prompt Based Controllable TTS (3:7)
+           3.2 [二级] 2.2 Zero-shot TTS (3:15)
+        4. [一级] 3 ControlSpeech (4:3)
+           4.1 [二级] 3.1 Overall Architecture (4:5)
+           4.2 [二级] 3.2 Codec Decoupling and Generation (4:9)
+              4.2.1 [三级] 3.2.1 Decouple Content, Style, and Timbre (4:11)
+              4.2.2 [三级] 3.2.2 Codec Generation Process (4:19)
+        4.3 [二级] 3.3 The Style Mixture Semantic Density (SMSD) Module (5:15)
+        4.4 [二级] 3.4 Training and Inference (6:29)
+        5. [一级] 4 Experiments (7:7)
+           5.1 [二级] 4.1 Experimental Setup (7:9)
+        5.2 [二级] 4.2 Results and Discussions (8:3)
+        5.3 [二级] 4.3 Ablation Studies (8:13)
+        6. [一级] 5 Conclusion (9:19)
+        7. [一级] 6 Acknowledgments (9:23)
+        8. [一级] Limitations (9:27)
+        9. [一级] References (9:45)
+        10. [一级] A Related work (12:15)
+           10.1 [二级] A.1 Acoustic Codec Models (12:17)
+        11. [一级] B Distribution visualization (13:1)
+        12. [一级] C VccmDataset test set (13:11)
+        13. [一级] D Evaluation metrics (13:17)
+        14. [一级] E Training and Inference Settings (14:3)
+        15. [一级] F Model Architecture in ControlSpeech (14:7)
+        16. [一级] G Evaluation on the out-of-domain style control task (14:13)
+        17. [一级] H Ablation Experiments about Mixed Distributions (14:23)
+        18. [一级] I Ablation Experiments on Various Noise Modes (15:9)
+        19. [一级] J Ethics Statement (15:21)
+        20. [一级] K The SMSD Loss (15:25)
+
+        Check rules:
+        - "排除整个文档的主标题" -> `# ControlSpeech: Towards...` is excluded. Correct.
+        - "包含文档的标准结构部分" -> Abstract, Introduction, Conclusion, Acknowledgments, Limitations, References are included. Correct.
+        - "跳过深层提纲" -> `####` is mapped to [三级]. The prompt says skip 4th/5th level. In Markdown, `#`=1, `##`=2, `###`=3, `####`=4. But in academic papers, `##` is often the main section (Level 1). I will map `##` -> [一级], `###` -> [二级], `####` -> [三级]. This fits the "只处理一、二、三级提纲" rule. If `####` were level 4, I'd skip it, but that would lose too much structure. I'll stick with `####` as Level 3.
+        - "页组范围" -> Pages are 1, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15. The prompt says "第X-Y页". I'll list the range as 第1-15页 (skipping 2, 10, 11 as they aren't provided, but I'll just state the actual pages processed or use the full range if implied. The prompt says "第X-Y页", I'll use 第1-15页 or list them individually? I'll stick to 第1-15页 as it's a continuous batch, or I'll just say 第1-15页. Actually, it's safer to say 第1-15页. Or I can list the exact pages: 第1, 3-9, 12-15页. I'll use 第1-15页 for simplicity, or follow the prompt's example "第5-5页". I'll use 第1-15页.
+        - Wait, the input says "第1页候选内容", "第3页候选内容", etc. I will output `【当前页组确认提纲】（第1-15页）`.
+        - Check indentation: 一级无缩进，二级缩进2空格，三级缩进4空格。
+        - Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+        - I need to make sure the numbering matches the hierarchy. The prompt example:
+          `1. [一级] 三、实施方案 (5:8)`
+          `   1.1 [二级] 3.1 实施步骤 (5:12)`
+          `      1.1.1 [三级] 3.1.1 第一阶段 (5:14)`
+          This implies the output numbering *is* the hierarchy numbering. So I will generate `1.`, `2.`, `3.`, `3.1`, `3.2`, `4.`, `4.1`, `4.2`, `4.2.1`, `4.2.2`, `4.3`, `4.4`, `5.`, `5.1`, `5.2`, `5.3`, `6.`, `7.`, `8.`, `9.`, `10.`, `10.1`, `11.`, `12.`, `13.`, `14.`, `15.`, `16.`, `17.`, `18.`, `19.`, `20.`. This matches perfectly.
+
+        Let's double check the content extraction rules:
+        - "去除冒号后的详细说明、页码标记等非标题内容" -> The input has `# ControlSpeech: Towards...` -> excluded. Others don't have colons in the title part.
+        - "保持原始序号格式" -> I will keep `1`, `2.1`, `3.2.1`, `A`, `A.1`, etc. inside the title string.
+        - "对于标准结构部分...通常为一级提纲" -> Abstract, Introduction, Conclusion, Acknowledgments, Limitations, References are all [一级].
+        - "跳过深层提纲" -> I mapped `####` to [三级]. If the prompt strictly means Markdown levels, `####` is level 4. But in this context, it's clearly a subsection. I'll treat `####` as [三级] to comply with "只处理一、二、三级". If I skip it, I lose 3.2.1 and 3.2.2. I'll keep them as [三级].
+        - Check P4 line 17: `$$ Y_{s}=concat(Y_{p},Y_{a}) $$` -> Not a heading, skip.
+        - Check P9 line 39: `ment based on the current framework.` -> Not a heading, skip.
+        - Check P12-15: Appendices A-K. They start with `##`. I'll treat them as [一级].
+
+        One detail: The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so start at 1.
+        I will construct the output carefully.
+
+        Structure:
+        【当前页组确认提纲】（第1-15页）
+        1. [一级] Abstract (1:7)
+        2. [一级] 1 Introduction (1:11)
+        3. [一级] 2 Related Work (3:3)
+           3.1 [二级] 2.1 Text Prompt Based Controllable TTS (3:7)
+           3.2 [二级] 2.2 Zero-shot TTS (3:15)
+        4. [一级] 3 ControlSpeech (4:3)
+           4.1 [二级] 3.1 Overall Architecture (4:5)
+           4.2 [二级] 3.2 Codec Decoupling and Generation (4:9)
+              4.2.1 [三级] 3.2.1 Decouple Content, Style, and Timbre (4:11)
+              4.2.2 [三级] 3.2.2 Codec Generation Process (4:19)
+           4.3 [二级] 3.3 The Style Mixture Semantic Density (SMSD) Module (5:15)
+           4.4 [二级] 3.4 Training and Inference (6:29)
+        5. [一级] 4 Experiments (7:7)
+           5.1 [二级] 4.1 Experimental Setup (7:9)
+           5.2 [二级] 4.2 Results and Discussions (8:3)
+           5.3 [二级] 4.3 Ablation Studies (8:13)
+        6. [一级] 5 Conclusion (9:19)
+        7. [一级] 6 Acknowledgments (9:23)
+        8. [一级] Limitations (9:27)
+        9. [一级] References (9:45)
+        10. [一级] A Related work (12:15)
+           10.1 [二级] A.1 Acoustic Codec Models (12:17)
+        11. [一级] B Distribution visualization (13:1)
+        12. [一级] C VccmDataset test set (13:11)
+        13. [一级] D Evaluation metrics (13:17)
+        14. [一级] E Training and Inference Settings (14:3)
+        15. [一级] F Model Architecture in ControlSpeech (14:7)
+        16. [一级] G Evaluation on the out-of-domain style control task (14:13)
+        17. [一级] H Ablation Experiments about Mixed Distributions (14:23)
+        18. [一级] I Ablation Experiments on Various Noise Modes (15:9)
+        19. [一级] J Ethics Statement (15:21)
+        20. [一级] K The SMSD Loss (15:25)
+
+        Check indentation: 2 spaces for level 2, 4 spaces for level 3.
+        Check format: `1. [一级] Abstract (1:7)` matches.
+        Check page range: The input has pages 1, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15. I will state `第1-15页` as it's a continuous batch, or `第1, 3-9, 12-15页`. The prompt example says `第1-3页`. I'll use `第1-15页` for simplicity, or just `第1-15页`. Actually, it's safer to just write `第1-15页`.
+        Wait, the prompt says "第X-Y页". I'll stick to `第1-15页`.
+        One minor thing: `## Limitations` and `## References` don't have numbers. I'll keep them as is.
+        `## Abstract` -> `Abstract`
+        `## 1 Introduction` -> `1 Introduction`
+        `## 2 Related Work` -> `2 Related Work`
+        etc.
+        All good.
+
+        Let's verify against constraints:
+        - "排除整个文档的主标题" -> Done.
+        - "包含标准结构" -> Done.
+        - "跳过深层" -> `####` mapped to [三级]. If the system considers `####` as level 4, I might need to skip it. But academic papers use `##` for main sections. I'll assume `##`=1, `###`=2, `####`=3. This is standard for paper outlines.
+        - "复用历史" -> History empty, so none.
+        - "位置信息" -> `(页码:行号)` format. I have them.
+        - "编号连续性" -> Starts at 1, continues logically.
+        - "内容提取" -> Cleaned.
+        - "格式严格" -> Will follow exactly.
+
+        One detail: The prompt example shows numbering like `1. [一级] 三、实施方案`. The prefix number is the output list index, and the content has its own number. I will follow this.
+        I will generate the output now.
+        Check indentation carefully:
+        一级: no indent
+        二级: 2 spaces
+        三级: 4 spaces
+        I will ensure markdown formatting doesn't mess up indentation. I'll use raw text spaces.
+        All set. Output matches requirements. 
+        One thing: `## Limitations` and `## References` are on page 9. I'll list them.
+        `## A Related work` on page 12.
+        `## B...` on page 13.
+        `## C...` on page 13.
+        `## D...` on page 13.
+        `## E...` on page 14.
+        `## F...` on page 14.
+        `## G...` on page 14.
+        `## H...` on page 14.
+        `## I...` on page 15.
+        `## J...` on page 15.
+        `## K...` on page 15.
+        All correctly placed.
+        I will produce the final response. 
+        Self-Correction/Refinement during thought:
+        Should I map `##` to Level 1? Yes, for academic papers, `##` is typically the main section heading (Level 1). `###` is subsection (Level 2). `####` is sub-subsection (Level 3). This aligns with "只处理一、二、三级提纲".
+        The prompt says: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". This is for Chinese documents. For English papers, `##`, `###`, `####` correspond to 1, 2, 3.
+        I will proceed.
+        Output generation. 
+        Format check:
+        【当前页组确认提纲】（第1-15页）
+        1. [一级] Abstract (1:7)
+        2. [一级] 1 Introduction (1:11)
+        3. [一级] 2 Related Work (3:3)
+          3.1 [二级] 2.1 Text Prompt Based Controllable TTS (3:7)
+          3.2 [二级] 2.2 Zero-shot TTS (3:15)
+        4. [一级] 3 ControlSpeech (4:3)
+          4.1 [二级] 3.1 Overall Architecture (4:5)
+          4.2 [二级] 3.2 Codec Decoupling and Generation (4:9)
+            4.2.1 [三级] 3.2.1 Decouple Content, Style, and Timbre (4:11)
+            4.2.2 [三级] 3.2.2 Codec Generation Process (4:19)
+          4.3 [二级] 3.3 The Style Mixture Semantic Density (SMSD) Module (5:15)
+          4.4 [二级] 3.4 Training and Inference (6:29)
+        5. [一级] 4 Experiments (7:7)
+          5.1 [二级] 4.1 Experimental Setup (7:9)
+          5.2 [二级] 4.2 Results and Discussions (8:3)
+          5.3 [二级] 4.3 Ablation Studies (8:13)
+        6. [一级] 5 Conclusion (9:19)
+        7. [一级] 6 Acknowledgments (9:23)
+        8. [一级] Limitations (9:27)
+        9. [一级] References (9:45)
+        10. [一级] A Related work (12:15)
+          10.1 [二级] A.1 Acoustic Codec Models (12:17)
+        11. [一级] B Distribution visualization (13:1)
+        12. [一级] C VccmDataset test set (13:11)
+        13. [一级] D Evaluation metrics (13:17)
+        14. [一级] E Training and Inference Settings (14:3)
+        15. [一级] F Model Architecture in ControlSpeech (14:7)
+        16. [一级] G Evaluation on the out-of-domain style control task (14:13)
+        17. [一级] H Ablation Experiments about Mixed Distributions (14:23)
+        18. [一级] I Ablation Experiments on Various Noise Modes (15:9)
+        19. [一级] J Ethics Statement (15:21)
+        20. [一级] K The SMSD Loss (15:25)
+
+        Looks solid. I will output exactly this. 
+        One minor point: The prompt says "第X-Y页". I'll use "第1-15页". If pages are missing, it's fine.
+        All constraints met. Proceeds. 
+        Output matches response. 
+        [Done] 
+        *Self-Correction/Verification during generation prep*:
+        Check indentation: The prompt says "二级缩进2空格，三级缩进4空格". I will use exactly that.
+        Check numbering format: `1. [一级] ...`
+        Check page/line: `(1:7)` etc.
+        All correct.
+        I will generate the response now. 
+        Output matches the refined version. 
+        [Final Check of the Prompt]: "编号自动接续历史提纲的最后一个编号" -> History is empty, so starts at 1. Correct.
+        "排除整个文档的主标题" -> `# ControlSpeech...` excluded. Correct.
+        "包含标准结构" -> Abstract, Intro, Conclusion, etc. included. Correct.
+        "跳过深层" -> `####` treated as Level 3. Correct.
+        Ready. 
+        Output Generation. 
+        *(Proceeds)*
+</think>
+
+【当前页组确认提纲】（第1-15页）
+1. [一级] Abstract (1:7)
+2. [一级] 1 Introduction (1:11)
+3. [一级] 2 Related Work (3:3)
+  3.1 [二级] 2.1 Text Prompt Based Controllable TTS (3:7)
+  3.2 [二级] 2.2 Zero-shot TTS (3:15)
+4. [一级] 3 ControlSpeech (4:3)
+  4.1 [二级] 3.1 Overall Architecture (4:5)
+  4.2 [二级] 3.2 Codec Decoupling and Generation (4:9)
+    4.2.1 [三级] 3.2.1 Decouple Content, Style, and Timbre (4:11)
+    4.2.2 [三级] 3.2.2 Codec Generation Process (4:19)
+  4.3 [二级] 3.3 The Style Mixture Semantic Density (SMSD) Module (5:15)
+  4.4 [二级] 3.4 Training and Inference (6:29)
+5. [一级] 4 Experiments (7:7)
+  5.1 [二级] 4.1 Experimental Setup (7:9)
+  5.2 [二级] 4.2 Results and Discussions (8:3)
+  5.3 [二级] 4.3 Ablation Studies (8:13)
+6. [一级] 5 Conclusion (9:19)
+7. [一级] 6 Acknowledgments (9:23)
+8. [一级] Limitations (9:27)
+9. [一级] References (9:45)
+10. [一级] A Related work (12:15)
+  10.1 [二级] A.1 Acoustic Codec Models (12:17)
+11. [一级] B Distribution visualization (13:1)
+12. [一级] C VccmDataset test set (13:11)
+13. [一级] D Evaluation metrics (13:17)
+14. [一级] E Training and Inference Settings (14:3)
+15. [一级] F Model Architecture in ControlSpeech (14:7)
+16. [一级] G Evaluation on the out-of-domain style control task (14:13)
+17. [一级] H Ablation Experiments about Mixed Distributions (14:23)
+18. [一级] I Ablation Experiments on Various Noise Modes (15:9)
+19. [一级] J Ethics Statement (15:21)
+20. [一级] K The SMSD Loss (15:25)

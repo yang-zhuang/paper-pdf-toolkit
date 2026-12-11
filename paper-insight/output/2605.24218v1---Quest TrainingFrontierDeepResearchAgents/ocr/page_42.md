@@ -1,0 +1,5 @@
+## Open-Ended Task — Question
+
+Write a comprehensive investment guide for individual investors considering the MSCI World Index as a core portfolio holding. Your guide should cover: (1) what the MSCI World Index represents and its key characteristics; (2) the main benefits of investing in it, including diversification and market coverage; (3) the primary risks and limitations investors should be aware of; and (4) practical considerations for investing through MSCI World ETFs. Support your analysis with current data on the index's composition, sector allocation, and historical performance.
+
+Rubric Tree. Figure 10 shows the rubric tree for this how-to-guide style question. Note the contrast with the Apple example (Figure 9): comprehensiveness becomes the dominant dimension (0.34 vs. 0.30), instruction following rises (0.27 vs. 0.24) because the four prompted sections must each be covered, and insight drops (0.23 vs. 0.34) since the task is primarily expository rather than argumentative.

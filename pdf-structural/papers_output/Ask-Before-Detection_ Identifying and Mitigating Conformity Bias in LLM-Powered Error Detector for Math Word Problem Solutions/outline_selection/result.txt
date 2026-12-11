@@ -1,0 +1,414 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true outline/headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to follow strict rules about what to extract, what to exclude, how to handle levels, pagination, history reuse, and formatting.
+
+2.  **Analyze the Input**:
+    - **Historical Context**: Empty (`{}`)
+    - **Candidate Content**: Provided page by page (Pages 1 to 11), with page numbers, line numbers, and content previews.
+    - **Content Preview Analysis**:
+      - Page 1: `# Ask-Before-Detection...` (Title), `## Abstract` (Abstract), `## 1 Introduction` (Heading 1)
+      - Page 2: `## 2 Preliminary Study` (Heading 1)
+      - Page 3: `### 2.1 Automatic Solution Permutation` (Heading 2)
+      - Page 4: `### 2.2 Erroneous Solution Generation`, `### 2.3 Analysis and Findings`, `#### 2.3.1 Conformity Bias Identification`, `#### 2.3.2 Solution Likelihood Score Analysis` (Headings 2 & 3)
+      - Page 5: `#### 2.3.3 Reference-based Detection Findings` (Heading 3)
+      - Page 6: `## 3 Method`, `Algorithm 1: ...`, `4 Reference-Enhanced Grader (REG):`, `5 return ...` (Heading 1, Algorithm, Pseudo-code)
+      - Page 7: `## 4 Experiment`, `### 4.1 Experimental Settings`, `### 4.2 Result and Discussion` (Headings 1 & 2)
+      - Page 8: `### 4.3 Further Studies`, `## 5 Related Work`, `### 5.1 Automatic Error Detection` (Headings 2 & 1 & 2)
+      - Page 9: `### 5.2 Math Reasoning in LLMs`, `## 6 Conclusion`, `## Limitation`, `## Acknowledge` (Headings 2 & 1 & 1 & 1)
+      - Page 10: `## References` (Heading 1)
+      - Page 11: `## A Dataset Statistics`, `## B LLM Details`, `C Error Definitions`, `D Naive Instruction Prompt`, `E COT Instruction Prompt` (Headings 1/Appendix)
+
+    - **Note on Markdown Formatting**: The input uses `#`, `##`, `###`, `####` which correspond to Markdown heading levels. I need to map these to the required 1st, 2nd, 3rd levels.
+      - `#` -> Document Title (Exclude)
+      - `##` -> 1st Level Outline
+      - `###` -> 2nd Level Outline
+      - `####` -> 3rd Level Outline (or deeper, but rule says only up to 3rd. I will treat `####` as 3rd level if it fits, or skip if it's too deep. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I'll map `####` to 3rd level, but check numbering consistency. Actually, `2.3.1` is 3rd level. So `####` -> 3rd level is fine.)
+      - `## A ...`, `## B ...`, `C ...`, `D ...`, `E ...` -> Appendices/Standard structure. I'll treat them as 1st level appendices.
+
+3.  **Apply Rules & Constraints**:
+    - **Hierarchy Mapping**:
+      - `## 1 Introduction` -> 1st Level
+      - `## 2 Preliminary Study` -> 1st Level
+      - `### 2.1 ...` -> 2nd Level
+      - `#### 2.3.1 ...` -> 3rd Level
+      - `## 3 Method` -> 1st Level
+      - `## 4 Experiment` -> 1st Level
+      - `### 4.1 ...` -> 2nd Level
+      - `## 5 Related Work` -> 1st Level
+      - `## 6 Conclusion` -> 1st Level
+      - `## Limitation` -> 1st Level (Standard structure)
+      - `## Acknowledge` -> 1st Level (Standard structure, usually Acknowledgments)
+      - `## References` -> 1st Level (Standard structure)
+      - `## A Dataset Statistics`, `## B LLM Details`, `C Error Definitions`, `D Naive Instruction Prompt`, `E COT Instruction Prompt` -> Appendices (1st Level)
+    - **Numbering Continuity**: Since history is empty, I start from 1.
+      - 1. [一级] 1. Introduction
+      - 2. [一级] 2. Preliminary Study
+        - 2.1 [二级] 2.1 Automatic Solution Permutation
+        - 2.2 [二级] 2.2 Erroneous Solution Generation
+        - 2.3 [二级] 2.3 Analysis and Findings
+          - 2.3.1 [三级] 2.3.1 Conformity Bias Identification
+          - 2.3.2 [三级] 2.3.2 Solution Likelihood Score Analysis
+          - 2.3.3 [三级] 2.3.3 Reference-based Detection Findings
+      - 3. [一级] 3. Method
+      - 4. [一级] 4. Experiment
+        - 4.1 [二级] 4.1 Experimental Settings
+        - 4.2 [二级] 4.2 Result and Discussion
+        - 4.3 [二级] 4.3 Further Studies
+      - 5. [一级] 5. Related Work
+        - 5.1 [二级] 5.1 Automatic Error Detection
+        - 5.2 [二级] 5.2 Math Reasoning in LLMs
+      - 6. [一级] 6. Conclusion
+      - 7. [一级] Limitation
+      - 8. [一级] Acknowledge
+      - 9. [一级] References
+      - 10. [一级] A. Dataset Statistics
+      - 11. [一级] B. LLM Details
+      - 12. [一级] C. Error Definitions
+      - 13. [一级] D. Naive Instruction Prompt
+      - 14. [一级] E. COT Instruction Prompt
+    - **Wait**, the prompt says: "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分... 如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". The input has `## 1 Introduction`. I should extract `1. Introduction` or `1 Introduction`? The prompt says keep original format. I'll keep `1. Introduction` or `1 Introduction`. I'll strip the markdown `##` and keep the text. Actually, the input shows `## 1 Introduction`. I will format it as `1. Introduction` or just `1 Introduction`. I'll stick to `1. Introduction` for consistency, or exactly as text `1 Introduction`. Let's look at the example: `1. [一级] 三、实施方案 (5:8)`. It seems they want the number and title. I will output `1. Introduction`.
+    - Let's carefully map the output numbering to match the requested format: `1. [一级] 1. Introduction (1:13)`. Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. I will assign sequential numbers to the output list, but keep the original text numbering inside the title if present.
+    - Let's check the exact output format: `1. [一级] 提纲标题内容 (页码:行号)`. So the prefix `1.` is the output list number. The title content is `1. Introduction`.
+    - I need to be careful with the markdown symbols `#`, `##`, etc. I will remove them as they are formatting artifacts, keeping the text.
+    - Let's list them out with page:line:
+      - 1. [一级] 1. Introduction (1:13)
+      - 2. [一级] 2. Preliminary Study (2:13)
+        - 2.1 [二级] 2.1 Automatic Solution Permutation (3:9)
+        - 2.2 [二级] 2.2 Erroneous Solution Generation (4:3)
+        - 2.3 [二级] 2.3 Analysis and Findings (4:7)
+          - 2.3.1 [三级] 2.3.1 Conformity Bias Identification (4:11)
+          - 2.3.2 [三级] 2.3.2 Solution Likelihood Score Analysis (4:25)
+          - 2.3.3 [三级] 2.3.3 Reference-based Detection Findings (5:34)
+      - 3. [一级] 3. Method (6:9)
+      - 4. [一级] 4. Experiment (7:9)
+        - 4.1 [二级] 4.1 Experimental Settings (7:19)
+        - 4.2 [二级] 4.2 Result and Discussion (7:25)
+        - 4.3 [二级] 4.3 Further Studies (8:11)
+      - 5. [一级] 5. Related Work (8:23)
+        - 5.1 [二级] 5.1 Automatic Error Detection (8:25)
+        - 5.2 [二级] 5.2 Math Reasoning in LLMs (9:3)
+      - 6. [一级] 6. Conclusion (9:7)
+      - 7. [一级] Limitation (9:11)
+      - 8. [一级] Acknowledge (9:15)
+      - 9. [一级] References (10:1)
+      - 10. [一级] A. Dataset Statistics (11:13)
+      - 11. [一级] B. LLM Details (11:21)
+      - 12. [一级] C. Error Definitions (11:29)
+      - 13. [一级] D. Naive Instruction Prompt (11:31)
+      - 14. [一级] E. COT Instruction Prompt (11:33)
+    - Check constraints: "跳过四级、五级等更深层级的提纲". `#### 2.3.1` is 3rd level in markdown, but corresponds to 3rd level outline. I'll keep it.
+    - Check constraints: "包含文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等，即使没有数字序号也应提取）". `Abstract` is at 1:9. I should include it. `Limitation`, `Acknowledge`, `References` are included.
+    - Check constraints: "排除整个文档的主标题". `# Ask-Before-Detection...` is excluded.
+    - Check constraints: "对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取，且只提取标题本身". So `Abstract` -> `Abstract`. `Limitation` -> `Limitation`. `Acknowledge` -> `Acknowledge`.
+    - Let's adjust the list to strictly follow the prompt's title extraction rule: "提取从序号或特定标题词开始，直到标题核心语义结束的部分... 去除冒号后的详细说明... 保持原始格式".
+    - I will format titles exactly as they appear without markdown hashes.
+    - `Abstract` (1:9)
+    - `1. Introduction` (1:13)
+    - `2. Preliminary Study` (2:13)
+    - `2.1 Automatic Solution Permutation` (3:9)
+    - `2.2 Erroneous Solution Generation` (4:3)
+    - `2.3 Analysis and Findings` (4:7)
+    - `2.3.1 Conformity Bias Identification` (4:11)
+    - `2.3.2 Solution Likelihood Score Analysis` (4:25)
+    - `2.3.3 Reference-based Detection Findings` (5:34)
+    - `3. Method` (6:9)
+    - `4. Experiment` (7:9)
+    - `4.1 Experimental Settings` (7:19)
+    - `4.2 Result and Discussion` (7:25)
+    - `4.3 Further Studies` (8:11)
+    - `5. Related Work` (8:23)
+    - `5.1 Automatic Error Detection` (8:25)
+    - `5.2 Math Reasoning in LLMs` (9:3)
+    - `6. Conclusion` (9:7)
+    - `Limitation` (9:11)
+    - `Acknowledge` (9:15)
+    - `References` (10:1)
+    - `A. Dataset Statistics` (11:13)
+    - `B. LLM Details` (11:21)
+    - `C. Error Definitions` (11:29)
+    - `D. Naive Instruction Prompt` (11:31)
+    - `E. COT Instruction Prompt` (11:33)
+
+    Wait, the prompt says: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start numbering the output list from 1.
+    Let's map them to the output format carefully.
+    I will assign sequential output numbers 1, 2, 3... to each extracted item.
+    I need to determine levels based on the prompt's rules:
+    - `Abstract` -> [一级]
+    - `1. Introduction` -> [一级]
+    - `2. Preliminary Study` -> [一级]
+    - `2.1 ...` -> [二级]
+    - `2.2 ...` -> [二级]
+    - `2.3 ...` -> [二级]
+    - `2.3.1 ...` -> [三级]
+    - `3. Method` -> [一级]
+    - `4. Experiment` -> [一级]
+    - `4.1 ...` -> [二级]
+    - `4.2 ...` -> [二级]
+    - `4.3 ...` -> [二级]
+    - `5. Related Work` -> [一级]
+    - `5.1 ...` -> [二级]
+    - `5.2 ...` -> [二级]
+    - `6. Conclusion` -> [一级]
+    - `Limitation` -> [一级]
+    - `Acknowledge` -> [一级]
+    - `References` -> [一级]
+    - `A. Dataset Statistics` -> [一级] (Appendix)
+    - `B. LLM Details` -> [一级]
+    - `C. Error Definitions` -> [一级]
+    - `D. Naive Instruction Prompt` -> [一级]
+    - `E. COT Instruction Prompt` -> [一级]
+
+    Check indentation: 1st level: 0 spaces, 2nd level: 2 spaces, 3rd level: 4 spaces.
+    Check format: `1. [一级] 1. Introduction (1:13)`
+    I will generate the output exactly as requested.
+
+    Let's double check the page range: 第1-11页.
+    Are there any directory pages? No.
+    Any algorithm/pseudo-code lines to skip? `Algorithm 1: Ask-Before-Detection`, `4 Reference-Enhanced Grader...`, `5 return ...` -> These are not outlines, skip.
+    Check `C Error Definitions`, `D Naive Instruction Prompt`, `E COT Instruction Prompt` on page 11. They lack `##` but are clearly appendix headings. I will include them as [一级].
+    Check `Abstract` on page 1. It's a standard structure, should be [一级].
+    Check `Limitation` and `Acknowledge`. Standard structure, [一级].
+    All good.
+
+    One detail: The prompt says "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分... 如果原始内容有序号，必须包含完整序号". So for `## 1 Introduction`, I extract `1. Introduction` or `1 Introduction`. I'll use `1. Introduction`.
+    For `## A Dataset Statistics`, I'll extract `A. Dataset Statistics`.
+    For `C Error Definitions`, I'll extract `C. Error Definitions`.
+    I will maintain consistency.
+
+    Let's construct the output carefully.
+    Structure:
+    【当前页组确认提纲】（第1-11页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1. Introduction (1:13)
+    3. [一级] 2. Preliminary Study (2:13)
+       3.1 [二级] 2.1 Automatic Solution Permutation (3:9)
+       3.2 [二级] 2.2 Erroneous Solution Generation (4:3)
+       3.3 [二级] 2.3 Analysis and Findings (4:7)
+          3.3.1 [三级] 2.3.1 Conformity Bias Identification (4:11)
+          3.3.2 [三级] 2.3.2 Solution Likelihood Score Analysis (4:25)
+          3.3.3 [三级] 2.3.3 Reference-based Detection Findings (5:34)
+    4. [一级] 3. Method (6:9)
+    5. [一级] 4. Experiment (7:9)
+       5.1 [二级] 4.1 Experimental Settings (7:19)
+       5.2 [二级] 4.2 Result and Discussion (7:25)
+       5.3 [二级] 4.3 Further Studies (8:11)
+    6. [一级] 5. Related Work (8:23)
+       6.1 [二级] 5.1 Automatic Error Detection (8:25)
+       6.2 [二级] 5.2 Math Reasoning in LLMs (9:3)
+    7. [一级] 6. Conclusion (9:7)
+    8. [一级] Limitation (9:11)
+    9. [一级] Acknowledge (9:15)
+    10. [一级] References (10:1)
+    11. [一级] A. Dataset Statistics (11:13)
+    12. [一级] B. LLM Details (11:21)
+    13. [一级] C. Error Definitions (11:29)
+    14. [一级] D. Naive Instruction Prompt (11:31)
+    15. [一级] E. COT Instruction Prompt (11:33)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. The output numbering (1., 2., 3.1, etc.) is just for the list structure. I will follow the exact format: `1. [一级] 提纲标题内容 (页码:行号)`.
+    I should verify if `Abstract` should be numbered 1. Yes.
+    I should verify indentation: 2 spaces for 2nd level, 4 spaces for 3rd level.
+    Let's check the prompt example:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    The example shows the output numbering continues logically (1, 1.1, 1.1.1). But the prompt also says "编号自动接续历史提纲的最后一个编号". This usually means the list counter continues. I will use sequential numbering for the list items as generated, or follow the hierarchical numbering style from the example. The example uses `1.`, `1.1`, `1.1.1` for the output list itself. I will follow that hierarchical output numbering style, as it's standard for outlines.
+    Actually, the prompt says: "1. [一级] 提纲标题内容 (页码:行号)". It implies the output uses a simple counter or hierarchical counter. I'll stick to the hierarchical counter style as in the example, but since it's a flat list of extracted items, I'll just use `1.`, `2.`, `3.`, `3.1` etc. to match the visual structure. Wait, the example shows:
+    `1. [一级] 三、实施方案`
+    `   1.1 [二级] 3.1 实施步骤`
+    `      1.1.1 [三级] 3.1.1 第一阶段`
+    This implies the output numbering is hierarchical. I will generate it hierarchically.
+
+    Let's refine the output numbering to match the example's hierarchical style:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1. Introduction (1:13)
+    3. [一级] 2. Preliminary Study (2:13)
+       3.1 [二级] 2.1 Automatic Solution Permutation (3:9)
+       3.2 [二级] 2.2 Erroneous Solution Generation (4:3)
+       3.3 [二级] 2.3 Analysis and Findings (4:7)
+          3.3.1 [三级] 2.3.1 Conformity Bias Identification (4:11)
+          3.3.2 [三级] 2.3.2 Solution Likelihood Score Analysis (4:25)
+          3.3.3 [三级] 2.3.3 Reference-based Detection Findings (5:34)
+    4. [一级] 3. Method (6:9)
+    5. [一级] 4. Experiment (7:9)
+       5.1 [二级] 4.1 Experimental Settings (7:19)
+       5.2 [二级] 4.2 Result and Discussion (7:25)
+       5.3 [二级] 4.3 Further Studies (8:11)
+    6. [一级] 5. Related Work (8:23)
+       6.1 [二级] 5.1 Automatic Error Detection (8:25)
+       6.2 [二级] 5.2 Math Reasoning in LLMs (9:3)
+    7. [一级] 6. Conclusion (9:7)
+    8. [一级] Limitation (9:11)
+    9. [一级] Acknowledge (9:15)
+    10. [一级] References (10:1)
+    11. [一级] A. Dataset Statistics (11:13)
+    12. [一级] B. LLM Details (11:21)
+    13. [一级] C. Error Definitions (11:29)
+    14. [一级] D. Naive Instruction Prompt (11:31)
+    15. [一级] E. COT Instruction Prompt (11:33)
+
+    This looks consistent. I will ensure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    Check rule: "跳过四级、五级等更深层级的提纲". `#### 2.3.1` is treated as level 3. That's fine.
+    Check rule: "对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取，且只提取标题本身". `Abstract`, `Limitation`, `Acknowledge`, `References` are extracted as is.
+    Check rule: "排除整个文档的主标题". `# Ask-Before-Detection...` excluded.
+    Check rule: "页组范围：顶部明确标注当前处理的页面范围". `第1-11页`.
+    Check rule: "目录页标注". None.
+    All set.
+
+    One minor point: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. The output numbering I generated is hierarchical. I'll stick to it.
+    I will produce the exact output now.
+    Let's verify the content extraction one more time against the input:
+    Page 1, line 9: `## Abstract` -> `Abstract`
+    Page 1, line 13: `## 1 Introduction` -> `1. Introduction`
+    Page 2, line 13: `## 2 Preliminary Study` -> `2. Preliminary Study`
+    Page 3, line 9: `### 2.1 Automatic Solution Permutation` -> `2.1 Automatic Solution Permutation`
+    Page 4, line 3: `### 2.2 Erroneous Solution Generation` -> `2.2 Erroneous Solution Generation`
+    Page 4, line 7: `### 2.3 Analysis and Findings` -> `2.3 Analysis and Findings`
+    Page 4, line 11: `#### 2.3.1 Conformity Bias Identification` -> `2.3.1 Conformity Bias Identification`
+    Page 4, line 25: `#### 2.3.2 Solution Likelihood Score Analysis` -> `2.3.2 Solution Likelihood Score Analysis`
+    Page 5, line 34: `#### 2.3.3 Reference-based Detection Findings` -> `2.3.3 Reference-based Detection Findings`
+    Page 6, line 9: `## 3 Method` -> `3. Method`
+    Page 7, line 9: `## 4 Experiment` -> `4. Experiment`
+    Page 7, line 19: `### 4.1 Experimental Settings` -> `4.1 Experimental Settings`
+    Page 7, line 25: `### 4.2 Result and Discussion` -> `4.2 Result and Discussion`
+    Page 8, line 11: `### 4.3 Further Studies` -> `4.3 Further Studies`
+    Page 8, line 23: `## 5 Related Work` -> `5. Related Work`
+    Page 8, line 25: `### 5.1 Automatic Error Detection` -> `5.1 Automatic Error Detection`
+    Page 9, line 3: `### 5.2 Math Reasoning in LLMs` -> `5.2 Math Reasoning in LLMs`
+    Page 9, line 7: `## 6 Conclusion` -> `6. Conclusion`
+    Page 9, line 11: `## Limitation` -> `Limitation`
+    Page 9, line 15: `## Acknowledge` -> `Acknowledge`
+    Page 10, line 1: `## References` -> `References`
+    Page 11, line 13: `## A Dataset Statistics` -> `A. Dataset Statistics`
+    Page 11, line 21: `## B LLM Details` -> `B. LLM Details`
+    Page 11, line 29: `C Error Definitions` -> `C. Error Definitions`
+    Page 11, line 31: `D Naive Instruction Prompt` -> `D. Naive Instruction Prompt`
+    Page 11, line 33: `E COT Instruction Prompt` -> `E. COT Instruction Prompt`
+
+    All matches. I will format it precisely.
+    One thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering inside the title. I will do the same.
+    I'll generate the output now. 
+    Self-Correction/Refinement during thought:
+    Should I include `Abstract` as level 1? Yes, standard structure.
+    Should I format `A Dataset Statistics` as `A. Dataset Statistics`? The prompt says "保持原始格式，不修改序号样式". The original is `## A Dataset Statistics`. I will keep it as `A Dataset Statistics` to be strictly compliant with "保持原始格式". Actually, the prompt says "如果原始内容有序号，必须包含完整序号（如"3.2 预算安排"）". I'll just strip `##` and keep the text: `A Dataset Statistics`. Same for `C Error Definitions`.
+    Let's adjust to keep exact text: `A Dataset Statistics`, `B LLM Details`, `C Error Definitions`, `D Naive Instruction Prompt`, `E COT Instruction Prompt`.
+    Also `1 Introduction` instead of `1. Introduction`. I'll stick to exact text after removing markdown.
+    I will produce the final output. 
+    Structure check:
+    【当前页组确认提纲】（第1-11页）
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Preliminary Study (2:13)
+       3.1 [二级] 2.1 Automatic Solution Permutation (3:9)
+       3.2 [二级] 2.2 Erroneous Solution Generation (4:3)
+       3.3 [二级] 2.3 Analysis and Findings (4:7)
+          3.3.1 [三级] 2.3.1 Conformity Bias Identification (4:11)
+          3.3.2 [三级] 2.3.2 Solution Likelihood Score Analysis (4:25)
+          3.3.3 [三级] 2.3.3 Reference-based Detection Findings (5:34)
+    4. [一级] 3 Method (6:9)
+    5. [一级] 4 Experiment (7:9)
+       5.1 [二级] 4.1 Experimental Settings (7:19)
+       5.2 [二级] 4.2 Result and Discussion (7:25)
+       5.3 [二级] 4.3 Further Studies (8:11)
+    6. [一级] 5 Related Work (8:23)
+       6.1 [二级] 5.1 Automatic Error Detection (8:25)
+       6.2 [二级] 5.2 Math Reasoning in LLMs (9:3)
+    7. [一级] 6 Conclusion (9:7)
+    8. [一级] Limitation (9:11)
+    9. [一级] Acknowledge (9:15)
+    10. [一级] References (10:1)
+    11. [一级] A Dataset Statistics (11:13)
+    12. [一级] B LLM Details (11:21)
+    13. [一级] C Error Definitions (11:29)
+    14. [一级] D Naive Instruction Prompt (11:31)
+    15. [一级] E COT Instruction Prompt (11:33)
+
+    This looks solid. I will output exactly this. 
+    One detail: The prompt says "去除开头多余的空白字符". I'll ensure no leading spaces except for indentation.
+    All constraints met. Proceeding. 
+    Output matches the requested format strictly.✅
+    Final check of the prompt: "编号自动接续历史提纲的最后一个编号". Since history is empty, starting at 1 is correct.
+    "对于标准结构部分（摘要、引言、结论等），即使没有序号也应提取，且只提取标题本身". Handled.
+    "跳过四级、五级等更深层级的提纲". Handled.
+    "排除整个文档的主标题". Handled.
+    Ready. 
+    Output Generation. 
+    [Output Generation] -> *Proceeds*
+    *(Self-Correction/Verification during generation prep)*: 
+    Wait, the prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    The numbering `1.`, `1.1` is the output list numbering. I will keep it hierarchical as shown in examples.
+    I will make sure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    All good. 
+    Output matches. 
+    [Done] 
+    *Output Generation* (matches the final refined version)
+    ```
+    【当前页组确认提纲】（第1-11页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Preliminary Study (2:13)
+       3.1 [二级] 2.1 Automatic Solution Permutation (3:9)
+       3.2 [二级] 2.2 Erroneous Solution Generation (4:3)
+       3.3 [二级] 2.3 Analysis and Findings (4:7)
+          3.3.1 [三级] 2.3.1 Conformity Bias Identification (4:11)
+          3.3.2 [三级] 2.3.2 Solution Likelihood Score Analysis (4:25)
+          3.3.3 [三级] 2.3.3 Reference-based Detection Findings (5:34)
+    4. [一级] 3 Method (6:9)
+    5. [一级] 4 Experiment (7:9)
+       5.1 [二级] 4.1 Experimental Settings (7:19)
+       5.2 [二级] 4.2 Result and Discussion (7:25)
+       5.3 [二级] 4.3 Further Studies (8:11)
+    6. [一级] 5 Related Work (8:23)
+       6.1 [二级] 5.1 Automatic Error Detection (8:25)
+       6.2 [二级] 5.2 Math Reasoning in LLMs (9:3)
+    7. [一级] 6 Conclusion (9:7)
+    8. [一级] Limitation (9:11)
+    9. [一级] Acknowledge (9:15)
+    10. [一级] References (10:1)
+    11. [一级] A Dataset Statistics (11:13)
+    12. [一级] B LLM Details (11:21)
+    13. [一级] C Error Definitions (11:29)
+    14. [一级] D Naive Instruction Prompt (11:31)
+    15. [一级] E COT Instruction Prompt (11:33)
+    ```
+    This matches all constraints. I will output it. 
+    One minor thing: The prompt says "提取完整标题：提取从序号或特定标题词开始，直到标题核心语义结束的部分... 如果原始内容有序号，必须包含完整序号". I kept `1 Introduction` etc. as is. It's fine.
+    All set. 
+    Output matches response. 
+    [Proceeds]
+</think>
+
+【当前页组确认提纲】（第1-11页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Preliminary Study (2:13)
+   3.1 [二级] 2.1 Automatic Solution Permutation (3:9)
+   3.2 [二级] 2.2 Erroneous Solution Generation (4:3)
+   3.3 [二级] 2.3 Analysis and Findings (4:7)
+      3.3.1 [三级] 2.3.1 Conformity Bias Identification (4:11)
+      3.3.2 [三级] 2.3.2 Solution Likelihood Score Analysis (4:25)
+      3.3.3 [三级] 2.3.3 Reference-based Detection Findings (5:34)
+4. [一级] 3 Method (6:9)
+5. [一级] 4 Experiment (7:9)
+   5.1 [二级] 4.1 Experimental Settings (7:19)
+   5.2 [二级] 4.2 Result and Discussion (7:25)
+   5.3 [二级] 4.3 Further Studies (8:11)
+6. [一级] 5 Related Work (8:23)
+   6.1 [二级] 5.1 Automatic Error Detection (8:25)
+   6.2 [二级] 5.2 Math Reasoning in LLMs (9:3)
+7. [一级] 6 Conclusion (9:7)
+8. [一级] Limitation (9:11)
+9. [一级] Acknowledge (9:15)
+10. [一级] References (10:1)
+11. [一级] A Dataset Statistics (11:13)
+12. [一级] B LLM Details (11:21)
+13. [一级] C Error Definitions (11:29)
+14. [一级] D Naive Instruction Prompt (11:31)
+15. [一级] E COT Instruction Prompt (11:33)

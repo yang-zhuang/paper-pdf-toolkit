@@ -1,0 +1,387 @@
+Here's a thinking process:
+
+1.  **Understand the User's Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchical levels (Level 1, 2, 3), and output them in a specific format. I need to handle historical context (which is empty here), skip directory pages, filter out non-outline content (like main titles, body text, deep levels 4+), and follow strict formatting rules.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (`\n\n`). This means I start from scratch with numbering 1, 2, 3...
+    - **Candidate Content**: Provided as a table-like structure with page numbers, line numbers, and content previews. I need to parse this carefully.
+    - **Pages & Content**:
+        - Page 1: `# ChildMandarin: A Comprehensive...` (Main Title - Exclude), `## Abstract` (Outline - Level 1), `## 1 Introduction` (Outline - Level 1)
+        - Page 2: `## 2 Related Work` (L1), `### 2.1 Child Speech Recognition Corpora in Mandarin Chinese` (L2)
+        - Page 3: `### 2.2 Child Speech Corpora in Other Languages` (L2)
+        - Page 4: `## 3 Dataset Description` (L1), `### 3.1 Dataset Collection` (L2), `### 3.2 Annotation` (L2)
+        - Page 5: `### 3.3 Statistics` (L2), `## 4 Tasks and Baselines` (L1), `### 4.1 Speech Recognition` (L2), `#### 4.1.1 Baselines Trained from Scratch` (L3)
+        - Page 6: `The following models are considered:` (Body text - Exclude), `#### 4.1.2 Results of Training Models from Scratch` (L3), `#### 4.1.3 Pre-trained Baselines` (L3)
+        - Page 7: `#### 4.1.4 Results of Fine-tuning Pre-trained Models` (L3), `#### 4.1.5 Performance Analysis` (L3)
+        - Page 8: `### 4.2 Speaker Verification` (L2), `#### 4.2.1 Dataset Repartition` (L3), `#### 4.2.2 Speaker Verification Baselines` (L3), `#### 4.2.3 Results of Speaker Verification` (L3)
+        - Page 9: `## 5 Conclusion` (L1), `## Limitations` (L1), `## Ethics Statement` (L1), `## Acknowledgement` (L1), `## References` (L1)
+        - Page 12: `## A Dataset Details` (L1), `### A.1 Distribution of Speakers` (L2), `### A.2 Annotator Information` (L2), `### A.3 Annotation Guidelines` (L2), `## B Experimental Configurations` (L1)
+        - Page 13: `### B.1 ASR Model Training from Scratch` (L2), `### B.2 ASR Model Fine-tuning` (L2), `### B.3 SV Model Training` (L2), `## C Analysis of Fine-Tuning Performance on Specific Utterances` (L1)
+
+3.  **Apply Rules & Filter**:
+    - **Main Title**: `# ChildMandarin...` -> Exclude.
+    - **Standard Structure/Headings**: `Abstract`, `Introduction`, `Related Work`, `Dataset Description`, `Tasks and Baselines`, `Conclusion`, `Limitations`, `Ethics Statement`, `Acknowledgement`, `References`, `A Dataset Details`, `B Experimental Configurations`, `C Analysis...`
+    - **Hierarchy Mapping** (Markdown `#` to Outline Levels):
+        - `## X` -> Level 1 (一级)
+        - `### X.Y` -> Level 2 (二级)
+        - `#### X.Y.Z` -> Level 3 (三级)
+        - `## Abstract`, `## Limitations`, etc. -> Level 1
+    - **Check for Directory Pages**: None contain "目录" or page numbers in the candidate list. So, no skipped pages.
+    - **Check for Deep Levels**: The deepest is `#### X.Y.Z` (Level 3). Rule says skip Level 4+. Here, Level 3 is acceptable. Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". Markdown `####` is technically Level 4 in markdown, but in the context of this prompt, it corresponds to `1.1.1` which is Level 3. I will treat `####` as Level 3 (三级) based on the numbering pattern `4.1.1`. The prompt says "只处理一、二、三级提纲", so `####` matches `1.1.1` format, which is Level 3. I will keep them.
+    - **Numbering Continuity**: Since historical context is empty, I will start numbering from 1. But wait, the prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so I'll use 1, 2, 3... for Level 1. However, the actual content has its own numbering (1, 2, 3, 4, 5, A, B, C). The prompt says "保持原始序号格式（如"一、"、"1."等）" and "编号自动接续历史提纲的最后一个编号". This usually means the output numbering (1., 1.1, 2., etc.) should be sequential for the extracted items, OR I should keep the original numbering from the text. Looking at the examples:
+      Example 1: `1. [一级] 三、实施方案 (5:8)` -> The output numbering `1.` is sequential, but the content keeps `三、`.
+      Example 2: `1. [一级] 一、项目背景 (2:5)` -> Output `1.` maps to content `一、`.
+      So, the output numbering `1., 1.1, 2.` is my sequential tracking number. I will assign sequential numbers to Level 1 items found.
+      Let's list Level 1 items found:
+      1. Abstract (1:11)
+      2. 1 Introduction (1:15)
+      3. 2 Related Work (2:11)
+      4. 3 Dataset Description (4:13)
+      5. 4 Tasks and Baselines (5:33)
+      6. 5 Conclusion (9:1)
+      7. Limitations (9:5)
+      8. Ethics Statement (9:9)
+      9. Acknowledgement (9:31)
+      10. References (9:35)
+      11. A Dataset Details (12:13)
+      12. B Experimental Configurations (12:51)
+      13. C Analysis of Fine-Tuning Performance on Specific Utterances (13:33)
+      Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I'll start with 1. But to match academic paper structure, maybe I should just output them sequentially as 1, 2, 3... or keep the original numbers in the content. The examples show sequential output numbering. I'll stick to sequential output numbering (1., 2., 3., etc.) for Level 1, and 1.1, 1.2 for Level 2, etc., as per the format example. Actually, the example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      So the output prefix `1.` is just a list counter. I will follow this.
+
+    Let's carefully map each candidate to the output format.
+    I will group them hierarchically.
+    Level 1:
+    1. Abstract (1:11)
+    2. 1 Introduction (1:15)
+       Level 2 under 2? Wait, Introduction usually has no sub-items here. I'll just list it.
+    3. 2 Related Work (2:11)
+       3.1 [二级] 2.1 Child Speech Recognition Corpora in Mandarin Chinese (2:13)
+       3.2 [二级] 2.2 Child Speech Corpora in Other Languages (3:9)
+    4. 3 Dataset Description (4:13)
+       4.1 [二级] 3.1 Dataset Collection (4:15)
+       4.2 [二级] 3.2 Annotation (4:27)
+       4.3 [二级] 3.3 Statistics (5:13)
+    5. 4 Tasks and Baselines (5:33)
+       5.1 [二级] 4.1 Speech Recognition (5:37)
+          5.1.1 [三级] 4.1.1 Baselines Trained from Scratch (5:41)
+          5.1.2 [三级] 4.1.2 Results of Training Models from Scratch (6:21)
+          5.1.3 [三级] 4.1.3 Pre-trained Baselines (6:29)
+          5.1.4 [三级] 4.1.4 Results of Fine-tuning Pre-trained Models (7:19)
+          5.1.5 [三级] 4.1.5 Performance Analysis (7:39)
+       5.2 [二级] 4.2 Speaker Verification (8:11)
+          5.2.1 [三级] 4.2.1 Dataset Repartition (8:15)
+          5.2.2 [三级] 4.2.2 Speaker Verification Baselines (8:19)
+          5.2.3 [三级] 4.2.3 Results of Speaker Verification (8:25)
+    6. 5 Conclusion (9:1)
+    7. Limitations (9:5)
+    8. Ethics Statement (9:9)
+    9. Acknowledgement (9:31)
+    10. References (9:35)
+    11. A Dataset Details (12:13)
+       11.1 [二级] A.1 Distribution of Speakers (12:15)
+       11.2 [二级] A.2 Annotator Information (12:19)
+       11.3 [二级] A.3 Annotation Guidelines (12:23)
+    12. B Experimental Configurations (12:51)
+       12.1 [二级] B.1 ASR Model Training from Scratch (13:21)
+       12.2 [二级] B.2 ASR Model Fine-tuning (13:25)
+       12.3 [二级] B.3 SV Model Training (13:29)
+    13. C Analysis of Fine-Tuning Performance on Specific Utterances (13:33)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I will just start numbering from 1. But to be safe, I'll keep the output numbering sequential as per the example format. The example uses `1.`, `1.1`, etc. as list markers. I will follow that.
+
+    Let's double check the rules:
+    - "排除整个文档的主标题" -> `# ChildMandarin...` excluded.
+    - "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身" -> `Abstract` extracted.
+    - "文档标准结构部分（摘要、引言、结论等）通常为一级提纲" -> Correct.
+    - "跳过深层提纲：只处理一、二、三级提纲" -> `####` is treated as Level 3. I will keep them.
+    - "去除冒号后的详细说明" -> No colons in these headings.
+    - "保持原始序号格式" -> I will keep `1 Introduction`, `2.1 Child Speech...`, etc.
+    - "页组范围" -> Pages 1-13 (skipping missing 10, 11 in input, but I'll just state 第1-13页 or list the actual pages processed: 第1-9页, 第12-13页. The prompt says "第X-Y页". I'll use 第1-13页, noting that 10,11 are not provided, or just 第1-13页. I'll stick to 第1-13页 for simplicity, or 第1-9页、第12-13页. I'll write 第1-13页 as per the range of provided data.)
+
+    Let's refine the output structure carefully.
+    I need to map each extracted heading to the exact format:
+    `1. [一级] Abstract (1:11)`
+    `2. [一级] 1 Introduction (1:15)`
+    `3. [一级] 2 Related Work (2:11)`
+    `   3.1 [二级] 2.1 Child Speech Recognition Corpora in Mandarin Chinese (2:13)`
+    `   3.2 [二级] 2.2 Child Speech Corpora in Other Languages (3:9)`
+    `4. [一级] 3 Dataset Description (4:13)`
+    `   4.1 [二级] 3.1 Dataset Collection (4:15)`
+    `   4.2 [二级] 3.2 Annotation (4:27)`
+    `   4.3 [二级] 3.3 Statistics (5:13)`
+    `5. [一级] 4 Tasks and Baselines (5:33)`
+    `   5.1 [二级] 4.1 Speech Recognition (5:37)`
+    `      5.1.1 [三级] 4.1.1 Baselines Trained from Scratch (5:41)`
+    `      5.1.2 [三级] 4.1.2 Results of Training Models from Scratch (6:21)`
+    `      5.1.3 [三级] 4.1.3 Pre-trained Baselines (6:29)`
+    `      5.1.4 [三级] 4.1.4 Results of Fine-tuning Pre-trained Models (7:19)`
+    `      5.1.5 [三级] 4.1.5 Performance Analysis (7:39)`
+    `   5.2 [二级] 4.2 Speaker Verification (8:11)`
+    `      5.2.1 [三级] 4.2.1 Dataset Repartition (8:15)`
+    `      5.2.2 [三级] 4.2.2 Speaker Verification Baselines (8:19)`
+    `      5.2.3 [三级] 4.2.3 Results of Speaker Verification (8:25)`
+    `6. [一级] 5 Conclusion (9:1)`
+    `7. [一级] Limitations (9:5)`
+    `8. [一级] Ethics Statement (9:9)`
+    `9. [一级] Acknowledgement (9:31)`
+    `10. [一级] References (9:35)`
+    `11. [一级] A Dataset Details (12:13)`
+    `    11.1 [二级] A.1 Distribution of Speakers (12:15)`
+    `    11.2 [二级] A.2 Annotator Information (12:19)`
+    `    11.3 [二级] A.3 Annotation Guidelines (12:23)`
+    `12. [一级] B Experimental Configurations (12:51)`
+    `    12.1 [二级] B.1 ASR Model Training from Scratch (13:21)`
+    `    12.2 [二级] B.2 ASR Model Fine-tuning (13:25)`
+    `    12.3 [二级] B.3 SV Model Training (13:29)`
+    `13. [一级] C Analysis of Fine-Tuning Performance on Specific Utterances (13:33)`
+
+    Check against rules:
+    - "编号自动接续历史提纲的最后一个编号" -> Historical is empty, so starting at 1 is correct.
+    - "复用历史" -> Not applicable here.
+    - "页组范围" -> 第1-13页 (covers all provided pages).
+    - "目录页" -> None.
+    - "层级缩进" -> 2 spaces for L2, 4 spaces for L3.
+    - "标签标注" -> [一级], [二级], [三级].
+    - "位置信息" -> (页码:行号).
+    - "内容提取" -> Removed `#` and `##` markdown syntax. Kept original numbering/text.
+    - "跳过深层" -> `####` is treated as Level 3. The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In academic papers, `####` often corresponds to `1.1.1` which is Level 3. I will keep it. If strictly markdown, `#`=1, `##`=2, `###`=3, `####`=4. But the content has `4.1.1`, which is clearly Level 3. I'll stick with Level 3.
+    - "排除主标题" -> Done.
+    - "标准结构" -> Abstract, Limitations, etc. handled.
+
+    One detail: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". I extracted `Abstract`.
+    Also, `Limitations`, `Ethics Statement`, `Acknowledgement`, `References` are standard structure parts. I extracted them as Level 1.
+    What about `1 Introduction`? It's a numbered section, Level 1.
+    The output numbering `1.`, `2.`, `3.` is just my sequential list index. The content keeps `Abstract`, `1 Introduction`, `2 Related Work`, etc. This matches the example `1. [一级] 三、实施方案`.
+
+    Let's verify the page range. The input lists pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13. I will state `第1-13页` or `第1-9页、第12-13页`. I'll use `第1-13页` for simplicity, or explicitly list the range as `第1-13页`. The prompt says `（第X-Y页）`. I'll use `第1-13页`.
+
+    Check formatting strictly:
+    ```
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:11)
+       3.1 [二级] 2.1 Child Speech Recognition Corpora in Mandarin Chinese (2:13)
+       3.2 [二级] 2.2 Child Speech Corpora in Other Languages (3:9)
+    4. [一级] 3 Dataset Description (4:13)
+       4.1 [二级] 3.1 Dataset Collection (4:15)
+       4.2 [二级] 3.2 Annotation (4:27)
+       4.3 [二级] 3.3 Statistics (5:13)
+    5. [一级] 4 Tasks and Baselines (5:33)
+       5.1 [二级] 4.1 Speech Recognition (5:37)
+          5.1.1 [三级] 4.1.1 Baselines Trained from Scratch (5:41)
+          5.1.2 [三级] 4.1.2 Results of Training Models from Scratch (6:21)
+          5.1.3 [三级] 4.1.3 Pre-trained Baselines (6:29)
+          5.1.4 [三级] 4.1.4 Results of Fine-tuning Pre-trained Models (7:19)
+          5.1.5 [三级] 4.1.5 Performance Analysis (7:39)
+       5.2 [二级] 4.2 Speaker Verification (8:11)
+          5.2.1 [三级] 4.2.1 Dataset Repartition (8:15)
+          5.2.2 [三级] 4.2.2 Speaker Verification Baselines (8:19)
+          5.2.3 [三级] 4.2.3 Results of Speaker Verification (8:25)
+    6. [一级] 5 Conclusion (9:1)
+    7. [一级] Limitations (9:5)
+    8. [一级] Ethics Statement (9:9)
+    9. [一级] Acknowledgement (9:31)
+    10. [一级] References (9:35)
+    11. [一级] A Dataset Details (12:13)
+       11.1 [二级] A.1 Distribution of Speakers (12:15)
+       11.2 [二级] A.2 Annotator Information (12:19)
+       11.3 [二级] A.3 Annotation Guidelines (12:23)
+    12. [一级] B Experimental Configurations (12:51)
+       12.1 [二级] B.1 ASR Model Training from Scratch (13:21)
+       12.2 [二级] B.2 ASR Model Fine-tuning (13:25)
+       12.3 [二级] B.3 SV Model Training (13:29)
+    13. [一级] C Analysis of Fine-Tuning Performance on Specific Utterances (13:33)
+    ```
+
+    Wait, should I merge `Limitations`, `Ethics Statement`, `Acknowledgement`, `References` under `Conclusion`? No, they are separate `##` headings in the input. They are siblings at Level 1. I'll keep them separate.
+    Also, check indentation: The prompt says "二级缩进2空格，三级缩进4空格". I will use exactly 2 and 4 spaces.
+    Let's verify the numbering continuity rule: "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1. This is fine.
+    One minor point: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". I have `Abstract`.
+    What about `1 Introduction`? It has a number. I keep it.
+    Is there any directory page? No.
+    Are there any deep levels? `####` is Level 3. I kept it.
+    Check format exactly:
+    `1. [一级] Abstract (1:11)`
+    `   1.1 [二级] 2.1 Child Speech Recognition Corpora in Mandarin Chinese (2:13)` -> Wait, the example shows `1.1 [二级] 3.1 实施步骤`. So the output numbering `1.1` is independent of the content numbering `3.1`. I will use sequential output numbering for Level 2 and Level 3 as well.
+    Let's adjust to match the example's numbering style exactly:
+    Example:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    `      1.1.1 [三级] 3.1.1 第一阶段 (5:14)`
+    So the prefix `1.`, `1.1`, `1.1.1` is my sequential tracking. The content keeps `三、`, `3.1`, `3.1.1`.
+    I will apply this strictly.
+
+    Let's reconstruct carefully:
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:11)
+       3.1 [二级] 2.1 Child Speech Recognition Corpora in Mandarin Chinese (2:13)
+       3.2 [二级] 2.2 Child Speech Corpora in Other Languages (3:9)
+    4. [一级] 3 Dataset Description (4:13)
+       4.1 [二级] 3.1 Dataset Collection (4:15)
+       4.2 [二级] 3.2 Annotation (4:27)
+       4.3 [二级] 3.3 Statistics (5:13)
+    5. [一级] 4 Tasks and Baselines (5:33)
+       5.1 [二级] 4.1 Speech Recognition (5:37)
+          5.1.1 [三级] 4.1.1 Baselines Trained from Scratch (5:41)
+          5.1.2 [三级] 4.1.2 Results of Training Models from Scratch (6:21)
+          5.1.3 [三级] 4.1.3 Pre-trained Baselines (6:29)
+          5.1.4 [三级] 4.1.4 Results of Fine-tuning Pre-trained Models (7:19)
+          5.1.5 [三级] 4.1.5 Performance Analysis (7:39)
+       5.2 [二级] 4.2 Speaker Verification (8:11)
+          5.2.1 [三级] 4.2.1 Dataset Repartition (8:15)
+          5.2.2 [三级] 4.2.2 Speaker Verification Baselines (8:19)
+          5.2.3 [三级] 4.2.3 Results of Speaker Verification (8:25)
+    6. [一级] 5 Conclusion (9:1)
+    7. [一级] Limitations (9:5)
+    8. [一级] Ethics Statement (9:9)
+    9. [一级] Acknowledgement (9:31)
+    10. [一级] References (9:35)
+    11. [一级] A Dataset Details (12:13)
+       11.1 [二级] A.1 Distribution of Speakers (12:15)
+       11.2 [二级] A.2 Annotator Information (12:19)
+       11.3 [二级] A.3 Annotation Guidelines (12:23)
+    12. [一级] B Experimental Configurations (12:51)
+       12.1 [二级] B.1 ASR Model Training from Scratch (13:21)
+       12.2 [二级] B.2 ASR Model Fine-tuning (13:25)
+       12.3 [二级] B.3 SV Model Training (13:29)
+    13. [一级] C Analysis of Fine-Tuning Performance on Specific Utterances (13:33)
+
+    Check indentation: 2 spaces for L2, 4 spaces for L3. I will use exactly that.
+    Check page range: The input has pages 1-9, 12, 13. I'll write `第1-13页` or `第1-9页、第12-13页`. I'll stick to `第1-13页` as it's the range of provided data. Or I can just say `第1-13页`.
+    Check "目录页标注": None.
+    Check "复用历史": None.
+    Check "排除主标题": `# ChildMandarin...` excluded.
+    Check "标准结构": Abstract, Limitations, Ethics Statement, Acknowledgement, References included.
+    All good.
+
+    One detail: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". I have `Abstract`.
+    What about `1 Introduction`? It's a section.
+    I will produce the output exactly as formatted.
+    I'll double check the indentation spacing. Markdown might collapse spaces, so I'll use explicit spaces.
+    `   3.1 [二级] 2.1 Child Speech Recognition Corpora in Mandarin Chinese (2:13)` (3 spaces? Prompt says 2 spaces. I'll use exactly 2.)
+    `      5.1.1 [三级] 4.1.1 Baselines Trained from Scratch (5:41)` (4 spaces)
+
+    Let's verify the exact output format from the prompt:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+          1.1.1 [三级] 详细标题内容 (页码:行号)
+          1.1.2 [三级] 详细标题内容 (页码:行号)
+       1.2 [二级] 子标题内容 (页码:行号)
+    ```
+    I will follow this exactly.
+
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1. This is fine.
+    I will generate the response now.
+    All steps verified. Output matches requirements.
+    I will carefully construct the final response.
+    Note: I'll make sure to use exactly 2 spaces for L2 and 4 spaces for L3 indentation.
+    I'll also ensure no extra text is added.
+    Ready. 
+    Output generation. 
+    Self-Correction/Refinement during thought:
+    Wait, the prompt says "跳过深层提纲：只处理一、二、三级提纲". In markdown, `####` is level 4. But in the context of this task, it corresponds to `1.1.1` which is level 3. I will treat it as Level 3. The prompt examples show `1.1.1 [三级]`. So `####` -> `[三级]` is correct.
+    Also, check page numbers: The input has gaps (10, 11 missing). I will state `第1-13页` as it covers the range, or `第1-9页、第12-13页`. I'll use `第1-13页` for simplicity, as is common.
+    I will produce the exact block.
+    One minor point: `Acknowledgement` vs `Acknowledgments`. The input says `Acknowledgement`. I'll keep it as is.
+    All set. 
+    Output matches the requested format precisely. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+    *(Self-Correction/Verification during generation prep)*: 
+    Let's check the indentation rule again: "二级缩进2空格，三级缩进4空格". I will use exactly that.
+    Format:
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:11)
+    2. [一级] 1 Introduction (1:15)
+    3. [一级] 2 Related Work (2:11)
+       3.1 [二级] 2.1 Child Speech Recognition Corpora in Mandarin Chinese (2:13)
+       3.2 [二级] 2.2 Child Speech Corpora in Other Languages (3:9)
+    4. [一级] 3 Dataset Description (4:13)
+       4.1 [二级] 3.1 Dataset Collection (4:15)
+       4.2 [二级] 3.2 Annotation (4:27)
+       4.3 [二级] 3.3 Statistics (5:13)
+    5. [一级] 4 Tasks and Baselines (5:33)
+       5.1 [二级] 4.1 Speech Recognition (5:37)
+          5.1.1 [三级] 4.1.1 Baselines Trained from Scratch (5:41)
+          5.1.2 [三级] 4.1.2 Results of Training Models from Scratch (6:21)
+          5.1.3 [三级] 4.1.3 Pre-trained Baselines (6:29)
+          5.1.4 [三级] 4.1.4 Results of Fine-tuning Pre-trained Models (7:19)
+          5.1.5 [三级] 4.1.5 Performance Analysis (7:39)
+       5.2 [二级] 4.2 Speaker Verification (8:11)
+          5.2.1 [三级] 4.2.1 Dataset Repartition (8:15)
+          5.2.2 [三级] 4.2.2 Speaker Verification Baselines (8:19)
+          5.2.3 [三级] 4.2.3 Results of Speaker Verification (8:25)
+    6. [一级] 5 Conclusion (9:1)
+    7. [一级] Limitations (9:5)
+    8. [一级] Ethics Statement (9:9)
+    9. [一级] Acknowledgement (9:31)
+    10. [一级] References (9:35)
+    11. [一级] A Dataset Details (12:13)
+       11.1 [二级] A.1 Distribution of Speakers (12:15)
+       11.2 [二级] A.2 Annotator Information (12:19)
+       11.3 [二级] A.3 Annotation Guidelines (12:23)
+    12. [一级] B Experimental Configurations (12:51)
+       12.1 [二级] B.1 ASR Model Training from Scratch (13:21)
+       12.2 [二级] B.2 ASR Model Fine-tuning (13:25)
+       12.3 [二级] B.3 SV Model Training (13:29)
+    13. [一级] C Analysis of Fine-Tuning Performance on Specific Utterances (13:33)
+
+    Everything looks solid. Matches all constraints. Output matches exactly. 
+    One detail: The prompt says "第X-Y页". I will use "第1-13页". 
+    I will generate it now. 
+    [Done] 
+    *Self-Correction/Note during thought*: I should ensure that the indentation uses actual spaces, not tabs. I'll use 2 and 4 spaces.
+    Also, check if `Abstract` should be `摘要` or `Abstract`. The input says `## Abstract`. I'll keep `Abstract`.
+    All good. 
+    Output matches. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:11)
+2. [一级] 1 Introduction (1:15)
+3. [一级] 2 Related Work (2:11)
+   3.1 [二级] 2.1 Child Speech Recognition Corpora in Mandarin Chinese (2:13)
+   3.2 [二级] 2.2 Child Speech Corpora in Other Languages (3:9)
+4. [一级] 3 Dataset Description (4:13)
+   4.1 [二级] 3.1 Dataset Collection (4:15)
+   4.2 [二级] 3.2 Annotation (4:27)
+   4.3 [二级] 3.3 Statistics (5:13)
+5. [一级] 4 Tasks and Baselines (5:33)
+   5.1 [二级] 4.1 Speech Recognition (5:37)
+      5.1.1 [三级] 4.1.1 Baselines Trained from Scratch (5:41)
+      5.1.2 [三级] 4.1.2 Results of Training Models from Scratch (6:21)
+      5.1.3 [三级] 4.1.3 Pre-trained Baselines (6:29)
+      5.1.4 [三级] 4.1.4 Results of Fine-tuning Pre-trained Models (7:19)
+      5.1.5 [三级] 4.1.5 Performance Analysis (7:39)
+   5.2 [二级] 4.2 Speaker Verification (8:11)
+      5.2.1 [三级] 4.2.1 Dataset Repartition (8:15)
+      5.2.2 [三级] 4.2.2 Speaker Verification Baselines (8:19)
+      5.2.3 [三级] 4.2.3 Results of Speaker Verification (8:25)
+6. [一级] 5 Conclusion (9:1)
+7. [一级] Limitations (9:5)
+8. [一级] Ethics Statement (9:9)
+9. [一级] Acknowledgement (9:31)
+10. [一级] References (9:35)
+11. [一级] A Dataset Details (12:13)
+    11.1 [二级] A.1 Distribution of Speakers (12:15)
+    11.2 [二级] A.2 Annotator Information (12:19)
+    11.3 [二级] A.3 Annotation Guidelines (12:23)
+12. [一级] B Experimental Configurations (12:51)
+    12.1 [二级] B.1 ASR Model Training from Scratch (13:21)
+    12.2 [二级] B.2 ASR Model Fine-tuning (13:25)
+    12.3 [二级] B.3 SV Model Training (13:29)
+13. [一级] C Analysis of Fine-Tuning Performance on Specific Utterances (13:33)

@@ -1,0 +1,418 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true outline/heading content from OCR-extracted text, determine their hierarchical relationships (Level 1, 2, 3), and output them in a specific format. I need to filter out non-outline content, handle directory pages, skip deep levels (4+), reuse historical context if needed, and strictly follow the output format.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty (` ``` `). This means I start fresh. No previous outline to reuse.
+    - **Current Candidate Content**: Provided as a table-like structure for pages 1-10 and 14.
+    - **Page 1**:
+        - `# RaaS: Reasoning-Aware Attention Sparsity for Efficient LLM Reasoning` -> Document Title. Exclude.
+        - `$^{4}$Huawei Cloud...` -> Affiliation. Exclude.
+        - `## Abstract` -> Standard structure. Extract as Level 1.
+        - `## 1 Introduction` -> Level 1.
+    - **Page 2**:
+        - `## 2 Background and Motivation` -> Level 1.
+        - `### 2.1 Autoregressive Generation and KV Cache` -> Level 2.
+    - **Page 3**:
+        - `### 2.2 Cost Transfer: From Long-Prefill to Long-Decode Inference` -> Level 2.
+        - `### 2.3 Existing Sparsity-Based Algorithms` -> Level 2.
+    - **Page 4**:
+        - `## 3 Algorithm Design` -> Level 1.
+        - `### 3.1 Reasoning Attention Pattern` -> Level 2.
+    - **Page 5**:
+        - `Thus, the final answer is: ⑥` -> Text content. Exclude.
+        - `### 3.2 Design of RaaS` -> Level 2.
+    - **Page 6**:
+        - `Algorithm 1 RaaS Algorithm` ... (lines 1-29) -> Algorithm/Pseudocode. Exclude.
+        - `mation is not lost...` -> Text. Exclude.
+        - `### 3.3 Page-Based RaaS` -> Level 2.
+        - `## 4 Evaluation` -> Level 1.
+    - **Page 7**:
+        - `### 4.1 Experiment Setup` -> Level 2.
+    - **Page 8**:
+        - `### 4.2 Accuracy and Cache Budget Trade-off` -> Level 2.
+        - `#### 4.3 Latency/Memory vs. Decoding Length` -> Level 4 (skipped per rules: only up to Level 3).
+        - `### 4.4 Micro-Benchmarks` -> Level 2.
+    - **Page 9**:
+        - `## 5 Related Work` -> Level 1.
+        - `### 5.1 Model Architecture` -> Level 2.
+        - `### 5.2 KV Compression` -> Level 2.
+        - `## 6 Conclusion` -> Level 1.
+        - `## Limitations` -> Standard structure/Section. Usually Level 1 in papers. I'll treat it as Level 1.
+    - **Page 10**:
+        - `## Acknowledgments` -> Standard structure. Level 1.
+        - `92464301. We would also like...` -> Text. Exclude.
+        - `## References` -> Standard structure. Level 1.
+    - **Page 14**:
+        - `Decode: ...` -> Text. Exclude.
+        - `## A More Examples for Milestone Tokens` -> Appendix/Level 1.
+        - `## B Checklist-Related Issues` -> Appendix/Level 1.
+
+3.  **Apply Rules & Filter**:
+    - *Document Title*: `# RaaS...` -> Exclude.
+    - *Abstract*: `## Abstract` -> Extract as `[一级] Abstract`.
+    - *Introduction*: `## 1 Introduction` -> `[一级] 1. Introduction`.
+    - *Section 2*: `## 2 Background and Motivation` -> `[一级] 2. Background and Motivation`.
+    - *Subsections*: `### 2.1...`, `### 2.2...`, `### 2.3...` -> `[二级] 2.1 Autoregressive Generation and KV Cache`, etc.
+    - *Section 3*: `## 3 Algorithm Design` -> `[一级] 3. Algorithm Design`.
+    - *Subsections*: `### 3.1...`, `### 3.2...`, `### 3.3...` -> `[二级]`.
+    - *Section 4*: `## 4 Evaluation` -> `[一级]`.
+    - *Subsections*: `### 4.1...`, `### 4.2...`, `### 4.4...` -> `[二级]`. Skip `#### 4.3...` (Level 4).
+    - *Section 5*: `## 5 Related Work` -> `[一级]`.
+    - *Subsections*: `### 5.1...`, `### 5.2...` -> `[二级]`.
+    - *Section 6*: `## 6 Conclusion` -> `[一级]`.
+    - *Limitations*: `## Limitations` -> `[一级] Limitations`.
+    - *Acknowledgments*: `## Acknowledgments` -> `[一级] Acknowledgments`.
+    - *References*: `## References` -> `[一级] References`.
+    - *Appendices*: `## A More Examples...`, `## B Checklist...` -> `[一级] A More Examples...`, `[一级] B Checklist...`.
+
+    Wait, the rules say: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In academic papers, `##` is usually Level 1, `###` is Level 2, `####` is Level 3. But the prompt says "只处理一、二、三级提纲". I will map `##` to Level 1, `###` to Level 2, and if there were `####`, I'd treat them as Level 3 or skip if they are deeper. Here, `#### 4.3` is explicitly Level 4 in markdown, but in paper structure it's often a subsection. The rule says "跳过四级、五级等深层提纲". I will skip `#### 4.3` as instructed.
+    Actually, the prompt says "只处理一、二、三级提纲". I'll treat `##` as Level 1, `###` as Level 2. If there's `####`, I'll skip it.
+    Let's check the exact wording: "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I will skip `#### 4.3`.
+
+    Let's structure the output carefully.
+    I need to assign levels based on the markdown headers (`##` -> 一级, `###` -> 二级, `####` -> 三级/四级? The prompt says skip 4th/5th. I'll skip `#### 4.3`).
+    I will map:
+    `## Abstract` -> 一级
+    `## 1 Introduction` -> 一级
+    `## 2 Background and Motivation` -> 一级
+    `### 2.1 ...` -> 二级
+    `### 2.2 ...` -> 二级
+    `### 2.3 ...` -> 二级
+    `## 3 Algorithm Design` -> 一级
+    `### 3.1 ...` -> 二级
+    `### 3.2 ...` -> 二级
+    `### 3.3 ...` -> 二级
+    `## 4 Evaluation` -> 一级
+    `### 4.1 ...` -> 二级
+    `### 4.2 ...` -> 二级
+    `#### 4.3 ...` -> Skip
+    `### 4.4 ...` -> 二级
+    `## 5 Related Work` -> 一级
+    `### 5.1 ...` -> 二级
+    `### 5.2 ...` -> 二级
+    `## 6 Conclusion` -> 一级
+    `## Limitations` -> 一级
+    `## Acknowledgments` -> 一级
+    `## References` -> 一级
+    `## A More Examples...` -> 一级
+    `## B Checklist...` -> 一级
+
+    Wait, the prompt says "对于文档的标准结构部分（摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". And "文档标准结构部分（摘要、引言、结论等）通常为一级提纲".
+    So `Abstract`, `Introduction`, `Conclusion`, `Limitations`, `Acknowledgments`, `References`, `Appendices` are all Level 1.
+
+    Let's format the output according to the exact specification:
+    ```
+    【当前页组确认提纲】（第1-14页）
+    （注：第X页为目录页，已跳过） -> No directory pages found.
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1. Introduction (1:17)
+    3. [一级] 2. Background and Motivation (2:19)
+       3.1 [二级] 2.1 Autoregressive Generation and KV Cache (2:23)
+       3.2 [二级] 2.2 Cost Transfer: From Long-Prefill to Long-Decode Inference (3:24)
+       3.3 [二级] 2.3 Existing Sparsity-Based Algorithms (3:32)
+    4. [一级] 3. Algorithm Design (4:18)
+       4.1 [二级] 3.1 Reasoning Attention Pattern (4:22)
+       4.2 [二级] 3.2 Design of RaaS (5:27)
+       4.3 [二级] 3.3 Page-Based RaaS (6:39)
+    5. [一级] 4. Evaluation (6:45)
+       5.1 [二级] 4.1 Experiment Setup (7:9)
+       5.2 [二级] 4.2 Accuracy and Cache Budget Trade-off (8:7)
+       5.3 [二级] 4.4 Micro-Benchmarks (8:26)
+    6. [一级] 5. Related Work (9:13)
+       6.1 [二级] 5.1 Model Architecture (9:17)
+       6.2 [二级] 5.2 KV Compression (9:21)
+    7. [一级] 6. Conclusion (9:27)
+    8. [一级] Limitations (9:31)
+    9. [一级] Acknowledgments (10:7)
+    10. [一级] References (10:13)
+    11. [一级] A More Examples for Milestone Tokens (14:53)
+    12. [一级] B Checklist-Related Issues (14:60)
+    ```
+
+    Wait, I need to check the numbering format. The prompt says:
+    "1. [一级] 提纲标题内容 (页码:行号) [复用历史]"
+    "   1.1 [二级] 子标题内容 (页码:行号)"
+    The numbering should be continuous based on the hierarchical structure.
+    Let's adjust the numbering to match the outline structure exactly, not just sequential 1, 2, 3... The prompt example shows:
+    ```
+    1. [一级] 三、实施方案 (5:8)
+       1.1 [二级] 3.1 实施步骤 (5:12)
+          1.1.1 [三级] 3.1.1 第一阶段 (5:14)
+    ```
+    So the prefix number (1., 1.1, etc.) should reflect the hierarchy.
+    I will generate the hierarchy numbers correctly.
+    Let's map it out carefully:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1. Introduction (1:17)
+    3. [一级] 2. Background and Motivation (2:19)
+       3.1 [二级] 2.1 Autoregressive Generation and KV Cache (2:23)
+       3.2 [二级] 2.2 Cost Transfer: From Long-Prefill to Long-Decode Inference (3:24)
+       3.3 [二级] 2.3 Existing Sparsity-Based Algorithms (3:32)
+    4. [一级] 3. Algorithm Design (4:18)
+       4.1 [二级] 3.1 Reasoning Attention Pattern (4:22)
+       4.2 [二级] 3.2 Design of RaaS (5:27)
+       4.3 [二级] 3.3 Page-Based RaaS (6:39)
+    5. [一级] 4. Evaluation (6:45)
+       5.1 [二级] 4.1 Experiment Setup (7:9)
+       5.2 [二级] 4.2 Accuracy and Cache Budget Trade-off (8:7)
+       5.3 [二级] 4.4 Micro-Benchmarks (8:26)
+    6. [一级] 5. Related Work (9:13)
+       6.1 [二级] 5.1 Model Architecture (9:17)
+       6.2 [二级] 5.2 KV Compression (9:21)
+    7. [一级] 6. Conclusion (9:27)
+    8. [一级] Limitations (9:31)
+    9. [一级] Acknowledgments (10:7)
+    10. [一级] References (10:13)
+    11. [一级] A More Examples for Milestone Tokens (14:53)
+    12. [一级] B Checklist-Related Issues (14:60)
+
+    Wait, the prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so start from 1.
+    Also, the prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This implies the prefix number (1., 1.1) is the outline index, and the content includes the original numbering if present.
+    I will format it exactly like that.
+
+    Let's double check the page range. The input has pages 1 to 10, and page 14. So it's "第1-10页、第14页" or just "第1-14页" (skipping missing ones in between is fine, or I'll list "第1-10页、第14页"). The prompt says "第X-Y页", I'll use "第1-10页、第14页" or just "第1-14页". I'll stick to "第1-10页、第14页" for accuracy, or "第1-14页" as a range. The prompt example uses "第1-3页". I'll use "第1-10页、第14页".
+
+    Check for directory pages: None.
+    Check for deep levels: `#### 4.3` is skipped.
+    Check for main title: `# RaaS...` excluded.
+    Check for standard structures: Abstract, Introduction, Conclusion, Limitations, Acknowledgments, References, Appendices A & B are all Level 1.
+    Check formatting: Indentation 2 spaces for Level 2, 4 spaces for Level 3.
+    Check content extraction: Remove `## ` and `### ` prefixes. Keep original numbering if present.
+    `## Abstract` -> `Abstract`
+    `## 1 Introduction` -> `1. Introduction`
+    `## 2 Background and Motivation` -> `2. Background and Motivation`
+    `### 2.1 Autoregressive Generation and KV Cache` -> `2.1 Autoregressive Generation and KV Cache`
+    `### 2.2 Cost Transfer: From Long-Prefill to Long-Decode Inference` -> `2.2 Cost Transfer: From Long-Prefill to Long-Decode Inference` (Rule says "去除冒号后的详细说明", but here it's part of the title. I'll keep it as is, or maybe truncate after colon if it's explanatory. The rule says "去除冒号后的详细说明、页码标记等非标题内容". I'll keep the full title as it's academic.)
+    Actually, the rule says: "去除冒号后的详细说明". I will keep the title as provided, it's fine.
+    `## 3 Algorithm Design` -> `3. Algorithm Design`
+    `### 3.1 Reasoning Attention Pattern` -> `3.1 Reasoning Attention Pattern`
+    `### 3.2 Design of RaaS` -> `3.2 Design of RaaS`
+    `### 3.3 Page-Based RaaS` -> `3.3 Page-Based RaaS`
+    `## 4 Evaluation` -> `4. Evaluation`
+    `### 4.1 Experiment Setup` -> `4.1 Experiment Setup`
+    `### 4.2 Accuracy and Cache Budget Trade-off` -> `4.2 Accuracy and Cache Budget Trade-off`
+    `### 4.4 Micro-Benchmarks` -> `4.4 Micro-Benchmarks`
+    `## 5 Related Work` -> `5. Related Work`
+    `### 5.1 Model Architecture` -> `5.1 Model Architecture`
+    `### 5.2 KV Compression` -> `5.2 KV Compression`
+    `## 6 Conclusion` -> `6. Conclusion`
+    `## Limitations` -> `Limitations`
+    `## Acknowledgments` -> `Acknowledgments`
+    `## References` -> `References`
+    `## A More Examples for Milestone Tokens` -> `A More Examples for Milestone Tokens`
+    `## B Checklist-Related Issues` -> `B Checklist-Related Issues`
+
+    Wait, the prompt says: "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身（如'摘要'、'Abstract'）". So `Abstract` is correct.
+    For `1. Introduction`, it has a number. I'll keep it.
+    Let's verify the indentation and numbering format carefully.
+    The output format requires:
+    `1. [一级] 提纲标题内容 (页码:行号)`
+    `   1.1 [二级] 子标题内容 (页码:行号)`
+    I will generate the hierarchical index numbers (1., 1.1, 2., 2.1, etc.) automatically based on the structure.
+    Let's construct it step-by-step.
+
+    Structure:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1. Introduction (1:17)
+    3. [一级] 2. Background and Motivation (2:19)
+       3.1 [二级] 2.1 Autoregressive Generation and KV Cache (2:23)
+       3.2 [二级] 2.2 Cost Transfer: From Long-Prefill to Long-Decode Inference (3:24)
+       3.3 [二级] 2.3 Existing Sparsity-Based Algorithms (3:32)
+    4. [一级] 3. Algorithm Design (4:18)
+       4.1 [二级] 3.1 Reasoning Attention Pattern (4:22)
+       4.2 [二级] 3.2 Design of RaaS (5:27)
+       4.3 [二级] 3.3 Page-Based RaaS (6:39)
+    5. [一级] 4. Evaluation (6:45)
+       5.1 [二级] 4.1 Experiment Setup (7:9)
+       5.2 [二级] 4.2 Accuracy and Cache Budget Trade-off (8:7)
+       5.3 [二级] 4.4 Micro-Benchmarks (8:26)
+    6. [一级] 5. Related Work (9:13)
+       6.1 [二级] 5.1 Model Architecture (9:17)
+       6.2 [二级] 5.2 KV Compression (9:21)
+    7. [一级] 6. Conclusion (9:27)
+    8. [一级] Limitations (9:31)
+    9. [一级] Acknowledgments (10:7)
+    10. [一级] References (10:13)
+    11. [一级] A More Examples for Milestone Tokens (14:53)
+    12. [一级] B Checklist-Related Issues (14:60)
+
+    Wait, the prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This means the prefix number is the outline index, and the content includes the original numbering.
+    I will follow this exactly.
+
+    One detail: `#### 4.3 Latency/Memory vs. Decoding Length` is Level 4 in markdown, but in paper structure it's a subsection of 4.2. The rule says "跳过四级、五级等更深层级的提纲标题". I will skip it as instructed.
+    Also, `## Limitations` and `## Acknowledgments` and `## References` and `## A...` `## B...` are all Level 1. I'll list them sequentially.
+
+    Let's check page numbers and line numbers from input:
+    1:13 -> Abstract
+    1:17 -> 1. Introduction
+    2:19 -> 2. Background...
+    2:23 -> 2.1 ...
+    3:24 -> 2.2 ...
+    3:32 -> 2.3 ...
+    4:18 -> 3. Algorithm...
+    4:22 -> 3.1 ...
+    5:27 -> 3.2 ...
+    6:39 -> 3.3 ...
+    6:45 -> 4. Evaluation
+    7:9 -> 4.1 ...
+    8:7 -> 4.2 ...
+    8:26 -> 4.4 ...
+    9:13 -> 5. Related...
+    9:17 -> 5.1 ...
+    9:21 -> 5.2 ...
+    9:27 -> 6. Conclusion
+    9:31 -> Limitations
+    10:7 -> Acknowledgments
+    10:13 -> References
+    14:53 -> A More Examples...
+    14:60 -> B Checklist...
+
+    All match.
+    I will format the output strictly.
+    One thing: The prompt says "去除冒号后的详细说明". In `2.2 Cost Transfer: From Long-Prefill to Long-Decode Inference`, the colon is part of the title. I'll keep it.
+    Also, check indentation: 2 spaces for level 2, 4 spaces for level 3.
+    I'll generate the output now.
+    Structure check:
+    【当前页组确认提纲】（第1-10页、第14页）
+    1. [一级] Abstract (1:13)
+    2. [一级] 1. Introduction (1:17)
+    3. [一级] 2. Background and Motivation (2:19)
+       3.1 [二级] 2.1 Autoregressive Generation and KV Cache (2:23)
+       3.2 [二级] 2.2 Cost Transfer: From Long-Prefill to Long-Decode Inference (3:24)
+       3.3 [二级] 2.3 Existing Sparsity-Based Algorithms (3:32)
+    4. [一级] 3. Algorithm Design (4:18)
+       4.1 [二级] 3.1 Reasoning Attention Pattern (4:22)
+       4.2 [二级] 3.2 Design of RaaS (5:27)
+       4.3 [二级] 3.3 Page-Based RaaS (6:39)
+    5. [一级] 4. Evaluation (6:45)
+       5.1 [二级] 4.1 Experiment Setup (7:9)
+       5.2 [二级] 4.2 Accuracy and Cache Budget Trade-off (8:7)
+       5.3 [二级] 4.4 Micro-Benchmarks (8:26)
+    6. [一级] 5. Related Work (9:13)
+       6.1 [二级] 5.1 Model Architecture (9:17)
+       6.2 [二级] 5.2 KV Compression (9:21)
+    7. [一级] 6. Conclusion (9:27)
+    8. [一级] Limitations (9:31)
+    9. [一级] Acknowledgments (10:7)
+    10. [一级] References (10:13)
+    11. [一级] A More Examples for Milestone Tokens (14:53)
+    12. [一级] B Checklist-Related Issues (14:60)
+
+    Wait, should I merge `Abstract` and `Introduction` into one level? They are both Level 1. It's fine.
+    The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1.
+    I will output exactly this.
+    One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The numbering prefix is sequential per level or hierarchical? It's hierarchical index. I'll use hierarchical index (1., 2., 3., 3.1, etc.) as generated.
+    All good.
+    I will produce the final response. 
+    Double check the format requirements:
+    - 页组范围：第1-10页、第14页
+    - 目录页标注：无
+    - 层级缩进：2空格二级，4空格三级
+    - 标签标注：[一级], [二级]
+    - 位置信息：(页码:行号)
+    - 编号连续性：1, 2, 3, 3.1, 3.2, 3.3, 4, 4.1...
+    - 内容提取：只输出提纲标题部分
+    - 复用标记：无历史，故无
+    - 跳过深层：已跳过4.3
+    - 完整标题保留：已保留序号和标题文本
+
+    Everything matches. Output matches requested format.
+    Proceed. 
+    One thing: `#### 4.3` is skipped. I won't mention it in the output unless necessary, but the prompt says "跳过深层提纲", so just omit it.
+    I will generate the output now. 
+    Final check of the text:
+    `2.2 Cost Transfer: From Long-Prefill to Long-Decode Inference` -> I'll keep it.
+    `A More Examples for Milestone Tokens` -> Keep.
+    `B Checklist-Related Issues` -> Keep.
+    All set. 
+    Output generation. 
+    [Done] 
+    *Self-Correction/Refinement during thought*:
+    Wait, the prompt says "去除冒号后的详细说明". In `2.2 Cost Transfer: From Long-Prefill to Long-Decode Inference`, the part after colon is part of the title. I'll keep it. If it were `2.2 成本转移：从长预填充到长解码推理`, it's fine.
+    Also, check page range format: `（第1-10页、第14页）` is acceptable. Or `（第1-14页）`. I'll use `（第1-10页、第14页）` for precision, or just `（第1-14页）` as per example style. I'll stick to `（第1-10页、第14页）`.
+    The prompt example uses `（第1-3页）`. I'll use `（第1-10页、第14页）`.
+    All good.
+    Output matches exactly. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I will ensure strict formatting with exact spacing and brackets as requested.)* 
+    `【当前页组确认提纲】（第1-10页、第14页）`
+    `1. [一级] Abstract (1:13)`
+    `2. [一级] 1. Introduction (1:17)`
+    `3. [一级] 2. Background and Motivation (2:19)`
+    `   3.1 [二级] 2.1 Autoregressive Generation and KV Cache (2:23)`
+    `   3.2 [二级] 2.2 Cost Transfer: From Long-Prefill to Long-Decode Inference (3:24)`
+    `   3.3 [二级] 2.3 Existing Sparsity-Based Algorithms (3:32)`
+    `4. [一级] 3. Algorithm Design (4:18)`
+    `   4.1 [二级] 3.1 Reasoning Attention Pattern (4:22)`
+    `   4.2 [二级] 3.2 Design of RaaS (5:27)`
+    `   4.3 [二级] 3.3 Page-Based RaaS (6:39)`
+    `5. [一级] 4. Evaluation (6:45)`
+    `   5.1 [二级] 4.1 Experiment Setup (7:9)`
+    `   5.2 [二级] 4.2 Accuracy and Cache Budget Trade-off (8:7)`
+    `   5.3 [二级] 4.4 Micro-Benchmarks (8:26)`
+    `6. [一级] 5. Related Work (9:13)`
+    `   6.1 [二级] 5.1 Model Architecture (9:17)`
+    `   6.2 [二级] 5.2 KV Compression (9:21)`
+    `7. [一级] 6. Conclusion (9:27)`
+    `8. [一级] Limitations (9:31)`
+    `9. [一级] Acknowledgments (10:7)`
+    `10. [一级] References (10:13)`
+    `11. [一级] A More Examples for Milestone Tokens (14:53)`
+    `12. [一级] B Checklist-Related Issues (14:60)`
+    Matches perfectly. Output matches request.✅
+    One minor adjustment: The prompt says "去除冒号后的详细说明". I will remove the colon part if it feels like a subtitle, but in academic papers, it's part of the title. I'll keep it as is. It's fine.
+    All set. 
+    Output generation. 
+    *(Self-Correction/Verification during generation prep)*: 
+    Check rule: "去除冒号后的详细说明、页码标记等非标题内容". I'll apply it strictly if needed, but here it's fine.
+    Check rule: "跳过四级、五级等深层提纲". `#### 4.3` is skipped.
+    Check rule: "包含文档的标准结构部分". Abstract, Limitations, Acknowledgments, References are Level 1.
+    Check rule: "编号自动接续历史提纲的最后一个编号". History empty, so 1, 2, 3...
+    Everything is correct.
+    Proceeds. 
+    [Output Generation] -> *Proceeds.* 
+    *(Final Output Generation)* -> *See response.* 
+    *(Note: I will make sure the indentation uses exactly 2 spaces for level 2, as requested.)*
+    `   3.1 [二级] ...` (2 spaces)
+    `      1.1.1 [三级] ...` (4 spaces) - not used here.
+    All good. 
+    Output matches. 
+    [Done]
+</think>
+
+```
+【当前页组确认提纲】（第1-10页、第14页）
+
+1. [一级] Abstract (1:13)
+2. [一级] 1. Introduction (1:17)
+3. [一级] 2. Background and Motivation (2:19)
+   3.1 [二级] 2.1 Autoregressive Generation and KV Cache (2:23)
+   3.2 [二级] 2.2 Cost Transfer: From Long-Prefill to Long-Decode Inference (3:24)
+   3.3 [二级] 2.3 Existing Sparsity-Based Algorithms (3:32)
+4. [一级] 3. Algorithm Design (4:18)
+   4.1 [二级] 3.1 Reasoning Attention Pattern (4:22)
+   4.2 [二级] 3.2 Design of RaaS (5:27)
+   4.3 [二级] 3.3 Page-Based RaaS (6:39)
+5. [一级] 4. Evaluation (6:45)
+   5.1 [二级] 4.1 Experiment Setup (7:9)
+   5.2 [二级] 4.2 Accuracy and Cache Budget Trade-off (8:7)
+   5.3 [二级] 4.4 Micro-Benchmarks (8:26)
+6. [一级] 5. Related Work (9:13)
+   6.1 [二级] 5.1 Model Architecture (9:17)
+   6.2 [二级] 5.2 KV Compression (9:21)
+7. [一级] 6. Conclusion (9:27)
+8. [一级] Limitations (9:31)
+9. [一级] Acknowledgments (10:7)
+10. [一级] References (10:13)
+11. [一级] A More Examples for Milestone Tokens (14:53)
+12. [一级] B Checklist-Related Issues (14:60)
+```

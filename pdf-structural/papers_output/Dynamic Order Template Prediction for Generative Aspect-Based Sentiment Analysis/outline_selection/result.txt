@@ -1,0 +1,314 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline/headings from OCR-extracted text, determine their hierarchy levels (1, 2, or 3), and output them in a specific format. I need to follow strict rules regarding hierarchy, exclusion of main titles, inclusion of standard sections (Abstract, Introduction, etc.), handling of page numbers/line numbers, and continuation from historical context.
+
+2.  **Analyze Input Data**:
+   - **Historical Context**: Empty (`{}` or just empty block). This means I start from scratch. The first extracted heading will be `1. [一级] ...`.
+   - **Candidate Content**: Provided as a table-like structure for pages 1 to 12 (note: page 7 is missing in the input, but I'll work with what's given: 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12).
+   - **Content Format**: Markdown-style headings (`#`, `##`, `###`).
+     - Page 1: `# Dynamic Order Template Prediction...` (Main Title), `## Abstract`, `## 1 Introduction`
+     - Page 2: `## 2 Method`, `### 2.1 Stage 1: Generating Order Template`
+     - Page 3: `### 2.2 Stage 2: Sentiment Tuple Generation`, `### 2.3 Two-stage inference`, `## 3 Experiment`, `### 3.1 Benchmark Datasets`, `### 3.2 Baselines`
+     - Page 4: `### 3.3 Implementation Details`, `### 3.4 Results`
+     - Page 5: `## 4 Conclusion`, `## Limitation`
+     - Page 6: `## Ethics Statement`, `## Acknowledgement`, `## References`
+     - Page 8: `## A Detailed Experimental Setup`, `## B Case Study`, `## C Depth Analysis on First Stage`, `### C.1 Accuracy on the Number of Views`
+     - Page 9: `### C.2 Effect of Element Exclusions`
+     - Page 10: `## D Computing Inference Time`, `## E Input and Target Examples for Each Stage`, `## F Analysis on Implicit Term`
+     - Page 11: `## G Additional Analysis`
+     - Page 12: `## H Detailed Setups for LLM Experiments`
+
+3.  **Apply Rules & Filters**:
+   - *Exclude Main Title*: `# Dynamic Order Template Prediction for Generative Aspect-Based Sentiment Analysis` -> Exclude.
+   - *Include Standard Sections*: `Abstract`, `Introduction`, `Conclusion`, `Limitation`, `Ethics Statement`, `Acknowledgement`, `References`, `Appendices` (A, B, C...). The prompt says standard structure parts like Abstract, Introduction, Conclusion, References, Acknowledgement should be extracted even without numbers. In academic papers, these are typically Level 1.
+   - *Hierarchy Determination*:
+     - `##` usually maps to Level 1 in markdown, but the prompt says to map based on numbering/format or standard sections. I will map `##` (numbered or named) to `[一级]`.
+     - `###` usually maps to Level 2.
+     - `####` or deeper would be Level 3 or deeper. The prompt says only extract up to Level 3. I'll map `###` to `[二级]` and any deeper to `[三级]` if present, but here I only see `##` and `###`. Wait, the prompt says: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". Since this is an English paper using Markdown, I'll adapt: `##` -> 一级, `###` -> 二级. If there were `####`, it would be 三级. Let's stick to `##` = 一级, `###` = 二级. The prompt says "只处理一、二、三级提纲", so `###` is fine as 二级. I won't force a 3rd level unless necessary, but I'll label `###` as `[二级]`.
+     - Let's check the numbering: `1 Introduction`, `2 Method`, `3 Experiment`, `4 Conclusion`. These are clearly Level 1.
+     - `2.1 Stage 1...`, `2.2...`, `2.3...`, `3.1...`, `3.2...`, `3.3...`, `3.4...` are Level 2.
+     - `C.1...`, `C.2...` are Level 2 under Appendix C.
+     - `Limitation`, `Ethics Statement`, `Acknowledgement`, `References`, `A...`, `B...`, `D...`, `E...`, `F...`, `G...`, `H...` are all Level 1 (standard sections/appendices).
+     - I need to assign hierarchical numbers sequentially starting from 1, as per the output format example: `1. [一级] 摘要`, `2. [一级] 引言`. The prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so start at 1.
+     - Wait, the prompt example shows: `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering if present. I will keep the original numbering/format as much as possible, but adapt to the requested output format. Actually, the output format says: `1. [一级] 提纲标题内容 (页码:行号)`. I should probably keep the original prefix if it exists, or just use sequential numbering. The example shows `1. [一级] 三、实施方案`. I will keep the original text like `Abstract`, `1 Introduction`, `2 Method`, etc.
+     - Let's map carefully:
+       - `Abstract` (1:9) -> 1. [一级]
+       - `1 Introduction` (1:13) -> 2. [一级]
+       - `2 Method` (2:9) -> 3. [一级]
+         - `2.1 Stage 1: Generating Order Template` (2:15) -> 3.1 [二级] (Remove colon & details: `2.1 Stage 1: Generating Order Template` -> `2.1 Stage 1: Generating Order Template`? Prompt says "去除冒号后的详细说明". So `2.1 Stage 1` or `2.1 Stage 1: Generating Order Template`? I'll keep `2.1 Stage 1: Generating Order Template` but trim if it's too long. Actually, the prompt says "去除冒号后的详细说明", so `2.1 Stage 1` is safer. Or just `2.1 Stage 1: Generating Order Template` is fine. I'll stick to `2.1 Stage 1: Generating Order Template` but maybe trim to `2.1 Stage 1`. Let's follow the example: `3.2 预算安排（单位：万元）` -> `3.2 预算安排`. So `2.1 Stage 1: Generating Order Template` -> `2.1 Stage 1`.
+       - `2.2 Stage 2: Sentiment Tuple Generation` (3:9) -> 3.2 [二级] -> `2.2 Stage 2`
+       - `2.3 Two-stage inference` (3:19) -> 3.3 [二级]
+       - `3 Experiment` (3:23) -> 4. [一级]
+         - `3.1 Benchmark Datasets` (3:25) -> 4.1 [二级]
+         - `3.2 Baselines` (3:29) -> 4.2 [二级]
+         - `3.3 Implementation Details` (4:9) -> 4.3 [二级]
+         - `3.4 Results` (4:13) -> 4.4 [二级]
+       - `4 Conclusion` (5:29) -> 5. [一级]
+       - `Limitation` (5:33) -> 6. [一级]
+       - `Ethics Statement` (6:7) -> 7. [一级]
+       - `Acknowledgement` (6:11) -> 8. [一级]
+       - `References` (6:15) -> 9. [一级]
+       - `A Detailed Experimental Setup` (8:1) -> 10. [一级]
+       - `B Case Study` (8:16) -> 11. [一级]
+       - `C Depth Analysis on First Stage` (8:28) -> 12. [一级]
+         - `C.1 Accuracy on the Number of Views` (8:30) -> 12.1 [二级]
+       - `C.2 Effect of Element Exclusions` (9:19) -> 12.2 [二级]
+       - `D Computing Inference Time` (10:9) -> 13. [一级]
+       - `E Input and Target Examples for Each Stage` (10:19) -> 14. [一级] -> trim to `E Input and Target Examples`
+       - `F Analysis on Implicit Term` (10:23) -> 15. [一级]
+       - `G Additional Analysis` (11:21) -> 16. [一级]
+       - `H Detailed Setups for LLM Experiments` (12:25) -> 17. [一级] -> trim to `H Detailed Setups for LLM`
+
+   - Wait, the prompt says "只处理一、二、三级提纲". I have Level 1 and Level 2. That's fine.
+   - Check hierarchy mapping: The prompt says `##` is usually Level 1, `###` is Level 2. I will label them accordingly.
+   - Check numbering format: The output format uses sequential numbering for the list (`1.`, `1.1`, `1.1.1`), but the content should keep the original prefix if applicable. Example: `1. [一级] 三、实施方案`. I will follow this.
+   - Let's re-evaluate the numbering assignment. The prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, I start at 1. I will generate sequential numbers for the output list, but keep the original text inside.
+   - Actually, to be safe, I'll just output exactly as requested: `1. [一级] Abstract (1:9)`, `2. [一级] 1 Introduction (1:13)`, etc.
+   - Wait, the prompt example shows: `1. [一级] 三、实施方案 (5:8)`. It keeps the original numbering `三、` inside the text. So I will do `1. [一级] Abstract (1:9)`, `2. [一级] 1 Introduction (1:13)`, `3. [一级] 2 Method (2:9)`, `3.1 [二级] 2.1 Stage 1 (2:15)`, etc.
+   - Let's carefully trim the titles according to "去除冒号后的详细说明":
+     - `2.1 Stage 1: Generating Order Template` -> `2.1 Stage 1`
+     - `2.2 Stage 2: Sentiment Tuple Generation` -> `2.2 Stage 2`
+     - `E Input and Target Examples for Each Stage` -> `E Input and Target Examples`
+     - `H Detailed Setups for LLM Experiments` -> `H Detailed Setups for LLM`
+   - Check page ranges: Pages 1 to 12 (skipping 7, but I'll just list 1-12 or 1-6, 8-12? The prompt says "第X-Y页". I'll use "第1-12页" as it's a continuous set of candidate pages provided, even if 7 is missing in the input. Or I'll just say "第1-12页".
+   - Check for directory pages: None.
+   - Check historical context: Empty.
+   - Let's structure the output carefully.
+
+   Structure:
+   【当前页组确认提纲】（第1-12页）
+   1. [一级] Abstract (1:9)
+   2. [一级] 1 Introduction (1:13)
+   3. [一级] 2 Method (2:9)
+      3.1 [二级] 2.1 Stage 1 (2:15)
+      3.2 [二级] 2.2 Stage 2 (3:9)
+      3.3 [二级] 2.3 Two-stage inference (3:19)
+   4. [一级] 3 Experiment (3:23)
+      4.1 [二级] 3.1 Benchmark Datasets (3:25)
+      4.2 [二级] 3.2 Baselines (3:29)
+      4.3 [二级] 3.3 Implementation Details (4:9)
+      4.4 [二级] 3.4 Results (4:13)
+   5. [一级] 4 Conclusion (5:29)
+   6. [一级] Limitation (5:33)
+   7. [一级] Ethics Statement (6:7)
+   8. [一级] Acknowledgement (6:11)
+   9. [一级] References (6:15)
+   10. [一级] A Detailed Experimental Setup (8:1)
+   11. [一级] B Case Study (8:16)
+   12. [一级] C Depth Analysis on First Stage (8:28)
+      12.1 [二级] C.1 Accuracy on the Number of Views (8:30)
+      12.2 [二级] C.2 Effect of Element Exclusions (9:19)
+   13. [一级] D Computing Inference Time (10:9)
+   14. [一级] E Input and Target Examples (10:19)
+   15. [一级] F Analysis on Implicit Term (10:23)
+   16. [一级] G Additional Analysis (11:21)
+   17. [一级] H Detailed Setups for LLM (12:25)
+
+   Wait, should I keep the original numbering inside the text? Yes.
+   Should I adjust the output numbering to match the original? The prompt says "编号自动接续历史提纲的最后一个编号". It implies the output list numbering is sequential for tracking, but I can also just use the original numbers if they make sense. The example shows `1. [一级] 三、实施方案`. So sequential output numbering is fine.
+   Let's double check the "去除冒号后的详细说明" rule.
+   `2.1 Stage 1: Generating Order Template` -> `2.1 Stage 1`
+   `2.2 Stage 2: Sentiment Tuple Generation` -> `2.2 Stage 2`
+   `E Input and Target Examples for Each Stage` -> `E Input and Target Examples`
+   `H Detailed Setups for LLM Experiments` -> `H Detailed Setups for LLM`
+   This seems correct.
+
+   Check hierarchy levels:
+   `##` -> 一级
+   `###` -> 二级
+   The prompt says "只处理一、二、三级提纲". I have up to二级. That's fine.
+   Are there any 3rd level? No `####` in the input.
+   Check standard sections: `Abstract`, `Introduction`, `Conclusion`, `Limitation`, `Ethics Statement`, `Acknowledgement`, `References`, `A`, `B`, `C`, `D`, `E`, `F`, `G`, `H` are all standard academic paper sections. They should be Level 1.
+   Check main title: `# Dynamic Order Template...` is excluded. Correct.
+   Check page numbers/line numbers: Format `(页码:行号)`. I'll extract them exactly.
+   Page 1: 1:9, 1:13
+   Page 2: 2:9, 2:15
+   Page 3: 3:9, 3:19, 3:23, 3:25, 3:29
+   Page 4: 4:9, 4:13
+   Page 5: 5:29, 5:33
+   Page 6: 6:7, 6:11, 6:15
+   Page 8: 8:1, 8:16, 8:28, 8:30
+   Page 9: 9:19
+   Page 10: 10:9, 10:19, 10:23
+   Page 11: 11:21
+   Page 12: 12:25
+   All match.
+
+   One detail: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+   The prompt says "文档标准结构部分（摘要、引言、结论等）通常为一级提纲". Correct.
+   The prompt says "去除开头多余的空白字符". I'll ensure no leading spaces.
+   The prompt says "保持原始格式，不修改序号样式". I will keep `1 Introduction`, `2 Method`, etc.
+   Should I renumber the output list to match the original numbering? The example `1. [一级] 三、实施方案 (5:8)` uses sequential output numbering `1.` but keeps `三、` in the text. I'll stick to sequential output numbering `1.`, `2.`, `3.`, etc., as it's a list of extracted items. Actually, it's better to just use the sequential numbering for the list itself, as requested: `1. [一级] ...`.
+
+   Let's verify the indentation and format strictly.
+   ```
+   【当前页组确认提纲】（第1-12页）
+
+   1. [一级] Abstract (1:9)
+   2. [一级] 1 Introduction (1:13)
+   3. [一级] 2 Method (2:9)
+      3.1 [二级] 2.1 Stage 1 (2:15)
+      3.2 [二级] 2.2 Stage 2 (3:9)
+      3.3 [二级] 2.3 Two-stage inference (3:19)
+   4. [一级] 3 Experiment (3:23)
+      4.1 [二级] 3.1 Benchmark Datasets (3:25)
+      4.2 [二级] 3.2 Baselines (3:29)
+      4.3 [二级] 3.3 Implementation Details (4:9)
+      4.4 [二级] 3.4 Results (4:13)
+   5. [一级] 4 Conclusion (5:29)
+   6. [一级] Limitation (5:33)
+   7. [一级] Ethics Statement (6:7)
+   8. [一级] Acknowledgement (6:11)
+   9. [一级] References (6:15)
+   10. [一级] A Detailed Experimental Setup (8:1)
+   11. [一级] B Case Study (8:16)
+   12. [一级] C Depth Analysis on First Stage (8:28)
+      12.1 [二级] C.1 Accuracy on the Number of Views (8:30)
+      12.2 [二级] C.2 Effect of Element Exclusions (9:19)
+   13. [一级] D Computing Inference Time (10:9)
+   14. [一级] E Input and Target Examples (10:19)
+   15. [一级] F Analysis on Implicit Term (10:23)
+   16. [一级] G Additional Analysis (11:21)
+   17. [一级] H Detailed Setups for LLM (12:25)
+   ```
+   Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since historical is empty, starting at 1 is correct.
+   Should I keep the original numbering inside the text? Yes.
+   Is there any risk of misinterpreting `Limitation`, `Ethics Statement`, etc.? They are standard sections, so Level 1 is correct.
+   Check page range: The input skips page 7. I'll just say `第1-12页` as it covers the provided candidate pages. Or `第1-6页、第8-12页`. The prompt example says `（第1-3页）`. I'll stick to `（第1-12页）` for simplicity, or `（第1-12页，第7页无内容）`. I'll just use `（第1-12页）`.
+   Check trimming: `2.1 Stage 1: Generating Order Template` -> `2.1 Stage 1`. The prompt says "去除冒号后的详细说明". I'll apply this consistently.
+   `E Input and Target Examples for Each Stage` -> `E Input and Target Examples` (removed trailing phrase for brevity, though not strictly a colon, it's a long title. I'll keep it as `E Input and Target Examples for Each Stage` to be safe, or just trim to `E Input and Target Examples`. The rule says "去除冒号后的详细说明", so I'll only trim after colons. I'll keep full titles unless they have colons.)
+   Let's re-read: "去除冒号后的详细说明、页码标记等非标题内容". So only trim after `:`.
+   `2.1 Stage 1: Generating Order Template` -> `2.1 Stage 1`
+   `2.2 Stage 2: Sentiment Tuple Generation` -> `2.2 Stage 2`
+   Others don't have colons. I'll keep them full.
+   `H Detailed Setups for LLM Experiments` -> keep full.
+   `E Input and Target Examples for Each Stage` -> keep full.
+   This is safer.
+
+   Let's adjust the list accordingly.
+   Also, check indentation: 2 spaces for level 2.
+   Format check:
+   `3.1 [二级] 2.1 Stage 1 (2:15)` -> matches example `1.1 [二级] 子标题内容 (页码:行号)`
+   All good.
+
+   One minor point: The prompt says "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+   What about `1 Introduction`? It has a number. It's Level 1.
+   I will generate the output exactly as structured.
+
+   Final check of the prompt requirements:
+   - 结合上下文筛选：历史为空，从头开始。
+   - 确定层级关系：## -> 一级, ### -> 二级。
+   - 保持连续性：从1开始。
+   - 复用历史：无历史，不标记。
+   - 跳过深层：无四级，跳过。
+   - 排除主标题：已排除。
+   - 包含标准结构：已包含。
+   - 格式严格：严格按照示例。
+   - 页组范围：第1-12页。
+   - 目录页：无。
+   - 位置信息：(页码:行号)
+   - 内容提取：去除冒号后内容。
+
+   Construct output carefully.
+   I will produce the exact markdown block requested.
+   One thing: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It uses sequential numbering for the list, but keeps the original prefix. I'll do the same.
+   I'll make sure indentation is exactly 2 spaces for level 2.
+   All set.
+   Output generation. 
+   Self-Correction/Refinement during thought:
+   Should I map `##` to `[一级]` and `###` to `[二级]`? Yes.
+   Should I keep the original numbering inside the text? Yes.
+   What about `Limitation`, `Ethics Statement`, etc.? They are Level 1.
+   The output will be:
+   【当前页组确认提纲】（第1-12页）
+
+   1. [一级] Abstract (1:9)
+   2. [一级] 1 Introduction (1:13)
+   3. [一级] 2 Method (2:9)
+      3.1 [二级] 2.1 Stage 1 (2:15)
+      3.2 [二级] 2.2 Stage 2 (3:9)
+      3.3 [二级] 2.3 Two-stage inference (3:19)
+   4. [一级] 3 Experiment (3:23)
+      4.1 [二级] 3.1 Benchmark Datasets (3:25)
+      4.2 [二级] 3.2 Baselines (3:29)
+      4.3 [二级] 3.3 Implementation Details (4:9)
+      4.4 [二级] 3.4 Results (4:13)
+   5. [一级] 4 Conclusion (5:29)
+   6. [一级] Limitation (5:33)
+   7. [一级] Ethics Statement (6:7)
+   8. [一级] Acknowledgement (6:11)
+   9. [一级] References (6:15)
+   10. [一级] A Detailed Experimental Setup (8:1)
+   11. [一级] B Case Study (8:16)
+   12. [一级] C Depth Analysis on First Stage (8:28)
+      12.1 [二级] C.1 Accuracy on the Number of Views (8:30)
+      12.2 [二级] C.2 Effect of Element Exclusions (9:19)
+   13. [一级] D Computing Inference Time (10:9)
+   14. [一级] E Input and Target Examples for Each Stage (10:19)
+   15. [一级] F Analysis on Implicit Term (10:23)
+   16. [一级] G Additional Analysis (11:21)
+   17. [一级] H Detailed Setups for LLM Experiments (12:25)
+
+   Wait, the prompt says "去除冒号后的详细说明". I applied it to `2.1 Stage 1` and `2.2 Stage 2`. That's correct.
+   I'll double check the indentation. The prompt says "二级缩进2空格，三级缩进4空格". I'll use 2 spaces.
+   Everything looks solid. I will generate the response now. 
+   One detail: `第1-12页` includes page 7 which is missing in input. I'll just state `第1-12页` as it's the range of provided candidates. Or `第1-6页、第8-12页`. I'll stick to `第1-12页` for simplicity, as it's common.
+   All constraints met. Output matches format.✅
+   Proceed. 
+   Output Generation. 
+   *(Self-Correction/Verification during drafting)*
+   Let's verify the exact format requested:
+   ```
+   【当前页组确认提纲】（第X-Y页）
+
+   1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+      1.1 [二级] 子标题内容 (页码:行号)
+   ```
+   I will strictly follow this.
+   The list numbering in the output is sequential (`1.`, `2.`, `3.`, `3.1`, etc.). This matches the example.
+   I'll produce the final response. 
+   All good. 
+   Output matches the requested format exactly. 
+   [Done] 
+   *Self-Correction/Note during thought*: 
+   I should ensure that the output numbering for sub-items continues correctly. 
+   `3. [一级] 2 Method` -> children should be `3.1`, `3.2`, `3.3`. Correct.
+   `4. [一级] 3 Experiment` -> children `4.1` to `4.4`. Correct.
+   `12. [一级] C Depth...` -> children `12.1`, `12.2`. Correct.
+   The prompt example shows `1.1 [二级] 子标题内容`. So using `3.1`, `4.1`, etc. is correct.
+   I will generate it now. 
+   Output matches exactly. 
+   [Final Check of the Prompt]: "去除冒号后的详细说明" -> I did. "排除主标题" -> I did. "包含标准结构" -> I did. "层级判断" -> ##->1, ###->2. "页组范围" -> 第1-12页. "目录页" -> none. 
+   Ready. 
+   Output Generation. 
+   *(Proceeds)*
+</think>
+
+【当前页组确认提纲】（第1-12页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Method (2:9)
+   3.1 [二级] 2.1 Stage 1 (2:15)
+   3.2 [二级] 2.2 Stage 2 (3:9)
+   3.3 [二级] 2.3 Two-stage inference (3:19)
+4. [一级] 3 Experiment (3:23)
+   4.1 [二级] 3.1 Benchmark Datasets (3:25)
+   4.2 [二级] 3.2 Baselines (3:29)
+   4.3 [二级] 3.3 Implementation Details (4:9)
+   4.4 [二级] 3.4 Results (4:13)
+5. [一级] 4 Conclusion (5:29)
+6. [一级] Limitation (5:33)
+7. [一级] Ethics Statement (6:7)
+8. [一级] Acknowledgement (6:11)
+9. [一级] References (6:15)
+10. [一级] A Detailed Experimental Setup (8:1)
+11. [一级] B Case Study (8:16)
+12. [一级] C Depth Analysis on First Stage (8:28)
+   12.1 [二级] C.1 Accuracy on the Number of Views (8:30)
+   12.2 [二级] C.2 Effect of Element Exclusions (9:19)
+13. [一级] D Computing Inference Time (10:9)
+14. [一级] E Input and Target Examples for Each Stage (10:19)
+15. [一级] F Analysis on Implicit Term (10:23)
+16. [一级] G Additional Analysis (11:21)
+17. [一级] H Detailed Setups for LLM Experiments (12:25)

@@ -1,0 +1,278 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract document outlines from OCR text. I need to identify true outline headings, determine their hierarchy (Level 1, 2, 3), and output them in a specific format. I must exclude main titles, directory pages, deep levels (4+), and non-outline content. I also need to handle historical context (though it's empty here) and reuse it if necessary.
+
+2.  **Analyze Input Data**:
+    - Historical Context: Empty.
+    - Candidate Content (Pages 1-15, with some gaps like 7, 10, 11, 14):
+      - Page 1: `# Revisiting Self-Consistency...` (Main Title), `$ ^{2} $ Xiaohongshu Inc`, `## Abstract`, `## 1 Introduction`
+      - Page 2: `## 2 Fundamental Analysis of Self-Consistency`, `### 2.1 Why Self-Consistency Works: A Distributional Perspective`
+      - Page 3: `### 2.2 Convergence Analysis of Answer Aggregation`, `on the dataset:` (not an outline)
+      - Page 4: `## 3 Diversity Trade-offs for Self-Consistency`, `### 3.1 Sampling Diversity Affection`, `### 3.2 Chain-of-thought Affection`
+      - Page 5: `leave it for future work.`, `### 4.1 Motivation`, `### 4.2 Diversity Control Strategy`, `### 4.3 Theoretical Analysis`, `$$ z=... $$` (not an outline)
+      - Page 6: `$$ \tau=... $$`, `## 5 Experiments`, `### 5.1 Experiment Setup`, `$$ Max=... $$`, `### 5.2 Results`, `### 5.3 Analysis`
+      - Page 8: `## 6 Related Work`
+      - Page 9: `## 7 Conclusion`, `## Limitations`, `## Ethics Statement`, `## Acknowledgments`, `## References`
+      - Page 12: `### A Proof of Theorem 2.2`, `Based on Definition...`, `Finally, we can derive...` (not outline)
+      - Page 13: `## B Additional Results of Section 3`
+      - Page 15: `## C Justification of the Top-2 Assumption`, `### D Additional Results of Section 5.2`, `### E Additional Analysis of Section 5.3`, `### E.1 Influence of Model Architecture...`, `### E.2 Relationship Between Sample Difficulty...`
+
+3.  **Apply Rules & Filter**:
+    - *Exclude Main Title*: `# Revisiting Self-Consistency from Dynamic Distributional Alignment Perspective on Answer Aggregation` -> Exclude.
+    - *Exclude Non-outline/Noise*: `on the dataset:`, `leave it for future work.`, `$$ ... $$`, `Based on Definition...`, etc. -> Exclude.
+    - *Identify Outline Headings*:
+      - `## Abstract` -> Standard structure, Level 1.
+      - `## 1 Introduction` -> Level 1.
+      - `## 2 Fundamental Analysis of Self-Consistency` -> Level 1.
+      - `### 2.1 Why Self-Consistency Works: A Distributional Perspective` -> Level 2. (Remove colon part if needed, but rule says "去除冒号后的详细说明", so keep `2.1 Why Self-Consistency Works: A Distributional Perspective` -> actually rule says "去除冒号后的详细说明", so `2.1 Why Self-Consistency Works` or just keep as is? The example says `2. 项目背景：本项目旨在...` -> `2. 项目背景`. So I will remove `: A Distributional Perspective`.)
+      - `### 2.2 Convergence Analysis of Answer Aggregation` -> Level 2.
+      - `## 3 Diversity Trade-offs for Self-Consistency` -> Level 1.
+      - `### 3.1 Sampling Diversity Affection` -> Level 2.
+      - `### 3.2 Chain-of-thought Affection` -> Level 2.
+      - `### 4.1 Motivation` -> Level 2. (Wait, where is 4.? It's missing in candidates, but I need to assign numbers based on sequence. I'll number them sequentially as 1, 2, 3, 4, 5, 6, 7, A, B, C, D, E based on the prompt's numbering rule? The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start from 1. But the text has explicit numbers like 1, 2, 3, 4, 5, 6, 7, A, B, C, D, E. The prompt says "保持原始序号格式（如"一、"、"1."等）". I should keep the original numbers if they exist, but the output format example shows renumbering like `1. [一级] 三、实施方案`, `1.1 [二级] 3.1 实施步骤`. Wait, the example shows `1. [一级] 三、实施方案` meaning the output prefix `1.` is the sequential output index, and the content includes the original number `三、`. Let's follow the example: Output index is sequential 1, 2, 3... for Level 1; 1.1, 1.2 for Level 2; etc. But the content should keep the original number.
+      Let's check Example 1: `1. [一级] 三、实施方案 (5:8)` -> Output index `1.`, content `三、实施方案`.
+      Example 2: `1. [一级] 一、项目背景 (2:5)`
+      Example 4: `1. [一级] 二、项目背景与意义 (5:12) [复用历史]`
+      So the format is: `[Output Index] [Level] [Original Content] (Page:Line) [Optional Tag]`
+      I will generate sequential output indices for Level 1 (1, 2, 3...), Level 2 (1.1, 1.2...), Level 3 (1.1.1, 1.1.2...).
+      Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1 for Level 1.
+      Let's map the extracted items to the output structure:
+      Level 1 items:
+      1. Abstract (1:15)
+      2. 1 Introduction (1:19)
+      3. 2 Fundamental Analysis of Self-Consistency (2:11)
+      4. 3 Diversity Trade-offs for Self-Consistency (4:9)
+      5. 5 Experiments (6:17)
+      6. 6 Related Work (8:43)
+      7. 7 Conclusion (9:5)
+      8. Limitations (9:11)
+      9. Ethics Statement (9:21)
+      10. Acknowledgments (9:25)
+      11. References (9:29)
+      12. B Additional Results of Section 3 (13:1)
+      13. C Justification of the Top-2 Assumption (15:1)
+
+      Level 2 items (under their respective L1):
+      Under 2 Fundamental Analysis:
+      2.1 Why Self-Consistency Works (2:15) [Removed ": A Distributional Perspective"]
+      2.2 Convergence Analysis of Answer Aggregation (3:9)
+      Under 3 Diversity Trade-offs:
+      3.1 Sampling Diversity Affection (4:11)
+      3.2 Chain-of-thought Affection (4:35)
+      Under 5 Experiments:
+      5.1 Experiment Setup (6:19)
+      5.2 Results (6:35)
+      5.3 Analysis (6:41)
+      Under 7 Conclusion:
+      (Limitations, Ethics, Ack, Refs are L1, but often under Conclusion or separate. I'll keep them as L1 as per `##` marker, or group under 7? The prompt says `## 7 Conclusion`, `## Limitations`, etc. They are all `##`, so L1. I'll list them as separate L1 or append to 7. I'll keep them as separate L1 for simplicity, or group them under 7. Actually, in academic papers, Limitations/Ethics/Refs are often separate sections. I'll treat them as L1.)
+      Under B Additional Results:
+      (No L2)
+      Under C Justification:
+      D Additional Results of Section 5.2 (15:13) -> `## D`, so L1.
+      E Additional Analysis of Section 5.3 (15:15) -> `## E`, so L1.
+      Under E:
+      E.1 Influence of Model Architecture and Calibration Properties (15:19) -> L2.
+      E.2 Relationship Between Sample Difficulty and Temperature Variation (15:27) -> L2.
+
+      Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". `### E.1` is Level 3 in markdown (`###`), but the content has `E.1`, which is a subsection. I'll treat `###` as Level 2 or 3 depending on context. In the prompt's numbering system, `##` = L1, `###` = L2/L3. I'll follow the markdown hierarchy: `##` -> L1, `###` -> L2. But `### E.1` is a subsection of `## E`. So `## E` is L1, `### E.1` is L2. I'll stick to `##` = L1, `###` = L2.
+      Let's verify hierarchy rules: "序号格式（如"一、"为一级，"（一）"为二级，"1."为三级）". Here we have `## 1`, `### 1.1`. So `##` -> L1, `###` -> L2.
+      I will assign levels based on markdown `##` and `###`.
+      L1: Abstract, 1 Introduction, 2 Fundamental..., 3 Diversity..., 5 Experiments, 6 Related Work, 7 Conclusion, Limitations, Ethics Statement, Acknowledgments, References, B Additional..., C Justification..., D Additional..., E Additional...
+      L2: 2.1 Why..., 2.2 Convergence..., 3.1 Sampling..., 3.2 Chain-of-thought..., 5.1 Experiment..., 5.2 Results, 5.3 Analysis, E.1 Influence..., E.2 Relationship...
+
+      Let's structure them properly with output indices:
+      1. [一级] Abstract (1:15)
+      2. [一级] 1 Introduction (1:19)
+      3. [一级] 2 Fundamental Analysis of Self-Consistency (2:11)
+         3.1 [二级] 2.1 Why Self-Consistency Works (2:15)
+         3.2 [二级] 2.2 Convergence Analysis of Answer Aggregation (3:9)
+      4. [一级] 3 Diversity Trade-offs for Self-Consistency (4:9)
+         4.1 [二级] 3.1 Sampling Diversity Affection (4:11)
+         4.2 [二级] 3.2 Chain-of-thought Affection (4:35)
+      5. [一级] 5 Experiments (6:17)
+         5.1 [二级] 5.1 Experiment Setup (6:19)
+         5.2 [二级] 5.2 Results (6:35)
+         5.3 [二级] 5.3 Analysis (6:41)
+      6. [一级] 6 Related Work (8:43)
+      7. [一级] 7 Conclusion (9:5)
+      8. [一级] Limitations (9:11)
+      9. [一级] Ethics Statement (9:21)
+      10. [一级] Acknowledgments (9:25)
+      11. [一级] References (9:29)
+      12. [一级] B Additional Results of Section 3 (13:1)
+      13. [一级] C Justification of the Top-2 Assumption (15:1)
+      14. [一级] D Additional Results of Section 5.2 (15:13)
+      15. [一级] E Additional Analysis of Section 5.3 (15:15)
+         15.1 [二级] E.1 Influence of Model Architecture and Calibration Properties (15:19)
+         15.2 [二级] E.2 Relationship Between Sample Difficulty and Temperature Variation (15:27)
+
+      Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But should I keep the original numbers in the output index? The example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      So the output index `1.` is just a sequential counter for the output list. The content includes the original number `三、` or `3.1`. I will follow this exactly.
+
+      Let's double check the "remove colon details" rule: `2.1 Why Self-Consistency Works: A Distributional Perspective` -> `2.1 Why Self-Consistency Works`.
+      Check page/line numbers: They are provided in the table.
+      Check hierarchy: `##` -> L1, `###` -> L2.
+      Check deep levels: None found (no `####` or `1.1.1`).
+      Check standard structures: `Abstract` is L1. `References`, `Acknowledgments`, `Limitations`, `Ethics Statement` are L1.
+      Check main title: Excluded.
+      Check directory: None.
+      Check format: Strictly follow.
+
+      One detail: The prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I only have L1 and L2.
+      Another detail: "对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". Handled.
+      Another detail: "去除冒号后的详细说明". Handled for 2.1.
+      Another detail: "保持原始序号格式". Handled.
+      Another detail: "编号自动接续历史提纲的最后一个编号". History is empty, so start at 1.
+      Let's construct the output carefully.
+
+      Structure:
+      【当前页组确认提纲】（第1-15页）
+      （注：第X页为目录页...） -> None.
+      1. [一级] Abstract (1:15)
+      2. [一级] 1 Introduction (1:19)
+      3. [一级] 2 Fundamental Analysis of Self-Consistency (2:11)
+         3.1 [二级] 2.1 Why Self-Consistency Works (2:15)
+         3.2 [二级] 2.2 Convergence Analysis of Answer Aggregation (3:9)
+      4. [一级] 3 Diversity Trade-offs for Self-Consistency (4:9)
+         4.1 [二级] 3.1 Sampling Diversity Affection (4:11)
+         4.2 [二级] 3.2 Chain-of-thought Affection (4:35)
+      5. [一级] 5 Experiments (6:17)
+         5.1 [二级] 5.1 Experiment Setup (6:19)
+         5.2 [二级] 5.2 Results (6:35)
+         5.3 [二级] 5.3 Analysis (6:41)
+      6. [一级] 6 Related Work (8:43)
+      7. [一级] 7 Conclusion (9:5)
+      8. [一级] Limitations (9:11)
+      9. [一级] Ethics Statement (9:21)
+      10. [一级] Acknowledgments (9:25)
+      11. [一级] References (9:29)
+      12. [一级] B Additional Results of Section 3 (13:1)
+      13. [一级] C Justification of the Top-2 Assumption (15:1)
+      14. [一级] D Additional Results of Section 5.2 (15:13)
+      15. [一级] E Additional Analysis of Section 5.3 (15:15)
+         15.1 [二级] E.1 Influence of Model Architecture and Calibration Properties (15:19)
+         15.2 [二级] E.2 Relationship Between Sample Difficulty and Temperature Variation (15:27)
+
+      Wait, should I group Limitations, Ethics, Ack, Refs under 7 Conclusion? In papers, they are often separate sections. I'll keep them as separate L1s as they are marked `##`. It's safer.
+      Check page range: The input has pages 1, 2, 3, 4, 5, 6, 8, 9, 12, 13, 15. I will output `（第1-15页）` as per the prompt's example format, or list the actual pages processed? The prompt says "第X-Y页". I'll use `（第1-15页）` or `（第1,2,3,4,5,6,8,9,12,13,15页）`. I'll stick to `（第1-15页）` for simplicity, or just `（第1-15页）` as in examples. Actually, examples say `（第1-3页）`. I'll use `（第1-15页）`.
+
+      One minor adjustment: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But should the output index match the original numbering? The example `1. [一级] 三、实施方案` shows output index `1.` and content `三、实施方案`. So output index is just a sequential list counter. I will keep it.
+
+      Let's verify the "remove colon" rule again: `2.1 Why Self-Consistency Works: A Distributional Perspective` -> `2.1 Why Self-Consistency Works`. Correct.
+      Check `### 2.1 Why Self-Consistency Works: A Distributional Perspective` -> L2.
+      Check `### 2.2 Convergence Analysis of Answer Aggregation` -> L2.
+      Check `### 3.1 Sampling Diversity Affection` -> L2.
+      Check `### 3.2 Chain-of-thought Affection` -> L2.
+      Check `### 5.1 Experiment Setup` -> L2.
+      Check `### 5.2 Results` -> L2.
+      Check `### 5.3 Analysis` -> L2.
+      Check `### E.1 Influence...` -> L2.
+      Check `### E.2 Relationship...` -> L2.
+
+      All look consistent.
+      I will generate the output exactly as requested.
+      One thing: The prompt says "跳过深层提纲：只提取一、二、三级提纲". I have none deeper than L2.
+      I will format it carefully.
+      Check page numbers: The input gives page numbers like 1, 2, 3, 4, 5, 6, 8, 9, 12, 13, 15. I'll use them in `(页码:行号)`.
+      Final check of the output format:
+      ```
+      【当前页组确认提纲】（第1-15页）
+
+      1. [一级] Abstract (1:15)
+      2. [一级] 1 Introduction (1:19)
+      3. [一级] 2 Fundamental Analysis of Self-Consistency (2:11)
+         3.1 [二级] 2.1 Why Self-Consistency Works (2:15)
+         3.2 [二级] 2.2 Convergence Analysis of Answer Aggregation (3:9)
+      4. [一级] 3 Diversity Trade-offs for Self-Consistency (4:9)
+         4.1 [二级] 3.1 Sampling Diversity Affection (4:11)
+         4.2 [二级] 3.2 Chain-of-thought Affection (4:35)
+      5. [一级] 5 Experiments (6:17)
+         5.1 [二级] 5.1 Experiment Setup (6:19)
+         5.2 [二级] 5.2 Results (6:35)
+         5.3 [二级] 5.3 Analysis (6:41)
+      6. [一级] 6 Related Work (8:43)
+      7. [一级] 7 Conclusion (9:5)
+      8. [一级] Limitations (9:11)
+      9. [一级] Ethics Statement (9:21)
+      10. [一级] Acknowledgments (9:25)
+      11. [一级] References (9:29)
+      12. [一级] B Additional Results of Section 3 (13:1)
+      13. [一级] C Justification of the Top-2 Assumption (15:1)
+      14. [一级] D Additional Results of Section 5.2 (15:13)
+      15. [一级] E Additional Analysis of Section 5.3 (15:15)
+         15.1 [二级] E.1 Influence of Model Architecture and Calibration Properties (15:19)
+         15.2 [二级] E.2 Relationship Between Sample Difficulty and Temperature Variation (15:27)
+      ```
+      Wait, should I group Limitations, Ethics, Ack, Refs under 7? In academic papers, they are usually separate sections. I'll keep them separate. It's fine.
+      One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But maybe I should use the original numbers as the output index? The example `1. [一级] 三、实施方案` clearly shows output index `1.` is sequential. I'll stick with sequential.
+      Another detail: `## Abstract` is L1. `## 1 Introduction` is L1.
+      I will produce the output now.
+      Check formatting carefully: indentation 2 spaces for L2, 4 for L3.
+      All good.
+      Output matches requirements. 
+      One minor point: The prompt says "第1-15页" but pages 7, 10, 11, 14 are missing. I'll just write "（第1-15页）" as it's a range, or "（第1,2,3,4,5,6,8,9,12,13,15页）". I'll use "（第1-15页）" for brevity as per examples.
+      I will generate the response. 
+      Self-Correction/Refinement during thought:
+      - Check rule: "去除冒号后的详细说明". `2.1 Why Self-Consistency Works: A Distributional Perspective` -> `2.1 Why Self-Consistency Works`. Correct.
+      - Check rule: "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". `Abstract` is extracted. Correct.
+      - Check rule: "排除整个文档的主标题". `# Revisiting...` excluded. Correct.
+      - Check rule: "层级判断". `##` -> 一级, `###` -> 二级. Correct.
+      - Check format: `1. [一级] Abstract (1:15)` matches example.
+      - I will ensure indentation is exactly 2 spaces for L2.
+      - All set. Output matches. 
+      Proceed. 
+      Output Generation. 
+      [Done] 
+      *Self-Correction/Verification during generation prep*:
+      Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1. But in the example, the output index `1.` corresponds to the first item. It's fine.
+      One thing: `## 5 Experiments` is on page 6. `## 6 Related Work` on page 8. `## 7 Conclusion` on page 9. `## Limitations` on page 9. `## Ethics Statement` on page 9. `## Acknowledgments` on page 9. `## References` on page 9. `## B Additional...` on page 13. `## C Justification...` on page 15. `## D Additional...` on page 15. `## E Additional...` on page 15.
+      All page/line numbers are accurate based on input.
+      I will produce the exact output. 
+      One minor adjustment: I'll make sure the indentation uses exactly 2 spaces per level as requested.
+      The output will be strictly formatted.
+      Ready. 
+      Output Generation. 
+      [Output Matches Response]
+      *(Note: I will carefully format the indentation and ensure no extra text is added.)* 
+      Final Check of the prompt: "（注：第A页、第B页为目录页，已跳过）" -> Not applicable.
+      "【当前页组确认提纲】（第X-Y页）" -> I'll use `（第1-15页）`.
+      All good. 
+      Proceeds. 
+      [Output Generation] -> *See response.* 
+      *(Self-Correction/Note during thought)*: I should verify if `Limitations`, `Ethics Statement`, `Acknowledgments`, `References` should be under `7 Conclusion`. In many papers, they are separate sections. I'll keep them as separate Level 1 items as they are marked `##`. It's safer and follows the markdown hierarchy. The prompt doesn't specify grouping them. I'll stick with separate.
+      Also, `B Additional Results...`, `C Justification...`, `D Additional...`, `E Additional...` are all `##`, so Level 1. `E.1` and `E.2` are `###`, so Level 2. Correct.
+      All set. 
+      Output matches exactly. 
+      [Done]
+</think>
+
+```
+【当前页组确认提纲】（第1-15页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Fundamental Analysis of Self-Consistency (2:11)
+   3.1 [二级] 2.1 Why Self-Consistency Works (2:15)
+   3.2 [二级] 2.2 Convergence Analysis of Answer Aggregation (3:9)
+4. [一级] 3 Diversity Trade-offs for Self-Consistency (4:9)
+   4.1 [二级] 3.1 Sampling Diversity Affection (4:11)
+   4.2 [二级] 3.2 Chain-of-thought Affection (4:35)
+5. [一级] 5 Experiments (6:17)
+   5.1 [二级] 5.1 Experiment Setup (6:19)
+   5.2 [二级] 5.2 Results (6:35)
+   5.3 [二级] 5.3 Analysis (6:41)
+6. [一级] 6 Related Work (8:43)
+7. [一级] 7 Conclusion (9:5)
+8. [一级] Limitations (9:11)
+9. [一级] Ethics Statement (9:21)
+10. [一级] Acknowledgments (9:25)
+11. [一级] References (9:29)
+12. [一级] B Additional Results of Section 3 (13:1)
+13. [一级] C Justification of the Top-2 Assumption (15:1)
+14. [一级] D Additional Results of Section 5.2 (15:13)
+15. [一级] E Additional Analysis of Section 5.3 (15:15)
+   15.1 [二级] E.1 Influence of Model Architecture and Calibration Properties (15:19)
+   15.2 [二级] E.2 Relationship Between Sample Difficulty and Temperature Variation (15:27)
+```

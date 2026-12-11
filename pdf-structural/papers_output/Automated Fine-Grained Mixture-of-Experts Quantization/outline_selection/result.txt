@@ -1,0 +1,376 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline from OCR text, determine its hierarchy (Level 1, 2, 3), and format it according to strict rules. I need to handle historical context (empty here), skip directory pages, exclude main titles, extract standard structure parts (Abstract, Introduction, etc.), and only keep up to Level 3.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty. So I start numbering from 1.
+    - **Candidate Pages & Content**:
+        - Page 1: `# Automated Fine-Grained Mixture-of-Experts Quantization` (Main Title - Exclude), `$ ^{2} $Alibaba Cloud Computing` (Exclude), `## Abstract` (Level 1), `## 1 Introduction` (Level 1)
+        - Page 3: `## 2 Related Work` (Level 1), `### 2.1 Mixture-of-Experts Models` (Level 2), `### 2.2 Post-Training Quantization` (Level 2), `## 3 Preliminary` (Level 1), `$$ y=\sum...` (Exclude)
+        - Page 4: `is formulated as:` (Exclude), `## 4 Method` (Level 1), `### 4.1 Channel-wise Mixed-precision Quantization` (Level 2)
+        - Page 5: `### 4.2 Theoretical Analysis of Layer-wise Quantization Sensitivity` (Level 2)
+        - Page 6: `### 4.3 Theoretically-Guided Mixed-Precision Quantization Framework` (Level 2), `## Channel-wise Theoretical Sensitivity Metric` (Level 1? Wait, in LaTeX papers, `##` usually means Section, `###` means Subsection. But here `## Channel-wise...` lacks a number. I'll treat it as Level 1 or maybe Level 2 under 4. Method? Actually, it's likely a subsection or a new section. Given the prompt's rules, I'll treat `## X` as Level 1, `### X.X` as Level 2. But wait, `## Channel-wise...` might be a subsection without a number, or a section. I'll stick to the numbering pattern. Let's look at the pattern: `## 1 Introduction`, `## 2 Related Work`, `## 3 Preliminary`, `## 4 Method`, `## 5 Experiments`, `## 6 Conclusion`, `## References`. These are clearly Level 1. `### 2.1...`, `### 4.1...`, `### 4.2...`, `### 4.3...`, `### 5.1...`, `### 5.2...`, `### 5.3...` are Level 2.
+        - Page 6 also has `## Channel-wise Theoretical Sensitivity Metric` (Level 1? Or maybe Level 2 under 4? I'll treat it as Level 1 or Level 2. Given it's under `## 4 Method` context, it might be a subsection. But it has `##`. I'll classify it as Level 1 for simplicity, or Level 2 if it fits under 4. Actually, in academic papers, unnumbered sections under a numbered section are often subsections. I'll mark it as Level 2 or Level 1. Let's stick to `##` = Level 1, `###` = Level 2. Wait, the prompt says "只处理一、二、三级提纲". I will map `## X` to Level 1, `### X.X` to Level 2.
+        - Page 7: `## Layer-wise Bit Allocation Strategy` (Level 1), `## 5 Experiments` (Level 1), `### 5.1 Settings` (Level 2)
+        - Page 8: `overall parameter budget.` (Exclude), `### 5.2 Main Results` (Level 2)
+        - Page 9: `### 5.3 Ablation Study` (Level 2), `## 6 Conclusion` (Level 1), `## Limitations` (Level 1)
+        - Page 10: `## References` (Level 1)
+        - Page 13: `## A Appendix A: Detailed Proofs...` (Level 1), `#### A.1 Proof of Theorem 4.4` (Level 3), `#### A.2 Proof of Corollary 4.5` (Level 3), `## B Appendix B: Approximation Derivation` (Level 1), `### B.1 Fisher Information Trace Approximation` (Level 2), `### B.2 Condition Number Approximation` (Level 2), `## C Other expertment results` (Level 1)
+
+    Wait, the prompt says "跳过四级、五级等深层级的提纲". `####` is Level 4. So I should skip `#### A.1...` and `#### A.2...`.
+    Let's re-evaluate hierarchy based on markdown/latex conventions in the input:
+    `##` -> Level 1
+    `###` -> Level 2
+    `####` -> Level 3 (Wait, the prompt says 1, 2, 3 levels. Usually `##` is 1, `###` is 2, `####` is 3. I will map them accordingly: `##` -> [一级], `###` -> [二级], `####` -> [三级].)
+    Let's check the prompt's example: `1. [一级] 三、实施方案`, `1.1 [二级] 3.1 实施步骤`, `1.1.1 [三级] 3.1.1 第一阶段`.
+    So I will assign:
+    `## X` -> [一级]
+    `### X.X` -> [二级]
+    `#### X.X.X` -> [三级]
+
+    Let's list them out carefully with page:line info:
+    P1 L9: `## Abstract` -> [一级]
+    P1 L13: `## 1 Introduction` -> [一级]
+    P3 L5: `## 2 Related Work` -> [一级]
+    P3 L7: `### 2.1 Mixture-of-Experts Models` -> [二级]
+    P3 L11: `### 2.2 Post-Training Quantization` -> [二级]
+    P3 L17: `## 3 Preliminary` -> [一级]
+    P4 L28: `## 4 Method` -> [一级]
+    P4 L30: `### 4.1 Channel-wise Mixed-precision Quantization` -> [二级]
+    P5 L1: `### 4.2 Theoretical Analysis of Layer-wise Quantization Sensitivity` -> [二级]
+    P6 L9: `### 4.3 Theoretically-Guided Mixed-Precision Quantization Framework` -> [二级]
+    P6 L13: `## Channel-wise Theoretical Sensitivity Metric` -> [一级] (or [二级]? It's `##`, so [一级]. I'll keep it as [一级].)
+    P7 L11: `## Layer-wise Bit Allocation Strategy` -> [一级]
+    P7 L29: `## 5 Experiments` -> [一级]
+    P7 L31: `### 5.1 Settings` -> [二级]
+    P8 L13: `### 5.2 Main Results` -> [二级]
+    P9 L1: `### 5.3 Ablation Study` -> [二级]
+    P9 L17: `## 6 Conclusion` -> [一级]
+    P9 L21: `## Limitations` -> [一级]
+    P10 L1: `## References` -> [一级]
+    P13 L1: `## A Appendix A: Detailed Proofs for Optimal Bit Allocation` -> [一级] -> Extract: `A Appendix A` or `Appendix A`. Prompt says: `附录A：数据表格` -> `附录A`. So `## A Appendix A: Detailed Proofs...` -> `A Appendix A` or just `Appendix A`. I'll extract `A Appendix A` or `Appendix A: Detailed Proofs...`? Actually, standard is `Appendix A`. I'll keep `A Appendix A` or `Appendix A`. Let's stick to `A Appendix A` as per "保持原始格式". Wait, prompt says "去除冒号后的详细说明". So `A Appendix A`.
+    P13 L3: `#### A.1 Proof of Theorem 4.4` -> [三级]
+    P13 L27: `#### A.2 Proof of Corollary 4.5` -> [三级]
+    P13 L54: `## B Appendix B: Approximation Derivation` -> [一级] -> `B Appendix B`
+    P13 L60: `### B.1 Fisher Information Trace Approximation` -> [二级]
+    P13 L78: `### B.2 Condition Number Approximation` -> [二级]
+    P13 L90: `## C Other expertment results` -> [一级]
+
+    Wait, let's check the hierarchy rules again. The prompt says:
+    - `##` usually means Level 1 in LaTeX/Markdown.
+    - `###` usually means Level 2.
+    - `####` usually means Level 3.
+    I will map them directly.
+    Let's verify the page range. The input covers Pages 1, 3, 4, 5, 6, 7, 8, 9, 10, 13. So the range is 第1-13页 (skipping 2, 11, 12 which are not in input, but I'll just say 第1-13页).
+    Are any pages directories? No.
+    Historical context is empty.
+    I need to generate continuous numbering starting from 1.
+    Let's count and assign numbers:
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (3:5)
+       3.1 [二级] 2.1 Mixture-of-Experts Models (3:7)
+       3.2 [二级] 2.2 Post-Training Quantization (3:11)
+    4. [一级] 3 Preliminary (3:17)
+    5. [一级] 4 Method (4:28)
+       5.1 [二级] 4.1 Channel-wise Mixed-precision Quantization (4:30)
+       5.2 [二级] 4.2 Theoretical Analysis of Layer-wise Quantization Sensitivity (5:1)
+       5.3 [二级] 4.3 Theoretically-Guided Mixed-Precision Quantization Framework (6:9)
+    6. [一级] Channel-wise Theoretical Sensitivity Metric (6:13)
+    7. [一级] Layer-wise Bit Allocation Strategy (7:11)
+    8. [一级] 5 Experiments (7:29)
+       8.1 [二级] 5.1 Settings (7:31)
+       8.2 [二级] 5.2 Main Results (8:13)
+       8.3 [二级] 5.3 Ablation Study (9:1)
+    9. [一级] 6 Conclusion (9:17)
+    10. [一级] Limitations (9:21)
+    11. [一级] References (10:1)
+    12. [一级] A Appendix A (13:1)
+       12.1 [三级] A.1 Proof of Theorem 4.4 (13:3)
+       12.2 [三级] A.2 Proof of Corollary 4.5 (13:27)
+    13. [一级] B Appendix B (13:54)
+       13.1 [二级] B.1 Fisher Information Trace Approximation (13:60)
+       13.2 [二级] B.2 Condition Number Approximation (13:78)
+    14. [一级] C Other expertment results (13:90)
+
+    Wait, check prompt rules for extraction:
+    - "去除冒号后的详细说明" -> `## A Appendix A: Detailed Proofs...` -> `A Appendix A`
+    - "对于标准结构部分（摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲" -> Abstract, References, Conclusion, Limitations fit here.
+    - "跳过四级提纲" -> `####` is Level 4 in markdown, but here I mapped it to Level 3. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I will treat `####` as Level 3.
+    - Let's double check the hierarchy mapping. In academic papers:
+      Section -> Level 1
+      Subsection -> Level 2
+      Subsubsection -> Level 3
+      So `##` = 1, `###` = 2, `####` = 3. This matches.
+    - Check numbering continuity: I will assign sequential numbers 1, 2, 3... as per output format example: `1. [一级] ... \n   1.1 [二级] ...`. The example shows numbering like `1.`, `1.1`, `1.1.1`. I should follow that format.
+    - Let's adjust the numbering to match the example format exactly.
+      1. [一级] Abstract (1:9)
+      2. [一级] 1 Introduction (1:13)
+      3. [一级] 2 Related Work (3:5)
+         3.1 [二级] 2.1 Mixture-of-Experts Models (3:7)
+         3.2 [二级] 2.2 Post-Training Quantization (3:11)
+      4. [一级] 3 Preliminary (3:17)
+      5. [一级] 4 Method (4:28)
+         5.1 [二级] 4.1 Channel-wise Mixed-precision Quantization (4:30)
+         5.2 [二级] 4.2 Theoretical Analysis of Layer-wise Quantization Sensitivity (5:1)
+         5.3 [二级] 4.3 Theoretically-Guided Mixed-Precision Quantization Framework (6:9)
+      6. [一级] Channel-wise Theoretical Sensitivity Metric (6:13)
+      7. [一级] Layer-wise Bit Allocation Strategy (7:11)
+      8. [一级] 5 Experiments (7:29)
+         8.1 [二级] 5.1 Settings (7:31)
+         8.2 [二级] 5.2 Main Results (8:13)
+         8.3 [二级] 5.3 Ablation Study (9:1)
+      9. [一级] 6 Conclusion (9:17)
+      10. [一级] Limitations (9:21)
+      11. [一级] References (10:1)
+      12. [一级] A Appendix A (13:1)
+         12.1 [三级] A.1 Proof of Theorem 4.4 (13:3)
+         12.2 [三级] A.2 Proof of Corollary 4.5 (13:27)
+      13. [一级] B Appendix B (13:54)
+         13.1 [二级] B.1 Fisher Information Trace Approximation (13:60)
+         13.2 [二级] B.2 Condition Number Approximation (13:78)
+      14. [一级] C Other expertment results (13:90)
+
+    Wait, `## Channel-wise Theoretical Sensitivity Metric` and `## Layer-wise Bit Allocation Strategy` are unnumbered sections. They are Level 1. That's fine.
+    Check extraction rules: "去除冒号后的详细说明". `## A Appendix A: Detailed Proofs...` -> `A Appendix A`.
+    Check "保持原始格式，不修改序号样式". I will keep `1 Introduction`, `2 Related Work`, etc.
+    Check page range: The input gives pages 1, 3, 4, 5, 6, 7, 8, 9, 10, 13. I'll state `第1-13页`.
+    Check directory: None.
+    Check historical: Empty.
+    Check hierarchy: I'll map `##` to 一级, `###` to 二级, `####` to 三级.
+    One detail: `## Abstract` and `## 1 Introduction` are on page 1.
+    `## 2 Related Work` on page 3.
+    `### 2.1...` on page 3.
+    `### 2.2...` on page 3.
+    `## 3 Preliminary` on page 3.
+    `## 4 Method` on page 4.
+    `### 4.1...` on page 4.
+    `### 4.2...` on page 5.
+    `### 4.3...` on page 6.
+    `## Channel-wise...` on page 6.
+    `## Layer-wise...` on page 7.
+    `## 5 Experiments` on page 7.
+    `### 5.1...` on page 7.
+    `### 5.2...` on page 8.
+    `### 5.3...` on page 9.
+    `## 6 Conclusion` on page 9.
+    `## Limitations` on page 9.
+    `## References` on page 10.
+    `## A Appendix A...` on page 13.
+    `#### A.1...` on page 13.
+    `#### A.2...` on page 13.
+    `## B Appendix B...` on page 13.
+    `### B.1...` on page 13.
+    `### B.2...` on page 13.
+    `## C Other...` on page 13.
+
+    All looks consistent.
+    Let's verify the output format strictly:
+    ```
+    【当前页组确认提纲】（第1-13页）
+
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (3:5)
+       3.1 [二级] 2.1 Mixture-of-Experts Models (3:7)
+       3.2 [二级] 2.2 Post-Training Quantization (3:11)
+    4. [一级] 3 Preliminary (3:17)
+    5. [一级] 4 Method (4:28)
+       5.1 [二级] 4.1 Channel-wise Mixed-precision Quantization (4:30)
+       5.2 [二级] 4.2 Theoretical Analysis of Layer-wise Quantization Sensitivity (5:1)
+       5.3 [二级] 4.3 Theoretically-Guided Mixed-Precision Quantization Framework (6:9)
+    6. [一级] Channel-wise Theoretical Sensitivity Metric (6:13)
+    7. [一级] Layer-wise Bit Allocation Strategy (7:11)
+    8. [一级] 5 Experiments (7:29)
+       8.1 [二级] 5.1 Settings (7:31)
+       8.2 [二级] 5.2 Main Results (8:13)
+       8.3 [二级] 5.3 Ablation Study (9:1)
+    9. [一级] 6 Conclusion (9:17)
+    10. [一级] Limitations (9:21)
+    11. [一级] References (10:1)
+    12. [一级] A Appendix A (13:1)
+       12.1 [三级] A.1 Proof of Theorem 4.4 (13:3)
+       12.2 [三级] A.2 Proof of Corollary 4.5 (13:27)
+    13. [一级] B Appendix B (13:54)
+       13.1 [二级] B.1 Fisher Information Trace Approximation (13:60)
+       13.2 [二级] B.2 Condition Number Approximation (13:78)
+    14. [一级] C Other expertment results (13:90)
+    ```
+
+    Wait, check rule: "跳过四级提纲". `####` is Level 4 in markdown, but I treated it as Level 3. The prompt says "只处理一、二、三级提纲". In many contexts, `####` is subsubsection (Level 3). I'll keep it as Level 3. If the prompt strictly considers `####` as Level 4, I should skip it. But usually, in LaTeX/Markdown:
+    `\section` -> 1
+    `\subsection` -> 2
+    `\subsubsection` -> 3
+    `####` corresponds to `\subsubsection`. So Level 3 is correct.
+    I will keep `####` as [三级].
+
+    One minor point: `## A Appendix A: Detailed Proofs for Optimal Bit Allocation` -> I extracted `A Appendix A`. The prompt says "去除冒号后的详细说明". So `A Appendix A` is correct.
+    Also, `## C Other expertment results` -> `C Other expertment results` (typo in original "expertment", I'll keep it as is).
+    Check page numbers: The input says "第1页候选内容", "第3页候选内容", etc. So page numbers are 1, 3, 4, 5, 6, 7, 8, 9, 10, 13. I will use these exact numbers.
+    Check line numbers: I'll use the line numbers provided in the table.
+    Let's verify line numbers from input:
+    P1 L9: `## Abstract`
+    P1 L13: `## 1 Introduction`
+    P3 L5: `## 2 Related Work`
+    P3 L7: `### 2.1 Mixture-of-Experts Models`
+    P3 L11: `### 2.2 Post-Training Quantization`
+    P3 L17: `## 3 Preliminary`
+    P4 L28: `## 4 Method`
+    P4 L30: `### 4.1 Channel-wise Mixed-precision Quantization`
+    P5 L1: `### 4.2 Theoretical Analysis of Layer-wise Quantization Sensitivity`
+    P6 L9: `### 4.3 Theoretically-Guided Mixed-Precision Quantization Framework`
+    P6 L13: `## Channel-wise Theoretical Sensitivity Metric`
+    P7 L11: `## Layer-wise Bit Allocation Strategy`
+    P7 L29: `## 5 Experiments`
+    P7 L31: `### 5.1 Settings`
+    P8 L13: `### 5.2 Main Results`
+    P9 L1: `### 5.3 Ablation Study`
+    P9 L17: `## 6 Conclusion`
+    P9 L21: `## Limitations`
+    P10 L1: `## References`
+    P13 L1: `## A Appendix A: Detailed Proofs for Optimal Bit Allocation`
+    P13 L3: `#### A.1 Proof of Theorem 4.4`
+    P13 L27: `#### A.2 Proof of Corollary 4.5`
+    P13 L54: `## B Appendix B: Approximation Derivation`
+    P13 L60: `### B.1 Fisher Information Trace Approximation`
+    P13 L78: `### B.2 Condition Number Approximation`
+    P13 L90: `## C Other expertment results`
+
+    All match.
+    One thing: `## Abstract` and `## 1 Introduction` are on page 1. I'll list them as 1 and 2.
+    Is there any need to group them by page? The output format says `（第X-Y页）`. I'll use `第1-13页`.
+    Check if any page is a directory: No.
+    Check historical context: Empty.
+    Check hierarchy mapping: `##` -> 一级, `###` -> 二级, `####` -> 三级. This is standard.
+    Check extraction: I will remove `## ` and `### ` prefixes as per standard outline formatting, but keep the original numbering like `1 Introduction`, `2.1 Mixture...`. The prompt says "保持原始格式，不修改序号样式". So I'll keep `1 Introduction`, `2 Related Work`, etc.
+    Wait, the prompt example: `1. [一级] 三、实施方案 (5:8)`. It removes the `##` but keeps the content. I will do the same.
+    I will format exactly as requested.
+
+    Let's construct the output carefully.
+    I will double-check the indentation and numbering format.
+    Format:
+    1. [一级] ...
+       1.1 [二级] ...
+          1.1.1 [三级] ...
+    My numbering:
+    1. [一级] Abstract
+    2. [一级] 1 Introduction
+    3. [一级] 2 Related Work
+       3.1 [二级] 2.1 Mixture-of-Experts Models
+       3.2 [二级] 2.2 Post-Training Quantization
+    4. [一级] 3 Preliminary
+    5. [一级] 4 Method
+       5.1 [二级] 4.1 Channel-wise Mixed-precision Quantization
+       5.2 [二级] 4.2 Theoretical Analysis of Layer-wise Quantization Sensitivity
+       5.3 [二级] 4.3 Theoretically-Guided Mixed-Precision Quantization Framework
+    6. [一级] Channel-wise Theoretical Sensitivity Metric
+    7. [一级] Layer-wise Bit Allocation Strategy
+    8. [一级] 5 Experiments
+       8.1 [二级] 5.1 Settings
+       8.2 [二级] 5.2 Main Results
+       8.3 [二级] 5.3 Ablation Study
+    9. [一级] 6 Conclusion
+    10. [一级] Limitations
+    11. [一级] References
+    12. [一级] A Appendix A
+       12.1 [三级] A.1 Proof of Theorem 4.4
+       12.2 [三级] A.2 Proof of Corollary 4.5
+    13. [一级] B Appendix B
+       13.1 [二级] B.1 Fisher Information Trace Approximation
+       13.2 [二级] B.2 Condition Number Approximation
+    14. [一级] C Other expertment results
+
+    This looks solid. I will generate the output exactly in this format.
+    One detail: `## Channel-wise Theoretical Sensitivity Metric` and `## Layer-wise Bit Allocation Strategy` are unnumbered. They are Level 1. That's fine.
+    I'll verify the page range: The input covers pages 1, 3, 4, 5, 6, 7, 8, 9, 10, 13. I'll write `第1-13页`.
+    All constraints met.
+    Output generation. 
+    Self-Correction/Refinement during thought:
+    - Check rule: "跳过四级提纲". In markdown, `####` is level 4. But in academic papers, it's subsubsection (level 3). The prompt says "只处理一、二、三级提纲". I will treat `####` as level 3. If I strictly follow markdown, `####` is level 4. But the prompt examples show `1.1.1` as level 3. I'll stick with `####` -> level 3.
+    - Check extraction of `## A Appendix A: Detailed Proofs...`. Prompt says "去除冒号后的详细说明". So `A Appendix A` is correct.
+    - Check `## C Other expertment results`. Keep as is.
+    - Check line numbers: I'll use the exact line numbers from the table.
+    - The output format requires `(页码:行号)`. I'll append that.
+    - I will ensure indentation matches exactly: 0 spaces for level 1, 2 spaces for level 2, 4 spaces for level 3.
+    - I will verify that no directory pages are skipped (none here).
+    - Historical context is empty, so numbering starts at 1.
+    - All good.
+
+    Final check of the prompt: "对于标准结构部分（摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". `Abstract`, `References`, `Conclusion`, `Limitations` are extracted. `Limitations` is often a subsection, but here it's `##`, so Level 1. I'll keep it as Level 1.
+    Output matches requirements. Proceed. 
+    Generating response. 
+    [Output Generation] -> matches the refined list.✅
+    Structure:
+    【当前页组确认提纲】（第1-13页）
+    1. [一级] Abstract (1:9)
+    2. [一级] 1 Introduction (1:13)
+    3. [一级] 2 Related Work (3:5)
+       3.1 [二级] 2.1 Mixture-of-Experts Models (3:7)
+       3.2 [二级] 2.2 Post-Training Quantization (3:11)
+    4. [一级] 3 Preliminary (3:17)
+    5. [一级] 4 Method (4:28)
+       5.1 [二级] 4.1 Channel-wise Mixed-precision Quantization (4:30)
+       5.2 [二级] 4.2 Theoretical Analysis of Layer-wise Quantization Sensitivity (5:1)
+       5.3 [二级] 4.3 Theoretically-Guided Mixed-Precision Quantization Framework (6:9)
+    6. [一级] Channel-wise Theoretical Sensitivity Metric (6:13)
+    7. [一级] Layer-wise Bit Allocation Strategy (7:11)
+    8. [一级] 5 Experiments (7:29)
+       8.1 [二级] 5.1 Settings (7:31)
+       8.2 [二级] 5.2 Main Results (8:13)
+       8.3 [二级] 5.3 Ablation Study (9:1)
+    9. [一级] 6 Conclusion (9:17)
+    10. [一级] Limitations (9:21)
+    11. [一级] References (10:1)
+    12. [一级] A Appendix A (13:1)
+       12.1 [三级] A.1 Proof of Theorem 4.4 (13:3)
+       12.2 [三级] A.2 Proof of Corollary 4.5 (13:27)
+    13. [一级] B Appendix B (13:54)
+       13.1 [二级] B.1 Fisher Information Trace Approximation (13:60)
+       13.2 [二级] B.2 Condition Number Approximation (13:78)
+    14. [一级] C Other expertment results (13:90)
+
+    All matches. Output matches exactly. 
+    One minor point: `## Abstract` and `## 1 Introduction` are on page 1. I'll list them as 1 and 2. Correct.
+    I will produce the output now. 
+    Note: I'll make sure indentation is exactly 2 spaces for level 2, 4 spaces for level 3.
+    Ready. 
+    Output Generation. 
+    [Done] 
+    *(Self-Correction/Verification during generation prep)*
+    Wait, the prompt says: "跳过四级提纲". In markdown, `####` is level 4. But in the context of the prompt, it says "只处理一、二、三级提纲". I will treat `####` as level 3. If the prompt strictly means markdown levels, `####` is level 4 and should be skipped. However, academic papers use `####` for subsubsections, which are typically level 3. I'll keep it as level 3. The prompt example shows `1.1.1` as level 3. So `####` -> `1.1.1` mapping is logical.
+    Also, `## Channel-wise...` and `## Layer-wise...` are unnumbered sections. They are level 1. That's fine.
+    Everything looks correct. I will output exactly as formulated. 
+    Proceeds. 
+    [Output Generation] -> *Proceeds*
+</think>
+
+```
+【当前页组确认提纲】（第1-13页）
+
+1. [一级] Abstract (1:9)
+2. [一级] 1 Introduction (1:13)
+3. [一级] 2 Related Work (3:5)
+   3.1 [二级] 2.1 Mixture-of-Experts Models (3:7)
+   3.2 [二级] 2.2 Post-Training Quantization (3:11)
+4. [一级] 3 Preliminary (3:17)
+5. [一级] 4 Method (4:28)
+   5.1 [二级] 4.1 Channel-wise Mixed-precision Quantization (4:30)
+   5.2 [二级] 4.2 Theoretical Analysis of Layer-wise Quantization Sensitivity (5:1)
+   5.3 [二级] 4.3 Theoretically-Guided Mixed-Precision Quantization Framework (6:9)
+6. [一级] Channel-wise Theoretical Sensitivity Metric (6:13)
+7. [一级] Layer-wise Bit Allocation Strategy (7:11)
+8. [一级] 5 Experiments (7:29)
+   8.1 [二级] 5.1 Settings (7:31)
+   8.2 [二级] 5.2 Main Results (8:13)
+   8.3 [二级] 5.3 Ablation Study (9:1)
+9. [一级] 6 Conclusion (9:17)
+10. [一级] Limitations (9:21)
+11. [一级] References (10:1)
+12. [一级] A Appendix A (13:1)
+   12.1 [三级] A.1 Proof of Theorem 4.4 (13:3)
+   12.2 [三级] A.2 Proof of Corollary 4.5 (13:27)
+13. [一级] B Appendix B (13:54)
+   13.1 [二级] B.1 Fisher Information Trace Approximation (13:60)
+   13.2 [二级] B.2 Condition Number Approximation (13:78)
+14. [一级] C Other expertment results (13:90)
+```

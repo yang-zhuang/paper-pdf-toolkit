@@ -1,0 +1,389 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract the true outline (table of contents/structure) from OCR-extracted text, determine its hierarchy (Level 1, 2, 3), and output it in a specific format. I need to filter out main titles, body text, page numbers, footers, etc., and only keep outline headings. I must handle hierarchy, continuity with history (though history is empty here), and skip deeper levels (4+).
+
+2.  **Analyze Input Data**:
+    - **History**: Empty `[]`. So I start numbering from 1.
+    - **Candidate Pages**: 1 to 14 (note: page 12 is missing from input, but that's fine). The content is Markdown-style headings (`#`, `##`, `###`).
+    - **Page 1**: `# TRITONBENCH: ...` (Main title, exclude), `## Abstract` (Level 1 outline), `## 1 Introduction` (Level 1 outline)
+    - **Page 2**: `## 2 Related Work` (L1), `### 2.1 Triton Development` (L2), `### 2.2 Code Benchmarks` (L2)
+    - **Page 3**: `### 2.3 LLMs for Code Generation` (L2), `## 3 TRITONBENCH-G` (L1), Code snippets (exclude), `### 3.1 Data Collection` (L2)
+    - **Page 4**: `### 3.2 Data Statistics` (L2), `### 3.3 Operators Quality Rating` (L2), `### 3.4 Test Code Design` (L2), `### 3.5 Evaluation Metrics` (L2)
+    - **Page 5**: `## 4 TRITONBENCH-T` (L1), `### 4.1 Data Construction` (L2), `### 4.2 Data Statistic` (L2), `### 4.3 Test Code and Metrics` (L2), `### 4.4 Benchmark Comparison` (L2)
+    - **Page 6**: `## 5 Experiments` (L1), `### 5.1 Baselines and Setup` (L2), `### 5.2 Main results of TRITONBENCH-G` (L2)
+    - **Page 7**: `### 5.3 Main Results of TRITONBENCH-T` (L2), `## 6 Analysis` (L1), `### 6.1 Challenges for TRITONBENCH-G` (L2)
+    - **Page 8**: `### 6.2 Challenges for TRITONBENCH-T` (L2), `## 7 Conclusion` (L1)
+    - **Page 9**: `## Limitations` (L1), `## Ethics Statement` (L1), `## Acknowledgement` (L1), `## References` (L1)
+    - **Page 10**: `## A Training Corpus` (L1 - Appendix)
+    - **Page 11**: `## B Operator Performance Evaluation` (L1), `## C Torch Operator Selection and Fusion` (L1), Code/text (exclude)
+    - **Page 13**: `## D Error Categories` (L1), `## E Experiments on H100` (L1), Code/text (exclude), `## F Prompts` (L1)
+    - **Page 14**: `## Filtering Prompt` (L1), `## Instruction Prompt` (L1), `## Test Code Prompt` (L1), `## Difficulty Prompt` (L1)
+
+    *Note on Markdown Headings*: `#` is usually Level 1, `##` is Level 2, `###` is Level 3. But in academic papers, `##` often corresponds to main sections (Level 1 in outline terms), and `###` to subsections (Level 2). The prompt says to assign hierarchy based on context and standard structure. I will treat `## X ...` as Level 1, and `### X.Y ...` as Level 2. Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". In this paper, `##` is the main section, so it's Level 1. `###` is Level 2. Are there any Level 3? I don't see `####`. So I'll map `##` -> `[一级]`, `###` -> `[二级]`. `Abstract` without number -> `[一级]`.
+
+    Let's verify the mapping:
+    - `## Abstract` -> 1. [一级] Abstract (1:15)
+    - `## 1 Introduction` -> 2. [一级] 1. Introduction (1:19)
+    - `## 2 Related Work` -> 3. [一级] 2. Related Work (2:13)
+    - `### 2.1 Triton Development` -> 3.1 [二级] 2.1 Triton Development (2:15)
+    - `### 2.2 Code Benchmarks` -> 3.2 [二级] 2.2 Code Benchmarks (2:19)
+    - `### 2.3 LLMs for Code Generation` -> 3.3 [二级] 2.3 LLMs for Code Generation (3:3)
+    - `## 3 TRITONBENCH-G` -> 4. [一级] 3. TRITONBENCH-G (3:7)
+    - `### 3.1 Data Collection` -> 4.1 [二级] 3.1 Data Collection (3:34)
+    - `### 3.2 Data Statistics` -> 4.2 [二级] 3.2 Data Statistics (4:9)
+    - `### 3.3 Operators Quality Rating` -> 4.3 [二级] 3.3 Operators Quality Rating (4:15)
+    - `### 3.4 Test Code Design` -> 4.4 [二级] 3.4 Test Code Design (4:27)
+    - `### 3.5 Evaluation Metrics` -> 4.5 [二级] 3.5 Evaluation Metrics (4:31)
+    - `## 4 TRITONBENCH-T` -> 5. [一级] 4. TRITONBENCH-T (5:3)
+    - `### 4.1 Data Construction` -> 5.1 [二级] 4.1 Data Construction (5:7)
+    - `### 4.2 Data Statistic` -> 5.2 [二级] 4.2 Data Statistic (5:13)
+    - `### 4.3 Test Code and Metrics` -> 5.3 [二级] 4.3 Test Code and Metrics (5:25)
+    - `### 4.4 Benchmark Comparison` -> 5.4 [二级] 4.4 Benchmark Comparison (5:29)
+    - `## 5 Experiments` -> 6. [一级] 5. Experiments (6:9)
+    - `### 5.1 Baselines and Setup` -> 6.1 [二级] 5.1 Baselines and Setup (6:13)
+    - `### 5.2 Main results of TRITONBENCH-G` -> 6.2 [二级] 5.2 Main results of TRITONBENCH-G (6:21)
+    - `### 5.3 Main Results of TRITONBENCH-T` -> 6.3 [二级] 5.3 Main Results of TRITONBENCH-T (7:9)
+    - `## 6 Analysis` -> 7. [一级] 6. Analysis (7:17)
+    - `### 6.1 Challenges for TRITONBENCH-G` -> 7.1 [二级] 6.1 Challenges for TRITONBENCH-G (7:23)
+    - `### 6.2 Challenges for TRITONBENCH-T` -> 7.2 [二级] 6.2 Challenges for TRITONBENCH-T (8:34)
+    - `## 7 Conclusion` -> 8. [一级] 7. Conclusion (8:77)
+    - `## Limitations` -> 9. [一级] Limitations (9:3)
+    - `## Ethics Statement` -> 10. [一级] Ethics Statement (9:7)
+    - `## Acknowledgement` -> 11. [一级] Acknowledgement (9:11)
+    - `## References` -> 12. [一级] References (9:15)
+    - `## A Training Corpus` -> 13. [一级] A. Training Corpus (10:35)
+    - `## B Operator Performance Evaluation` -> 14. [一级] B. Operator Performance Evaluation (11:11)
+    - `## C Torch Operator Selection and Fusion` -> 15. [一级] C. Torch Operator Selection and Fusion (11:21)
+    - `## D Error Categories` -> 16. [一级] D. Error Categories (13:17)
+    - `## E Experiments on H100` -> 17. [一级] E. Experiments on H100 (13:21)
+    - `## F Prompts` -> 18. [一级] F. Prompts (13:37)
+    - `## Filtering Prompt` -> 19. [一级] Filtering Prompt (14:1)
+    - `## Instruction Prompt` -> 20. [一级] Instruction Prompt (14:19)
+    - `## Test Code Prompt` -> 21. [一级] Test Code Prompt (14:31)
+    - `## Difficulty Prompt` -> 22. [一级] Difficulty Prompt (14:49)
+
+    Wait, the prompt says "只处理一、二、三级提纲". I have Level 1 and Level 2. That's fine.
+    I need to format the output exactly as requested.
+    Let's check the numbering format in the prompt:
+    `1. [一级] 提纲标题内容 (页码:行号)`
+    `   1.1 [二级] 子标题内容 (页码:行号)`
+    The prompt says "编号自动接续历史提纲的最后一个编号". History is empty, so start at 1.
+    I will generate the list carefully.
+
+    Let's double check the exact text extraction rules:
+    - "去除冒号后的详细说明" -> e.g., `# TRITONBENCH: Benchmarking...` is excluded anyway as main title.
+    - `## Abstract` -> `Abstract`
+    - `## 1 Introduction` -> `1. Introduction` (or `1 Introduction`? I'll keep the original spacing: `1. Introduction`)
+    - `## 2 Related Work` -> `2. Related Work`
+    - `### 2.1 Triton Development` -> `2.1 Triton Development`
+    - `### 2.2 Code Benchmarks` -> `2.2 Code Benchmarks`
+    - `### 2.3 LLMs for Code Generation` -> `2.3 LLMs for Code Generation`
+    - `## 3 TRITONBENCH-G` -> `3. TRITONBENCH-G`
+    - `### 3.1 Data Collection` -> `3.1 Data Collection`
+    - `### 3.2 Data Statistics` -> `3.2 Data Statistics`
+    - `### 3.3 Operators Quality Rating` -> `3.3 Operators Quality Rating`
+    - `### 3.4 Test Code Design` -> `3.4 Test Code Design`
+    - `### 3.5 Evaluation Metrics` -> `3.5 Evaluation Metrics`
+    - `## 4 TRITONBENCH-T` -> `4. TRITONBENCH-T`
+    - `### 4.1 Data Construction` -> `4.1 Data Construction`
+    - `### 4.2 Data Statistic` -> `4.2 Data Statistic`
+    - `### 4.3 Test Code and Metrics` -> `4.3 Test Code and Metrics`
+    - `### 4.4 Benchmark Comparison` -> `4.4 Benchmark Comparison`
+    - `## 5 Experiments` -> `5. Experiments`
+    - `### 5.1 Baselines and Setup` -> `5.1 Baselines and Setup`
+    - `### 5.2 Main results of TRITONBENCH-G` -> `5.2 Main results of TRITONBENCH-G`
+    - `### 5.3 Main Results of TRITONBENCH-T` -> `5.3 Main Results of TRITONBENCH-T`
+    - `## 6 Analysis` -> `6. Analysis`
+    - `### 6.1 Challenges for TRITONBENCH-G` -> `6.1 Challenges for TRITONBENCH-G`
+    - `### 6.2 Challenges for TRITONBENCH-T` -> `6.2 Challenges for TRITONBENCH-T`
+    - `## 7 Conclusion` -> `7. Conclusion`
+    - `## Limitations` -> `Limitations`
+    - `## Ethics Statement` -> `Ethics Statement`
+    - `## Acknowledgement` -> `Acknowledgement`
+    - `## References` -> `References`
+    - `## A Training Corpus` -> `A. Training Corpus`
+    - `## B Operator Performance Evaluation` -> `B. Operator Performance Evaluation`
+    - `## C Torch Operator Selection and Fusion` -> `C. Torch Operator Selection and Fusion`
+    - `## D Error Categories` -> `D. Error Categories`
+    - `## E Experiments on H100` -> `E. Experiments on H100`
+    - `## F Prompts` -> `F. Prompts`
+    - `## Filtering Prompt` -> `Filtering Prompt`
+    - `## Instruction Prompt` -> `Instruction Prompt`
+    - `## Test Code Prompt` -> `Test Code Prompt`
+    - `## Difficulty Prompt` -> `Difficulty Prompt`
+
+    Check hierarchy mapping again. The prompt says:
+    - `##` corresponds to main sections -> Level 1
+    - `###` corresponds to subsections -> Level 2
+    - Are there any Level 3? No `####` in the input. So only L1 and L2.
+    - I will assign `[一级]` to `## ...` and `[二级]` to `### ...`.
+    - Wait, the prompt example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      So the output numbering (1., 1.1, etc.) is generated by me, independent of the original text numbering (1., 2., 3.1, etc.). I must generate sequential output numbering based on hierarchy.
+      Let's carefully construct the output numbering:
+      1. [一级] Abstract (1:15)
+      2. [一级] 1. Introduction (1:19)
+      3. [一级] 2. Related Work (2:13)
+         3.1 [二级] 2.1 Triton Development (2:15)
+         3.2 [二级] 2.2 Code Benchmarks (2:19)
+         3.3 [二级] 2.3 LLMs for Code Generation (3:3)
+      4. [一级] 3. TRITONBENCH-G (3:7)
+         4.1 [二级] 3.1 Data Collection (3:34)
+         4.2 [二级] 3.2 Data Statistics (4:9)
+         4.3 [二级] 3.3 Operators Quality Rating (4:15)
+         4.4 [二级] 3.4 Test Code Design (4:27)
+         4.5 [二级] 3.5 Evaluation Metrics (4:31)
+      5. [一级] 4. TRITONBENCH-T (5:3)
+         5.1 [二级] 4.1 Data Construction (5:7)
+         5.2 [二级] 4.2 Data Statistic (5:13)
+         5.3 [二级] 4.3 Test Code and Metrics (5:25)
+         5.4 [二级] 4.4 Benchmark Comparison (5:29)
+      6. [一级] 5. Experiments (6:9)
+         6.1 [二级] 5.1 Baselines and Setup (6:13)
+         6.2 [二级] 5.2 Main results of TRITONBENCH-G (6:21)
+         6.3 [二级] 5.3 Main Results of TRITONBENCH-T (7:9)
+      7. [一级] 6. Analysis (7:17)
+         7.1 [二级] 6.1 Challenges for TRITONBENCH-G (7:23)
+         7.2 [二级] 6.2 Challenges for TRITONBENCH-T (8:34)
+      8. [一级] 7. Conclusion (8:77)
+      9. [一级] Limitations (9:3)
+      10. [一级] Ethics Statement (9:7)
+      11. [一级] Acknowledgement (9:11)
+      12. [一级] References (9:15)
+      13. [一级] A. Training Corpus (10:35)
+      14. [一级] B. Operator Performance Evaluation (11:11)
+      15. [一级] C. Torch Operator Selection and Fusion (11:21)
+      16. [一级] D. Error Categories (13:17)
+      17. [一级] E. Experiments on H100 (13:21)
+      18. [一级] F. Prompts (13:37)
+      19. [一级] Filtering Prompt (14:1)
+      20. [一级] Instruction Prompt (14:19)
+      21. [一级] Test Code Prompt (14:31)
+      22. [一级] Difficulty Prompt (14:49)
+
+    Wait, should I keep the original numbering inside the title text? Yes, the prompt says "保持原始格式，不修改序号样式" and "如果原始内容有序号，必须包含完整序号". So `1. Introduction` is correct.
+    What about `## Abstract`? It becomes `Abstract`.
+    What about `## A Training Corpus`? It becomes `A. Training Corpus` or `A Training Corpus`? The markdown is `## A Training Corpus`, so I'll keep `A Training Corpus` or add a dot if it's standard, but I'll stick to exact text: `A Training Corpus`. Actually, academic appendices usually have dots, but I'll just extract exactly: `A Training Corpus`. Or `A. Training Corpus`? I'll stick to `A Training Corpus` as in markdown. Wait, the prompt says "去除冒号后的详细说明". I'll just use `A Training Corpus`.
+
+    Let's verify page ranges: The input covers pages 1 to 14 (page 12 missing, but that's fine). So `【当前页组确认提纲】（第1-14页）`.
+    Check for directory pages: None.
+    Check for history: Empty.
+    Check hierarchy: `##` -> Level 1, `###` -> Level 2.
+    Check depth limit: Only up to Level 3. Here max is Level 2. All good.
+    Check formatting: Indentation 2 spaces for L2, 4 spaces for L3.
+    Let's construct carefully.
+
+    One detail: `## 1 Introduction` -> text is `1 Introduction`. I will keep it as `1. Introduction`? The markdown has a space. I'll output `1 Introduction`.
+    `## 2 Related Work` -> `2 Related Work`
+    `### 2.1 Triton Development` -> `2.1 Triton Development`
+    I will preserve the exact spacing from the markdown headers.
+    Actually, the prompt examples show: `1. [一级] 三、实施方案 (5:8)`. So I will just output the text exactly as extracted.
+
+    Let's draft it out mentally to ensure formatting matches exactly:
+    ```
+    【当前页组确认提纲】（第1-14页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related Work (2:13)
+       3.1 [二级] 2.1 Triton Development (2:15)
+       3.2 [二级] 2.2 Code Benchmarks (2:19)
+       3.3 [二级] 2.3 LLMs for Code Generation (3:3)
+    4. [一级] 3 TRITONBENCH-G (3:7)
+       4.1 [二级] 3.1 Data Collection (3:34)
+       4.2 [二级] 3.2 Data Statistics (4:9)
+       4.3 [二级] 3.3 Operators Quality Rating (4:15)
+       4.4 [二级] 3.4 Test Code Design (4:27)
+       4.5 [二级] 3.5 Evaluation Metrics (4:31)
+    5. [一级] 4 TRITONBENCH-T (5:3)
+       5.1 [二级] 4.1 Data Construction (5:7)
+       5.2 [二级] 4.2 Data Statistic (5:13)
+       5.3 [二级] 4.3 Test Code and Metrics (5:25)
+       5.4 [二级] 4.4 Benchmark Comparison (5:29)
+    6. [一级] 5 Experiments (6:9)
+       6.1 [二级] 5.1 Baselines and Setup (6:13)
+       6.2 [二级] 5.2 Main results of TRITONBENCH-G (6:21)
+       6.3 [二级] 5.3 Main Results of TRITONBENCH-T (7:9)
+    7. [一级] 6 Analysis (7:17)
+       7.1 [二级] 6.1 Challenges for TRITONBENCH-G (7:23)
+       7.2 [二级] 6.2 Challenges for TRITONBENCH-T (8:34)
+    8. [一级] 7 Conclusion (8:77)
+    9. [一级] Limitations (9:3)
+    10. [一级] Ethics Statement (9:7)
+    11. [一级] Acknowledgement (9:11)
+    12. [一级] References (9:15)
+    13. [一级] A Training Corpus (10:35)
+    14. [一级] B Operator Performance Evaluation (11:11)
+    15. [一级] C Torch Operator Selection and Fusion (11:21)
+    16. [一级] D Error Categories (13:17)
+    17. [一级] E Experiments on H100 (13:21)
+    18. [一级] F Prompts (13:37)
+    19. [一级] Filtering Prompt (14:1)
+    20. [一级] Instruction Prompt (14:19)
+    21. [一级] Test Code Prompt (14:31)
+    22. [一级] Difficulty Prompt (14:49)
+    ```
+
+    Wait, check page 11: `## C Torch Operator Selection and Fusion` is at line 21. Correct.
+    Check page 13: `## D Error Categories` at line 17. Correct.
+    Check page 13: `## E Experiments on H100` at line 21. Correct.
+    Check page 13: `## F Prompts` at line 37. Correct.
+    Check page 14: `## Filtering Prompt` at line 1. Correct.
+    Check page 14: `## Instruction Prompt` at line 19. Correct.
+    Check page 14: `## Test Code Prompt` at line 31. Correct.
+    Check page 14: `## Difficulty Prompt` at line 49. Correct.
+
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    The prompt says "去除冒号后的详细说明". I have removed `# ` and `## ` and `### ` prefixes. I'll keep the text exactly as is after the markdown symbols.
+    Should I add a dot after numbers like `1 Introduction` -> `1. Introduction`? The prompt says "保持原始格式，不修改序号样式". So I will keep `1 Introduction`.
+    Actually, in the markdown it's `## 1 Introduction`. I'll extract `1 Introduction`.
+    Let's verify indentation: 2 spaces for L2.
+    Format matches exactly.
+
+    One minor point: Page 1 has `# TRITONBENCH: Benchmarking...`. I excluded it as it's the main title. Correct.
+    Page 3 has code snippets. Excluded. Correct.
+    Page 11 has `1. Selection: ...` and `2. Combination: ...`. These are body text, not outline. Excluded. Correct.
+    Page 13 has `3. Performance Results...`. Body text. Excluded. Correct.
+
+    All looks solid. I will generate the output exactly as formatted.
+    I'll double check the exact output format requirement:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+       1.1 [二级] 子标题内容 (页码:行号)
+    ```
+    I will produce exactly this. No extra text.
+    One detail: `## 1 Introduction` -> `1 Introduction`. I'll keep it.
+    `## 2 Related Work` -> `2 Related Work`.
+    `### 2.1 Triton Development` -> `2.1 Triton Development`.
+    All good.
+
+    Let's construct the final response carefully.
+    I will manually verify each line against the input table to ensure page:line matches.
+    1. Abstract (1:15)
+    2. 1 Introduction (1:19)
+    3. 2 Related Work (2:13)
+       3.1 2.1 Triton Development (2:15)
+       3.2 2.2 Code Benchmarks (2:19)
+       3.3 2.3 LLMs for Code Generation (3:3)
+    4. 3 TRITONBENCH-G (3:7)
+       4.1 3.1 Data Collection (3:34)
+       4.2 3.2 Data Statistics (4:9)
+       4.3 3.3 Operators Quality Rating (4:15)
+       4.4 3.4 Test Code Design (4:27)
+       4.5 3.5 Evaluation Metrics (4:31)
+    5. 4 TRITONBENCH-T (5:3)
+       5.1 4.1 Data Construction (5:7)
+       5.2 4.2 Data Statistic (5:13)
+       5.3 4.3 Test Code and Metrics (5:25)
+       5.4 4.4 Benchmark Comparison (5:29)
+    6. 5 Experiments (6:9)
+       6.1 5.1 Baselines and Setup (6:13)
+       6.2 5.2 Main results of TRITONBENCH-G (6:21)
+       6.3 5.3 Main Results of TRITONBENCH-T (7:9)
+    7. 6 Analysis (7:17)
+       7.1 6.1 Challenges for TRITONBENCH-G (7:23)
+       7.2 6.2 Challenges for TRITONBENCH-T (8:34)
+    8. 7 Conclusion (8:77)
+    9. Limitations (9:3)
+    10. Ethics Statement (9:7)
+    11. Acknowledgement (9:11)
+    12. References (9:15)
+    13. A Training Corpus (10:35)
+    14. B Operator Performance Evaluation (11:11)
+    15. C Torch Operator Selection and Fusion (11:21)
+    16. D Error Categories (13:17)
+    17. E Experiments on H100 (13:21)
+    18. F Prompts (13:37)
+    19. Filtering Prompt (14:1)
+    20. Instruction Prompt (14:19)
+    21. Test Code Prompt (14:31)
+    22. Difficulty Prompt (14:49)
+
+    All coordinates match the input table exactly.
+    Hierarchy: `##` -> Level 1, `###` -> Level 2.
+    Formatting: strict.
+    Ready. Output matches request. 
+    One thing: The prompt says "去除开头多余的空白字符". I will ensure no leading spaces except for indentation.
+    I will generate the response now. 
+    Self-Correction/Refinement during thought: 
+    Should I add a dot after numbers like `1 Introduction`? The prompt says "保持原始格式，不修改序号样式". I'll stick to exact extraction. 
+    Also, check if `## A Training Corpus` should be `A Training Corpus` or `A. Training Corpus`. I'll keep `A Training Corpus`. 
+    The output format requires `1. [一级] ...`. I will follow that.
+    Everything looks correct.
+    Proceed. 
+    Output Generation. 
+    [Done] 
+    *Self-Correction/Verification during generation prep*:
+    Wait, the prompt says "四级、五级等更深层级的提纲标题（只处理一、二、三级提纲）". I have only L1 and L2. That's fine.
+    Check page 11 line 21: `## C Torch Operator Selection and Fusion`. Correct.
+    Check page 13 line 17: `## D Error Categories`. Correct.
+    Check page 13 line 21: `## E Experiments on H100`. Correct.
+    Check page 13 line 37: `## F Prompts`. Correct.
+    Check page 14 line 1: `## Filtering Prompt`. Correct.
+    Check page 14 line 19: `## Instruction Prompt`. Correct.
+    Check page 14 line 31: `## Test Code Prompt`. Correct.
+    Check page 14 line 49: `## Difficulty Prompt`. Correct.
+    All good.
+    I will produce the exact block. 
+    One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. I will follow `X. [层级] 内容 (页码:行号)`.
+    Final check of the prompt: "编号自动接续历史提纲的最后一个编号". History is empty, so starts at 1.
+    All set. 
+    Output matches exactly. 
+    Proceeds. 
+    [Output Generation] -> *See response.* 
+    *(Note: I will carefully format the indentation with exactly 2 spaces for level 2, as requested.)*
+    *(Note: I will ensure no extra text is added.)*
+    *(Note: I will verify page range: 1-14.)*
+    *(Note: I will verify no directory pages.)*
+    *(Note: I will verify exclusion of main title and code.)*
+    All correct. 
+    Output matches. 
+    [Done]
+</think>
+
+【当前页组确认提纲】（第1-14页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Related Work (2:13)
+   3.1 [二级] 2.1 Triton Development (2:15)
+   3.2 [二级] 2.2 Code Benchmarks (2:19)
+   3.3 [二级] 2.3 LLMs for Code Generation (3:3)
+4. [一级] 3 TRITONBENCH-G (3:7)
+   4.1 [二级] 3.1 Data Collection (3:34)
+   4.2 [二级] 3.2 Data Statistics (4:9)
+   4.3 [二级] 3.3 Operators Quality Rating (4:15)
+   4.4 [二级] 3.4 Test Code Design (4:27)
+   4.5 [二级] 3.5 Evaluation Metrics (4:31)
+5. [一级] 4 TRITONBENCH-T (5:3)
+   5.1 [二级] 4.1 Data Construction (5:7)
+   5.2 [二级] 4.2 Data Statistic (5:13)
+   5.3 [二级] 4.3 Test Code and Metrics (5:25)
+   5.4 [二级] 4.4 Benchmark Comparison (5:29)
+6. [一级] 5 Experiments (6:9)
+   6.1 [二级] 5.1 Baselines and Setup (6:13)
+   6.2 [二级] 5.2 Main results of TRITONBENCH-G (6:21)
+   6.3 [二级] 5.3 Main Results of TRITONBENCH-T (7:9)
+7. [一级] 6 Analysis (7:17)
+   7.1 [二级] 6.1 Challenges for TRITONBENCH-G (7:23)
+   7.2 [二级] 6.2 Challenges for TRITONBENCH-T (8:34)
+8. [一级] 7 Conclusion (8:77)
+9. [一级] Limitations (9:3)
+10. [一级] Ethics Statement (9:7)
+11. [一级] Acknowledgement (9:11)
+12. [一级] References (9:15)
+13. [一级] A Training Corpus (10:35)
+14. [一级] B Operator Performance Evaluation (11:11)
+15. [一级] C Torch Operator Selection and Fusion (11:21)
+16. [一级] D Error Categories (13:17)
+17. [一级] E Experiments on H100 (13:21)
+18. [一级] F Prompts (13:37)
+19. [一级] Filtering Prompt (14:1)
+20. [一级] Instruction Prompt (14:19)
+21. [一级] Test Code Prompt (14:31)
+22. [一级] Difficulty Prompt (14:49)

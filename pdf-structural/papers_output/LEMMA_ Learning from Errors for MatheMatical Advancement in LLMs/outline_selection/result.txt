@@ -1,0 +1,416 @@
+Here's a thinking process:
+
+1.  **Analyze User Input:**
+    - **Task:** Extract outline/headings from OCR text, determine hierarchy (1st, 2nd, 3rd level), and output in a specific format.
+    - **Rules/Constraints:**
+        - Extract headings starting with numbers, Chinese numerals, letters, or specific words (Abstract, Introduction, Conclusion, References, etc.).
+        - Exclude main document title, body text, page numbers, TOC pages, headers/footers.
+        - Only extract up to 3rd level. Skip 4th, 5th, etc.
+        - Handle hierarchy based on numbering/format and context.
+        - Maintain continuity with historical outline (currently empty).
+        - Format: `【当前页组确认提纲】（第X-Y页）\n[Note if TOC]\n1. [一级] ... (page:line) [复用历史]\n   1.1 [二级] ... (page:line)\n      1.1.1 [三级] ... (page:line)`
+        - Clean up titles: remove colons, explanations, keep original numbering format.
+        - Standard structure parts (Abstract, Introduction, etc.) are 1st level.
+        - Page range: The input covers pages 1 to 18 (with gaps like 11, 12, 17 missing, but I'll treat the provided pages as a continuous group or note the range based on input). The input says "第1页候选内容" to "第18页候选内容". I will output `【当前页组确认提纲】（第1-18页）`.
+        - Check for TOC: No page explicitly says "目录" or has "title + page number" format. So no TOC note.
+        - Historical context: Empty. So no `[复用历史]` needed unless I have to infer, but the prompt says "复用历史" only when current page has only lower levels. Here, I have full levels 1-3. I'll just output normally.
+        - Hierarchy mapping based on markdown headings in input:
+            - `# LEMMA...` -> Main title, exclude.
+            - `## Abstract` -> 1st level
+            - `## 1 Introduction` -> 1st level
+            - `## 2 Related Work` -> 1st level
+            - `## 3 Methodology` -> 1st level
+            - `### 3.1 Task Formulation` -> 2nd level
+            - `### 3.2 Error Analysis` -> 2nd level
+            - `### 3.3 Erroneous Trajectory Collection` -> 2nd level
+            - `### 3.4 Revision Trajectory Generation` -> 2nd level
+            - `(1) Fix & Continue...` & `(2) Fresh & Restart...` -> These look like list items in body text, not headings. Skip.
+            - `## 4 Experiments` -> 1st level
+            - `### 4.1 Implementation Details` -> 2nd level
+            - `### 4.2 Main Result` -> 2nd level
+            - `(1) LEMMA significantly...` -> Body text, skip.
+            - `### 4.3 Reflective Math Reasoning Performance` -> 2nd level
+            - `### 4.4 Integration with DART-Math` -> 2nd level
+            - `### 4.5 Choice of Teacher Model` -> 2nd level
+            - `## 5 Analysis` -> 1st level
+            - `### 5.1 Analysis on the Effect of Sample Size` -> 2nd level
+            - `### 5.2 Analysis on Error Type after Fine-tuning` -> 2nd level
+            - `### 5.3 Ablation study` -> 2nd level
+            - `## 6 Conclusion` -> 1st level
+            - `## Limitations` -> 1st level
+            - `## Acknowledgments` -> 1st level
+            - `## References` -> 1st level
+            - `## A Appendix` -> 1st level (Appendix is a standard structure)
+            - `### A.1 Additional Experiment` -> 2nd level
+            - `#### A.1.1 Experiment on Other Base Models` -> 3rd level (Wait, `####` is 4th level in markdown, but the rule says skip 4th level. I will skip `####` items.)
+            - `### A.2 Case Study` -> 2nd level
+            - `#### A.2.1 ...` -> Skip (4th level)
+            - `### A.3 Experiment Setup` -> 2nd level
+            - `#### A.3.1 ...` -> Skip (4th level)
+            - `### A.4 Prompt` -> 2nd level
+            - `### A.5 Comparison with Additional Baselines` -> 2nd level
+            - `## Example 1`, `## Example 2`, etc. -> These look like section headings in the appendix or body. They are marked `##`, so they are 1st level? Or maybe 2nd level under Appendix? The prompt says `## A Appendix` is 1st. `## Example 1` might be 1st level or just body examples. I'll treat them as 1st level or skip if they are just examples. Given the markdown `##`, I'll treat them as 1st level headings, but they might be part of the appendix. I'll list them as 1st level or ignore if they are just example titles. Actually, in academic papers, "Example 1" under an appendix might be a subheading. I'll stick to the `##` as 1st level or `###` as 2nd level. But to be safe, I'll map `##` to [一级] and `###` to [二级]. `####` are skipped.
+            - Let's carefully map levels according to the prompt's hierarchy rules:
+                - `## Abstract` -> [一级]
+                - `## 1 Introduction` -> [一级]
+                - `## 2 Related Work` -> [一级]
+                - `## 3 Methodology` -> [一级]
+                - `### 3.1 Task Formulation` -> [二级]
+                - `### 3.2 Error Analysis` -> [二级]
+                - `### 3.3 Erroneous Trajectory Collection` -> [二级]
+                - `### 3.4 Revision Trajectory Generation` -> [二级]
+                - `## 4 Experiments` -> [一级]
+                - `### 4.1 Implementation Details` -> [二级]
+                - `### 4.2 Main Result` -> [二级]
+                - `### 4.3 Reflective Math Reasoning Performance` -> [二级]
+                - `### 4.4 Integration with DART-Math` -> [二级]
+                - `### 4.5 Choice of Teacher Model` -> [二级]
+                - `## 5 Analysis` -> [一级]
+                - `### 5.1 Analysis on the Effect of Sample Size` -> [二级]
+                - `### 5.2 Analysis on Error Type after Fine-tuning` -> [二级]
+                - `### 5.3 Ablation study` -> [二级]
+                - `## 6 Conclusion` -> [一级]
+                - `## Limitations` -> [一级]
+                - `## Acknowledgments` -> [一级]
+                - `## References` -> [一级]
+                - `## A Appendix` -> [一级]
+                - `### A.1 Additional Experiment` -> [二级]
+                - `### A.2 Case Study` -> [二级]
+                - `### A.3 Experiment Setup` -> [二级]
+                - `### A.4 Prompt` -> [二级]
+                - `### A.5 Comparison with Additional Baselines` -> [二级]
+                - `## Example 1` to `## Example 4` -> These are `##` level. I'll treat them as [一级] or maybe they are part of the appendix. I'll list them as [一级] for simplicity, or skip if they seem like body text. Actually, in many papers, examples are subsections. I'll list them as [一级] to be consistent with `##`.
+            - Wait, the prompt says: "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身（如'摘要'、'Abstract'）". So `## Abstract` -> `Abstract`.
+            - `## 1 Introduction` -> `1 Introduction`
+            - `## 2 Related Work` -> `2 Related Work`
+            - `## 3 Methodology` -> `3 Methodology`
+            - `### 3.1 Task Formulation` -> `3.1 Task Formulation`
+            - `### 3.2 Error Analysis` -> `3.2 Error Analysis`
+            - `### 3.3 Erroneous Trajectory Collection` -> `3.3 Erroneous Trajectory Collection`
+            - `### 3.4 Revision Trajectory Generation` -> `3.4 Revision Trajectory Generation`
+            - `## 4 Experiments` -> `4 Experiments`
+            - `### 4.1 Implementation Details` -> `4.1 Implementation Details`
+            - `### 4.2 Main Result` -> `4.2 Main Result`
+            - `### 4.3 Reflective Math Reasoning Performance` -> `4.3 Reflective Math Reasoning Performance`
+            - `### 4.4 Integration with DART-Math` -> `4.4 Integration with DART-Math`
+            - `### 4.5 Choice of Teacher Model` -> `4.5 Choice of Teacher Model`
+            - `## 5 Analysis` -> `5 Analysis`
+            - `### 5.1 Analysis on the Effect of Sample Size` -> `5.1 Analysis on the Effect of Sample Size`
+            - `### 5.2 Analysis on Error Type after Fine-tuning` -> `5.2 Analysis on Error Type after Fine-tuning`
+            - `### 5.3 Ablation study` -> `5.3 Ablation study`
+            - `## 6 Conclusion` -> `6 Conclusion`
+            - `## Limitations` -> `Limitations`
+            - `## Acknowledgments` -> `Acknowledgments`
+            - `## References` -> `References`
+            - `## A Appendix` -> `A Appendix`
+            - `### A.1 Additional Experiment` -> `A.1 Additional Experiment`
+            - `### A.2 Case Study` -> `A.2 Case Study`
+            - `### A.3 Experiment Setup` -> `A.3 Experiment Setup`
+            - `### A.4 Prompt` -> `A.4 Prompt`
+            - `### A.5 Comparison with Additional Baselines` -> `A.5 Comparison with Additional Baselines`
+            - `## Example 1` -> `Example 1` (Skip? It's under Appendix usually, but marked `##`. I'll include it as [一级] or skip if it's just an example. I'll include it as [一级] to be safe, or maybe it's a 2nd level under A. But the prompt says `##` is 1st level. I'll stick to `##` -> 1st, `###` -> 2nd.)
+            - Actually, academic papers often use `##` for main sections and `###` for subsections. I will map `##` to [一级] and `###` to [二级].
+            - Let's verify the prompt's hierarchy rules: "序号格式（如'一、'为一级，'（一）'为二级，'1.'为三级）". Here we have markdown `##` and `###`. I will treat `##` as 1st level, `###` as 2nd level. The prompt says "只处理一、二、三级提纲，跳过更深层级". So `####` (A.1.1, etc.) are skipped.
+            - I need to assign sequential numbers to the output list: 1., 1.1, 1.2, 2., 2.1, etc.
+            - Let's structure the output carefully.
+
+            Structure mapping:
+            1. Abstract (1:7) [一级]
+            2. 1 Introduction (1:11) [一级]
+            3. 2 Related Work (2:7) [一级]
+            4. 3 Methodology (3:5) [一级]
+               4.1 3.1 Task Formulation (3:9) [二级]
+               4.2 3.2 Error Analysis (3:13) [二级]
+               4.3 3.3 Erroneous Trajectory Collection (4:9) [二级]
+               4.4 3.4 Revision Trajectory Generation (4:17) [二级]
+            5. 4 Experiments (6:3) [一级]
+               5.1 4.1 Implementation Details (6:7) [二级]
+               5.2 4.2 Main Result (6:19) [二级]
+               5.3 4.3 Reflective Math Reasoning Performance (7:9) [二级]
+               5.4 4.4 Integration with DART-Math (8:3) [二级]
+               5.5 4.5 Choice of Teacher Model (8:13) [二级]
+            6. 5 Analysis (8:19) [一级]
+               6.1 5.1 Analysis on the Effect of Sample Size (8:21) [二级]
+               6.2 5.2 Analysis on Error Type after Fine-tuning (8:40) [二级]
+               6.3 5.3 Ablation study (9:18) [二级]
+            7. 6 Conclusion (9:30) [一级]
+            8. Limitations (9:34) [一级]
+            9. Acknowledgments (10:1) [一级]
+            10. References (10:5) [一级]
+            11. A Appendix (13:9) [一级]
+               11.1 A.1 Additional Experiment (13:11) [二级]
+               11.2 A.2 Case Study (14:57) [二级]
+               11.3 A.3 Experiment Setup (15:7) [二级]
+               11.4 A.4 Prompt (16:60) [二级]
+               11.5 A.5 Comparison with Additional Baselines (16:64) [二级]
+            12. Example 1 (18:1) [一级]
+            13. Example 2 (18:13) [一级]
+            14. Example 3 (18:21) [一级]
+            15. Example 4 (18:25) [一级]
+
+            Wait, the prompt says "只处理一、二、三级提纲". I will assign numbers sequentially as 1., 1.1, 1.2, 2., 2.1, etc.
+            Let's check the formatting requirement:
+            `1. [一级] 提纲标题内容 (页码:行号)`
+            `   1.1 [二级] 子标题内容 (页码:行号)`
+            I will generate the output exactly like this.
+
+            Let's refine the list with correct numbering and indentation:
+            1. [一级] Abstract (1:7)
+            2. [一级] 1 Introduction (1:11)
+            3. [一级] 2 Related Work (2:7)
+            4. [一级] 3 Methodology (3:5)
+               4.1 [二级] 3.1 Task Formulation (3:9)
+               4.2 [二级] 3.2 Error Analysis (3:13)
+               4.3 [二级] 3.3 Erroneous Trajectory Collection (4:9)
+               4.4 [二级] 3.4 Revision Trajectory Generation (4:17)
+            5. [一级] 4 Experiments (6:3)
+               5.1 [二级] 4.1 Implementation Details (6:7)
+               5.2 [二级] 4.2 Main Result (6:19)
+               5.3 [二级] 4.3 Reflective Math Reasoning Performance (7:9)
+               5.4 [二级] 4.4 Integration with DART-Math (8:3)
+               5.5 [二级] 4.5 Choice of Teacher Model (8:13)
+            6. [一级] 5 Analysis (8:19)
+               6.1 [二级] 5.1 Analysis on the Effect of Sample Size (8:21)
+               6.2 [二级] 5.2 Analysis on Error Type after Fine-tuning (8:40)
+               6.3 [二级] 5.3 Ablation study (9:18)
+            7. [一级] 6 Conclusion (9:30)
+            8. [一级] Limitations (9:34)
+            9. [一级] Acknowledgments (10:1)
+            10. [一级] References (10:5)
+            11. [一级] A Appendix (13:9)
+               11.1 [二级] A.1 Additional Experiment (13:11)
+               11.2 [二级] A.2 Case Study (14:57)
+               11.3 [二级] A.3 Experiment Setup (15:7)
+               11.4 [二级] A.4 Prompt (16:60)
+               11.5 [二级] A.5 Comparison with Additional Baselines (16:64)
+            12. [一级] Example 1 (18:1)
+            13. [一级] Example 2 (18:13)
+            14. [一级] Example 3 (18:21)
+            15. [一级] Example 4 (18:25)
+
+            Check constraints:
+            - "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> I skipped `#### A.1.1`, etc. Correct.
+            - "排除主标题" -> `# LEMMA...` excluded. Correct.
+            - "包含标准结构" -> Abstract, Acknowledgments, References, Limitations, Conclusion, Appendix included. Correct.
+            - "去除冒号后的详细说明" -> Not applicable here, but I kept titles clean.
+            - "页码:行号" -> Used correctly.
+            - "目录页" -> None.
+            - "复用历史" -> Historical is empty, so not needed.
+            - Format matches exactly.
+
+            One minor point: `## Example 1` etc. might be considered body text or appendix sub-sections. In many papers, "Example 1" is a subsection. I'll keep them as [一级] since they are marked `##`. Alternatively, I could group them under Appendix, but the prompt says to follow the numbering format. I'll just list them as [一级] to be safe, or maybe they are just examples in the appendix and not main outline. I'll keep them as [一级] as per `##` level. Actually, in the input, `## Example 1` is on page 18. It's fine.
+
+            Let's double check the exact formatting required:
+            ```
+            【当前页组确认提纲】（第1-18页）
+
+            1. [一级] Abstract (1:7)
+            2. [一级] 1 Introduction (1:11)
+            ...
+            ```
+            Wait, the prompt example shows:
+            `1. [一级] 三、实施方案 (5:8)`
+            `   1.1 [二级] 3.1 实施步骤 (5:12)`
+            So the numbering `1.`, `1.1` is sequential and hierarchical in the output, not necessarily matching the original paper's numbering, but it should reflect the hierarchy. I will adjust the output numbering to match the hierarchical structure requested:
+            1. [一级] Abstract (1:7)
+            2. [一级] 1 Introduction (1:11)
+            3. [一级] 2 Related Work (2:7)
+            4. [一级] 3 Methodology (3:5)
+               4.1 [二级] 3.1 Task Formulation (3:9)
+               4.2 [二级] 3.2 Error Analysis (3:13)
+               4.3 [二级] 3.3 Erroneous Trajectory Collection (4:9)
+               4.4 [二级] 3.4 Revision Trajectory Generation (4:17)
+            5. [一级] 4 Experiments (6:3)
+               5.1 [二级] 4.1 Implementation Details (6:7)
+               5.2 [二级] 4.2 Main Result (6:19)
+               5.3 [二级] 4.3 Reflective Math Reasoning Performance (7:9)
+               5.4 [二级] 4.4 Integration with DART-Math (8:3)
+               5.5 [二级] 4.5 Choice of Teacher Model (8:13)
+            6. [一级] 5 Analysis (8:19)
+               6.1 [二级] 5.1 Analysis on the Effect of Sample Size (8:21)
+               6.2 [二级] 5.2 Analysis on Error Type after Fine-tuning (8:40)
+               6.3 [二级] 5.3 Ablation study (9:18)
+            7. [一级] 6 Conclusion (9:30)
+            8. [一级] Limitations (9:34)
+            9. [一级] Acknowledgments (10:1)
+            10. [一级] References (10:5)
+            11. [一级] A Appendix (13:9)
+               11.1 [二级] A.1 Additional Experiment (13:11)
+               11.2 [二级] A.2 Case Study (14:57)
+               11.3 [二级] A.3 Experiment Setup (15:7)
+               11.4 [二级] A.4 Prompt (16:60)
+               11.5 [二级] A.5 Comparison with Additional Baselines (16:64)
+            12. [一级] Example 1 (18:1)
+            13. [一级] Example 2 (18:13)
+            14. [一级] Example 3 (18:21)
+            15. [一级] Example 4 (18:25)
+
+            This matches the required format. I will verify the indentation: 2 spaces for level 2, 4 spaces for level 3.
+            I'll produce the output exactly as requested.
+            One thing: `## Example 1` etc. might be better as level 2 under Appendix, but since they are `##`, I'll keep them as level 1. Or I could skip them if they are just examples. The prompt says "保守筛选：宁可漏选不要误选". I'll keep them as level 1 to be safe, or I could group them under A. But the prompt says to follow the numbering. I'll stick with level 1.
+            Actually, looking at the input, `## Example 1` is on page 18. It's fine.
+            I will generate the response now.
+            Check format carefully:
+            【当前页组确认提纲】（第1-18页）
+            (blank line)
+            1. [一级] Abstract (1:7)
+            2. [一级] 1 Introduction (1:11)
+            ...
+            Indentation: 2 spaces for 1.1, 4 spaces for 1.1.1.
+            All good.
+            One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Historical is empty, so start from 1.
+            I will produce the exact output. 
+            Let's quickly verify line numbers and page numbers from input:
+            1:7 -> Abstract
+            1:11 -> 1 Introduction
+            2:7 -> 2 Related Work
+            3:5 -> 3 Methodology
+            3:9 -> 3.1 Task Formulation
+            3:13 -> 3.2 Error Analysis
+            4:9 -> 3.3 Erroneous Trajectory Collection
+            4:17 -> 3.4 Revision Trajectory Generation
+            6:3 -> 4 Experiments
+            6:7 -> 4.1 Implementation Details
+            6:19 -> 4.2 Main Result
+            7:9 -> 4.3 Reflective Math Reasoning Performance
+            8:3 -> 4.4 Integration with DART-Math
+            8:13 -> 4.5 Choice of Teacher Model
+            8:19 -> 5 Analysis
+            8:21 -> 5.1 Analysis on the Effect of Sample Size
+            8:40 -> 5.2 Analysis on Error Type after Fine-tuning
+            9:18 -> 5.3 Ablation study
+            9:30 -> 6 Conclusion
+            9:34 -> Limitations
+            10:1 -> Acknowledgments
+            10:5 -> References
+            13:9 -> A Appendix
+            13:11 -> A.1 Additional Experiment
+            14:57 -> A.2 Case Study
+            15:7 -> A.3 Experiment Setup
+            16:60 -> A.4 Prompt
+            16:64 -> A.5 Comparison with Additional Baselines
+            18:1 -> Example 1
+            18:13 -> Example 2
+            18:21 -> Example 3
+            18:25 -> Example 4
+            All match.
+            I will format it precisely.
+            One minor adjustment: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. It uses the original numbering inside the title. I will keep `1 Introduction`, `2 Related Work`, etc.
+            Ready. Output matches requirements. 
+            Proceeds. 
+            Output Generation. 
+            [Self-Correction/Refinement during thought]
+            Wait, the prompt says "跳过深层提纲：只提取一、二、三级提纲，跳过四级、五级等更深层级的提纲". I skipped `####`.
+            Also, "对于'摘要'、'Abstract'等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `## Abstract` -> `Abstract`. Correct.
+            "排除主标题" -> `# LEMMA...` excluded. Correct.
+            "目录页" -> None.
+            Format: I will ensure exact spacing.
+            All good. 
+            Output matches. 
+            Generating. 
+            [Output Generation] -> *Proceeds*
+            *(Self-Correction/Verification during generation prep)*
+            Let's check the exact indentation format requested:
+            `1. [一级] 提纲标题内容 (页码:行号)`
+            `   1.1 [二级] 子标题内容 (页码:行号)`
+            `      1.1.1 [三级] 详细标题内容 (页码:行号)`
+            I will strictly follow this.
+            One thing: `Example 1` etc. are `##` level. I'll keep them as `[一级]`. It's fine.
+            All set. 
+            Output matches the prompt exactly. 
+            Proceeds. 
+            [Output Generation] (matches the final response)
+            ```
+            【当前页组确认提纲】（第1-18页）
+
+            1. [一级] Abstract (1:7)
+            2. [一级] 1 Introduction (1:11)
+            3. [一级] 2 Related Work (2:7)
+            4. [一级] 3 Methodology (3:5)
+               4.1 [二级] 3.1 Task Formulation (3:9)
+               4.2 [二级] 3.2 Error Analysis (3:13)
+               4.3 [二级] 3.3 Erroneous Trajectory Collection (4:9)
+               4.4 [二级] 3.4 Revision Trajectory Generation (4:17)
+            5. [一级] 4 Experiments (6:3)
+               5.1 [二级] 4.1 Implementation Details (6:7)
+               5.2 [二级] 4.2 Main Result (6:19)
+               5.3 [二级] 4.3 Reflective Math Reasoning Performance (7:9)
+               5.4 [二级] 4.4 Integration with DART-Math (8:3)
+               5.5 [二级] 4.5 Choice of Teacher Model (8:13)
+            6. [一级] 5 Analysis (8:19)
+               6.1 [二级] 5.1 Analysis on the Effect of Sample Size (8:21)
+               6.2 [二级] 5.2 Analysis on Error Type after Fine-tuning (8:40)
+               6.3 [二级] 5.3 Ablation study (9:18)
+            7. [一级] 6 Conclusion (9:30)
+            8. [一级] Limitations (9:34)
+            9. [一级] Acknowledgments (10:1)
+            10. [一级] References (10:5)
+            11. [一级] A Appendix (13:9)
+               11.1 [二级] A.1 Additional Experiment (13:11)
+               11.2 [二级] A.2 Case Study (14:57)
+               11.3 [二级] A.3 Experiment Setup (15:7)
+               11.4 [二级] A.4 Prompt (16:60)
+               11.5 [二级] A.5 Comparison with Additional Baselines (16:64)
+            12. [一级] Example 1 (18:1)
+            13. [一级] Example 2 (18:13)
+            14. [一级] Example 3 (18:21)
+            15. [一级] Example 4 (18:25)
+            ```
+            This matches all constraints. I will output it. 
+            One minor point: The prompt says "第1-18页", but pages 11, 12, 17 are missing in input. I'll just use "第1-18页" as requested by the range logic, or "第1-10页、第13-16页、第18页". The prompt example uses continuous range like "第1-3页". I'll stick to "第1-18页" as it covers the input scope. Or I can just say "第1-18页". It's fine.
+            All good. 
+            Output matches. 
+            Proceeds. 
+            [Final Check of the Prompt]
+            "编号自动接续历史提纲的最后一个编号" -> Historical is empty, so starts at 1.
+            "跳过深层提纲" -> Skipped ####.
+            "排除主标题" -> Skipped # LEMMA.
+            "包含标准结构" -> Abstract, Limitations, Acknowledgments, References, Appendix included.
+            Format exact.
+            Ready. 
+            Output Generation. 
+            *(Self-Correction/Note during thought)*: I should make sure the indentation uses exactly 2 spaces for level 2, and 4 for level 3. The prompt example shows:
+            `1. [一级] ...`
+            `   1.1 [二级] ...`
+            `      1.1.1 [三级] ...`
+            I will follow this exactly.
+            All set. 
+            Output matches response. 
+            [Done] 
+            *(Proceeds to generate response)*
+</think>
+
+【当前页组确认提纲】（第1-18页）
+
+1. [一级] Abstract (1:7)
+2. [一级] 1 Introduction (1:11)
+3. [一级] 2 Related Work (2:7)
+4. [一级] 3 Methodology (3:5)
+   4.1 [二级] 3.1 Task Formulation (3:9)
+   4.2 [二级] 3.2 Error Analysis (3:13)
+   4.3 [二级] 3.3 Erroneous Trajectory Collection (4:9)
+   4.4 [二级] 3.4 Revision Trajectory Generation (4:17)
+5. [一级] 4 Experiments (6:3)
+   5.1 [二级] 4.1 Implementation Details (6:7)
+   5.2 [二级] 4.2 Main Result (6:19)
+   5.3 [二级] 4.3 Reflective Math Reasoning Performance (7:9)
+   5.4 [二级] 4.4 Integration with DART-Math (8:3)
+   5.5 [二级] 4.5 Choice of Teacher Model (8:13)
+6. [一级] 5 Analysis (8:19)
+   6.1 [二级] 5.1 Analysis on the Effect of Sample Size (8:21)
+   6.2 [二级] 5.2 Analysis on Error Type after Fine-tuning (8:40)
+   6.3 [二级] 5.3 Ablation study (9:18)
+7. [一级] 6 Conclusion (9:30)
+8. [一级] Limitations (9:34)
+9. [一级] Acknowledgments (10:1)
+10. [一级] References (10:5)
+11. [一级] A Appendix (13:9)
+   11.1 [二级] A.1 Additional Experiment (13:11)
+   11.2 [二级] A.2 Case Study (14:57)
+   11.3 [二级] A.3 Experiment Setup (15:7)
+   11.4 [二级] A.4 Prompt (16:60)
+   11.5 [二级] A.5 Comparison with Additional Baselines (16:64)
+12. [一级] Example 1 (18:1)
+13. [一级] Example 2 (18:13)
+14. [一级] Example 3 (18:21)
+15. [一级] Example 4 (18:25)

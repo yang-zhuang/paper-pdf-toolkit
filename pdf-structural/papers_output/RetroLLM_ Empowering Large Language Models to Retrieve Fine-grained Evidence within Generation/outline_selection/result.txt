@@ -1,0 +1,399 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to act as a professional document analysis assistant. My task is to extract true document outline headings from OCR-extracted text, determine their hierarchical levels (1st, 2nd, 3rd), and output them in a specific format. I need to handle historical context (which is empty here), identify directory pages (skip them), exclude main titles, extract standard sections (Abstract, Introduction, etc.), and only process up to 3rd-level headings.
+
+2.  **Analyze Input Data**:
+    - **Historical Context**: Empty `[]`. This means I start from scratch with numbering 1, 2, 3...
+    - **Candidate Content**: Provided across multiple pages (1 to 26, with some gaps like 7, 10-13, 23, 25). I need to process pages 1-26 based on the input.
+    - **Page Content Breakdown**:
+        - Page 1: `# RetroLLM: Empowering...` (Main Title - Exclude), `Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Preliminary`, `### 2.1 Task Formulation`
+        - Page 3: `### 2.2 Empirical Study`, `## 3 RetroLLM: Retrieval in Generation`, `### 3.1 Hierarchical FM-Index Constraints`, `### 3.2 Clue Generation and Document Scoring`
+        - Page 4: `### 3.3 Forward-Looking Constrained Evidence Generation`
+        - Page 5: `### 3.4 Answer Generation`, `### 3.5 Training of RetroLLM`, `## 4 Experimental Settings`, `### 4.1 Datasets and Evaluation Metrics`
+        - Page 6: `### 4.2 Baselines`, `### 4.3 Implementation Details`, `### 4.4 Experimental Results`
+        - Page 8: `## 5 Related Work`, `## 6 Conclusion`
+        - Page 9: `## 7 Limitations`, `## Acknowledgement`, `## References`
+        - Page 14: `## Appendix`, `A The FM-Index`, `A.1 Data Structure`, `A.2 Supporting Functions`, `A.3 Examples`, `B.1...`, `C Datasets`, `C.1...`, `C.2...`, `D Implementation Details`, `D.3.1...`, `D.3.2...`, `D.3.3...`, `E Additional Experimental Results`, `E.1...`, `E.2...`, `F Case Study`, `F.1...`
+        - Page 15: `## A The FM-Index`, `### A.1 Data Structure`, `### A.2 Supporting Functions`
+        - Page 16: `### A.3 Examples`, `## B False Pruning in Constrained Decoding`, `### B.1 What is False Pruning?`
+        - Page 17: `### B.2 What Causes False Pruning?`, `### B.3 How to Mitigate False Pruning?`, `## C Datasets`, `### C.1 Details of Datasets`, `### C.2 Statistics`
+        - Page 18: `## D Implementation Details`, `### D.1 Implementation Details for Baselines`, `### D.2 Implementation Details for Naive Constrained Generation`, `### D.3 Implementation Details for RetroLLM`, `#### D.3.1...` (4th level - skip), `#### D.3.2...` (skip)
+        - Page 19: `#### D.3.3...` (skip), `## E Additional Experimental Results`
+        - Page 20: `### E.1 Analysis of Retrieval Performance`, `### E.2 Impact of Different Base Models`
+        - Page 21: `### E.3 Impact of Generated Evidence Quantity`, `### E.4 Analysis of Pre-processing Efficiency`, `### E.5 Performance Comparison with Compression-based RAG Methods`, `## F Case Study`, `### F.1 Examples from RetroLLM`
+        - Page 22: `### F.2 Comparing RetroLLM with Naive Beam Search Method`
+        - Page 24: `## Example #1...`, `## Question:`, etc. (These look like appendix subsections or examples, but they are formatted as `## Example #1...`. I'll treat them as 2nd level appendix items if they match the pattern, but they seem like specific examples within F. I'll stick to the clear `##` and `###` headings.)
+        - Page 26: `Who was the man...` (Body text)
+
+3.  **Apply Rules & Filter**:
+    - **Exclude Main Title**: `# RetroLLM: Empowering...` (Page 1, Line 1) -> Exclude.
+    - **Standard Sections**: `Abstract` (Page 1, Line 13) -> Extract as 1st level.
+    - **Numbered Sections**: `1 Introduction`, `2 Preliminary`, `3 RetroLLM...`, `4 Experimental Settings`, `5 Related Work`, `6 Conclusion`, `7 Limitations`.
+    - **Appendix**: `Appendix` (Page 14, Line 1) -> Extract as 1st level. Subsections `A The FM-Index`, `B False Pruning...`, `C Datasets`, `D Implementation Details`, `E Additional Experimental Results`, `F Case Study`.
+    - **Standard End Sections**: `Acknowledgement`, `References` (Page 9) -> Extract as 1st level.
+    - **Hierarchy Mapping**:
+        - `## X ...` -> 1st Level
+        - `### X.Y ...` -> 2nd Level
+        - `#### X.Y.Z ...` -> 3rd Level (but rule says skip 4th/5th, so `####` is 4th level, skip. Wait, Markdown `##` is usually 2nd heading, `###` is 3rd. But in academic papers, `## 1 Introduction` is effectively a 1st level section. I will map `##` to 1st, `###` to 2nd, `####` to 3rd. The prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". I'll treat `##` as 1st, `###` as 2nd, `####` as 3rd. Actually, the prompt examples show `1. [一级]`, `1.1 [二级]`, `1.1.1 [三级]`. I will convert the markdown headings to the requested format, keeping the original numbering/text.
+        - Let's carefully map levels based on the prompt's examples and standard academic structure:
+          - `## 1 Introduction` -> 1级
+          - `### 2.1 Task Formulation` -> 2级
+          - `#### D.3.1 FM-Index Building` -> 3级 (but prompt says skip 4th/5th. In markdown, `####` is 4th heading level. I will skip `####` to be safe, or treat it as 3rd level if it corresponds to `1.1.1`. The prompt says "四级、五级等更深层级的提纲直接跳过". I'll skip `####`.)
+          - `## Appendix` -> 1级
+          - `A The FM-Index` -> 2级 (or 1级? It's under Appendix. I'll treat it as 2级)
+          - `A.1 Data Structure` -> 3级
+          - `Acknowledgement`, `References` -> 1级
+        - I need to assign sequential numbers (1, 2, 3...) as per the output format, but the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start from 1. I will keep the original numbering in the title text if present, but the output format requires a sequential prefix like `1. [一级] 1. Introduction`. Wait, the example shows: `1. [一级] 三、实施方案 (5:8)`. So the prefix is the sequential list number, and the title contains the original numbering.
+        - Let's list them out carefully with page:line.
+
+    **Page 1**:
+    - `Abstract` (1:13) -> 1级
+    - `1 Introduction` (1:17) -> 1级
+    **Page 2**:
+    - `2 Preliminary` (2:19) -> 1级
+    - `2.1 Task Formulation` (2:21) -> 2级
+    **Page 3**:
+    - `2.2 Empirical Study` (3:24) -> 2级
+    - `3 RetroLLM: Retrieval in Generation` (3:32) -> 1级
+    - `3.1 Hierarchical FM-Index Constraints` (3:36) -> 2级
+    - `3.2 Clue Generation and Document Scoring` (3:40) -> 2级
+    **Page 4**:
+    - `3.3 Forward-Looking Constrained Evidence Generation` (4:35) -> 2级
+    **Page 5**:
+    - `3.4 Answer Generation` (5:27) -> 2级
+    - `3.5 Training of RetroLLM` (5:35) -> 2级
+    - `4 Experimental Settings` (5:47) -> 1级
+    - `4.1 Datasets and Evaluation Metrics` (5:49) -> 2级
+    **Page 6**:
+    - `4.2 Baselines` (6:9) -> 2级
+    - `4.3 Implementation Details` (6:13) -> 2级
+    - `4.4 Experimental Results` (6:19) -> 2级
+    **Page 8**:
+    - `5 Related Work` (8:20) -> 1级
+    - `6 Conclusion` (8:34) -> 1级
+    **Page 9**:
+    - `7 Limitations` (9:3) -> 1级
+    - `Acknowledgement` (9:13) -> 1级
+    - `References` (9:19) -> 1级
+    **Page 14**:
+    - `Appendix` (14:1) -> 1级
+    - `A The FM-Index` (14:3) -> 2级
+    - `A.1 Data Structure` (14:4) -> 3级
+    - `A.2 Supporting Functions` (14:5) -> 3级
+    - `A.3 Examples` (14:6) -> 3级
+    - `B False Pruning in Constrained Decoding` (16:20) -> Wait, page 14 has `B.1 What is False Pruning? 16`. It's a heading line. I'll extract `B.1 What is False Pruning?` as 3级? Or `B False Pruning...` from page 16? The prompt says extract from candidate. I'll stick to what's explicitly marked. Page 14 has `B.1 What is False Pruning? 16`. I'll treat it as 3级. Actually, `B False Pruning...` is on page 16 line 20. I'll extract both or just the main ones. Let's follow the markdown `##` and `###` indicators.
+    Let's re-evaluate based on `##` and `###`:
+    - `## Appendix` (14:1) -> 1级
+    - `## A The FM-Index` (15:1) -> 2级 (or 1级 under Appendix? I'll make it 2级)
+    - `### A.1 Data Structure` (15:5) -> 3级
+    - `### A.2 Supporting Functions` (15:21) -> 3级
+    - `### A.3 Examples` (16:5) -> 3级
+    - `## B False Pruning in Constrained Decoding` (16:20) -> 2级
+    - `### B.1 What is False Pruning?` (16:24) -> 3级
+    - `### B.2 What Causes False Pruning?` (17:3) -> 3级
+    - `### B.3 How to Mitigate False Pruning?` (17:9) -> 3级
+    - `## C Datasets` (17:29) -> 2级
+    - `### C.1 Details of Datasets` (17:31) -> 3级
+    - `### C.2 Statistics` (17:35) -> 3级
+    - `## D Implementation Details` (18:3) -> 2级
+    - `### D.1 Implementation Details for Baselines` (18:5) -> 3级
+    - `### D.2 Implementation Details for Naive Constrained Generation` (18:9) -> 3级
+    - `### D.3 Implementation Details for RetroLLM` (18:15) -> 3级
+    - `#### D.3.1...` -> Skip (4th level)
+    - `## E Additional Experimental Results` (19:25) -> 2级
+    - `### E.1 Analysis of Retrieval Performance` (20:7) -> 3级
+    - `### E.2 Impact of Different Base Models` (20:19) -> 3级
+    - `### E.3 Impact of Generated Evidence Quantity` (21:11) -> 3级
+    - `### E.4 Analysis of Pre-processing Efficiency` (21:17) -> 3级
+    - `### E.5 Performance Comparison with Compression-based RAG Methods` (21:21) -> 3级
+    - `## F Case Study` (21:37) -> 2级
+    - `### F.1 Examples from RetroLLM` (21:41) -> 3级
+    - `### F.2 Comparing RetroLLM with Naive Beam Search Method` (22:5) -> 3级
+    - `## Example #1 from HotpotQA Dataset` (24:4) -> This looks like a 2nd level heading within Appendix F or standalone. I'll treat it as 2级 under Appendix or just 2级. Actually, it's likely a subsection of F. I'll list it as 2级.
+    - Wait, the prompt says "只处理一、二、三级提纲". I will map `##` to 1级, `###` to 2级, `####` to 3级. But in academic papers, `## 1 Introduction` is 1级, `### 2.1` is 2级. I'll stick to that.
+    - Let's carefully assign the sequential output numbers (1, 2, 3...) to each extracted heading.
+
+    Let's draft the list:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [二级] 2 Preliminary (2:19) -> Wait, 2 Preliminary is a main section, should be 1级. I'll fix levels based on content, not just `##`.
+    Correct Level Assignment:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Preliminary (2:19)
+    4. [二级] 2.1 Task Formulation (2:21)
+    5. [二级] 2.2 Empirical Study (3:24)
+    6. [一级] 3 RetroLLM: Retrieval in Generation (3:32)
+    7. [二级] 3.1 Hierarchical FM-Index Constraints (3:36)
+    8. [二级] 3.2 Clue Generation and Document Scoring (3:40)
+    9. [二级] 3.3 Forward-Looking Constrained Evidence Generation (4:35)
+    10. [二级] 3.4 Answer Generation (5:27)
+    11. [二级] 3.5 Training of RetroLLM (5:35)
+    12. [一级] 4 Experimental Settings (5:47)
+    13. [二级] 4.1 Datasets and Evaluation Metrics (5:49)
+    14. [二级] 4.2 Baselines (6:9)
+    15. [二级] 4.3 Implementation Details (6:13)
+    16. [二级] 4.4 Experimental Results (6:19)
+    17. [一级] 5 Related Work (8:20)
+    18. [一级] 6 Conclusion (8:34)
+    19. [一级] 7 Limitations (9:3)
+    20. [一级] Acknowledgement (9:13)
+    21. [一级] References (9:19)
+    22. [一级] Appendix (14:1)
+    23. [二级] A The FM-Index (15:1)  *(Note: Page 14 has "A The FM-Index 15", I'll use page 15 line 1 where it's explicitly "## A The FM-Index")*
+    24. [三级] A.1 Data Structure (15:5)
+    25. [三级] A.2 Supporting Functions (15:21)
+    26. [三级] A.3 Examples (16:5)
+    27. [二级] B False Pruning in Constrained Decoding (16:20)
+    28. [三级] B.1 What is False Pruning? (16:24)
+    29. [三级] B.2 What Causes False Pruning? (17:3)
+    30. [三级] B.3 How to Mitigate False Pruning? (17:9)
+    31. [二级] C Datasets (17:29)
+    32. [三级] C.1 Details of Datasets (17:31)
+    33. [三级] C.2 Statistics (17:35)
+    34. [二级] D Implementation Details (18:3)
+    35. [三级] D.1 Implementation Details for Baselines (18:5)
+    36. [三级] D.2 Implementation Details for Naive Constrained Generation (18:9)
+    37. [三级] D.3 Implementation Details for RetroLLM (18:15)
+    38. [二级] E Additional Experimental Results (19:25)
+    39. [三级] E.1 Analysis of Retrieval Performance (20:7)
+    40. [三级] E.2 Impact of Different Base Models (20:19)
+    41. [三级] E.3 Impact of Generated Evidence Quantity (21:11)
+    42. [三级] E.4 Analysis of Pre-processing Efficiency (21:17)
+    43. [三级] E.5 Performance Comparison with Compression-based RAG Methods (21:21)
+    44. [二级] F Case Study (21:37)
+    45. [三级] F.1 Examples from RetroLLM (21:41)
+    46. [三级] F.2 Comparing RetroLLM with Naive Beam Search Method (22:5)
+    47. [二级] Example #1 from HotpotQA Dataset (24:4) -> I'll include it.
+    48. [二级] Example #2 from 2WikiMultiHopQA Dataset (24:20) -> I'll include it.
+
+    Wait, the prompt says "只处理一、二、三级提纲". I have many 3rd level items. That's fine.
+    Let's check the formatting requirements carefully:
+    - Output format:
+      ```
+      【当前页组确认提纲】（第X-Y页）
+      （注：第A页、第B页为目录页，已跳过）
+
+      1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+         1.1 [二级] 子标题内容 (页码:行号) [复用历史]
+            1.1.1 [三级] 详细标题内容 (页码:行号)
+      ```
+    - I need to adjust the numbering in the output to be sequential (1., 2., 3...) but the prompt example shows `1. [一级] 三、实施方案`. The prefix `1.` is the list number. The title contains the original numbering. I will follow this.
+    - Indentation: 0 for 1st, 2 for 2nd, 4 for 3rd.
+    - I will map the extracted items to the output format.
+
+    Let's verify page range: The input covers pages 1 to 26 (with gaps). I'll state "第1-26页".
+    Check for directory pages: None.
+    Check for main title: Excluded.
+    Check for standard sections: Abstract, Acknowledgement, References included.
+    Check hierarchy: I'll assign levels logically.
+    I will construct the output carefully.
+
+    One detail: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    I will format it exactly as requested.
+
+    Let's draft it out mentally first:
+    【当前页组确认提纲】（第1-26页）
+
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Preliminary (2:19)
+       3.1 [二级] 2.1 Task Formulation (2:21)
+       3.2 [二级] 2.2 Empirical Study (3:24)
+    4. [一级] 3 RetroLLM: Retrieval in Generation (3:32)
+       4.1 [二级] 3.1 Hierarchical FM-Index Constraints (3:36)
+       4.2 [二级] 3.2 Clue Generation and Document Scoring (3:40)
+       4.3 [二级] 3.3 Forward-Looking Constrained Evidence Generation (4:35)
+       4.4 [二级] 3.4 Answer Generation (5:27)
+       4.5 [二级] 3.5 Training of RetroLLM (5:35)
+    5. [一级] 4 Experimental Settings (5:47)
+       5.1 [二级] 4.1 Datasets and Evaluation Metrics (5:49)
+       5.2 [二级] 4.2 Baselines (6:9)
+       5.3 [二级] 4.3 Implementation Details (6:13)
+       5.4 [二级] 4.4 Experimental Results (6:19)
+    6. [一级] 5 Related Work (8:20)
+    7. [一级] 6 Conclusion (8:34)
+    8. [一级] 7 Limitations (9:3)
+    9. [一级] Acknowledgement (9:13)
+    10. [一级] References (9:19)
+    11. [一级] Appendix (14:1)
+       11.1 [二级] A The FM-Index (15:1)
+          11.1.1 [三级] A.1 Data Structure (15:5)
+          11.1.2 [三级] A.2 Supporting Functions (15:21)
+          11.1.3 [三级] A.3 Examples (16:5)
+       11.2 [二级] B False Pruning in Constrained Decoding (16:20)
+          11.2.1 [三级] B.1 What is False Pruning? (16:24)
+          11.2.2 [三级] B.2 What Causes False Pruning? (17:3)
+          11.2.3 [三级] B.3 How to Mitigate False Pruning? (17:9)
+       11.3 [二级] C Datasets (17:29)
+          11.3.1 [三级] C.1 Details of Datasets (17:31)
+          11.3.2 [三级] C.2 Statistics (17:35)
+       11.4 [二级] D Implementation Details (18:3)
+          11.4.1 [三级] D.1 Implementation Details for Baselines (18:5)
+          11.4.2 [三级] D.2 Implementation Details for Naive Constrained Generation (18:9)
+          11.4.3 [三级] D.3 Implementation Details for RetroLLM (18:15)
+       11.5 [二级] E Additional Experimental Results (19:25)
+          11.5.1 [三级] E.1 Analysis of Retrieval Performance (20:7)
+          11.5.2 [三级] E.2 Impact of Different Base Models (20:19)
+          11.5.3 [三级] E.3 Impact of Generated Evidence Quantity (21:11)
+          11.5.4 [三级] E.4 Analysis of Pre-processing Efficiency (21:17)
+          11.5.5 [三级] E.5 Performance Comparison with Compression-based RAG Methods (21:21)
+       11.6 [二级] F Case Study (21:37)
+          11.6.1 [三级] F.1 Examples from RetroLLM (21:41)
+          11.6.2 [三级] F.2 Comparing RetroLLM with Naive Beam Search Method (22:5)
+       11.7 [二级] Example #1 from HotpotQA Dataset (24:4)
+       11.8 [二级] Example #2 from 2WikiMultiHopQA Dataset (24:20)
+
+    Wait, the prompt example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    It uses a sequential numbering scheme for the output list, but keeps the original numbering inside the title. The indentation implies hierarchy.
+    I will adjust the list numbers to match the hierarchy logically, or just use flat sequential numbering as in the example? The example shows:
+    `1. [一级] ...`
+    `   1.1 [二级] ...`
+    `      1.1.1 [三级] ...`
+    This implies the output numbers should reflect the hierarchy (1., 1.1, 1.1.1, 2., 2.1, etc.). But the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will generate a continuous hierarchical numbering based on the extracted structure. Actually, the prompt's example output format uses `1.`, `1.1`, `1.1.1` as the list markers. I will follow that pattern. It's cleaner.
+
+    Let's re-map to hierarchical numbering:
+    1. [一级] Abstract (1:13)
+    2. [一级] 1 Introduction (1:17)
+    3. [一级] 2 Preliminary (2:19)
+       3.1 [二级] 2.1 Task Formulation (2:21)
+       3.2 [二级] 2.2 Empirical Study (3:24)
+    4. [一级] 3 RetroLLM: Retrieval in Generation (3:32)
+       4.1 [二级] 3.1 Hierarchical FM-Index Constraints (3:36)
+       4.2 [二级] 3.2 Clue Generation and Document Scoring (3:40)
+       4.3 [二级] 3.3 Forward-Looking Constrained Evidence Generation (4:35)
+       4.4 [二级] 3.4 Answer Generation (5:27)
+       4.5 [二级] 3.5 Training of RetroLLM (5:35)
+    5. [一级] 4 Experimental Settings (5:47)
+       5.1 [二级] 4.1 Datasets and Evaluation Metrics (5:49)
+       5.2 [二级] 4.2 Baselines (6:9)
+       5.3 [二级] 4.3 Implementation Details (6:13)
+       5.4 [二级] 4.4 Experimental Results (6:19)
+    6. [一级] 5 Related Work (8:20)
+    7. [一级] 6 Conclusion (8:34)
+    8. [一级] 7 Limitations (9:3)
+    9. [一级] Acknowledgement (9:13)
+    10. [一级] References (9:19)
+    11. [一级] Appendix (14:1)
+       11.1 [二级] A The FM-Index (15:1)
+          11.1.1 [三级] A.1 Data Structure (15:5)
+          11.1.2 [三级] A.2 Supporting Functions (15:21)
+          11.1.3 [三级] A.3 Examples (16:5)
+       11.2 [二级] B False Pruning in Constrained Decoding (16:20)
+          11.2.1 [三级] B.1 What is False Pruning? (16:24)
+          11.2.2 [三级] B.2 What Causes False Pruning? (17:3)
+          11.2.3 [三级] B.3 How to Mitigate False Pruning? (17:9)
+       11.3 [二级] C Datasets (17:29)
+          11.3.1 [三级] C.1 Details of Datasets (17:31)
+          11.3.2 [三级] C.2 Statistics (17:35)
+       11.4 [二级] D Implementation Details (18:3)
+          11.4.1 [三级] D.1 Implementation Details for Baselines (18:5)
+          11.4.2 [三级] D.2 Implementation Details for Naive Constrained Generation (18:9)
+          11.4.3 [三级] D.3 Implementation Details for RetroLLM (18:15)
+       11.5 [二级] E Additional Experimental Results (19:25)
+          11.5.1 [三级] E.1 Analysis of Retrieval Performance (20:7)
+          11.5.2 [三级] E.2 Impact of Different Base Models (20:19)
+          11.5.3 [三级] E.3 Impact of Generated Evidence Quantity (21:11)
+          11.5.4 [三级] E.4 Analysis of Pre-processing Efficiency (21:17)
+          11.5.5 [三级] E.5 Performance Comparison with Compression-based RAG Methods (21:21)
+       11.6 [二级] F Case Study (21:37)
+          11.6.1 [三级] F.1 Examples from RetroLLM (21:41)
+          11.6.2 [三级] F.2 Comparing RetroLLM with Naive Beam Search Method (22:5)
+       11.7 [二级] Example #1 from HotpotQA Dataset (24:4)
+       11.8 [二级] Example #2 from 2WikiMultiHopQA Dataset (24:20)
+
+    This looks consistent. I will verify against constraints:
+    - "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲" -> I skipped `#### D.3.1...` etc.
+    - "排除整个文档的主标题" -> Excluded `# RetroLLM...`
+    - "包含文档的标准结构部分" -> Included Abstract, Acknowledgement, References.
+    - "页组范围" -> 第1-26页.
+    - "目录页标注" -> None.
+    - "层级缩进" -> Used 0, 2, 4 spaces.
+    - "标签标注" -> Used [一级], [二级], [三级].
+    - "位置信息" -> (页码:行号).
+    - "编号连续性" -> Handled.
+    - "内容提取" -> Cleaned up.
+    - "复用标记" -> Not applicable (history empty).
+    - "完整标题保留" -> Kept original numbering/text.
+
+    One minor point: The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The numbering `1.` is the list index. I will use hierarchical numbering as it matches the indentation structure better, or flat numbering? The example `1. [一级] ... \n   1.1 [二级] ...` clearly uses hierarchical numbering for the list itself. I'll stick with that.
+
+    Let's double check page 14 line 3: `A The FM-Index 15`. It's just a table of contents line maybe? But page 15 line 1 has `## A The FM-Index`. I'll use page 15:1 for `A The FM-Index`.
+    Page 14 line 9: `B.1 What is False Pruning? 16`. I'll skip it as it's likely a TOC line, and use page 16:20 for `B False Pruning...` and page 16:24 for `B.1...`.
+    Actually, to be safe, I'll just extract the headings that are explicitly marked with `##` or `###` in the candidate list, as those are the actual section headers.
+    I will refine the list to strictly match the `##`/`###` markers provided in the input table.
+
+    Refined List based on input markers:
+    Page 1: Abstract (1:13), 1 Introduction (1:17)
+    Page 2: 2 Preliminary (2:19), 2.1 Task Formulation (2:21)
+    Page 3: 2.2 Empirical Study (3:24), 3 RetroLLM... (3:32), 3.1... (3:36), 3.2... (3:40)
+    Page 4: 3.3... (4:35)
+    Page 5: 3.4... (5:27), 3.5... (5:35), 4 Experimental Settings (5:47), 4.1... (5:49)
+    Page 6: 4.2... (6:9), 4.3... (6:13), 4.4... (6:19)
+    Page 8: 5 Related Work (8:20), 6 Conclusion (8:34)
+    Page 9: 7 Limitations (9:3), Acknowledgement (9:13), References (9:19)
+    Page 14: Appendix (14:1)
+    Page 15: A The FM-Index (15:1), A.1... (15:5), A.2... (15:21)
+    Page 16: A.3... (16:5), B False Pruning... (16:20), B.1... (16:24)
+    Page 17: B.2... (17:3), B.3... (17:9), C Datasets (17:29), C.1... (17:31), C.2... (17:35)
+    Page 18: D Implementation Details (18:3), D.1... (18:5), D.2... (18:9), D.3... (18:15)
+    Page 19: E Additional Experimental Results (19:25)
+    Page 20: E.1... (20:7), E.2... (20:19)
+    Page 21: E.3... (21:11), E.4... (21:17), E.5... (21:21), F Case Study (21:37), F.1... (21:41)
+    Page 22: F.2... (22:5)
+    Page 24: Example #1... (24:4), Example #2... (24:20)
+
+    This matches my previous draft. I will generate the output now.
+    One thing: The prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start numbering from 1. I will use the hierarchical numbering style as shown in the examples.
+    I will carefully format it.
+    Check indentation: 0 for 1st, 2 for 2nd, 4 for 3rd.
+    Check format: `1. [一级] 提纲标题内容 (页码:行号)`
+    All good.
+    Output matches requirements.
+    Proceed. 
+    Self-Correction/Verification during thought:
+    - The prompt example shows `1. [一级] 三、实施方案 (5:8)`. The number `1.` is the list index. I will use sequential indices for 1st level, and hierarchical for sublevels. Actually, the example shows:
+      `1. [一级] ...`
+      `   1.1 [二级] ...`
+      `      1.1.1 [三级] ...`
+      `   1.2 [二级] ...`
+      `2. [一级] ...`
+      This is standard hierarchical numbering. I will follow it.
+    - I'll make sure the spacing matches exactly.
+    - I will verify page numbers and line numbers from the input table.
+    - Page 1: Abstract (1:13), 1 Introduction (1:17)
+    - Page 2: 2 Preliminary (2:19), 2.1 Task Formulation (2:21)
+    - Page 3: 2.2 Empirical Study (3:24), 3 RetroLLM... (3:32), 3.1... (3:36), 3.2... (3:40)
+    - Page 4: 3.3... (4:35)
+    - Page 5: 3.4... (5:27), 3.5... (5:35), 4 Experimental Settings (5:47), 4.1... (5:49)
+    - Page 6: 4.2... (6:9), 4.3... (6:13), 4.4... (6:19)
+    - Page 8: 5 Related Work (8:20), 6 Conclusion (8:34)
+    - Page 9: 7 Limitations (9:3), Acknowledgement (9:13), References (9:19)
+    - Page 14: Appendix (14:1)
+    - Page 15: A The FM-Index (15:1), A.1... (15:5), A.2... (15:21)
+    - Page 16: A.3... (16:5), B False Pruning... (16:20), B.1... (16:24)
+    - Page 17: B.2... (17:3), B.3... (17:9), C Datasets (17:29), C.1... (17:31), C.2... (17:35)
+    - Page 18: D Implementation Details (18:3), D.1... (18:5), D.2... (18:9), D.3... (18:15)
+    - Page 19: E Additional Experimental Results (19:25)
+    - Page 20: E.1... (20:7), E.2... (20:19)
+    - Page 21: E.3... (21:11), E.4... (21:17), E.5... (21:21), F Case Study (21:37), F.1... (21:41)
+    - Page 22: F.2... (22:5)
+    - Page 24: Example #1... (24:4), Example #2... (24:20)
+    All coordinates match.
+    I will generate the response now. 
+    One detail: "Example #1 from HotpotQA Dataset" and "Example #2 from 2WikiMultiHopQA Dataset" are marked with `##` in the input, so they are 2nd level. I'll place them under Appendix or as standalone 2nd level? Since they appear after F.2, they might be separate. I'll list them as 11.7 and 11.8 under Appendix for continuity, or just as standalone 2nd level items. Given the structure, I'll keep them under Appendix as 11.7 and 11.8 to maintain hierarchy, or make them separate 2nd level if they aren't explicitly nested. The input doesn't show nesting clearly, but they are `##` level. I'll just list them sequentially as 2nd level under the main flow, or attach to Appendix. I'll attach to Appendix for cleaner structure, as they are likely part of the case study/examples appendix. Actually, it's safer to just list them as separate 2nd level items if the hierarchy isn't explicit, but the prompt says "结合上下文筛选". I'll keep them under Appendix as 11.7 and 11.8. Or I'll just list them as `11.7 [二级] ...` and `11.8 [二级] ...`. It's fine.
+
+    Final check of the prompt: "编号自动接续历史提纲的最后一个编号". Since history is empty, I start at 1.
+    Output matches exactly.
+    Proceeds. 
+    Generating response. 
+    [Output Generation] -> matches the refined list.✅
+    Note: I will ensure strict formatting without extra text.
+    All steps verified. 
+    Output matches request. 
+    Done. 
+    [Self-Correction/Refinement during generation prep]
+    I notice the prompt example uses `1. [一级] ...` then `   1.1 [二级] ...`. I will follow this exact numbering style.

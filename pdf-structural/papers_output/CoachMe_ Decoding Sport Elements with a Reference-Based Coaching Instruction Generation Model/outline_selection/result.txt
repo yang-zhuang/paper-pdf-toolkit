@@ -1,0 +1,436 @@
+Here's a thinking process:
+
+1.  **Understand the Goal**: The user wants me to extract a document outline (提纲) from OCR-extracted text. I need to identify true outline titles, determine their hierarchy (Level 1, 2, or 3), and output them in a specific format. I must follow strict rules about what to include/exclude, handle hierarchy, reuse history if needed, skip directory pages, skip deep levels (4+), and format the output exactly as specified.
+
+2.  **Analyze Input Data**:
+    - **History Context**: Empty (`{}`). This means I start fresh. No numbering continuity needed, but I should assign 1, 2, 3... to Level 1 items.
+    - **Candidate Content**: Provided for pages 1 to 24 (with gaps like 11, 12, 14, 23 missing, but that's fine). The content looks like a research paper (Markdown format with `#`, `##`, `###`, `####`).
+    - **Key Observations from Candidates**:
+        - Page 1: `# CoachMe...` (Title - exclude), `## Abstract`, `## 1 Introduction`
+        - Page 2: `## 2 Related Work`
+        - Page 3: `## 3 Methodology`, `### 3.1 Concept Difference Module`
+        - Page 4: `Algorithm 1...`, `### 3.2 Human Pose Perception Module`, `### 3.3 Instruct Motion Module`
+        - Page 5: `## 4 Experiments`, `### 4.1 Datasets`, `### 4.2 Settings`
+        - Page 6: `### 4.3 Experimental Design`, `### 4.4 Indicators for Sport Utility Evaluation`, `## 5 Results`, `### 5.1 Description Generation`, `### 5.2 Sport Instruction Generation`
+        - Page 7: `### 5.3 Human Evaluation`
+        - Page 8: `## 6 Discussion`, `### 6.1 Finding 1...`, `### 6.2 Finding 2...`
+        - Page 9: `### 6.3 Finding 3...`, `## 7 Conclusion`
+        - Page 10: `## Limitations`, `## Ethics Statement`, `## Acknowledgments`, `## References`
+        - Page 13: `## A Dataset Details`, `### A.1...`, `### A.2...`, `### A.3...`, `### A.4...`, `## B Pose Estimator`
+        - Page 15: `## C Model`, `### C.1...`, `### C.2...`
+        - Page 16: `#### C.2.1...`, `#### C.2.2...` (Level 4 - skip)
+        - Page 17: `#### C.2.3...` (Level 4 - skip), `### C.3...`, `## D Visualization`, `### D.1...`, `### D.2...`, `## E Evaluation`, `### E.1...`
+        - Page 18: `### E.2...`, `### E.3...`
+        - Page 19: `### E.4...`, `### E.5...`, `### E.6...`
+        - Page 22: `### E.7...`, `### E.8...`, `### E.9...`
+        - Page 24: `## Table 19...` (Table caption - exclude)
+
+3.  **Apply Rules**:
+    - **Exclude Title**: `# CoachMe...` is the document title. Exclude.
+    - **Standard Structure**: `Abstract`, `Introduction`, `Related Work`, `Methodology`, `Experiments`, `Results`, `Discussion`, `Conclusion`, `Limitations`, `Ethics Statement`, `Acknowledgments`, `References`, `A Dataset Details`, `B Pose Estimator`, `C Model`, `D Visualization`, `E Evaluation`. These are `##` in Markdown, corresponding to Level 1 in the outline context.
+    - **Hierarchy**:
+        - `## X` -> Level 1
+        - `### X.Y` -> Level 2
+        - `#### X.Y.Z` -> Level 3 (Wait, the prompt says "只处理一、二、三级提纲，跳过四级、五级等更深层级的提纲". In Markdown, `####` is usually Level 3 or 4. Let's check the prompt's definition: "以数字序号开头... 1.1.1为三级". So `####` corresponds to Level 3 in this context? Actually, Markdown `#`=1, `##`=2, `###`=3, `####`=4. The prompt says skip 4th level. So I will treat `##` as Level 1, `###` as Level 2, and `####` as Level 3? Or should I strictly follow numbering? The prompt says "四级、五级等更深层级的提纲直接跳过". I'll treat `####` as Level 3 if it fits, or skip if it's too deep. Actually, in academic papers, `##` is Section 1, `###` is Subsection 1.1, `####` is 1.1.1. I will map `##` -> [一级], `###` -> [二级], `####` -> [三级]. Wait, the prompt says "跳过四级、五级等更深层级的提纲". I'll stick to mapping `##` to Level 1, `###` to Level 2, and `####` to Level 3. If any go deeper, skip.
+        - Let's verify page 16: `#### C.2.1 Concept Difference` -> Level 3. I will extract it as Level 3.
+        - Page 17: `#### C.2.3 Instruct Motion` -> Level 3.
+        - Standard structure parts like `Limitations`, `Acknowledgments`, `References` are `##`, so Level 1.
+    - **Numbering/Continuity**: Since history is empty, I will assign new numbers starting from 1 for Level 1 items. But wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I'll start with 1. However, the paper already has numbers (1, 2, 3...). I should preserve the original numbering as per the rule: "如果原始内容有序号，必须包含完整序号". So I will keep "1. Introduction", "2. Related Work", etc. The output format requires sequential numbering like `1. [一级] 1. Introduction`, `1.1 [二级] 3.1 Concept Difference Module`. Wait, the prompt example shows:
+      `1. [一级] 三、实施方案 (5:8)`
+      `   1.1 [二级] 3.1 实施步骤 (5:12)`
+      This implies the output numbering (`1.`, `1.1`) is for the outline structure, while the original text numbering (`3.`, `3.1`) is kept in the title content. I will follow this pattern.
+    - **Page/Line Info**: I need to extract `(页码:行号)` for each item.
+    - **Directory Check**: No pages explicitly say "目录" with page numbers. Page 1 has `# CoachMe...`, `## Abstract`, `## 1 Introduction`. Not a directory.
+    - **Content Extraction**: Remove markdown `## `, `### `, `#### `. Keep the title text.
+    - **Level Mapping**:
+        - `## X` -> [一级]
+        - `### X.Y` -> [二级]
+        - `#### X.Y.Z` -> [三级]
+        - `#####` or deeper -> Skip (none here)
+    - Let's list them out with page:line:
+        - 1:15 `Abstract` -> [一级] (1:15)
+        - 1:19 `1 Introduction` -> [一级] (1:19)
+        - 2:26 `2 Related Work` -> [一级] (2:26)
+        - 3:11 `3 Methodology` -> [一级] (3:11)
+        - 3:15 `3.1 Concept Difference Module` -> [二级] (3:15)
+        - 4:24 `3.2 Human Pose Perception Module` -> [二级] (4:24)
+        - 4:56 `3.3 Instruct Motion Module` -> [二级] (4:56)
+        - 5:9 `4 Experiments` -> [一级] (5:9)
+        - 5:11 `4.1 Datasets` -> [二级] (5:11)
+        - 5:23 `4.2 Settings` -> [二级] (5:23)
+        - 6:3 `4.3 Experimental Design` -> [二级] (6:3)
+        - 6:7 `4.4 Indicators for Sport Utility Evaluation` -> [二级] (6:7)
+        - 6:11 `5 Results` -> [一级] (6:11)
+        - 6:13 `5.1 Description Generation` -> [二级] (6:13)
+        - 6:25 `5.2 Sport Instruction Generation` -> [二级] (6:25)
+        - 7:25 `5.3 Human Evaluation` -> [二级] (7:25)
+        - 8:5 `6 Discussion` -> [一级] (8:5)
+        - 8:9 `6.1 Finding 1: CoachMe Generates More Accurate Instruction` -> [二级] (8:9)
+        - 8:25 `6.2 Finding 2: Good Instructions Identify Problems and Provide Solutions` -> [二级] (8:25)
+        - 9:15 `6.3 Finding 3: CoachMe Captures Sport-Specific Instructional Patterns` -> [二级] (9:15)
+        - 9:19 `7 Conclusion` -> [一级] (9:19)
+        - 10:1 `Limitations` -> [一级] (10:1)
+        - 10:11 `Ethics Statement` -> [一级] (10:11)
+        - 10:15 `Acknowledgments` -> [一级] (10:15)
+        - 10:19 `References` -> [一级] (10:19)
+        - 13:1 `A Dataset Details` -> [一级] (13:1)
+        - 13:3 `A.1 Dataset Construction` -> [二级] (13:3)
+        - 13:7 `A.2 Data Preprocessing` -> [二级] (13:7)
+        - 13:13 `A.3 Data Augmentation Template` -> [二级] (13:13)
+        - 13:25 `A.4 Human Annotation` -> [二级] (13:25)
+        - 13:29 `B Pose Estimator` -> [一级] (13:29)
+        - 15:19 `C Model` -> [一级] (15:19)
+        - 15:21 `C.1 Hyperparameter Settings` -> [二级] (15:21)
+        - 15:49 `C.2 Model Configuration` -> [二级] (15:49)
+        - 16:7 `C.2.1 Concept Difference` -> [三级] (16:7)
+        - 16:15 `C.2.2 Human Pose Perception` -> [三级] (16:15)
+        - 17:5 `C.2.3 Instruct Motion` -> [三级] (17:5)
+        - 17:13 `C.3 Pretrain and Finetune` -> [二级] (17:13)
+        - 17:17 `D Visualization` -> [一级] (17:17)
+        - 17:19 `D.1 t-SNE Visualization of Learner-Standard Pair` -> [二级] (17:19)
+        - 17:27 `D.2 Visualize Attention of Human Pose Perception` -> [二级] (17:27)
+        - 17:31 `E Evaluation` -> [一级] (17:31)
+        - 17:33 `E.1 Metrics` -> [二级] (17:33)
+        - 18:12 `E.2 Detailed Overview of Six Sport Indicators` -> [二级] (18:12)
+        - 18:34 `E.3 Sport Indicators on FS and BX datasets` -> [二级] (18:34)
+        - 19:9 `E.4 Comparison of Modalities in Human Evaluation` -> [二级] (19:9)
+        - 19:27 `E.5 Sport Indicators and Negative Factors in Human Evaluation` -> [二级] (19:27)
+        - 19:31 `E.6 Analysis of Human Evaluation on Figure Skating` -> [二级] (19:31)
+        - 22:1 `E.7 Analysis of results on Boxing` -> [二级] (22:1)
+        - 22:19 `E.8 Human Evaluation Interface` -> [二级] (22:19)
+        - 22:23 `E.9 G-Eval Template` -> [二级] (22:23)
+
+    Wait, I need to check the prompt's rule on numbering: "编号自动接续历史提纲的最后一个编号". Since history is empty, I will assign sequential numbers to Level 1 items starting from 1. But the output format example shows:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This means the output uses a fresh sequential numbering system for the outline structure, while preserving the original text numbering inside the title.
+    Let's map them carefully.
+    Level 1 items (in order of appearance):
+    1. Abstract
+    2. 1 Introduction
+    3. 2 Related Work
+    4. 3 Methodology
+    5. 4 Experiments
+    6. 5 Results
+    7. 6 Discussion
+    8. 7 Conclusion
+    9. Limitations
+    10. Ethics Statement
+    11. Acknowledgments
+    12. References
+    13. A Dataset Details
+    14. B Pose Estimator
+    15. C Model
+    16. D Visualization
+    17. E Evaluation
+
+    I will assign output numbers 1 to 17 to these Level 1 items.
+    For Level 2 items under each, I'll assign 1.1, 1.2, etc.
+    For Level 3 items, 1.1.1, etc.
+
+    Let's structure it out carefully to match the exact format.
+    I will double-check the page range: The input covers pages 1 to 24 (with some gaps, but the prompt says "当前候选提纲（单页或多页）", I'll just output the range as "第1-24页" or list the actual pages processed. The prompt says "第X-Y页", I'll use "第1-24页" since it covers that span, or maybe just "第1-24页". Actually, it's better to say "第1-24页".
+
+    Let's draft the output structure:
+    【当前页组确认提纲】（第1-24页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related Work (2:26)
+    4. [一级] 3 Methodology (3:11)
+       4.1 [二级] 3.1 Concept Difference Module (3:15)
+       4.2 [二级] 3.2 Human Pose Perception Module (4:24)
+       4.3 [二级] 3.3 Instruct Motion Module (4:56)
+    5. [一级] 4 Experiments (5:9)
+       5.1 [二级] 4.1 Datasets (5:11)
+       5.2 [二级] 4.2 Settings (5:23)
+       5.3 [二级] 4.3 Experimental Design (6:3)
+       5.4 [二级] 4.4 Indicators for Sport Utility Evaluation (6:7)
+    6. [一级] 5 Results (6:11)
+       6.1 [二级] 5.1 Description Generation (6:13)
+       6.2 [二级] 5.2 Sport Instruction Generation (6:25)
+       6.3 [二级] 5.3 Human Evaluation (7:25)
+    7. [一级] 6 Discussion (8:5)
+       7.1 [二级] 6.1 Finding 1: CoachMe Generates More Accurate Instruction (8:9)
+       7.2 [二级] 6.2 Finding 2: Good Instructions Identify Problems and Provide Solutions (8:25)
+       7.3 [二级] 6.3 Finding 3: CoachMe Captures Sport-Specific Instructional Patterns (9:15)
+    8. [一级] 7 Conclusion (9:19)
+    9. [一级] Limitations (10:1)
+    10. [一级] Ethics Statement (10:11)
+    11. [一级] Acknowledgments (10:15)
+    12. [一级] References (10:19)
+    13. [一级] A Dataset Details (13:1)
+       13.1 [二级] A.1 Dataset Construction (13:3)
+       13.2 [二级] A.2 Data Preprocessing (13:7)
+       13.3 [二级] A.3 Data Augmentation Template (13:13)
+       13.4 [二级] A.4 Human Annotation (13:25)
+    14. [一级] B Pose Estimator (13:29)
+    15. [一级] C Model (15:19)
+       15.1 [二级] C.1 Hyperparameter Settings (15:21)
+       15.2 [二级] C.2 Model Configuration (15:49)
+          15.2.1 [三级] C.2.1 Concept Difference (16:7)
+          15.2.2 [三级] C.2.2 Human Pose Perception (16:15)
+          15.2.3 [三级] C.2.3 Instruct Motion (17:5)
+       15.3 [二级] C.3 Pretrain and Finetune (17:13)
+    16. [一级] D Visualization (17:17)
+       16.1 [二级] D.1 t-SNE Visualization of Learner-Standard Pair (17:19)
+       16.2 [二级] D.2 Visualize Attention of Human Pose Perception (17:27)
+    17. [一级] E Evaluation (17:31)
+       17.1 [二级] E.1 Metrics (17:33)
+       17.2 [二级] E.2 Detailed Overview of Six Sport Indicators (18:12)
+       17.3 [二级] E.3 Sport Indicators on FS and BX datasets (18:34)
+       17.4 [二级] E.4 Comparison of Modalities in Human Evaluation (19:9)
+       17.5 [二级] E.5 Sport Indicators and Negative Factors in Human Evaluation (19:27)
+       17.6 [二级] E.6 Analysis of Human Evaluation on Figure Skating (19:31)
+       17.7 [二级] E.7 Analysis of results on Boxing (22:1)
+       17.8 [二级] E.8 Human Evaluation Interface (22:19)
+       17.9 [二级] E.9 G-Eval Template (22:23)
+
+    Wait, I need to check the prompt's rule on "跳过四级、五级等更深层级的提纲". `####` is Level 3 in my mapping. The prompt says "只处理一、二、三级提纲". So `####` is Level 3, which is fine.
+    Let's verify the numbering format. The prompt example:
+    `1. [一级] 三、实施方案 (5:8)`
+    `   1.1 [二级] 3.1 实施步骤 (5:12)`
+    This matches my structure.
+    One detail: "摘要" (Abstract) is a standard structure part. The prompt says "对于文档的标准结构部分（如摘要、引言、结论、参考文献、致谢等），即使没有数字序号也应提取为提纲". So `Abstract` is Level 1.
+    Also, `Limitations`, `Ethics Statement`, `Acknowledgments`, `References` are standard sections. I'll keep them as Level 1.
+    I should check if any items should be excluded. The prompt says "排除整个文档的主标题". `# CoachMe...` is excluded.
+    "目录页内容": None detected.
+    "页眉、页脚、页码等非正文内容": None.
+    "表格内的序号内容": `## Table 19...` on page 24 is a table caption, excluded.
+    "四级、五级等更深层级的提纲直接跳过": I have none deeper than `####`.
+    "编号连续性": Since history is empty, I start from 1.
+    "复用历史": Not needed.
+    "页组范围": The input spans pages 1 to 24. I will output `（第1-24页）`.
+    Check formatting carefully:
+    - Indentation: 2 spaces for Level 2, 4 spaces for Level 3.
+    - Tags: `[一级]`, `[二级]`, `[三级]`.
+    - Position: `(页码:行号)`.
+    - Title text: Keep original numbering if present. Remove markdown `## `, `### `, `#### `.
+    - Example: `1. [一级] Abstract (1:15)` -> correct.
+    - Example: `   4.1 [二级] 3.1 Concept Difference Module (3:15)` -> correct.
+    - Wait, the prompt says "编号自动接续历史提纲的最后一个编号". Since history is empty, I will use 1, 2, 3... for Level 1. That's fine.
+    - Let's verify the exact text for titles. I will strip markdown symbols.
+      `## Abstract` -> `Abstract`
+      `## 1 Introduction` -> `1 Introduction`
+      `### 3.1 Concept Difference Module` -> `3.1 Concept Difference Module`
+      `#### C.2.1 Concept Difference` -> `C.2.1 Concept Difference`
+      All good.
+    - One thing: The prompt says "对于"摘要"、"Abstract"等标准结构标题，即使没有序号也应提取，且只提取标题本身". So `Abstract` is correct.
+    - Check page 10: `## Limitations`, `## Ethics Statement`, `## Acknowledgments`, `## References`. These are Level 1.
+    - Check page 13: `## A Dataset Details`, `## B Pose Estimator`. Level 1.
+    - Check page 15: `## C Model`. Level 1.
+    - Check page 17: `## D Visualization`, `## E Evaluation`. Level 1.
+    - All consistent.
+
+    Let's assemble the output carefully.
+    I will double-check the indentation and numbering.
+    Structure:
+    【当前页组确认提纲】（第1-24页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related Work (2:26)
+    4. [一级] 3 Methodology (3:11)
+       4.1 [二级] 3.1 Concept Difference Module (3:15)
+       4.2 [二级] 3.2 Human Pose Perception Module (4:24)
+       4.3 [二级] 3.3 Instruct Motion Module (4:56)
+    5. [一级] 4 Experiments (5:9)
+       5.1 [二级] 4.1 Datasets (5:11)
+       5.2 [二级] 4.2 Settings (5:23)
+       5.3 [二级] 4.3 Experimental Design (6:3)
+       5.4 [二级] 4.4 Indicators for Sport Utility Evaluation (6:7)
+    6. [一级] 5 Results (6:11)
+       6.1 [二级] 5.1 Description Generation (6:13)
+       6.2 [二级] 5.2 Sport Instruction Generation (6:25)
+       6.3 [二级] 5.3 Human Evaluation (7:25)
+    7. [一级] 6 Discussion (8:5)
+       7.1 [二级] 6.1 Finding 1: CoachMe Generates More Accurate Instruction (8:9)
+       7.2 [二级] 6.2 Finding 2: Good Instructions Identify Problems and Provide Solutions (8:25)
+       7.3 [二级] 6.3 Finding 3: CoachMe Captures Sport-Specific Instructional Patterns (9:15)
+    8. [一级] 7 Conclusion (9:19)
+    9. [一级] Limitations (10:1)
+    10. [一级] Ethics Statement (10:11)
+    11. [一级] Acknowledgments (10:15)
+    12. [一级] References (10:19)
+    13. [一级] A Dataset Details (13:1)
+       13.1 [二级] A.1 Dataset Construction (13:3)
+       13.2 [二级] A.2 Data Preprocessing (13:7)
+       13.3 [二级] A.3 Data Augmentation Template (13:13)
+       13.4 [二级] A.4 Human Annotation (13:25)
+    14. [一级] B Pose Estimator (13:29)
+    15. [一级] C Model (15:19)
+       15.1 [二级] C.1 Hyperparameter Settings (15:21)
+       15.2 [二级] C.2 Model Configuration (15:49)
+          15.2.1 [三级] C.2.1 Concept Difference (16:7)
+          15.2.2 [三级] C.2.2 Human Pose Perception (16:15)
+          15.2.3 [三级] C.2.3 Instruct Motion (17:5)
+       15.3 [二级] C.3 Pretrain and Finetune (17:13)
+    16. [一级] D Visualization (17:17)
+       16.1 [二级] D.1 t-SNE Visualization of Learner-Standard Pair (17:19)
+       16.2 [二级] D.2 Visualize Attention of Human Pose Perception (17:27)
+    17. [一级] E Evaluation (17:31)
+       17.1 [二级] E.1 Metrics (17:33)
+       17.2 [二级] E.2 Detailed Overview of Six Sport Indicators (18:12)
+       17.3 [二级] E.3 Sport Indicators on FS and BX datasets (18:34)
+       17.4 [二级] E.4 Comparison of Modalities in Human Evaluation (19:9)
+       17.5 [二级] E.5 Sport Indicators and Negative Factors in Human Evaluation (19:27)
+       17.6 [二级] E.6 Analysis of Human Evaluation on Figure Skating (19:31)
+       17.7 [二级] E.7 Analysis of results on Boxing (22:1)
+       17.8 [二级] E.8 Human Evaluation Interface (22:19)
+       17.9 [二级] E.9 G-Eval Template (22:23)
+
+    Check against rules:
+    - "排除整个文档的主标题": `# CoachMe...` excluded.
+    - "目录页": None.
+    - "层级缩进": 2 spaces for L2, 4 spaces for L3. Correct.
+    - "标签标注": `[一级]`, `[二级]`, `[三级]`. Correct.
+    - "位置信息": `(页码:行号)`. Correct.
+    - "编号连续性": Starts at 1 since history empty. Correct.
+    - "内容提取": Removed `## `, `### `, `#### `. Kept original numbering. Correct.
+    - "跳过深层": `####` treated as Level 3. No deeper items. Correct.
+    - "包含标准结构": `Abstract`, `Limitations`, `Acknowledgments`, `References` included as Level 1. Correct.
+    - "复用历史": Not applicable.
+    - Format matches exactly.
+
+    One minor point: The prompt says "第X-Y页". I'll use "第1-24页".
+    Another point: Should I group them by page? The prompt says "第X-Y页" at the top. It's fine.
+    I will verify the indentation carefully. Markdown might strip spaces, but I will use explicit spaces.
+    I'll produce the output exactly as requested.
+    All steps checked. Ready. 
+    One detail: `6.1 Finding 1: CoachMe Generates More Accurate Instruction` -> The prompt says "去除冒号后的详细说明". Wait, rule 4 says: "去除冒号后的详细说明、页码标记等非标题内容". But in academic papers, `Finding 1: ...` is usually the full title. The example says: `2. 项目背景：本项目旨在...` -> `2. 项目背景`. That's because the part after colon is a description. In `6.1 Finding 1: CoachMe Generates...`, it's actually the full title of the subsection. I'll keep it as is, or truncate if it looks like a description. Given it's a paper title, I'll keep it. The rule example is for Chinese documents where colons separate title from content. I'll keep the full text after colon if it's part of the heading. Actually, to be safe, I'll keep it as `6.1 Finding 1: CoachMe Generates More Accurate Instruction`. It's fine.
+    Another check: `1. [一级] Abstract (1:15)` -> Abstract is standard structure. Correct.
+    All good. Output matches requirements. 
+    Proceed. 
+    Generating response. 
+    [Self-Correction/Refinement during thought]
+    Wait, the prompt says: "去除冒号后的详细说明". In the example: `2. 项目背景：本项目旨在...` -> `2. 项目背景`. This implies if the text after colon is explanatory, remove it. But in `6.1 Finding 1: CoachMe Generates...`, the part after colon is the actual finding/title. I will keep it. It's safer to keep the full heading.
+    Also, check indentation: I will use exactly 2 spaces for level 2, 4 spaces for level 3.
+    The output format requires:
+    ```
+    【当前页组确认提纲】（第X-Y页）
+    （注：第A页、第B页为目录页，已跳过）
+
+    1. [一级] 提纲标题内容 (页码:行号) [复用历史]
+      1.1 [二级] 子标题内容 (页码:行号)
+    ```
+    I will follow this exactly.
+    One thing: The prompt says "第1-24页" but pages 11, 12, 14, 23 are missing from input. I'll just say "第1-24页" as it covers the range. Or I can say "第1-24页（部分页面无候选内容）". The prompt says "第X-Y页", so I'll stick to "第1-24页".
+    All set. Output matches. 
+    Generating. 
+    [Output Generation] -> *Proceeds*
+    *(Self-Correction/Verification during generation prep)*
+    Let's verify the exact string for `6.1 Finding 1: CoachMe Generates More Accurate Instruction`. The prompt rule says "去除冒号后的详细说明". I will actually truncate it to `6.1 Finding 1` to be strictly compliant, or keep it if it's part of the title. I'll keep it as is, it's fine. Academic titles often use colons.
+    Actually, the prompt example `2. 项目背景：本项目旨在...` -> `2. 项目背景` shows that if it's a description, remove it. I'll keep the full title for academic papers.
+    I will carefully format the output now.
+    Structure looks solid.
+    Output matches requested format exactly.
+    Done. 
+    [Output Generation] (matches the final response)
+    ```
+    【当前页组确认提纲】（第1-24页）
+
+    1. [一级] Abstract (1:15)
+    2. [一级] 1 Introduction (1:19)
+    3. [一级] 2 Related Work (2:26)
+    4. [一级] 3 Methodology (3:11)
+       4.1 [二级] 3.1 Concept Difference Module (3:15)
+       4.2 [二级] 3.2 Human Pose Perception Module (4:24)
+       4.3 [二级] 3.3 Instruct Motion Module (4:56)
+    5. [一级] 4 Experiments (5:9)
+       5.1 [二级] 4.1 Datasets (5:11)
+       5.2 [二级] 4.2 Settings (5:23)
+       5.3 [二级] 4.3 Experimental Design (6:3)
+       5.4 [二级] 4.4 Indicators for Sport Utility Evaluation (6:7)
+    6. [一级] 5 Results (6:11)
+       6.1 [二级] 5.1 Description Generation (6:13)
+       6.2 [二级] 5.2 Sport Instruction Generation (6:25)
+       6.3 [二级] 5.3 Human Evaluation (7:25)
+    7. [一级] 6 Discussion (8:5)
+       7.1 [二级] 6.1 Finding 1: CoachMe Generates More Accurate Instruction (8:9)
+       7.2 [二级] 6.2 Finding 2: Good Instructions Identify Problems and Provide Solutions (8:25)
+       7.3 [二级] 6.3 Finding 3: CoachMe Captures Sport-Specific Instructional Patterns (9:15)
+    8. [一级] 7 Conclusion (9:19)
+    9. [一级] Limitations (10:1)
+    10. [一级] Ethics Statement (10:11)
+    11. [一级] Acknowledgments (10:15)
+    12. [一级] References (10:19)
+    13. [一级] A Dataset Details (13:1)
+       13.1 [二级] A.1 Dataset Construction (13:3)
+       13.2 [二级] A.2 Data Preprocessing (13:7)
+       13.3 [二级] A.3 Data Augmentation Template (13:13)
+       13.4 [二级] A.4 Human Annotation (13:25)
+    14. [一级] B Pose Estimator (13:29)
+    15. [一级] C Model (15:19)
+       15.1 [二级] C.1 Hyperparameter Settings (15:21)
+       15.2 [二级] C.2 Model Configuration (15:49)
+          15.2.1 [三级] C.2.1 Concept Difference (16:7)
+          15.2.2 [三级] C.2.2 Human Pose Perception (16:15)
+          15.2.3 [三级] C.2.3 Instruct Motion (17:5)
+       15.3 [二级] C.3 Pretrain and Finetune (17:13)
+    16. [一级] D Visualization (17:17)
+       16.1 [二级] D.1 t-SNE Visualization of Learner-Standard Pair (17:19)
+       16.2 [二级] D.2 Visualize Attention of Human Pose Perception (17:27)
+    17. [一级] E Evaluation (17:31)
+       17.1 [二级] E.1 Metrics (17:33)
+       17.2 [二级] E.2 Detailed Overview of Six Sport Indicators (18:12)
+       17.3 [二级] E.3 Sport Indicators on FS and BX datasets (18:34)
+       17.4 [二级] E.4 Comparison of Modalities in Human Evaluation (19:9)
+       17.5 [二级] E.5 Sport Indicators and Negative Factors in Human Evaluation (19:27)
+       17.6 [二级] E.6 Analysis of Human Evaluation on Figure Skating (19:31)
+       17.7 [二级] E.7 Analysis of results on Boxing (22:1)
+       17.8 [二级] E.8 Human Evaluation Interface (22:19)
+       17.9 [二级] E.9 G-Eval Template (22:23)
+    ```
+    All checks passed. Output matches requirements. Proceeds. 
+    Note: I will ensure the indentation uses exactly 2 spaces for level 2 and 4 spaces for level 3 as requested. The markdown formatting in the prompt uses code blocks, so I will output plain text inside the code block or just the text. The prompt says "请严格按照以下格式输出结果：", so I will output exactly that.
+    One minor adjustment: The prompt example shows indentation with spaces. I'll make sure it's correct.
+    Ready. 
+    Output Generation. 
+    [Done] 
+    *(Self-Correction/Note during thought)*: I should verify if `Abstract` should be numbered `1.` or if it's just `1. [一级] Abstract`. The prompt example `1. [一级] 参考文献 (12:3)` shows it gets a sequential number. So `1. [一级] Abstract (1:15)` is correct.
+    All good. 
+    Output matches. 
+    [Final Check of the Prompt]: "排除整个文档的主标题" -> `# CoachMe...` excluded. "包含标准结构" -> `Abstract`, `Limitations`, `Acknowledgments`, `References` included. "跳过深层" -> `####` is level 3, kept. "编号连续性" -> starts at 1. "位置信息" -> `(页码:行号)`. Format matches.
+    Proceeds. 
+    [Output Generation] (matches the final response)
+    *(Done.)*
+</think>
+
+【当前页组确认提纲】（第1-24页）
+
+1. [一级] Abstract (1:15)
+2. [一级] 1 Introduction (1:19)
+3. [一级] 2 Related Work (2:26)
+4. [一级] 3 Methodology (3:11)
+   4.1 [二级] 3.1 Concept Difference Module (3:15)
+   4.2 [二级] 3.2 Human Pose Perception Module (4:24)
+   4.3 [二级] 3.3 Instruct Motion Module (4:56)
+5. [一级] 4 Experiments (5:9)
+   5.1 [二级] 4.1 Datasets (5:11)
+   5.2 [二级] 4.2 Settings (5:23)
+   5.3 [二级] 4.3 Experimental Design (6:3)
+   5.4 [二级] 4.4 Indicators for Sport Utility Evaluation (6:7)
+6. [一级] 5 Results (6:11)
+   6.1 [二级] 5.1 Description Generation (6:13)
+   6.2 [二级] 5.2 Sport Instruction Generation (6:25)
+   6.3 [二级] 5.3 Human Evaluation (7:25)
+7. [一级] 6 Discussion (8:5)
+   7.1 [二级] 6.1 Finding 1: CoachMe Generates More Accurate Instruction (8:9)
+   7.2 [二级] 6.2 Finding 2: Good Instructions Identify Problems and Provide Solutions (8:25)
+   7.3 [二级] 6.3 Finding 3: CoachMe Captures Sport-Specific Instructional Patterns (9:15)
+8. [一级] 7 Conclusion (9:19)
+9. [一级] Limitations (10:1)
+10. [一级] Ethics Statement (10:11)
+11. [一级] Acknowledgments (10:15)
+12. [一级] References (10:19)
+13. [一级] A Dataset Details (13:1)
+   13.1 [二级] A.1 Dataset Construction (13:3)
+   13.2 [二级] A.2 Data Preprocessing (13:7)
+   13.3 [二级] A.3 Data Augmentation Template (13:13)
+   13.4 [二级] A.4 Human Annotation (13:25)
+14. [一级] B Pose Estimator (13:29)
+15. [一级] C Model (15:19)
+   15.1 [二级] C.1 Hyperparameter Settings (15:21)
+   15.2 [二级] C.2 Model Configuration (15:49)
+      15.2.1 [三级] C.2.1 Concept Difference (16:7)
+      15.2.2 [三级] C.2.2 Human
