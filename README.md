@@ -1,6 +1,6 @@
 # Paper PDF Toolkit
 
-论文与 PDF 处理工具集。这里放的是各项目的代码，数据和运行结果不入库。
+论文与 PDF 处理工具集。代码、数据和运行结果都在这个仓库里。
 
 原来的 GitHub 仓库仍然保留，各自的提交历史在那里：
 
@@ -14,7 +14,8 @@
 
 ## 目录约定
 
-- `data/`、`output/`、`papers_output/`、`output_assets/` 以及 `*.zip` 由 `.gitignore` 排除，只在本地保留。
+- `data/`、`output/`、`papers_output/`、`output_assets/`、`results/`、`*.jsonl` 等数据文件已提交入库。
+- `.env`（含密钥）和 `.claude/`、`.idea/` 配置不入库。
 - 子项目原来各自的 `.git` 已移除；需要查历史请到上表的原仓库。
 
 ## 来源说明
